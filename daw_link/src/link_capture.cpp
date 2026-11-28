@@ -46,6 +46,7 @@ struct Capture {
     int channels { 2 };
     double rate { 44100 };
     int64_t start { 0 }, frames { 0 };
+    int64_t headerBytes { 0 };  // the file's header (RF64's is longer than RIFF's): its samples after it
     std::fstream file;  // the writer's alone, once it runs
 
     struct Block {
@@ -272,12 +273,13 @@ void Capturer::start (const std::string& document, double from, double length, c
     capture->channels = channels_.load ();
     capture->rate = sampleRate_.load ();
     capture->start = std::llround (from * capture->rate);
+    // (Weighed before it is counted, which a length past any song would overflow; past 4 GB the
+    // file is RF64.)
+    if (length * capture->rate * capture->channels > static_cast<double> (maxFileSamples))
+        return reply ("error", "too long");
     capture->frames = std::llround (length * capture->rate);
     if (capture->frames <= 0)
         return reply ("error", "empty");
-    // A RIFF file holds under 4 GB.
-    if (capture->frames * capture->channels * 4 > int64_t { 0xffffffff } - 64)
-        return reply ("error", "too long");
 
     const std::string folder = nativePath (curatorCacheFolder () + "/DAW Link/Captures/" + hashOf (document + "/" + std::to_string (capture->start)));
     makeFolders (folder);
@@ -289,12 +291,13 @@ void Capturer::start (const std::string& document, double from, double length, c
     {
         std::ofstream made (fileOf (partial), std::ios::binary | std::ios::trunc);
         const std::string header = wavHeader (capture->channels, capture->rate, capture->frames);
+        capture->headerBytes = static_cast<int64_t> (header.size ());
         made.write (header.data (), static_cast<std::streamsize> (header.size ()));
         made.close ();
         if (made.fail ())
             error = std::make_error_code (std::errc::io_error);
     }
-    if (!error && !setFileLength (partial, wavHeaderBytes + capture->frames * capture->channels * 4))
+    if (!error && !setFileLength (partial, capture->headerBytes + capture->frames * capture->channels * 4))
         error = std::make_error_code (std::errc::io_error);
     if (!error)
         capture->file.open (fileOf (partial), std::ios::binary | std::ios::in | std::ios::out);
@@ -363,7 +366,7 @@ void Capturer::start (const std::string& document, double from, double length, c
                 const auto block = c->blocks[slot];
                 const float* data = c->samples.data () + slot * static_cast<size_t> (blockFrames * c->channels);
                 const size_t bytes = static_cast<size_t> (block.n * c->channels) * sizeof (float);
-                c->file.seekp (static_cast<std::streamoff> (wavHeaderBytes + block.at * c->channels * 4));
+                c->file.seekp (static_cast<std::streamoff> (c->headerBytes + block.at * c->channels * 4));
                 c->file.write (reinterpret_cast<const char*> (data), static_cast<std::streamsize> (bytes));
                 ok = c->file.good ();
                 try

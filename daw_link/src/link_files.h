@@ -115,18 +115,38 @@ inline std::string hashOf (const std::string& text)
     return hash;
 }
 
-// A 32-bit float WAV's header (RIFF, fmt, fact, data: 56 bytes) for [frames] frames of
-// [channels] at [rate]; its samples follow it.
-constexpr int64_t wavHeaderBytes = 56;
+// The most samples a file written for Curator holds (a stem, a capture): a day of eight channels
+// at 192 kHz (531 GB), far past any song and short of overflowing what counts its bytes.
+constexpr int64_t maxFileSamples = int64_t { 24 } * 3600 * 192000 * 8;
+
+// A 32-bit float WAV's header for [frames] frames of [channels] at [rate]; its samples follow it.
+// A RIFF file (RIFF, fmt, fact, data: 56 bytes) while its sizes fit RIFF's 32 bits (4 GB); past
+// that RF64 (EBU Tech 3306: a ds64 chunk after WAVE holds the sizes, RF64's, fact's and data's
+// own all ones: 92 bytes), which Curator plays (SoLoud, patches/flutter_soloud/open-rf64.patch)
+// and reads (miniaudio) as it does a WAV.
 inline std::string wavHeader (int channels, double rate, int64_t frames)
 {
     std::string h;
     auto put16 = [&h] (uint32_t v) { h += static_cast<char> (v & 0xff); h += static_cast<char> ((v >> 8) & 0xff); };
     auto put32 = [&] (uint32_t v) { put16 (v & 0xffff); put16 (v >> 16); };
-    const uint32_t dataBytes = static_cast<uint32_t> (frames * channels * 4);
-    h += "RIFF";
-    put32 (4 + (8 + 16) + (8 + 4) + 8 + dataBytes);
+    auto put64 = [&] (uint64_t v) { put32 (static_cast<uint32_t> (v)); put32 (static_cast<uint32_t> (v >> 32)); };
+    const uint64_t dataBytes = static_cast<uint64_t> (frames) * static_cast<uint64_t> (channels) * 4;
+    // What follows RIFF's size: WAVE, fmt, fact, data's header, the samples.
+    const uint64_t riffBytes = 4 + (8 + 16) + (8 + 4) + 8 + dataBytes;
+    const bool rf64 = riffBytes > 0xffffffffu;
+    const uint32_t unsaid = 0xffffffffu;  // RF64's word for "in ds64"
+    h += rf64 ? "RF64" : "RIFF";
+    put32 (rf64 ? unsaid : static_cast<uint32_t> (riffBytes));
     h += "WAVE";
+    if (rf64)
+    {
+        h += "ds64";
+        put32 (28);
+        put64 (riffBytes + 8 + 28);  // ds64 itself is in RF64's size
+        put64 (dataBytes);
+        put64 (static_cast<uint64_t> (frames));  // fact's
+        put32 (0);  // no table of other chunks' sizes
+    }
     h += "fmt ";
     put32 (16);
     put16 (3);  // IEEE float
@@ -137,9 +157,9 @@ inline std::string wavHeader (int channels, double rate, int64_t frames)
     put16 (32);
     h += "fact";
     put32 (4);
-    put32 (static_cast<uint32_t> (frames));
+    put32 (rf64 ? unsaid : static_cast<uint32_t> (frames));
     h += "data";
-    put32 (dataBytes);
+    put32 (rf64 ? unsaid : static_cast<uint32_t> (dataBytes));
     return h;
 }
 

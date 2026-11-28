@@ -315,7 +315,7 @@ project, because everything it knows the DAW sends again.
 | `stem` | Curator | `document`, `track`, `from` and `length` (seconds of the song): write the track as the song plays it there |
 | `progress` | plug-in | `document`, `source` or `track`, `done` (0–1) |
 | `exported` | plug-in | `document`, `source`, then `path` (a 32-bit float WAV in Curator's cache folder, under `DAW Link/`) or `error` |
-| `stemmed` | plug-in | `document`, `track`, then `path` (a 32-bit float WAV under `DAW Link/Stems/`) or `error` (`empty`: nothing plays there) |
+| `stemmed` | plug-in | `document`, `track`, then `path` (a 32-bit float WAV under `DAW Link/Stems/`; RF64 past 4 GB) or `error` (`empty`: nothing plays there; `too long`: more samples than a day of eight channels at 192 kHz) |
 | `capturers` | plug-in | `list`: each Attacca Capturer in the bundle (`id`, kept in its state; `name`, the DAW's channel it is on, if said; `channels`, `rate`); sent when one comes, goes or is set up, and on connecting |
 | `link` | plug-in | `capturer`: the Capturer linked to this DAW's Attacca (chosen in its window, kept in its instances' state; empty: none); sent when chosen or restored, and on connecting |
 | `inserts` | Curator | `ids`, `names` (one a line): the Capturers in the same DAW process, for Attacca's Capturer menu |
@@ -326,7 +326,7 @@ project, because everything it knows the DAW sends again.
 | `linked` | Curator | `ids` (one a line): to a connection with Capturers, those linked to an Attacca with a document in the same DAW process |
 | `cancel` | Curator | `document`, `capturer`: the capture under way ends (`captured` with `error`: `cancelled`) |
 | `ready` | plug-in | `document`, `capturer`: a capture asked for listens now, the DAW stopped and fallen quiet (what it heard before is dropped); Curator asks the DAW to play then |
-| `captured` | plug-in | `document`, `capturer`, then `path` (a 32-bit float WAV under `DAW Link/Captures/`, `name`.wav) once every frame was heard, or `error` (`empty`, `too long`, `out of memory`, `unwritable`, `cancelled`); `progress` with `capturer` before it says how much was heard |
+| `captured` | plug-in | `document`, `capturer`, then `path` (a 32-bit float WAV under `DAW Link/Captures/`, `name`.wav; RF64 past 4 GB) once every frame was heard, or `error` (`empty`, `too long`: more samples than a day of eight channels at 192 kHz, `out of memory`, `unwritable`, `cancelled`); `progress` with `capturer` before it says how much was heard |
 
 A stem has the most channels and the highest sample rate of the recordings on its track. Each
 region plays in it as it plays in the song, unstretched; one of another layout is averaged into

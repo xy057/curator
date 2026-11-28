@@ -583,10 +583,10 @@ void LinkDocumentController::publish ()
 
 namespace {
 
-// Writes a 32-bit float WAV of [frames] frames of [channels] at [rate] to [path], through a file
-// beside it put in place at the end ([putInPlace]: where it is then, usually [path]); [fill] gives
-// [n] frames from frame [at], interleaved, and [progress] hears the share written. Empty when it
-// can't be written or [cancel] is set.
+// Writes a 32-bit float WAV (RF64 past what RIFF holds: [wavHeader]) of [frames] frames of
+// [channels] at [rate] to [path], through a file beside it put in place at the end ([putInPlace]:
+// where it is then, usually [path]); [fill] gives [n] frames from frame [at], interleaved, and
+// [progress] hears the share written. Empty when it can't be written or [cancel] is set.
 std::string writeFloatWav (const std::string& path, int channels, double rate, int64_t frames, const std::atomic<bool>& cancel,
                     const std::function<void (float* block, int64_t at, int64_t n)>& fill, const std::function<void (double done)>& progress)
 {
@@ -597,30 +597,26 @@ std::string writeFloatWav (const std::string& path, int channels, double rate, i
     bool ok = f.is_open ();
     if (ok)
     {
-        const uint64_t bytes = static_cast<uint64_t> (frames) * static_cast<uint64_t> (channels) * 4;
-        // A RIFF file holds under 4 GB: the length is read as at most that.
-        const uint32_t dataBytes = static_cast<uint32_t> (std::min<uint64_t> (bytes, 0xffffffffu - 64));
-        const int64_t written = static_cast<int64_t> (dataBytes / (static_cast<uint32_t> (channels) * 4));
-        const std::string header = wavHeader (channels, rate, written);
+        const std::string header = wavHeader (channels, rate, frames);
         f.write (header.data (), static_cast<std::streamsize> (header.size ()));
 
         std::vector<float> block (static_cast<size_t> (chunkFrames * channels));
         auto lastSaid = std::chrono::steady_clock::now ();
-        for (int64_t at = 0; at < written && ok; at += chunkFrames)
+        for (int64_t at = 0; at < frames && ok; at += chunkFrames)
         {
             if (cancel.load ())
             {
                 ok = false;
                 break;
             }
-            const int64_t n = std::min (chunkFrames, written - at);
+            const int64_t n = std::min (chunkFrames, frames - at);
             fill (block.data (), at, n);
             f.write (reinterpret_cast<const char*> (block.data ()), static_cast<std::streamsize> (sizeof (float) * static_cast<size_t> (n * channels)));
             ok = f.good ();
             if (std::chrono::steady_clock::now () - lastSaid > std::chrono::milliseconds (100))
             {
                 lastSaid = std::chrono::steady_clock::now ();
-                progress (static_cast<double> (at + n) / static_cast<double> (written));
+                progress (static_cast<double> (at + n) / static_cast<double> (frames));
             }
         }
         f.close ();
@@ -843,11 +839,12 @@ void LinkDocumentController::startStem (const ExportJob& job)
     }
     if (pieces.empty ())
         return reply ("error", "empty");
+    // (Weighed before it is counted, which a length past any song would overflow.)
+    if (job.length * rate * channels > static_cast<double> (maxFileSamples))
+        return reply ("error", "too long");
     const int64_t frames = static_cast<int64_t> (std::llround (job.length * rate));
     if (frames <= 0)
         return reply ("error", "empty");
-    if (frames * channels > maxSamples)
-        return reply ("error", "too long");
 
     // A folder for each track of each document open, the file named as the DAW names the track.
     const std::string folder = nativePath (curatorCacheFolder () + "/DAW Link/Stems/" + hashOf (id_ + "/" + trackID));
