@@ -1003,6 +1003,58 @@ void checkCapturer (const char* path, Curator& curator, const std::string& docum
         check (silent (outLeft) && silent (outRight), "nothing coming in: silence out");
     }
 
+    // A long capture (stereo at 48 kHz, [seconds] of it) begun: its file as long as it will be,
+    // nothing on the disk yet (silence till the DAW plays the span); then cancelled, the file
+    // going with it. Its header (its first [headerBytes]), empty when it wasn't begun, and
+    // whether it went.
+    auto beginLong = [&] (const std::string& name, int seconds, size_t headerBytes) {
+        const std::filesystem::path captures = fileOf (cache + slash + "DAW Link" + slash + "Captures");
+        const uint64_t data = static_cast<uint64_t> (seconds) * 48000 * 2 * 4;
+        std::filesystem::path file;
+        auto made = [&] {
+            std::error_code error;
+            for (auto it = std::filesystem::recursive_directory_iterator (captures, error); !error && it != std::filesystem::recursive_directory_iterator (); it.increment (error))
+            {
+                if (it->path ().filename () == fileOf (name + ".wav.part"))
+                {
+                    file = it->path ();
+                    return std::filesystem::file_size (file, error) == headerBytes + data && !error;
+                }
+            }
+            return false;
+        };
+        curator.say ("{\"t\":\"capture\",\"document\":\"" + document + "\",\"capturer\":\"" + savedCapturer + "\",\"from\":0.5,\"length\":" + std::to_string (seconds) +
+                         ",\"name\":\"" + name + "\"}",
+                     capturerLine);
+        bool begun = false;
+        for (auto end = std::chrono::steady_clock::now () + std::chrono::seconds (5); !begun && std::chrono::steady_clock::now () < end;)
+        {
+            begun = made ();
+            idle ();
+            std::this_thread::sleep_for (std::chrono::milliseconds (20));
+        }
+        std::string head;
+        if (begun)
+        {
+            head.resize (headerBytes);
+            std::ifstream wav (file, std::ios::binary);
+            wav.read (head.data (), static_cast<std::streamsize> (headerBytes));
+        }
+        curator.say ("{\"t\":\"cancel\",\"document\":\"" + document + "\",\"capturer\":\"" + savedCapturer + "\"}", capturerLine);
+        auto cancelled = curator.next ("captured", 5, idle);
+        std::error_code error;
+        return std::make_pair (head, cancelled["error"] == "cancelled" && !std::filesystem::exists (file, error));
+    };
+    // Past 2 GiB (8,000 s, 3.1 GB): Windows made none, its length cut to 32 bits (unwritable).
+    {
+        const auto [head, gone] = beginLong ("Long", 8000, 56);
+        uint32_t said = 0;
+        if (head.size () == 56)
+            std::memcpy (&said, head.data () + 52, 4);
+        check (head.compare (0, 4, "RIFF") == 0 && said == uint32_t { 8000 } * 48000 * 2 * 4, "a capture past 2 GiB: begun, as long as it will be");
+        check (gone, "and let go when cancelled, its file with it");
+    }
+
     // A capture under way when Curator's connection ends is let go (its file with it): no one
     // waits for it, and the Capturer would else say it captures until the DAW played the span.
     {

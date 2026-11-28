@@ -286,8 +286,8 @@ void Capturer::start (const std::string& document, double from, double length, c
         if (made.fail ())
             error = std::make_error_code (std::errc::io_error);
     }
-    if (!error)
-        std::filesystem::resize_file (fileOf (partial), static_cast<std::uintmax_t> (wavHeaderBytes + capture->frames * capture->channels * 4), error);
+    if (!error && !setFileLength (partial, wavHeaderBytes + capture->frames * capture->channels * 4))
+        error = std::make_error_code (std::errc::io_error);
     if (!error)
         capture->file.open (fileOf (partial), std::ios::binary | std::ios::in | std::ios::out);
     if (error || !capture->file.is_open ())
