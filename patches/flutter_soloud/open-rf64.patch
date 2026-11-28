@@ -1,0 +1,97 @@
+diff --git a/src/soloud/include/soloud_wavstream.h b/src/soloud/include/soloud_wavstream.h
+index e659c9c..1a52167 100644
+--- a/src/soloud/include/soloud_wavstream.h
++++ b/src/soloud/include/soloud_wavstream.h
+@@ -48,7 +48,9 @@ namespace SoLoud
+ 	class WavStreamInstance : public AudioSourceInstance
+ 	{
+ 		WavStream *mParent;
+-		unsigned int mOffset;
++		// [curated-score patch] Frames counted in 64 bits (as mSampleCount): an RF64 file holds
++		// more than an int counts (eight hours of 96 kHz), and was sought by one.
++		unsigned long long mOffset;
+ 		File *mFile;
+ 		union codec
+ 		{
+@@ -87,7 +89,7 @@ namespace SoLoud
+ 		char *mFilename;
+ 		File *mMemFile;
+ 		File *mStreamFile;
+-		unsigned int mSampleCount;
++		unsigned long long mSampleCount;
+ 
+ 		WavStream();
+ 		virtual ~WavStream();
+diff --git a/src/soloud/src/audiosource/wav/soloud_wav.cpp b/src/soloud/src/audiosource/wav/soloud_wav.cpp
+index a571820..e8f73f8 100755
+--- a/src/soloud/src/audiosource/wav/soloud_wav.cpp
++++ b/src/soloud/src/audiosource/wav/soloud_wav.cpp
+@@ -375,7 +375,8 @@ result Wav::testAndLoadFile(MemoryFile *aReader) {
+   if (tag == MAKEDWORD('O', 'g', 'g', 'S')) {
+     return loadogg(aReader);
+ 
+-  } else if (tag == MAKEDWORD('R', 'I', 'F', 'F')) {
++  } else if (tag == MAKEDWORD('R', 'I', 'F', 'F') || tag == MAKEDWORD('R', 'F', '6', '4')) {
++    // [curated-score patch] RF64 too, which dr_wav reads as it does RIFF.
+     return loadwav(aReader);
+   } else if (tag == MAKEDWORD('f', 'L', 'a', 'C')) {
+     return loadflac(aReader);
+diff --git a/src/soloud/src/audiosource/wav/soloud_wavstream.cpp b/src/soloud/src/audiosource/wav/soloud_wavstream.cpp
+index f904519..b81836d 100644
+--- a/src/soloud/src/audiosource/wav/soloud_wavstream.cpp
++++ b/src/soloud/src/audiosource/wav/soloud_wavstream.cpp
+@@ -317,14 +317,14 @@ namespace SoLoud
+ 	{
+ 		if (mCodec.mOgg)
+ 		{
+-			int pos = (int)floor(mBaseSamplerate * aSeconds);
++			unsigned long long pos = aSeconds > 0 ? (unsigned long long)floor(mBaseSamplerate * aSeconds) : 0;
+ 			double newPosition;
+ 
+ 			switch (mParent->mFiletype)
+ 			{
+ #if !defined(NO_XIPH_LIBS)
+ 			case WAVSTREAM_OGG:
+-				mCodec.mOgg->seek(pos);
++				mCodec.mOgg->seek((unsigned int)pos);
+ 				mOffset = pos;
+ 				newPosition = float(pos / mBaseSamplerate);
+ 				mStreamPosition = newPosition;
+@@ -451,7 +451,7 @@ namespace SoLoud
+ 		}
+ 
+ 		mBaseSamplerate = (float)decoder.sampleRate;
+-		mSampleCount = (unsigned int)decoder.totalPCMFrameCount;
++		mSampleCount = decoder.totalPCMFrameCount;
+ 		mFiletype = WAVSTREAM_WAV;
+ 		drwav_uninit(&decoder);
+ 
+@@ -499,7 +499,7 @@ namespace SoLoud
+ 		}
+ 
+ 		mBaseSamplerate = (float)decoder->sampleRate;
+-		mSampleCount = (unsigned int)decoder->totalPCMFrameCount;
++		mSampleCount = decoder->totalPCMFrameCount;
+ 		mFiletype = WAVSTREAM_FLAC;
+ 		drflac_close(decoder);
+ 
+@@ -523,7 +523,7 @@ namespace SoLoud
+ 		drmp3_uint64 samples = drmp3_get_pcm_frame_count(&decoder);
+ 
+ 		mBaseSamplerate = (float)decoder.sampleRate;
+-		mSampleCount = (unsigned int)samples;
++		mSampleCount = samples;
+ 		mFiletype = WAVSTREAM_MP3;
+ 		drmp3_uninit(&decoder);
+ 
+@@ -665,7 +665,9 @@ namespace SoLoud
+ 			res = loadogg(aFile);
+ 		}
+ 		else
+-		if (tag == MAKEDWORD('R', 'I', 'F', 'F'))
++		// [curated-score patch] RF64 too (a WAV past 4 GB, its sizes in a ds64 chunk), which dr_wav
++		// reads as it does RIFF: it went to the MP3 decoder, and failed.
++		if (tag == MAKEDWORD('R', 'I', 'F', 'F') || tag == MAKEDWORD('R', 'F', '6', '4'))
+ 		{
+             printf("[WavStream::parse] -> loadwav\n");
+ 			res = loadwav(aFile);
