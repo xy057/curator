@@ -280,25 +280,22 @@ class EditorController extends ChangeNotifier {
   }
 
   /// Opens (imports) a PDF score: [bytes], open as [pages], read as [layout] (the PDF import's
-  /// work). Its staves are drawn cropped from its pages. The pages are the controller's now.
+  /// work). Its staves are drawn cropped from its pages. The pages are the controller's once it
+  /// opens; where it fails they are still the caller's (the import is open on them, to try
+  /// again), as [prepareReplacementWith]'s are.
   Future<void> openPdf(String name, Uint8List bytes, PdfPages pages, PdfScoreLayout layout) async {
     var edits = await _newProjectEdits();
     Future<LoadedScore> engrave() =>
         _engrave('', _requestFor(edits), pdf: PdfScoreArt(layout, PdfPagesSource(pages)), measure: autoCurateImported && autoCuratePdf);
     LoadedScore score;
     try {
-      try {
-        score = await engrave();
-      } on FormatException {
-        // A default font that can't be read: the standard ones, as a score's (the import's work
-        // isn't lost to a setting).
-        if (edits.fonts == ScoreFonts.standard) rethrow;
-        edits = edits.copyWith(fonts: ScoreFonts.standard);
-        score = await engrave();
-      }
-    } on Object {
-      pages.close();
-      rethrow;
+      score = await engrave();
+    } on FormatException {
+      // A default font that can't be read: the standard ones, as a score's (the import's work
+      // isn't lost to a setting).
+      if (edits.fonts == ScoreFonts.standard) rethrow;
+      edits = edits.copyWith(fonts: ScoreFonts.standard);
+      score = await engrave();
     }
     await _install(name, bytes, score, ProjectState(edits: edits, pdf: layout), pages: pages);
   }

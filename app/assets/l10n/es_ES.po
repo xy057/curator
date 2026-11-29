@@ -6521,3 +6521,11 @@ msgstr ""
 #: lib/pdf_import.dart
 msgid "AI couldn’t read {n} pages. {error} {where}"
 msgstr ""
+
+#: lib/pdf_import.dart
+msgid "Couldn’t import. {error}"
+msgstr ""
+
+#: lib/pdf_import.dart
+msgid "Importing…"
+msgstr ""

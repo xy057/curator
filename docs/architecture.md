@@ -1496,7 +1496,8 @@ only then swaps it in, like opening, keeping the recording, the path and the vie
 `pdf`). A PDF's replacement holds the pages it is drawn from (`ScoreReplacement.pages`): the open
 PDF's when its import was set again, kept open; another's, which take their place once it is put
 in, and are closed with it when it is declined or another score was opened meanwhile
-(`discardReplacement`); if it can't be made, the caller still holds them. Instruments are matched by id and name, then by name (an
+(`discardReplacement`); if it can't be made, the caller still holds them (the import, open on
+them to try again), as it does a new project's pages that `openPdf` couldn't open. Instruments are matched by id and name, then by name (an
 instrument added above renumbers the rest), then by id (renamed); lanes, names, pairs,
 condensing, order, sections, name groups, a lane's split and each one's room (a staff's too,
 by its lane's id) follow them, and an instrument only in the new file is curated as on
@@ -1832,7 +1833,18 @@ wrong is said where it is too, in red before what keeps the import from importin
 until the next edit or try; how far a reading or measuring is comes first): measuring a system
 ("Couldn’t measure page 3, system 2. …", Show selecting it), Detect Page Again ("Couldn’t
 detect page 4 again. …", and where it finds nothing, the page left as it was: "Couldn’t find a
-staff on page 4."; Show turning to it), and Read with AI (below). Detect Page Again numbers a
+staff on page 4."; Show turning to it), Read with AI (below), and making the score. Import (Done)
+makes the score of the layout before the import leaves (`PdfImport.onImport`: a new project,
+`ProjectDocument.importPdf`, or Replace…'s and Edit…'s replacement, `prepareReplacementWith`),
+"Importing…" said meanwhile, nothing edited and Cancel greyed (it can't be stopped); where it
+can't be made ("Couldn’t import. …": an engraving that fails, another score opened meanwhile),
+the import stays as it was (its Undo, step, fields, the words read) to be put right and
+imported again, the bars measured kept so they aren't measured again, and no tab closes. The
+layout made is the one as measuring left it (instruments named from the pages' words meanwhile
+kept); a naming due while the score is made waits for it to fail. With Cancel's question up when
+the bars are measured, nothing is made: its answer decides. Edit… makes its replacement only of
+the PDF it is open on. "Replace with …?" is asked after the import leaves, and declining it
+leaves the score as it was, the import's work with it (a choice, not a failure). Detect Page Again numbers a
 divided section's staves as the first read does (`PdfPages._assigned`, shared: a lone staff
 whose instrument the staff above is too is its next divisi), and raises its instrument's divisi
 to hold them in the same step, so a page found again is no lane twice.
@@ -2432,7 +2444,7 @@ video frame), curation (regions, auto-curate, the script language, macros as scr
 LilyPond's engraving, Lua, extensions. The app's: save and open (safe save, recordings), older formats, Undo, the
 updater's URLs, the app's folders and downloads, web export (with a page's plugins and what the player answers them), the app's screens, the accessibility tree, what is
 kept in step (the translations, docs/extension-api.md, docs/plugin-api.md, docs/lane-script.md and docs/web-plugin-api.md, what is built from TypeScript, the commands plugins are told of, the licence), extensions in a project and plugins in the app, the ported
-extensions' digests, remote AI's client, the score editor, a LilyPond project, the shortcuts' keys. A new check
+extensions' digests, remote AI's client, the score editor (and a PDF's import, its Edit…), a LilyPond project, the shortcuts' keys. A new check
 goes into its area's test; a new test only for an area none covers, within the 25. `Samples/` is for trying things by hand only. A test's tap that something
 else would catch fails (`flutter_test_config.dart`). `make smoke` runs the app as built
 (opening a window): what only a bundle has, its native library and resources, is checked there.

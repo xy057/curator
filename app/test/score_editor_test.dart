@@ -1,6 +1,11 @@
 // Project Settings ▸ Project Info ▸ Score ▸ Edit…: the score editor typed into with Dorico's
-// keys, and what Done gives back.
+// keys, and what Done gives back; a PDF's Edit… is its import: one whose score couldn't be made
+// keeps its work.
+import 'dart:async';
+import 'dart:io';
+
 import 'package:curated_score/app_colors.dart';
+import 'package:curated_score/pdf_import.dart';
 import 'package:curated_score/score_editor.dart';
 import 'package:curated_score/ui_kit.dart';
 import 'package:flutter/gestures.dart';
@@ -23,7 +28,7 @@ const _flute = '''<?xml version="1.0" encoding="UTF-8"?>
 </score-partwise>''';
 
 void main() {
-  testWidgets('notes typed in the score editor come back as MusicXML on Done; Cancel with nothing edited gives nothing', (tester) async {
+  testWidgets('notes typed in the score editor come back as MusicXML on Done; Cancel with nothing edited gives nothing; a PDF’s import whose score couldn’t be made keeps its work, and Done again makes it', (tester) async {
     desktopWindow(tester);
     String? result;
     var closed = false;
@@ -166,5 +171,68 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
     expect(closed, isTrue);
     expect(result, isNull);
+
+    // A PDF's Edit… (its import, on a layout) makes the score before it leaves: what goes wrong is
+    // said there, the import kept as it was; Done again makes it, measuring nothing again.
+    {
+      final pages = (await tester.runAsync(() => PdfPages.open(File('assets/exam/pdf-ai-exam.pdf').readAsBytesSync())))!;
+      final layout = PdfScoreLayout(title: 'Exam', pages: pages.sizes, instruments: const [PdfInstrument(id: 'P1', name: 'Violin')], systems: [
+        PdfSystem.cut(page: 0, top: 100, bottom: 140, left: 60, right: 500,
+            staves: const [PdfStaff(top: 110, space: 5, part: 'P1')], barlines: const [PdfBarline(280), PdfBarline(500)]),
+      ]);
+      final made = <PdfScoreLayout>[];
+      final first = Completer<void>();
+      PdfScoreLayout? back;
+      var left = false;
+      await tester.pumpWidget(MaterialApp(
+        theme: AppColors.theme(),
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () async {
+                back = await showPdfImport(context, pages, name: 'Exam.pdf', layout: layout, onImport: (next) {
+                  made.add(next);
+                  return made.length == 1 ? first.future : Future.value();
+                });
+                left = true;
+              },
+              child: const Text('Open'),
+            ),
+          ),
+        ),
+      ));
+      await tester.tap(find.text('Open'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      await engraved();
+      await tester.tap(find.text('Review').first);
+      await tester.pump();
+      await tester.enterText(find.widgetWithText(TextField, 'Exam'), 'Exam 2');
+      await tester.pump();
+      Future<void> measured() async {
+        for (var i = 0; made.length < 2 && !find.text('Importing…').tryEvaluate() && i < 200; i++) {
+          await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+          await tester.pump();
+        }
+      }
+
+      await tester.tap(find.widgetWithText(FilledButton, 'Done'));
+      await measured();
+      // Making it: said, and Cancel can't stop it.
+      expect(find.text('Importing…'), findsOneWidget);
+      expect(tester.widget<OutlinedButton>(find.widgetWithText(OutlinedButton, 'Cancel')).onPressed, isNull);
+      first.completeError(StateError('Another score was opened meanwhile.'));
+      await tester.pump();
+      expect(find.text('Couldn’t import. Another score was opened meanwhile.'), findsOneWidget);
+      expect((left, find.text('Exam 2').evaluate().isNotEmpty), (false, true));
+      expect(tester.widget<OutlinedButton>(find.widgetWithText(OutlinedButton, 'Cancel')).onPressed, isNotNull);
+      await tester.tap(find.widgetWithText(FilledButton, 'Done'));
+      await measured();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect((left, made.length, made.last.title, identical(made.last.systems.single.ink, made.first.systems.single.ink)), (true, 2, 'Exam 2', true));
+      expect(made.first.systems.single.ink, isNotNull);
+      expect(back, made.last);
+      pages.close();
+    }
   });
 }

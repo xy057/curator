@@ -30,18 +30,21 @@ import 'ui_kit.dart';
 /// layout, each system's bars measured ([PdfPages.measure]); null when cancelled. With [ai] (Settings
 /// ▸ General ▸ AI for PDF import, as it is when asked), Read with AI reads the pages with that
 /// model ([PdfAiReader]); [aiSettings] opens Settings where what it says of a model's settings is
-/// put right.
+/// put right. With [onImport], the import makes the score of the layout before it leaves
+/// ([PdfImport.onImport]).
 Future<PdfScoreLayout?> showPdfImport(BuildContext context, PdfPages pages,
         {required String name,
         PdfScoreLayout? layout,
         AiModel? Function()? ai,
         Future<AiModel?> Function()? chooseAi,
-        void Function(AiModel model)? aiSettings}) =>
+        void Function(AiModel model)? aiSettings,
+        Future<void> Function(PdfScoreLayout layout)? onImport}) =>
     Navigator.of(context, rootNavigator: true).push<PdfScoreLayout>(PageRouteBuilder(
       opaque: true,
       transitionDuration: motion(context, 200),
       reverseTransitionDuration: motion(context, 160),
-      pageBuilder: (_, _, _) => PdfImport(pages: pages, name: name, layout: layout, ai: ai, chooseAi: chooseAi, aiSettings: aiSettings),
+      pageBuilder: (_, _, _) =>
+          PdfImport(pages: pages, name: name, layout: layout, ai: ai, chooseAi: chooseAi, aiSettings: aiSettings, onImport: onImport),
       transitionsBuilder: (_, animation, _, child) =>
           FadeTransition(opacity: CurvedAnimation(parent: animation, curve: Curves.easeOutCubic), child: child),
     ));
@@ -166,7 +169,7 @@ class _BarlineDrag extends _Drag {
 }
 
 class PdfImport extends StatefulWidget {
-  const PdfImport({super.key, required this.pages, required this.name, this.layout, this.ai, this.chooseAi, this.aiSettings});
+  const PdfImport({super.key, required this.pages, required this.name, this.layout, this.ai, this.chooseAi, this.aiSettings, this.onImport});
   final PdfPages pages;
   final String name;
   final PdfScoreLayout? layout;
@@ -182,6 +185,12 @@ class PdfImport extends StatefulWidget {
   /// Opens Settings ▸ Remote AI Provider at [AiModel.provider]: where what Read with AI says of
   /// a model's settings ([AiError.setting]) is put right, over the import.
   final void Function(AiModel model)? aiSettings;
+
+  /// Makes the score of the layout Import gives (a new project, or the score's replacement), the
+  /// import waiting: what goes wrong is said in its status line, the import kept as it is, to be
+  /// put right and imported again; it leaves once the score is made. None: it leaves with the
+  /// layout.
+  final Future<void> Function(PdfScoreLayout layout)? onImport;
 
   /// Whether there is Read with AI: a model, or a way to choose one (neither while AI is hidden).
   bool get offersAi => ai != null || chooseAi != null;
@@ -209,6 +218,9 @@ class _PdfImportState extends State<PdfImport> {
   /// Systems measured so far, while Done measures them.
   int? _measured;
 
+  /// Whether [PdfImport.onImport] is making the score: nothing is edited, nor cancelled, meanwhile.
+  bool _importing = false;
+
   /// Why the PDF couldn't be read, in place of its pages.
   String? _error;
 
@@ -224,13 +236,14 @@ class _PdfImportState extends State<PdfImport> {
   /// Pages read with AI so far, and of how many.
   int _aiDone = 0, _aiOf = 0;
 
-  /// What went wrong reading with AI, finding a page's staves again or measuring the bars, until
-  /// the next edit or try, and where it is put right: a place in the import ([_show]), or the
+  /// What went wrong reading with AI, finding a page's staves again, measuring the bars or making
+  /// the score, until the next edit or try, and where it is put right: a place in the import ([_show]), or the
   /// settings of the model asked ([PdfImport.aiSettings]).
   ({String text, _Place? place, AiModel? settings})? _notice;
 
-  /// Whether the import is measuring or reading with AI: nothing is edited meanwhile.
-  bool get _busy => _measured != null || _ai != null;
+  /// Whether the import is measuring, making the score or reading with AI: nothing is edited
+  /// meanwhile.
+  bool get _busy => _measured != null || _ai != null || _importing;
 
   int _page = 0;
   double _zoom = 1.4; // view points a page point
@@ -385,12 +398,18 @@ class _PdfImportState extends State<PdfImport> {
       }
       if (!mounted) return;
       setState(() => _text[p] = runs);
-      if (!_namedByText && _text.containsKey(first) && (first + 1 >= pages.length || _text.containsKey(first + 1))) {
-        _namedByText = true;
-        _nameFromText(onlyUnnamed: true);
-      }
+      _nameWhenRead();
     }
     if (mounted) setState(() => _readingText = null);
+  }
+
+  /// Names a new import's instruments from the pages' words once the page they are named on and
+  /// the next are read; not while the score is made of the layout (named after, if it can't be).
+  void _nameWhenRead() {
+    final first = _namesPage;
+    if (_namedByText || _importing || !_text.containsKey(first) || first + 1 < pages.length && !_text.containsKey(first + 1)) return;
+    _namedByText = true;
+    _nameFromText(onlyUnnamed: true);
   }
 
   /// "Staff 3": an instrument the PDF didn't name.
@@ -1665,7 +1684,10 @@ class _PdfImportState extends State<PdfImport> {
 
   // MARK: Leaving
 
-  /// Measures every system's bars (what plays where), then leaves with the layout.
+  /// Measures every system's bars (what plays where), then makes the score of the layout
+  /// ([PdfImport.onImport]) and leaves with it. Where the score can't be made, the import stays as
+  /// it is, its bars measured: Import again measures nothing again. Cancel's question up when the
+  /// bars are measured, nothing is made: what is answered decides.
   Future<void> _done() async {
     if (_layout == null || _busy) return;
     final from = layout, systems = [...from.systems];
@@ -1700,15 +1722,42 @@ class _PdfImportState extends State<PdfImport> {
       if (mounted) setState(() => _measured = null);
     }
     if (!mounted) return;
+    // What else changed meanwhile (the instruments named from the pages' words) is kept: only the
+    // systems are measured, and nothing else can change them while measuring.
+    final now = layout, kept = identical(now.systems, from.systems);
+    final done = (kept ? now : from).copyWith(systems: systems);
     // Edit… left as it came: nothing to put in its place (the project's Undo stays as it is).
-    final done = from.copyWith(systems: systems);
-    Navigator.of(context).pop(done == widget.layout ? null : done);
+    if (done == widget.layout) return Navigator.of(context).pop();
+    // The bars measured are the layout's (ink is no edit: no Undo step), so a try again doesn't
+    // measure them again.
+    if (kept) setState(() => _layout = done);
+    if (ModalRoute.isCurrentOf(context) == false) return; // Cancel's question is up: its answer decides
+    if (widget.onImport case final make?) {
+      setState(() => _importing = true);
+      try {
+        await make(done);
+      } on Object catch (e) {
+        if (mounted) {
+          setState(() => _importing = false);
+          _nameWhenRead(); // what was read meanwhile, before what went wrong is said
+          setState(() => _notice = (text: 'Couldn’t import. {error}'.fill({'error': describeError(e)}), place: null, settings: null));
+        }
+        return;
+      }
+      if (!mounted) return;
+    }
+    // Its own route, whatever is over it.
+    final route = ModalRoute.of(context)!;
+    route.isCurrent ? Navigator.of(context).pop(done) : Navigator.of(context).removeRoute(route);
   }
 
+  /// Leaves with nothing, once the user agrees to lose what was done; not while the score is made
+  /// ([PdfImport.onImport]), which can't be stopped.
   Future<void> _cancel() async {
+    if (_importing) return;
     if (!_edited || widget.layout == null && _layout == null) return Navigator.of(context).pop();
     final discard = await confirmDiscard(context);
-    if (discard && mounted) Navigator.of(context).pop();
+    if (discard && mounted && !_importing) Navigator.of(context).pop();
     if (mounted) _focus.requestFocus();
   }
 
@@ -1785,7 +1834,7 @@ class _PdfImportState extends State<PdfImport> {
         ),
         _StepBar(step: _step, enabled: _layout != null && !_busy, faulty: {for (final p in _problems) p.place.step}, onPick: _goToStep),
         Expanded(
-          child: Align(alignment: Alignment.centerRight, child: OutlinedButton(onPressed: _cancel, child: Text('Cancel'.tr))),
+          child: Align(alignment: Alignment.centerRight, child: OutlinedButton(onPressed: _importing ? null : _cancel, child: Text('Cancel'.tr))),
         ),
       ]),
     );
@@ -2006,6 +2055,7 @@ class _PdfImportState extends State<PdfImport> {
     if (_measured case final n?) {
       return said('Measuring system {n} of {count}…'.fill({'n': math.min(n + 1, layout.systems.length), 'count': layout.systems.length}));
     }
+    if (_importing) return said('Importing…'.tr);
     if (_layout == null) return said('');
     if (_notice case (:final text, :final place, :final settings)?) {
       return said(text, alert: true, link: switch ((place, settings, widget.aiSettings)) {

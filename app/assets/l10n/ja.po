@@ -6523,3 +6523,11 @@ msgstr "AI が 1 ページを読み取れませんでした。{error} {where}"
 #: lib/pdf_import.dart
 msgid "AI couldn’t read {n} pages. {error} {where}"
 msgstr "AI が {n} ページを読み取れませんでした。{error} {where}"
+
+#: lib/pdf_import.dart
+msgid "Couldn’t import. {error}"
+msgstr "読み込めませんでした。{error}"
+
+#: lib/pdf_import.dart
+msgid "Importing…"
+msgstr "読み込み中…"

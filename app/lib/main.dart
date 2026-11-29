@@ -1329,22 +1329,25 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
           showSettingsDialog(context, settings, controller: controller, page: 'Remote AI Provider');
         };
 
-  /// A PDF score: read and set out in the PDF import ([showPdfImport]), then a new project of
-  /// it. Cancelled, nothing opens.
+  /// A PDF score: read and set out in the PDF import ([showPdfImport]), which makes a new project
+  /// of it before it leaves (what goes wrong said there, its work kept). Cancelled, nothing opens.
   Future<void> _importPdf(String path) async {
     final bytes = await File(path).readAsBytes();
     final pages = await PdfPages.open(bytes);
-    PdfScoreLayout? layout;
+    var opened = false; // the pages are the project's then
     try {
       if (mounted) {
-        layout = await showPdfImport(context, pages, name: fileNameOf(path), ai: _pdfAi, chooseAi: _choosePdfAi, aiSettings: _pdfAiSettings);
+        await showPdfImport(context, pages, name: fileNameOf(path), ai: _pdfAi, chooseAi: _choosePdfAi, aiSettings: _pdfAiSettings,
+            onImport: (layout) async {
+          if (!mounted) return; // the tab gone under it: nothing to open in
+          await document.importPdf(path, bytes, pages, layout);
+          opened = true;
+        });
       }
     } finally {
-      if (layout == null || !mounted) pages.close();
+      if (!opened) pages.close();
     }
-    if (layout == null || !mounted) return;
-    await document.importPdf(path, bytes, pages, layout);
-    if (controller.fonts.music.isMissing && mounted) _fontMissing(controller.fonts.music.name); // the default's
+    if (opened && controller.fonts.music.isMissing && mounted) _fontMissing(controller.fonts.music.name); // the default's
   }
 
   /// [source] engraved by LilyPond (asked for from Settings ▸ Download Hub when it isn't here),
@@ -1662,20 +1665,23 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
   }
 
   /// Replace… with the PDF at [path]: set out in its import as one opened is (nothing detected
-  /// carried from the open score), then put in place of the score. Cancelled, nothing changes.
+  /// carried from the open score), which makes the replacement before it leaves (what goes wrong
+  /// said there, its work kept), then put in place of the score. Cancelled, nothing changes.
   Future<void> _replaceWithPdf(String path) async {
     final name = fileNameOf(path), bytes = await File(path).readAsBytes();
     final pages = await PdfPages.open(bytes);
     ScoreReplacement? replacement;
     try {
       if (!mounted) return;
-      final layout = await showPdfImport(context, pages, name: name, ai: _pdfAi, chooseAi: _choosePdfAi, aiSettings: _pdfAiSettings);
-      if (layout == null || !mounted) return;
-      replacement = await document.prepareReplacementWith(name, bytes, pdf: layout, pages: pages);
+      await showPdfImport(context, pages, name: name, ai: _pdfAi, chooseAi: _choosePdfAi, aiSettings: _pdfAiSettings,
+          onImport: (layout) async {
+        if (!mounted) return;
+        replacement = await document.prepareReplacementWith(name, bytes, pdf: layout, pages: pages);
+      });
     } finally {
       if (replacement == null) pages.close(); // else the replacement's, let go with it
     }
-    await _putInPlace(replacement);
+    if (replacement case final made?) await _putInPlace(made);
   }
 
   /// Replace… with the LilyPond score at [path]: engraved by LilyPond (asked for when it isn't
@@ -1737,16 +1743,22 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
         title: 'Couldn’t Edit Score'.tr);
   }
 
-  /// Project Info ▸ Score ▸ Edit… for a PDF score: its import again; what is set there replaces
-  /// the score, as the score editor's does.
+  /// Project Info ▸ Score ▸ Edit… for a PDF score: its import again, which makes the replacement
+  /// before it leaves (what goes wrong said there, its work kept); what is set there replaces the
+  /// score, as the score editor's does.
   Future<void> _editPdf(PdfScoreLayout layout) async {
-    final pages = controller.pdfPages;
+    final pages = controller.pdfPages, bytes = controller.source?.bytes;
     final name = controller.fileName ?? 'Score.pdf';
-    if (pages == null) return;
-    final next = await showPdfImport(context, pages, name: name, layout: layout, ai: _pdfAi, chooseAi: _choosePdfAi, aiSettings: _pdfAiSettings);
-    if (next == null || !mounted) return;
-    await _guard(() async => _putInPlace(await document.prepareReplacementWith(name, controller.source!.bytes, pdf: next)),
-        title: 'Couldn’t Edit Score'.tr);
+    if (pages == null || bytes == null) return;
+    ScoreReplacement? replacement;
+    await showPdfImport(context, pages, name: name, layout: layout, ai: _pdfAi, chooseAi: _choosePdfAi, aiSettings: _pdfAiSettings,
+        onImport: (next) async {
+      if (!mounted) return;
+      // The layout is the PDF's the import is open on: another score opened meanwhile isn't it.
+      if (controller.pdfPages != pages) throw StateError('Another score was opened meanwhile.');
+      replacement = await document.prepareReplacementWith(name, bytes, pdf: next);
+    });
+    if (replacement case final made?) await _guard(() => _putInPlace(made), title: 'Couldn’t Edit Score'.tr);
   }
 
   /// Project Info ▸ Score ▸ Edit… for a LilyPond score: its source in the LilyPond editor, as

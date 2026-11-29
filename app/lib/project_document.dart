@@ -149,8 +149,8 @@ class ProjectDocument extends ChangeNotifier {
   });
 
   /// A PDF score at [path] ([bytes], open as [pages]) as a new project, read as [layout]
-  /// ([EditorController.openPdf]). What the import set out is in no file, so it has unsaved
-  /// changes from the start.
+  /// ([EditorController.openPdf]; failing, the pages are still the caller's). What the import set
+  /// out is in no file, so it has unsaved changes from the start.
   Future<void> importPdf(String path, Uint8List bytes, PdfPages pages, PdfScoreLayout layout) => _oneAtATime(() async {
     await controller.openPdf(fileNameOf(path), bytes, pages, layout);
     _imported(path, unsaved: true);
