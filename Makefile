@@ -11,7 +11,7 @@ PATCHES := $(sort $(wildcard patches/*.patch))
 # WAV of more than 8 channels read within SoLoud's buffers, and of no more frames than it holds; an
 # Ogg Vorbis's channels put in WAV's order, a chained Ogg Vorbis's, or Opus's, by each link's own,
 # an Opus link of no channels let go; a recording of 3, 5 or 7 channels mixed, not silent, and one
-# whose WAV says where its channels are heard mixed so). Not in git.
+# whose WAV or FLAC says where its channels are heard mixed so). Not in git.
 SOLOUD_VERSION := 5.2.3
 SOLOUD_SHA256 := 9a439ebd477ee7b1c5cdf0f70765fbfae21b484b5b5bfd1446057f61b4111003
 SOLOUD_DIR := packages/third_party/flutter_soloud

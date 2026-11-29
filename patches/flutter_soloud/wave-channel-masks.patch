@@ -1,5 +1,5 @@
 diff --git a/src/soloud/include/soloud_audiosource.h b/src/soloud/include/soloud_audiosource.h
-index bdc88b2..60333b1 100644
+index bdc88b2..65c303e 100644
 --- a/src/soloud/include/soloud_audiosource.h
 +++ b/src/soloud/include/soloud_audiosource.h
 @@ -160,6 +160,9 @@ namespace SoLoud
@@ -26,22 +26,27 @@ index bdc88b2..60333b1 100644
  		// Sound source ID. Assigned by SoLoud the first time it's played.
  		unsigned int mAudioSourceID;
  		// 3d min distance
-@@ -362,6 +372,13 @@ namespace SoLoud
+@@ -362,6 +372,18 @@ namespace SoLoud
  		// Stop all instances of this audio source
  		void stop();
  	};
 +
 +	// [curated-score patch] The mask a voice of a file's [aChannels] keeps (AudioSource::mChannelMask)
-+	// of what the file says ([aMask]: a WAV's WAVE_FORMAT_EXTENSIBLE dwChannelMask): the bits of its first channels (at most MAX_CHANNELS); 0
++	// of what the file says ([aMask]: a WAV's WAVE_FORMAT_EXTENSIBLE dwChannelMask, a FLAC's
++	// WAVEFORMATEXTENSIBLE_CHANNEL_MASK): the bits of its first channels (at most MAX_CHANNELS); 0
 +	// when it says nothing, for mono and stereo, and where they are in the order the mixer takes for
 +	// so many (L R C; FL FR and a pair behind; L R C and a pair; L R C LFE and a pair; FLAC's 6.1, L R
 +	// C LFE BC SL SR; 7.1, L R C LFE BL BR SL SR).
 +	unsigned int voiceChannelMask(unsigned int aChannels, unsigned int aMask);
++	// [curated-score patch] The mask a FLAC's Vorbis comment WAVEFORMATEXTENSIBLE_CHANNEL_MASK says
++	// ([aComment], [aLength] bytes, no NUL after them: "…=0x013F", as flac and ffmpeg write it), or 0
++	// for any other comment.
++	unsigned int channelMaskOfComment(const char *aComment, unsigned int aLength);
  };
  
  #endif
 diff --git a/src/soloud/src/audiosource/wav/soloud_wav.cpp b/src/soloud/src/audiosource/wav/soloud_wav.cpp
-index d0a1421..58b1abc 100755
+index d0a1421..187e6f2 100755
 --- a/src/soloud/src/audiosource/wav/soloud_wav.cpp
 +++ b/src/soloud/src/audiosource/wav/soloud_wav.cpp
 @@ -177,6 +177,8 @@ result Wav::loadwav(MemoryFile *aReader) {
@@ -53,7 +58,48 @@ index d0a1421..58b1abc 100755
  
    drwav_uint64 i;
    unsigned int j, k;
-@@ -390,6 +392,7 @@ result Wav::loadnativefile(const char *aFilename) {
+@@ -317,9 +319,30 @@ result Wav::loadmp3(MemoryFile *aReader) {
+   return SO_NO_ERROR;
+ }
+ 
++// [curated-score patch] A FLAC's WAVEFORMATEXTENSIBLE_CHANNEL_MASK (a Vorbis comment flac and
++// ffmpeg write where its channels aren't in FLAC's own order for their count), into *pUserData
++// (an unsigned int).
++void flacChannelMask(void *pUserData, drflac_metadata *pMetadata) {
++  if (pMetadata->type != DRFLAC_METADATA_BLOCK_TYPE_VORBIS_COMMENT)
++    return;
++  drflac_vorbis_comment_iterator comments;
++  drflac_init_vorbis_comment_iterator(&comments, pMetadata->data.vorbis_comment.commentCount, pMetadata->data.vorbis_comment.pComments);
++  drflac_uint32 length;
++  while (const char *comment = drflac_next_vorbis_comment(&comments, &length)) {
++    if (const unsigned int mask = channelMaskOfComment(comment, length))
++      *(unsigned int *)pUserData = mask;
++  }
++}
++
+ result Wav::loadflac(MemoryFile *aReader) {
+-  drflac *decoder =
+-      drflac_open_memory(aReader->mDataPtr, aReader->mDataLength, NULL);
++  // [curated-score patch] Read with its metadata, for where its channels are heard; one whose
++  // metadata dr_flac then finds damaged (it looks at none without) as before, with none said.
++  unsigned int mask = 0;
++  drflac *decoder = drflac_open_memory_with_metadata(aReader->mDataPtr, aReader->mDataLength, flacChannelMask, &mask, NULL);
++  if (!decoder) {
++    mask = 0;
++    decoder = drflac_open_memory(aReader->mDataPtr, aReader->mDataLength, NULL);
++  }
+ 
+   if (!decoder) {
+     return FILE_LOAD_FAILED;
+@@ -337,6 +360,7 @@ result Wav::loadflac(MemoryFile *aReader) {
+   mSampleCount = (unsigned int)samples;
+   mActualSampleCount = (unsigned int)samples;
+   mChannels = decoder->channels;
++  mChannelMask = voiceChannelMask(mChannels, mask);
+   drflac_seek_to_pcm_frame(decoder, 0);
+ 
+   unsigned int i, j, k;
+@@ -390,6 +414,7 @@ result Wav::loadnativefile(const char *aFilename) {
    mSampleCount = 0;
    mActualSampleCount = 0;
    mChannels = 1;
@@ -61,7 +107,7 @@ index d0a1421..58b1abc 100755
    return adoptNativeDecoded(this, NativeAudioDecoder::decodeFile(aFilename));
  }
  
-@@ -398,6 +401,7 @@ result Wav::testAndLoadFile(MemoryFile *aReader) {
+@@ -398,6 +423,7 @@ result Wav::testAndLoadFile(MemoryFile *aReader) {
    mData = 0;
    mSampleCount = 0;
    mChannels = 1;
@@ -69,7 +115,7 @@ index d0a1421..58b1abc 100755
    int tag = aReader->read32();
    if (tag == MAKEDWORD('O', 'g', 'g', 'S')) {
      return loadogg(aReader);
-@@ -485,6 +489,7 @@ result Wav::loadRawWave8(unsigned char *aMem, unsigned int aLength,
+@@ -485,6 +511,7 @@ result Wav::loadRawWave8(unsigned char *aMem, unsigned int aLength,
    mSampleCount = aLength / aChannels;
    mActualSampleCount = mSampleCount;
    mChannels = aChannels;
@@ -77,7 +123,7 @@ index d0a1421..58b1abc 100755
    mBaseSamplerate = aSamplerate;
    unsigned int i;
    for (i = 0; i < aLength; i++)
-@@ -502,6 +507,7 @@ result Wav::loadRawWave16(short *aMem, unsigned int aLength, float aSamplerate,
+@@ -502,6 +529,7 @@ result Wav::loadRawWave16(short *aMem, unsigned int aLength, float aSamplerate,
    mSampleCount = aLength / aChannels;
    mActualSampleCount = mSampleCount;
    mChannels = aChannels;
@@ -85,7 +131,7 @@ index d0a1421..58b1abc 100755
    mBaseSamplerate = aSamplerate;
    unsigned int i;
    for (i = 0; i < aLength; i++)
-@@ -525,6 +531,7 @@ result Wav::loadRawWave(float *aMem, unsigned int aLength, float aSamplerate,
+@@ -525,6 +553,7 @@ result Wav::loadRawWave(float *aMem, unsigned int aLength, float aSamplerate,
    mSampleCount = aLength / aChannels;
    mActualSampleCount = mSampleCount;
    mChannels = aChannels;
@@ -94,7 +140,7 @@ index d0a1421..58b1abc 100755
    return SO_NO_ERROR;
  }
 diff --git a/src/soloud/src/audiosource/wav/soloud_wavstream.cpp b/src/soloud/src/audiosource/wav/soloud_wavstream.cpp
-index c38ed3c..29963e4 100644
+index c38ed3c..c9620b9 100644
 --- a/src/soloud/src/audiosource/wav/soloud_wavstream.cpp
 +++ b/src/soloud/src/audiosource/wav/soloud_wavstream.cpp
 @@ -460,6 +460,8 @@ namespace SoLoud
@@ -106,7 +152,48 @@ index c38ed3c..29963e4 100644
  
  		mBaseSamplerate = (float)decoder.sampleRate;
  		mSampleCount = decoder.totalPCMFrameCount;
-@@ -670,6 +672,7 @@ namespace SoLoud
+@@ -495,10 +497,31 @@ namespace SoLoud
+ #endif
+ 	}
+ 
++	// [curated-score patch] A FLAC read with its metadata, for where its channels are heard: the file,
++	// and the mask its comments say (flacChannelMask, soloud_wav.cpp).
++	void flacChannelMask(void *pUserData, drflac_metadata *pMetadata);
++	struct FlacHeader
++	{
++		File *file;
++		unsigned int mask;
++	};
++	static size_t flacHeaderRead(void *pUserData, void *pBufferOut, size_t bytesToRead) { return drflac_read_func(((FlacHeader *)pUserData)->file, pBufferOut, bytesToRead); }
++	static drflac_bool32 flacHeaderSeek(void *pUserData, int offset, drflac_seek_origin origin) { return drflac_seek_func(((FlacHeader *)pUserData)->file, offset, origin); }
++	static void flacHeaderMeta(void *pUserData, drflac_metadata *pMetadata) { flacChannelMask(&((FlacHeader *)pUserData)->mask, pMetadata); }
++
+ 	result WavStream::loadflac(File * fp)
+ 	{
++		// [curated-score patch] With its metadata; one whose metadata dr_flac then finds damaged (it
++		// looks at none without) as before, with none said.
+ 		fp->seek(0);
+-		drflac* decoder = drflac_open(drflac_read_func, drflac_seek_func, NULL, (void*)fp, NULL);
++		FlacHeader header = { fp, 0 };
++		drflac* decoder = drflac_open_with_metadata(flacHeaderRead, flacHeaderSeek, NULL, flacHeaderMeta, &header, NULL);
++		if (decoder == NULL)
++		{
++			header.mask = 0;
++			fp->seek(0);
++			decoder = drflac_open(drflac_read_func, drflac_seek_func, NULL, (void*)fp, NULL);
++		}
+ 
+ 		if (decoder == NULL)
+ 			return FILE_LOAD_FAILED;
+@@ -508,6 +531,7 @@ namespace SoLoud
+ 		{
+ 			mChannels = MAX_CHANNELS;
+ 		}
++		mChannelMask = voiceChannelMask(mChannels, header.mask);
+ 
+ 		mBaseSamplerate = (float)decoder->sampleRate;
+ 		mSampleCount = decoder->totalPCMFrameCount;
+@@ -670,6 +694,7 @@ namespace SoLoud
  	{
  		int tag = aFile->read32();
  		int res = SO_NO_ERROR;
@@ -115,7 +202,7 @@ index c38ed3c..29963e4 100644
  		{
              printf("[WavStream::parse] -> loadogg\n");
 diff --git a/src/soloud/src/core/soloud.cpp b/src/soloud/src/core/soloud.cpp
-index a0df23e..3ca5566 100644
+index a0df23e..72eb3c1 100644
 --- a/src/soloud/src/core/soloud.cpp
 +++ b/src/soloud/src/core/soloud.cpp
 @@ -22,6 +22,7 @@ freely, subject to the following restrictions:
@@ -148,7 +235,7 @@ index a0df23e..3ca5566 100644
 +	// channels is heard. The mixer below has cases for voices of 1, 2, 4, 6 and 8 channels in the
 +	// order WAV and FLAC give them for so many (L R; FL FR BL BR; L R C LFE Ls Rs; L R C LFE BL BR SL
 +	// SR), so a voice of 3, 5 or 7 was silent, and one whose file says its channels are elsewhere
-+	// (a WAV's channel mask: AudioSource::mChannelMask)
++	// (a WAV's channel mask, a FLAC's WAVEFORMATEXTENSIBLE_CHANNEL_MASK: AudioSource::mChannelMask)
 +	// was heard as if in that order (a 6.1 with its back centre last, VST3's and the Audio Units'
 +	// and ffmpeg's 6.1(back), with its right surround on the left and its back centre on the right).
 +	// Each channel is taken where its mask puts it, or for a voice of 3, 5 or 7 that has none in that
@@ -388,7 +475,7 @@ index a0df23e..3ca5566 100644
  			}
  			break;
 diff --git a/src/soloud/src/core/soloud_audiosource.cpp b/src/soloud/src/core/soloud_audiosource.cpp
-index 279e21c..e629937 100644
+index 279e21c..4b0e603 100644
 --- a/src/soloud/src/core/soloud_audiosource.cpp
 +++ b/src/soloud/src/core/soloud_audiosource.cpp
 @@ -83,6 +83,7 @@ namespace SoLoud
@@ -415,7 +502,7 @@ index 279e21c..e629937 100644
  		m3dMinDistance = 1;
  		m3dMaxDistance = 1000000.0f;
  		m3dAttenuationRolloff = 1.0f;
-@@ -356,4 +359,30 @@ namespace SoLoud
+@@ -356,4 +359,63 @@ namespace SoLoud
  	}
  
  
@@ -444,5 +531,38 @@ index 279e21c..e629937 100644
 +		case 7: return mask == 0x70f ? 0 : mask;
 +		default: return mask == 0x63f ? 0 : mask;
 +		}
++	}
++
++	unsigned int channelMaskOfComment(const char *aComment, unsigned int aLength)
++	{
++		static const char key[] = "WAVEFORMATEXTENSIBLE_CHANNEL_MASK=";
++		const unsigned int keyLength = sizeof key - 1;
++		if (aComment == 0 || aLength <= keyLength || aLength > keyLength + 16)
++			return 0;
++		// (A Vorbis comment's name is ASCII, read whatever its case.)
++		for (unsigned int i = 0; i < keyLength; i++)
++		{
++			const char c = aComment[i] >= 'a' && aComment[i] <= 'z' ? (char)(aComment[i] - 'a' + 'A') : aComment[i];
++			if (c != key[i])
++				return 0;
++		}
++		// Hexadecimal after 0x, else decimal.
++		const char *value = aComment + keyLength, *end = aComment + aLength;
++		unsigned int base = 10;
++		if (end - value > 2 && value[0] == '0' && (value[1] == 'x' || value[1] == 'X'))
++		{
++			value += 2;
++			base = 16;
++		}
++		unsigned long long mask = 0;
++		for (; value < end; value++)
++		{
++			const char c = *value;
++			const unsigned int digit = c >= '0' && c <= '9' ? (unsigned int)(c - '0') : c >= 'a' && c <= 'f' ? (unsigned int)(c - 'a' + 10) : c >= 'A' && c <= 'F' ? (unsigned int)(c - 'A' + 10) : 99;
++			if (digit >= base)
++				return 0;
++			mask = mask * base + digit;
++		}
++		return mask <= 0xffffffffu ? (unsigned int)mask : 0;
 +	}
  };
