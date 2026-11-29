@@ -7,7 +7,7 @@ import 'package:score_engine/score_engine.dart' show ScoreFile, ZipEntries;
 
 import 'file_names.dart';
 import 'legacy_project.dart';
-import 'media_converter.dart';
+import 'media_formats.dart';
 import 'project_archive.dart';
 import 'project_modules.dart';
 import 'project_state.dart';
