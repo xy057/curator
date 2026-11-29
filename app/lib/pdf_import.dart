@@ -1754,8 +1754,9 @@ class _PdfImportState extends State<PdfImport> {
     // The bars measured are the layout's (ink is no edit: no Undo step), so a try again doesn't
     // measure them again.
     if (kept) setState(() => _layout = done);
-    // A question up (Cancel's, quitting's, or another over the import): its answer decides.
-    if (_asking != null || ModalRoute.isCurrentOf(context) == false) return;
+    // Cancel's question up (or quitting's, the same): its answer decides. Another window over the
+    // import (Settings) decides nothing: the score is made under it.
+    if (_asking != null) return;
     // Edit… left as it came: nothing to put in its place (the project's Undo stays as it is).
     if (done == widget.layout) return _leave();
     if (widget.onImport case final make?) {

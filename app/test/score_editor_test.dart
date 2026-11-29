@@ -217,7 +217,15 @@ void main() {
       }
 
       await tester.tap(find.widgetWithText(FilledButton, 'Done'));
+      // A window over the import as the bars are measured (Settings, ⌘,) doesn't keep it from
+      // being made.
+      unawaited(showDialog<void>(context: tester.element(find.byType(PdfImport)), builder: (_) => const AlertDialog(content: Text('Over'))));
+      await tester.pump();
       await measured();
+      expect(made, hasLength(1));
+      Navigator.of(tester.element(find.text('Over'))).pop();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
       // Making it: said, and Cancel can't stop it.
       expect(find.text('Importing…'), findsOneWidget);
       expect(tester.widget<OutlinedButton>(find.widgetWithText(OutlinedButton, 'Cancel')).onPressed, isNull);

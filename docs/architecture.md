@@ -1869,7 +1869,8 @@ the import stays as it was (its Undo, step, fields, the words read) to be put ri
 imported again, the bars measured kept so they aren't measured again, and no tab closes. The
 layout made is the one as measuring left it (instruments named from the pages' words meanwhile
 kept); a naming due while the score is made waits for it to fail. With Cancel's question up when
-the bars are measured, nothing is made: its answer decides. Edit… makes its replacement only of
+the bars are measured (or quitting's, the same), nothing is made: its answer decides; another
+window over the import (Settings) decides nothing, and the score is made under it. Edit… makes its replacement only of
 the PDF it is open on. "Replace with …?" is asked after the import leaves, and declining it
 leaves the score as it was, the import's work with it (a choice, not a failure). Detect Page Again numbers a
 divided section's staves as the first read does (`PdfPages._assigned`, shared: a lone staff
