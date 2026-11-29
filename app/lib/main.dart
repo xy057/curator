@@ -1341,10 +1341,18 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
           showSettingsDialog(context, settings, controller: controller, page: 'Remote AI Provider');
         };
 
+  /// The PDF at [path]'s bytes, refused before it is read when it is bigger than a project reads
+  /// back as its score ([ScoreFile.maxBytes]: a project of it couldn't be opened again), as a
+  /// score file is ([EditorController.openFile]).
+  static Future<Uint8List> _readPdf(String path) async {
+    if (await File(path).length() > ScoreFile.maxBytes) throw const FormatException('That score is too big. Use one under 256 MB.');
+    return File(path).readAsBytes();
+  }
+
   /// A PDF score: read and set out in the PDF import ([showPdfImport]), which makes a new project
   /// of it before it leaves (what goes wrong said there, its work kept). Cancelled, nothing opens.
   Future<void> _importPdf(String path) async {
-    final bytes = await File(path).readAsBytes();
+    final bytes = await _readPdf(path);
     final pages = await PdfPages.open(bytes);
     var opened = false; // the pages are the project's then
     try {
@@ -1680,7 +1688,7 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
   /// carried from the open score), which makes the replacement before it leaves (what goes wrong
   /// said there, its work kept), then put in place of the score. Cancelled, nothing changes.
   Future<void> _replaceWithPdf(String path) async {
-    final name = fileNameOf(path), bytes = await File(path).readAsBytes();
+    final name = fileNameOf(path), bytes = await _readPdf(path);
     final pages = await PdfPages.open(bytes);
     ScoreReplacement? replacement;
     try {

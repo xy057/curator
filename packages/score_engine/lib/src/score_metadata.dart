@@ -332,7 +332,9 @@ String prettyInstrumentName(String raw) {
 
 abstract final class ScoreFile {
   /// The most MusicXML a score may unpack to (an .mxl, or the score in a project): many times
-  /// the largest real score, and a limit on what a damaged or hostile file can take.
+  /// the largest real score, and a limit on what a damaged or hostile file can take. The score
+  /// a project keeps, of any kind, is read back within it, so a PDF past it is refused at import
+  /// too (a project of it couldn't be opened again).
   static const maxBytes = 256 << 20;
 
   /// A score file's bytes as MusicXML: .musicxml / .xml as they are, a compressed .mxl unpacked

@@ -560,8 +560,10 @@ switch is off the images stay in the project (read by running the package over i
 (`ImageEditing.enabled`: `ExtensionEditing.hasImages`). A video draws the scene's patches, a
 page asks the extension as it loads (`ExtensionReaders.pictures`), and one made without
 images leaves out what the extension keeps. A file is read through `PatchImage.readFile` (Add Image…, a drop, a copied file pasted), which
-refuses one over 64 MB before reading any of it; a score file over 256 MB (`ScoreFile.maxBytes`)
-and a MIDI file over 64 MB are refused the same way (`EditorController.openFile`, `loadMidiTempo`).
+refuses one over 64 MB before reading any of it; a score file over 256 MB (`ScoreFile.maxBytes`),
+a PDF too (what a project reads back as its score: a bigger one would import and never open
+again), and a MIDI file over 64 MB are refused the same way (`EditorController.openFile`,
+`_ProjectPageState._readPdf`, `loadMidiTempo`).
 One render of a PDF makes 64 megapixels at most (`PdfPages.fittedScale`: a poster-size page is
 drawn whole at a coarser grain, the raster saying its scale).
 Decoding is bounded (`PatchImage.decode`), so a small file can't
