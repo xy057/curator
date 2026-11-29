@@ -37,10 +37,10 @@ index e8f73f8..da3f854 100755
      }
    }
 diff --git a/src/soloud/src/audiosource/wav/soloud_wavstream.cpp b/src/soloud/src/audiosource/wav/soloud_wavstream.cpp
-index b81836d..b44db14 100644
+index b81836d..c38ed3c 100644
 --- a/src/soloud/src/audiosource/wav/soloud_wavstream.cpp
 +++ b/src/soloud/src/audiosource/wav/soloud_wavstream.cpp
-@@ -290,20 +290,30 @@ namespace SoLoud
+@@ -290,20 +290,31 @@ namespace SoLoud
  #endif
  		case WAVSTREAM_WAV:
  			{
@@ -48,7 +48,8 @@ index b81836d..b44db14 100644
 +				// file has (a WAV may have up to 256; tmp holds 512 frames of MAX_CHANNELS): those of
 +				// a file of more channels were written past tmp, on the audio thread's stack, and
 +				// read past it. Only the frames read are copied, of the channels the voice plays
-+				// (mChannels, at most MAX_CHANNELS: loadwav leaves the rest out).
++				// (mChannels, at most MAX_CHANNELS: loadwav leaves the rest out); those the file
++				// hasn't (one put in its place since it was loaded, of fewer) silent.
  				unsigned int i, j, k;
 +				const unsigned int fileChannels = mCodec.mWav->channels;
 +				const unsigned int step = fileChannels > MAX_CHANNELS ? (512 * MAX_CHANNELS) / fileChannels : 512;
@@ -67,7 +68,7 @@ index b81836d..b44db14 100644
  						for (k = 0; k < mChannels; k++)
  						{
 -							aBuffer[k * aBufferSize + i + j] = tmp[j * mCodec.mWav->channels + k];
-+							aBuffer[k * aBufferSize + i + j] = tmp[j * fileChannels + k];
++							aBuffer[k * aBufferSize + i + j] = k < fileChannels ? tmp[j * fileChannels + k] : 0;
  						}
  					}
 +					offset += got;
