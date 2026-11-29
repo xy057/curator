@@ -1768,11 +1768,12 @@ read), encrypted another way, else PDFium's error number; PDFium is given its wh
 left from before). `PdfiumDocument.open` loads each page once for its
 size. A PDF none of whose pages loads (none at all, or an empty or broken page tree, which PDFium
 opens all the same) is refused there, in words the app says (a `WordsFormatException`: "This PDF
-has no pages Curator can read."), so neither the import nor a project opens on nothing. Its pages
-run to the last that loads: PDFium trusts a page count up to about a million, and the pages past
-those its tree holds are none, not a million blank ones read in turn. One before it that doesn't
-load keeps its place and number, drawn as nothing and found empty, at the size of the first that
-does; one that loads but is under a point either way takes that size too. So every page a layout
+has no pages Curator can read."), so neither the import nor a project opens on nothing (a page
+under a point either way is none). Its pages run to the last that loads at a point or more:
+PDFium trusts a page count up to about a million, and the pages past those its tree holds are
+none, not a million blank ones read in turn. One before it that doesn't load keeps its place and
+number, drawn as nothing and found empty, at the size of the first that does; one that loads but
+is under a point takes that size too. So every page a layout
 saves has a size, and `PdfScoreLayout.fromJson` reads a side of 0 an earlier Curator saved for one
 as that size, and its projects open again. (An earlier Curator opens a project of this one's, but
 its import can't go to pages it counts past the last that loads.)

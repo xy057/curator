@@ -85,6 +85,15 @@ void main() {
       await doc.importLilyPond('$_fixture.ly', File('$_fixture.ly').readAsBytesSync(), _project(), edited: edited);
       expect((c.isLilyPond, doc.isDirty), (true, edited));
     }
+    // What the LilyPond editor gives back is edited where it differs (a file's bytes too), not
+    // because it is another source.
+    final files = {'a.ily': Uint8List.fromList(utf8.encode('x = 1\n'))};
+    final read = LilySource(name: 'a.ly', text: 'b', files: files);
+    expect([
+      LilySource(name: 'a.ly', text: 'b', files: {'a.ily': Uint8List.fromList(utf8.encode('x = 1\n'))}).sameAs(read),
+      LilySource(name: 'a.ly', text: 'c', files: files).sameAs(read),
+      LilySource(name: 'a.ly', text: 'b', files: {'a.ily': Uint8List.fromList(utf8.encode('x = 2\n'))}).sameAs(read),
+    ], [true, false, false]);
 
     // A project naming a LilyPond file outside its folder, or missing one, is damaged.
     {

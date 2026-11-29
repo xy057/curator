@@ -35,7 +35,6 @@ PdfRaster _page({bool crossing = false}) {
 /// Staff [k]'s region's top and bottom.
 (double, double) _band(PdfSystem s, int k) => (s.regionOf(k).top, s.regionOf(k).bottom);
 
-/// [s] with staff [k]'s region's [top] or [bottom] moved, its sides as they were.
 /// A PDF whose page tree holds [pages] (its entries), its objects from 3 on [objects] (1 the
 /// catalogue, 2 the tree), with an exact cross-reference table (PDFium refuses one without).
 Uint8List _pdf(String pages, [List<String> objects = const []]) {
@@ -53,6 +52,7 @@ Uint8List _pdf(String pages, [List<String> objects = const []]) {
   return Uint8List.fromList(out.toString().codeUnits);
 }
 
+/// [s] with staff [k]'s region's [top] or [bottom] moved, its sides as they were.
 PdfSystem _resized(PdfSystem s, int k, {double? top, double? bottom}) {
   final r = s.regionOf(k), t = s.staves[k];
   return s.withRegion(k, ui.Rect.fromLTRB(r.left, top ?? r.top, r.right, bottom ?? r.bottom),

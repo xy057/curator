@@ -92,8 +92,8 @@ final class PdfiumDocument {
   final Pointer<Uint8> _data;
 
   /// Each page's width and height, points, as shown (its rotation applied): to the last page
-  /// PDFium loads; one before it that doesn't, or is under a point either way, at the first
-  /// loaded page's size ([open]).
+  /// PDFium loads at a point or more each way; one before it that doesn't load, or is under a
+  /// point, at the first such page's size ([open]).
   final List<(double, double)> pageSizes;
 
   // The page asked of last stays loaded, with its text once that is asked for: PDFium keeps what
@@ -128,10 +128,10 @@ final class PdfiumDocument {
   }
 
   /// Opens [bytes]; throws a [WordsFormatException] saying why it can't. Its pages run to the last
-  /// PDFium loads (a page count past the pages its tree holds adds none); one before that which
-  /// doesn't load, or is under a point either way, keeps its place and number at the first
-  /// loaded page's size (one that doesn't load draws nothing). A PDF with no page that loads is
-  /// refused.
+  /// PDFium loads at a point or more each way (a page count past the pages its tree holds adds
+  /// none); one before that which doesn't load, or is under a point, keeps its place and number
+  /// at the first such page's size (one that doesn't load draws nothing). A PDF with no such page
+  /// is refused.
   static PdfiumDocument open(Uint8List bytes) {
     if (!_started) {
       FPDF_InitLibrary();

@@ -1393,8 +1393,8 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
     final engraved = await _engraveLilyPond(read, fonts);
     if (engraved == null || !mounted) return;
     final (:source, :run) = engraved;
-    // Put right in the LilyPond editor (a source of its own), it is in no file: unsaved.
-    await document.importLilyPond(path, utf8.encode(source.text), run.keep(source), edited: !identical(source, read));
+    // Put right in the LilyPond editor (changed there), it is in no file: unsaved.
+    await document.importLilyPond(path, utf8.encode(source.text), run.keep(source), edited: !source.sameAs(read));
     if (controller.fonts.music.isMissing && mounted) _fontMissing(controller.fonts.music.name); // the default's
     final left = [...lilyPondErrors(run), ...?controller.score?.warnings];
     if (left.isNotEmpty && mounted) await showImportWarnings(context, source.name, left);

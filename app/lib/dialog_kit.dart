@@ -508,8 +508,8 @@ class _AppChipState extends State<AppChip> {
   }
 }
 
-/// Asks whether to throw away what was changed (an editor's Cancel or Esc, and quitting while it
-/// is open: [QuitGuards]), [content] saying what stays as it was. True: discard.
+/// Asks whether to throw away what was changed (an editor's Cancel or Esc; the PDF import's when
+/// quitting too: [QuitGuards]), [content] saying what stays as it was. True: discard.
 Future<bool> confirmDiscard(BuildContext context, {String? content}) async =>
     await showAppDialog<bool>(
       context: context,
