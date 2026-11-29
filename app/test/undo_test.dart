@@ -9,6 +9,7 @@ import 'package:curated_score/app_settings.dart';
 import 'package:curated_score/attacca_version.dart';
 import 'package:curated_score/audio_format.dart';
 import 'package:curated_score/audio_track.dart';
+import 'package:curated_score/channel_order.dart';
 import 'package:curated_score/daw_follow_dialog.dart' show attaccaMissing;
 import 'package:curated_score/daw_link.dart';
 import 'package:curated_score/editor_controller.dart';
@@ -501,6 +502,40 @@ void main() {
       ogg('opus.ogg', 'OpusHead');
       ogg('opus.opus', 'OpusHead');
       expect([for (final name in ['vorbis.ogg', 'opus.ogg', 'opus.opus', 'mono.wav']) MediaFormats.readsAsIs('${media.path}/$name')], [true, false, false, true]);
+      // One converted to FLAC keeps every channel, each in FLAC's order (SoLoud reads no channel
+      // mask): afconvert puts a channel in the slot of its label and leaves out, silently, one
+      // whose label has none there (an AudioUnit 7.0's back pair, a discrete recording's every
+      // channel), and reads a bitmap's back pair as Ls Rs, its sides as Lsd Rsd; so mapped, each
+      // pair on its side, discrete channels in their order, a bitmap's 7.1 as WAV has it, and a
+      // 5.1 left to afconvert. On a Mac, AudioToolbox reads the labels, and a sound only on an
+      // AudioUnit 7.0's Rls is heard after conversion, a seventh of it in the mean.
+      final unit70 = [1, 2, 5, 6, 3, 33, 34], bitmap71 = [1, 2, 3, 4, 33, 34, 5, 6];
+      expect(ChannelOrder.afconvertMap((labels: unit70, bitmap: false)), [0, 1, 4, 5, 6, 2, 3]);
+      expect(ChannelOrder.afconvertMap((labels: [3, 1, 2, 33, 34, 12], bitmap: false)), [1, 2, 0, 5, 3, 4]);
+      expect(ChannelOrder.afconvertMap((labels: [65536, 65537, 65538], bitmap: false)), [0, 1, 2]);
+      expect(ChannelOrder.afconvertMap((labels: bitmap71, bitmap: true)), [0, 1, 2, 3, 4, 5, 6, 7]);
+      expect(ChannelOrder.afconvertMap((labels: [1, 2, 3, 4, 5, 6], bitmap: false)), isNull);
+      // FFmpeg's FLAC keeps the order channels come in (its mask unread), so they're moved to
+      // FLAC's, whole, by what FFmpeg says they are: a 6.1(back)'s back pair to the sides, a
+      // hexagonal's BC to the LFE's slot, a custom order put right; FLAC's own left as it is, and
+      // one whose channels FFmpeg doesn't name.
+      String? moved(String layout) => ChannelOrder.ffmpegFilter(ChannelOrder.ffmpegChannels('  Stream #0:1(und): Audio: aac (LC), 48000 Hz, $layout, fltp'));
+      expect([for (final l in ['6.1(back)', 'hexagonal', '4 channels (FR+FL+BC+FC)', '7.1', '5.1(side)', '6 channels']) moved(l)], [
+        'channelmap=map=0|1|2|3|6|4|5:channel_layout=6.1',
+        'channelmap=map=0|1|2|5|3|4:channel_layout=5.1',
+        'channelmap=map=1|0|2|3:channel_layout=quad',
+        null,
+        null,
+        null,
+      ]);
+      if (Platform.isMacOS) {
+        File('${media.path}/rear.caf').writeAsBytesSync(_caf([for (final s in sound) ...[0, 0, 0, 0, 0, s, 0]], channels: 7, tag: 140 << 16 | 7));
+        File('${media.path}/wave71.caf').writeAsBytesSync(_caf(List.filled(8 * 4, 0), channels: 8, tag: 1 << 16, bitmap: 0x63F));
+        final (rear, wave71) = (ChannelOrder.coreAudioLayout('${media.path}/rear.caf'), ChannelOrder.coreAudioLayout('${media.path}/wave71.caf'));
+        expect([rear?.labels, rear?.bitmap, wave71?.labels, wave71?.bitmap], [unit70, false, bitmap71, true]);
+        final flac = await MediaConverter.toFlac('${media.path}/rear.caf', '${media.path}/flac');
+        expect(await AudioEngine.readEvenly(flac, sound.length), [for (final s in sound) closeTo(s / 32768 / 7, 1e-6)]);
+      }
       await media.delete(recursive: true);
     }
 
@@ -874,6 +909,31 @@ void main() {
       await folder.delete(recursive: true);
     }
   });
+}
+
+/// A CAF of 16-bit [samples] (frames of [channels]), its channel layout's [tag] (and [bitmap]).
+Uint8List _caf(List<int> samples, {required int channels, required int tag, int bitmap = 0}) {
+  final data = ByteData(92 + samples.length * 2);
+  var at = 0;
+  void word(int v) => data.setUint32((at += 4) - 4, v);
+  void chunk(String type, int size) {
+    word(ByteData.sublistView(ascii.encode(type)).getUint32(0));
+    data.setInt64((at += 8) - 8, size);
+  }
+
+  word(0x63616666); // caff
+  word(1 << 16); // version 1
+  chunk('desc', 32);
+  data.setFloat64((at += 8) - 8, 48000);
+  [0x6c70636d, 2, channels * 2, 1, channels, 16].forEach(word); // lpcm, little-endian integers
+  chunk('chan', 12);
+  [tag, bitmap, 0].forEach(word);
+  chunk('data', 4 + samples.length * 2);
+  word(0);
+  for (final s in samples) {
+    data.setInt16((at += 2) - 2, s, Endian.little);
+  }
+  return data.buffer.asUint8List();
 }
 
 /// A 16-bit WAV at 48 kHz of [samples], its [channels] interleaved.

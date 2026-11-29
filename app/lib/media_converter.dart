@@ -1,5 +1,7 @@
+import 'dart:convert';
 import 'dart:io';
 import 'audio_format.dart';
+import 'channel_order.dart';
 import 'file_names.dart';
 import 'l10n/l10n.dart';
 
@@ -56,13 +58,16 @@ abstract final class MediaConverter {
     final problems = <String>[];
     final ffmpeg = findFfmpeg();
     Future<bool> afconvert() async {
-      final r = await Process.run('/usr/bin/afconvert', ['-f', 'flac', '-d', 'flac', input, output]);
+      final r = await Process.run('/usr/bin/afconvert', afconvertArguments(input, output, ChannelOrder.coreAudioLayout(input)));
       if (r.exitCode != 0) problems.add('afconvert: ${'${r.stderr}'.trim()}');
       return r.exitCode == 0;
     }
 
     Future<bool> byFfmpeg() async {
-      final r = await Process.run(ffmpeg!, ffmpegArguments(input, output));
+      // What FFmpeg reads the channels as, from what it says of the file given nothing to write.
+      final said = await Process.run(ffmpeg!, ['-nostdin', '-hide_banner', ...MediaFormats.ffmpegReaders, '-i', input],
+          stderrEncoding: const Utf8Codec(allowMalformed: true));
+      final r = await Process.run(ffmpeg, ffmpegArguments(input, output, ChannelOrder.ffmpegChannels('${said.stderr}')));
       if (r.exitCode != 0) problems.add('ffmpeg: ${_lastLines('${r.stderr}')}');
       return r.exitCode == 0;
     }
@@ -83,9 +88,18 @@ abstract final class MediaConverter {
     throw MediaConversionException('Couldn’t read audio from this file.\n{error}'.fill({'error': problems.join('\n')}), input);
   }
 
-  /// FFmpeg: the first sound track only (no video), as FLAC, overwriting, never waiting for input.
-  static List<String> ffmpegArguments(String input, String output) =>
-      ['-nostdin', '-hide_banner', '-loglevel', 'error', '-y', ...MediaFormats.ffmpegReaders, '-i', input, '-map', '0:a:0', '-vn', '-c:a', 'flac', output];
+  /// afconvert: FLAC of every channel of a recording CoreAudio labels so ([layout]), in FLAC's
+  /// order for their count ([ChannelOrder.afconvertMap]).
+  static List<String> afconvertArguments(String input, String output, CoreAudioLayout? layout) =>
+      ['-f', 'flac', '-d', 'flac', if (ChannelOrder.afconvertMap(layout) case final map?) ...['-m', for (final c in map) '$c'], input, output];
+
+  /// FFmpeg: the first sound track only (no video), its [channels] (as FFmpeg names them) in
+  /// FLAC's order ([ChannelOrder.ffmpegFilter]), as FLAC, overwriting, never waiting for input.
+  static List<String> ffmpegArguments(String input, String output, [List<String>? channels]) => [
+        ...['-nostdin', '-hide_banner', '-loglevel', 'error', '-y', ...MediaFormats.ffmpegReaders, '-i', input, '-map', '0:a:0', '-vn'],
+        if (ChannelOrder.ffmpegFilter(channels) case final filter?) ...['-af', filter],
+        ...['-c:a', 'flac', output],
+      ];
 
   /// Where FFmpeg is, or null. A GUI app doesn't see the PATH a terminal has (macOS), and on
   /// Windows a fresh `winget install` only reaches new processes' PATH, so the usual install
