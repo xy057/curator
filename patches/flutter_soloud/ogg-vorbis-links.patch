@@ -1,14 +1,28 @@
 diff --git a/src/soloud/src/audiosource/wav/mb_ogg.cpp b/src/soloud/src/audiosource/wav/mb_ogg.cpp
-index e9a3bdd..7b8270e 100644
+index e9a3bdd..aac5194 100644
 --- a/src/soloud/src/audiosource/wav/mb_ogg.cpp
 +++ b/src/soloud/src/audiosource/wav/mb_ogg.cpp
-@@ -267,9 +267,17 @@ unsigned int MBOggDecoder::readVorbis(float *aBuffer, unsigned int aSamples,
+@@ -249,6 +249,12 @@ bool MBOggDecoder::initVorbis() {
+   mSampleRate = (int)info->rate;
+   ogg_int64_t total = ov_pcm_total(&mVorbisFile, -1);
+   mLengthInSamples = (total >= 0) ? (unsigned int)total : 0;
++  // [curated-score patch] Read from the first link: libvorbisfile opens a chained Ogg past its
++  // first link when that link's audio is on one page (a short one, or one of silence), so it was
++  // left out and the rest heard from the start, early against where it is and short of the length
++  // said. A file of one link reads as before, to the bit.
++  if (ov_seekable(&mVorbisFile))
++    ov_pcm_seek(&mVorbisFile, 0);
+   return true;
+ }
+ 
+@@ -267,9 +273,18 @@ unsigned int MBOggDecoder::readVorbis(float *aBuffer, unsigned int aSamples,
      if (ret <= 0)
        break;
  
 +    // [curated-score patch] The channels of the link read: a chained Ogg's later link may have
 +    // fewer than the first, whose count the voice has, and those it hasn't were read past its
-+    // planes. A mono link is heard on every channel; another's missing ones are silent.
++    // planes. A mono link is heard on every channel; another on the first of them, the rest
++    // silent, so fainter as SoLoud mixes that many down (a stereo link after 6 channels at 0.3).
 +    vorbis_info *link = ov_info(&mVorbisFile, bitstream);
 +    const int linkChannels = link ? link->channels : 0;
      for (int ch = 0; ch < outChannels; ch++) {
@@ -23,7 +37,7 @@ index e9a3bdd..7b8270e 100644
      samplesRead += (unsigned int)ret;
    }
 diff --git a/src/waveform/miniaudio_libvorbis.cpp b/src/waveform/miniaudio_libvorbis.cpp
-index 1d89d4a..5f5f467 100644
+index 1d89d4a..318600c 100644
 --- a/src/waveform/miniaudio_libvorbis.cpp
 +++ b/src/waveform/miniaudio_libvorbis.cpp
 @@ -433,13 +433,29 @@ MA_API ma_result ma_libvorbis_read_pcm_frames(ma_libvorbis* pVorbis, void* pFram
@@ -41,8 +55,8 @@ index 1d89d4a..5f5f467 100644
 -                    ma_interleave_pcm_frames(format, channels, libvorbisResult, (const void**)ppFramesF32, ma_offset_pcm_frames_ptr(pFramesOut, totalFramesRead, format, channels));
 +                    /* [curated-score patch] Of the link read's channels: a chained Ogg's later link
 +                       may have fewer than the first, whose count the frames have, and those it
-+                       hasn't were read past its planes. A mono link is on every channel; another's
-+                       missing ones are silent. */
++                       hasn't were read past its planes. A mono link is on every channel; another on
++                       the first of them, the rest silent. */
 +                    vorbis_info* linkInfo = ov_info((OggVorbis_File*)pVorbis->vf, link);
 +                    const ma_uint32 linkChannels = linkInfo ? (ma_uint32)linkInfo->channels : 0;
 +                    if (linkChannels >= channels) {
