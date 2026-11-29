@@ -342,7 +342,8 @@ enum AiSetting {
   /// (HTTP 3xx).
   baseUrl,
 
-  /// The API base URL and path a model is asked at: nothing there (HTTP 404 not naming the model).
+  /// The API base URL and path a model is asked at: nothing there (HTTP 404 not naming the model,
+  /// at an address typed).
   path,
 
   /// The provider's custom headers (Advanced), or its custom body.
@@ -353,7 +354,8 @@ enum AiSetting {
   modelHeaders,
   modelBody,
 
-  /// The model: none of that ID there (HTTP 404 naming it).
+  /// The model: none of that ID there, or none that can be asked so (HTTP 404 naming it, or any
+  /// 404 asking it at a provider's own address).
   model,
 }
 
@@ -409,13 +411,15 @@ class AiClient {
 
   /// The base URL as typed, without a trailing slash; an error when it isn't an http(s) URL.
   Uri _base() {
-    final text = provider.baseUrl.trim().replaceFirst(RegExp(r'/+$'), '');
-    final uri = Uri.tryParse(text);
+    final uri = Uri.tryParse(_bare(provider.baseUrl));
     if (uri == null || !(uri.isScheme('https') || uri.isScheme('http')) || uri.host.isEmpty) {
       throw AiError('The base URL isn’t a web address.'.tr, setting: AiSetting.baseUrl);
     }
     return uri;
   }
+
+  /// [url] as it is asked at: without spaces or a trailing slash.
+  static String _bare(String url) => url.trim().replaceFirst(RegExp(r'/+$'), '');
 
   /// [path] (and [query]) after the base URL.
   Uri _at(String path, [Map<String, String>? query]) {
@@ -590,8 +594,7 @@ class AiClient {
       return;
     }
     const prompt = 'Hi';
-    final path = (provider.path.trim().isEmpty ? provider.format.path : provider.path.trim())
-        .replaceAll('{model}', Uri.encodeComponent(model));
+    final path = _chatPath.replaceAll('{model}', Uri.encodeComponent(model));
     await _send(model, 'POST', _at(path), _bodyFor(model, switch (provider.format) {
       AiFormat.openai => {
           'model': model,
@@ -621,8 +624,7 @@ class AiClient {
   /// Asks [model] [prompt] about [images] (PNG pictures, put before the words), through the
   /// provider's API path; the text it answers. Throws an [AiError] when it doesn't answer.
   Future<String> ask(String model, String prompt, {List<Uint8List> images = const []}) async {
-    final path = (provider.path.trim().isEmpty ? provider.format.path : provider.path.trim())
-        .replaceAll('{model}', Uri.encodeComponent(model));
+    final path = _chatPath.replaceAll('{model}', Uri.encodeComponent(model));
     final pictures = [for (final i in images) base64Encode(i)];
     final json = await _send(model, 'POST', _at(path), _bodyFor(model, switch (provider.format) {
       AiFormat.openai => {
@@ -753,7 +755,10 @@ class AiClient {
               401 || 403 => _credentialOf(model),
               // Gemini's answer to a key it doesn't know.
               400 when _reasonOf(json) == 'API_KEY_INVALID' => _credentialOf(model),
-              404 when model != null && (_message(json)?.contains(model) ?? false) => AiSetting.model,
+              // At a provider's own address, a 404 asking a model is about the model ("No endpoints
+              // found that support image input", "This is not a chat model"); elsewhere, where the
+              // answer names it.
+              404 when model != null && (_ownAddress || (_message(json)?.contains(model) ?? false)) => AiSetting.model,
               404 when model != null => AiSetting.path,
               >= 300 && < 400 || 404 => AiSetting.baseUrl,
               _ => null,
@@ -782,9 +787,22 @@ class AiClient {
   /// base URL where one was typed, not the provider's own (a computer offline, a connection
   /// dropped, a proxy's certificate are none of the settings').
   AiSetting? _addressOf(bool connected) {
-    if (connected) return null;
-    final own = AiProvider.builtIns.where((p) => p.id == provider.id).firstOrNull?.baseUrl;
-    return own == null || own.trim() != provider.baseUrl.trim() ? AiSetting.baseUrl : null;
+    final own = _own;
+    return connected || own != null && _bare(own.baseUrl) == _bare(provider.baseUrl) ? null : AiSetting.baseUrl;
+  }
+
+  /// The built-in provider this one is ([AiProvider.builtIns]); null: one of the user's.
+  AiProvider? get _own => AiProvider.builtIns.where((p) => p.id == provider.id).firstOrNull;
+
+  /// The path a chat request takes: the provider's, or its format's while it has none.
+  String get _chatPath => provider.path.trim().isEmpty ? provider.format.path : provider.path.trim();
+
+  /// Whether it is asked where it was as it came: in its own format, at its own base URL and API
+  /// path (as they are asked at: "https://api.openai.com/v1/" is OpenAI's).
+  bool get _ownAddress {
+    final own = _own;
+    String at(String base, String path) => '${_bare(base)}${path.startsWith('/') ? path : '/$path'}';
+    return own != null && own.format == provider.format && at(own.baseUrl, own.path) == at(provider.baseUrl, _chatPath);
   }
 
   /// Where the credential a refusal is about was set: the model's custom headers, or the

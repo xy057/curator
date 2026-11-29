@@ -124,6 +124,7 @@ void main() {
           // A model not there, named; an address with nothing there; Gemini's key it doesn't know.
           '/gone/chat/completions' => {'error': {'message': 'The model `gpt-z` does not exist.'}},
           '/void/chat/completions' => {'error': {'message': 'Not Found'}},
+          '/v1/chat/completions' => {'error': {'message': 'No endpoints found that support image input'}}, // OpenAI's own
           '/gkey/models/gem:generateContent' => [
               {
                 'error': {
@@ -140,7 +141,7 @@ void main() {
           r.headers.set('location', 'http://example.com/steal');
         } else if (request.uri.path.startsWith('/bad')) {
           r.statusCode = 401;
-        } else if (request.uri.path.startsWith('/gone') || request.uri.path.startsWith('/void')) {
+        } else if (request.uri.path.startsWith('/gone') || request.uri.path.startsWith('/void') || request.uri.path.startsWith('/v1/')) {
           r.statusCode = 404;
         } else if (request.uri.path.startsWith('/gkey')) {
           r.statusCode = 400;
@@ -203,6 +204,12 @@ void main() {
       // a refusal of a credential a custom header put in the key's place, that header's.
       expect(await settingOf(AiClient(at('gone', AiFormat.openai)).ask('gpt-z', 'Hi')), AiSetting.model);
       expect(await settingOf(AiClient(at('void', AiFormat.openai)).ask('gpt-z', 'Hi')), AiSetting.path);
+      // At a provider's own address (OpenAI's, its connection made here), a 404 asking a model is the model's.
+      final openAi = AiProvider.builtIns.firstWhere((p) => p.id == 'openai').copyWith(apiKey: 'secret');
+      for (final own in [openAi, openAi.copyWith(baseUrl: 'https://api.openai.com/v1/', path: 'chat/completions')]) {
+        expect(await HttpOverrides.runWithHttpOverrides(() => settingOf(AiClient(own).ask('gpt-z', 'Hi')), _Here(server.port)), AiSetting.model);
+      }
+      expect(heard, contains('POST /v1/chat/completions Bearer secret'));
       expect(await settingOf(AiClient(at('gkey', AiFormat.gemini)).ask('gem', 'Hi')), AiSetting.apiKey);
       expect(await settingOf(AiClient(at('bad', AiFormat.openai).copyWith(headers: 'Authorization: Bearer gateway')).models()), AiSetting.headers);
       expect(
@@ -355,4 +362,17 @@ void main() {
       expect(heard, ['held', 'last']);
     }
   });
+}
+
+/// Every connection made to this computer's [port], whatever the address asked (its scheme's
+/// security left out, and the shell's proxy, if any): a provider's own address reached in a test.
+class _Here extends HttpOverrides {
+  _Here(this.port);
+  final int port;
+
+  @override
+  HttpClient createHttpClient(SecurityContext? context) =>
+      super.createHttpClient(context)
+        ..findProxy = ((_) => 'DIRECT')
+        ..connectionFactory = (uri, proxyHost, proxyPort) => Socket.startConnect(InternetAddress.loopbackIPv4, port);
 }
