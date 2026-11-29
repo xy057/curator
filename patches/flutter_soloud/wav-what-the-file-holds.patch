@@ -1,8 +1,8 @@
 diff --git a/src/soloud/src/audiosource/wav/soloud_wav.cpp b/src/soloud/src/audiosource/wav/soloud_wav.cpp
-index da3f854..8a59d3e 100755
+index da3f854..d0a1421 100755
 --- a/src/soloud/src/audiosource/wav/soloud_wav.cpp
 +++ b/src/soloud/src/audiosource/wav/soloud_wav.cpp
-@@ -158,6 +158,18 @@ result Wav::loadwav(MemoryFile *aReader) {
+@@ -158,22 +158,42 @@ result Wav::loadwav(MemoryFile *aReader) {
    const unsigned int fileChannels = decoder.channels;
    const unsigned int channels = fileChannels > MAX_CHANNELS ? MAX_CHANNELS : fileChannels;
    const unsigned int step = fileChannels > MAX_CHANNELS ? (512 * MAX_CHANNELS) / fileChannels : 512;
@@ -10,7 +10,9 @@ index da3f854..8a59d3e 100755
 +  // RF64 file's ds64 says how many, which dr_wav takes as said): a claim past what 32 bits count
 +  // left a buffer smaller than was then written, and one past the file asked for memory it couldn't
 +  // fill, the frames past its end stale. No WAV dr_wav reads holds more than two samples a byte
-+  // (ADPCM); what can't be read is silence.
++  // (ADPCM); what can't be read is silence. The frames counted in 64 bits: a mono file of nearly
++  // 2^32 frames wrapped a 32-bit count to 0 a step from its end, and its last read, finding none,
++  // made silence of it all.
 +  const drwav_uint64 held = (drwav_uint64)aReader->length() > decoder.dataChunkDataPos ? (drwav_uint64)aReader->length() - decoder.dataChunkDataPos : 0;
 +  if (samples > held * 2 / fileChannels)
 +    samples = held * 2 / fileChannels;
@@ -21,12 +23,18 @@ index da3f854..8a59d3e 100755
    mData = new float[(unsigned int)(samples * channels)];
    mBaseSamplerate = (float)decoder.sampleRate;
    mSampleCount = (unsigned int)samples;
-@@ -168,12 +180,17 @@ result Wav::loadwav(MemoryFile *aReader) {
+   mActualSampleCount = (unsigned int)samples;
+   mChannels = channels;
+ 
+-  unsigned int i, j, k;
++  drwav_uint64 i;
++  unsigned int j, k;
    for (i = 0; i < mSampleCount; i += step) {
      float tmp[512 * MAX_CHANNELS];
-     unsigned int blockSize = (mSampleCount - i) > step ? step : mSampleCount - i;
+-    unsigned int blockSize = (mSampleCount - i) > step ? step : mSampleCount - i;
 -    drwav_read_pcm_frames_f32(&decoder, blockSize, tmp);
 -    for (j = 0; j < blockSize; j++) {
++    unsigned int blockSize = (unsigned int)((mSampleCount - i) > step ? step : mSampleCount - i);
 +    unsigned int got = (unsigned int)drwav_read_pcm_frames_f32(&decoder, blockSize, tmp);
 +    for (j = 0; j < got; j++) {
        for (k = 0; k < channels; k++) {
