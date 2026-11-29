@@ -65,7 +65,7 @@ help:
 	@echo "make script-docs – write docs/lane-script.md from the guide and the script language's own list"
 	@echo "make formats – after changing what a project or settings file holds: keep what this build writes as a format of its own (app/test/formats)"
 	@echo "make test    – run the engine and app tests (builds the native engine on first run)"
-	@echo "make check   – analyze both packages, then run every test"
+	@echo "make check   – build the web player (when out of date), analyze both packages, then run every test"
 	@echo "make versions – check that updater.dart says the version pubspec.yaml does (patch = build), the release patch, and Attacca's seal"
 	@echo "make attacca-seal – after raising Attacca's version ($(ATTACCA_VERSION_FILE)): write down what its sources are now"
 	@echo "make smoke   – build the app and run it: open the sample, engrave, draw, export (opens a window)"
@@ -222,7 +222,9 @@ test: setup
 	cd packages/score_engine && flutter test
 	cd app && flutter test
 
-check: setup versions
+# The web player too (when out of date): it shares the app's code but is built for the web, where
+# dart:ffi and the like don't compile, and the analyzer and the tests run it on none.
+check: setup versions $(WEB_PLAYER)
 	cd packages/score_engine && flutter analyze
 	cd app && flutter analyze
 	$(MAKE) test
