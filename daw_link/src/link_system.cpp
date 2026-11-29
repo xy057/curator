@@ -108,6 +108,18 @@ bool processGone (long process)
     return ended;
 }
 
+bool setFileLength (const std::string& path, int64_t bytes)
+{
+    const HANDLE file = ::CreateFileW (fileOf (path).c_str (), GENERIC_WRITE, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE)
+        return false;
+    LARGE_INTEGER length;
+    length.QuadPart = bytes;
+    const bool set = ::SetFilePointerEx (file, length, nullptr, FILE_BEGIN) && ::SetEndOfFile (file);
+    ::CloseHandle (file);
+    return set;
+}
+
 #else
 
 namespace {
@@ -161,6 +173,13 @@ std::string processName ()
 long processId () { return static_cast<long> (::getpid ()); }
 
 bool processGone (long process) { return ::kill (static_cast<pid_t> (process), 0) != 0 && errno == ESRCH; }
+
+bool setFileLength (const std::string& path, int64_t bytes)
+{
+    std::error_code error;
+    std::filesystem::resize_file (fileOf (path), static_cast<std::uintmax_t> (bytes), error);
+    return !error;
+}
 
 #endif
 

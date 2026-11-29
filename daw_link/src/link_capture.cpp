@@ -4,11 +4,12 @@
 #include "link_files.h"
 
 #include <algorithm>
-#include <bit>
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <fstream>
+#include <iterator>
+#include <map>
 #include <new>
 #include <system_error>
 #include <thread>
@@ -45,6 +46,7 @@ struct Capture {
     int channels { 2 };
     double rate { 44100 };
     int64_t start { 0 }, frames { 0 };
+    int64_t headerBytes { 0 };  // the file's header (RF64's is longer than RIFF's): its samples after it
     std::fstream file;  // the writer's alone, once it runs
 
     struct Block {
@@ -55,7 +57,10 @@ struct Capture {
     std::vector<float> samples;
     std::atomic<uint64_t> head { 0 }, tail { 0 };
 
-    std::vector<uint64_t> heard;
+    // What has been heard: runs of frames, [from, to) keyed by from, none touching another. The
+    // span as the DAW plays it is a run or a few, however long (a bit a frame would take 2 GB
+    // for a day of 192 kHz).
+    std::map<int64_t, int64_t> heard;
     int64_t heardCount { 0 }, heardAtStart { 0 };
     std::atomic<bool> cancel { false };
 
@@ -108,20 +113,24 @@ struct Capture {
         }
     }
 
-    // Marks frames [at, at + n) heard: a word of 64 at a time (what is outside a recording's
-    // region is marked before it starts, an hour of it some 170 million frames).
+    // Marks frames [at, at + n) heard, one run with those it meets or touches (std::bad_alloc
+    // where a run can't be had).
     void hear (int64_t at, int64_t n)
     {
-        for (int64_t i = at, end = at + n; i < end;)
+        int64_t from = at, to = at + n;
+        if (to <= from)
+            return;
+        auto run = heard.upper_bound (from);
+        if (run != heard.begin () && std::prev (run)->second >= from)
+            --run;
+        for (; run != heard.end () && run->first <= to; run = heard.erase (run))
         {
-            const int bit = static_cast<int> (i & 63);
-            const int64_t count = std::min<int64_t> (64 - bit, end - i);
-            const uint64_t mask = (count == 64 ? ~uint64_t { 0 } : (uint64_t { 1 } << count) - 1) << bit;
-            uint64_t& word = heard[static_cast<size_t> (i >> 6)];
-            heardCount += std::popcount (mask & ~word);
-            word |= mask;
-            i += count;
+            from = std::min (from, run->first);
+            to = std::max (to, run->second);
+            heardCount -= run->second - run->first;
         }
+        heard.emplace_hint (run, from, to);
+        heardCount += to - from;
     }
 };
 
@@ -264,12 +273,13 @@ void Capturer::start (const std::string& document, double from, double length, c
     capture->channels = channels_.load ();
     capture->rate = sampleRate_.load ();
     capture->start = std::llround (from * capture->rate);
+    // (Weighed before it is counted, which a length past any song would overflow; past 4 GB the
+    // file is RF64.)
+    if (length * capture->rate * capture->channels > static_cast<double> (maxFileSamples))
+        return reply ("error", "too long");
     capture->frames = std::llround (length * capture->rate);
     if (capture->frames <= 0)
         return reply ("error", "empty");
-    // A RIFF file holds under 4 GB.
-    if (capture->frames * capture->channels * 4 > int64_t { 0xffffffff } - 64)
-        return reply ("error", "too long");
 
     const std::string folder = nativePath (curatorCacheFolder () + "/DAW Link/Captures/" + hashOf (document + "/" + std::to_string (capture->start)));
     makeFolders (folder);
@@ -281,13 +291,14 @@ void Capturer::start (const std::string& document, double from, double length, c
     {
         std::ofstream made (fileOf (partial), std::ios::binary | std::ios::trunc);
         const std::string header = wavHeader (capture->channels, capture->rate, capture->frames);
+        capture->headerBytes = static_cast<int64_t> (header.size ());
         made.write (header.data (), static_cast<std::streamsize> (header.size ()));
         made.close ();
         if (made.fail ())
             error = std::make_error_code (std::errc::io_error);
     }
-    if (!error)
-        std::filesystem::resize_file (fileOf (partial), static_cast<std::uintmax_t> (wavHeaderBytes + capture->frames * capture->channels * 4), error);
+    if (!error && !setFileLength (partial, capture->headerBytes + capture->frames * capture->channels * 4))
+        error = std::make_error_code (std::errc::io_error);
     if (!error)
         capture->file.open (fileOf (partial), std::ios::binary | std::ios::in | std::ios::out);
     if (error || !capture->file.is_open ())
@@ -305,7 +316,14 @@ void Capturer::start (const std::string& document, double from, double length, c
     {
         capture->blocks.resize (capture->slots);
         capture->samples.resize (capture->slots * static_cast<size_t> (blockFrames * capture->channels));
-        capture->heard.assign (static_cast<size_t> ((capture->frames + 63) / 64), 0);
+        if (capture->start < 0)
+            capture->hear (0, std::min (capture->frames, -capture->start));
+        // Outside what the DAW plays (the recording's region), heard already: silence there, so
+        // the capture is done once the region was heard, the file still lined up with the recording.
+        const int64_t first = std::clamp<int64_t> (std::llround (played * capture->rate) - capture->start, 0, capture->frames);
+        const int64_t last = std::clamp<int64_t> (std::llround (playedEnd * capture->rate) - capture->start, first, capture->frames);
+        capture->hear (0, first);
+        capture->hear (last, capture->frames - last);
     }
     catch (const std::bad_alloc&)
     {
@@ -313,19 +331,11 @@ void Capturer::start (const std::string& document, double from, double length, c
         removeFile (partial);
         return reply ("error", "out of memory");
     }
-    if (capture->start < 0)
-        capture->hear (0, std::min (capture->frames, -capture->start));
-    // Outside what the DAW plays (the recording's region), heard already: silence there, so the
-    // capture is done once the region was heard, the file still lined up with the recording.
-    const int64_t first = std::clamp<int64_t> (std::llround (played * capture->rate) - capture->start, 0, capture->frames);
-    const int64_t last = std::clamp<int64_t> (std::llround (playedEnd * capture->rate) - capture->start, first, capture->frames);
-    capture->hear (0, first);
-    capture->hear (last, capture->frames - last);
     capture->heardAtStart = capture->heardCount;
 
     Capture* c = capture.get ();
     auto write = [this, c, reply, partial, me] {
-        bool ok = true;
+        bool ok = true, memory = true;
         const auto begun = std::chrono::steady_clock::now ();
         auto said = begun, called = begun;
         uint64_t calls = 0;
@@ -356,10 +366,17 @@ void Capturer::start (const std::string& document, double from, double length, c
                 const auto block = c->blocks[slot];
                 const float* data = c->samples.data () + slot * static_cast<size_t> (blockFrames * c->channels);
                 const size_t bytes = static_cast<size_t> (block.n * c->channels) * sizeof (float);
-                c->file.seekp (static_cast<std::streamoff> (wavHeaderBytes + block.at * c->channels * 4));
+                c->file.seekp (static_cast<std::streamoff> (c->headerBytes + block.at * c->channels * 4));
                 c->file.write (reinterpret_cast<const char*> (data), static_cast<std::streamsize> (bytes));
                 ok = c->file.good ();
-                c->hear (block.at, block.n);
+                try
+                {
+                    c->hear (block.at, block.n);
+                }
+                catch (const std::bad_alloc&)
+                {
+                    ok = memory = false;
+                }
                 c->tail.store (t + 1, std::memory_order_release);
             }
             if (std::chrono::steady_clock::now () - said > std::chrono::milliseconds (100))
@@ -383,7 +400,7 @@ void Capturer::start (const std::string& document, double from, double length, c
         else
         {
             removeFile (partial);
-            reply ("error", c->cancel.load () ? "cancelled" : "unwritable");
+            reply ("error", c->cancel.load () ? "cancelled" : !memory ? "out of memory" : "unwritable");
         }
         capturing.fetch_sub (1);
     };

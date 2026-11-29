@@ -1,0 +1,79 @@
+diff --git a/src/soloud/src/audiosource/wav/soloud_wav.cpp b/src/soloud/src/audiosource/wav/soloud_wav.cpp
+index e8f73f8..da3f854 100755
+--- a/src/soloud/src/audiosource/wav/soloud_wav.cpp
++++ b/src/soloud/src/audiosource/wav/soloud_wav.cpp
+@@ -151,20 +151,27 @@ result Wav::loadwav(MemoryFile *aReader) {
+     return FILE_LOAD_FAILED;
+   }
+ 
+-  mData = new float[(unsigned int)(samples * decoder.channels)];
++  // [curated-score patch] The first MAX_CHANNELS channels kept, as WavStream keeps them, read as
++  // many frames at a time as tmp holds of every channel the file has: a file of more channels was
++  // read past tmp (512 frames of MAX_CHANNELS, on the stack), and kept whole, so the mixer, which
++  // holds MAX_CHANNELS a voice, was given more than it holds.
++  const unsigned int fileChannels = decoder.channels;
++  const unsigned int channels = fileChannels > MAX_CHANNELS ? MAX_CHANNELS : fileChannels;
++  const unsigned int step = fileChannels > MAX_CHANNELS ? (512 * MAX_CHANNELS) / fileChannels : 512;
++  mData = new float[(unsigned int)(samples * channels)];
+   mBaseSamplerate = (float)decoder.sampleRate;
+   mSampleCount = (unsigned int)samples;
+   mActualSampleCount = (unsigned int)samples;
+-  mChannels = decoder.channels;
++  mChannels = channels;
+ 
+   unsigned int i, j, k;
+-  for (i = 0; i < mSampleCount; i += 512) {
++  for (i = 0; i < mSampleCount; i += step) {
+     float tmp[512 * MAX_CHANNELS];
+-    unsigned int blockSize = (mSampleCount - i) > 512 ? 512 : mSampleCount - i;
++    unsigned int blockSize = (mSampleCount - i) > step ? step : mSampleCount - i;
+     drwav_read_pcm_frames_f32(&decoder, blockSize, tmp);
+     for (j = 0; j < blockSize; j++) {
+-      for (k = 0; k < decoder.channels; k++) {
+-        mData[k * mSampleCount + i + j] = tmp[j * decoder.channels + k];
++      for (k = 0; k < channels; k++) {
++        mData[k * mSampleCount + i + j] = tmp[j * fileChannels + k];
+       }
+     }
+   }
+diff --git a/src/soloud/src/audiosource/wav/soloud_wavstream.cpp b/src/soloud/src/audiosource/wav/soloud_wavstream.cpp
+index b81836d..c38ed3c 100644
+--- a/src/soloud/src/audiosource/wav/soloud_wavstream.cpp
++++ b/src/soloud/src/audiosource/wav/soloud_wavstream.cpp
+@@ -290,20 +290,31 @@ namespace SoLoud
+ #endif
+ 		case WAVSTREAM_WAV:
+ 			{
++				// [curated-score patch] As many frames at a time as tmp holds of every channel the
++				// file has (a WAV may have up to 256; tmp holds 512 frames of MAX_CHANNELS): those of
++				// a file of more channels were written past tmp, on the audio thread's stack, and
++				// read past it. Only the frames read are copied, of the channels the voice plays
++				// (mChannels, at most MAX_CHANNELS: loadwav leaves the rest out); those the file
++				// hasn't (one put in its place since it was loaded, of fewer) silent.
+ 				unsigned int i, j, k;
++				const unsigned int fileChannels = mCodec.mWav->channels;
++				const unsigned int step = fileChannels > MAX_CHANNELS ? (512 * MAX_CHANNELS) / fileChannels : 512;
+ 
+-				for (i = 0; i < aSamplesToRead; i += 512)
++				for (i = 0; i < aSamplesToRead; i += step)
+ 				{
+-					unsigned int blockSize = (aSamplesToRead - i) > 512 ? 512 : aSamplesToRead - i;
+-					offset += (unsigned int)drwav_read_pcm_frames_f32(mCodec.mWav, blockSize, tmp);
++					unsigned int blockSize = (aSamplesToRead - i) > step ? step : aSamplesToRead - i;
++					unsigned int got = (unsigned int)drwav_read_pcm_frames_f32(mCodec.mWav, blockSize, tmp);
+ 
+-					for (j = 0; j < blockSize; j++)
++					for (j = 0; j < got; j++)
+ 					{
+ 						for (k = 0; k < mChannels; k++)
+ 						{
+-							aBuffer[k * aBufferSize + i + j] = tmp[j * mCodec.mWav->channels + k];
++							aBuffer[k * aBufferSize + i + j] = k < fileChannels ? tmp[j * fileChannels + k] : 0;
+ 						}
+ 					}
++					offset += got;
++					if (got < blockSize)
++						break;
+ 				}
+ 				mOffset += offset;
+ 				return offset;

@@ -314,9 +314,12 @@ class AudioEngine {
       source = await _load(playable, LoadMode.disk);
       final length = SoLoud.instance.getLength(source).inMicroseconds / 1e6;
       // A whole number of frames between samples, or the waveform drifts from the audio.
-      final rate = AudioFormat.sampleRateOf(playable);
-      // Decoded in memory while the others leave room (two channels of floats a frame).
-      final decoded = (length * (rate ?? 48000) * 2 * 4).ceil();
+      final format = AudioFormat.of(playable);
+      final rate = format?.rate;
+      // Decoded in memory while the others leave room: a float a sample, of every channel
+      // (two where the header doesn't say), though SoLoud keeps the first 8: so counted, a file
+      // past 4 GB, which can't be held (it's read whole first), is past the budget.
+      final decoded = (length * (rate ?? 48000) * (format?.channels ?? 2) * 4).ceil();
       final held = _tracks.values.fold(0, (sum, t) => sum + t.decodedBytes);
       final inMemory = held + decoded <= memoryBudget;
       if (inMemory) {

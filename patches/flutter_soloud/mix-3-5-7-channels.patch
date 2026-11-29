@@ -1,0 +1,144 @@
+diff --git a/src/soloud/src/core/soloud.cpp b/src/soloud/src/core/soloud.cpp
+index aa98e02..a0df23e 100644
+--- a/src/soloud/src/core/soloud.cpp
++++ b/src/soloud/src/core/soloud.cpp
+@@ -1200,6 +1200,99 @@ namespace SoLoud
+ 
+ 
+ 
++	// [curated-score patch] A voice of 3, 5 or 7 channels on [aChannels] speakers (2, 4, 6 or 8): the
++	// mixer below has cases for 1, 2, 4, 6 and 8 alone, so such a voice (a WAV, FLAC or Ogg of LCR, 5.0
++	// or 6.1; an Attacca capture of such a bus) was silent. SoLoud reads no channel mask, so its
++	// channels are taken in the order WAV and FLAC give them unless told otherwise, as the cases below
++	// take 4, 6 and 8: L R C; L R C Ls Rs; L R C LFE Cs Ls Rs (6.1, as FLAC and ffmpeg have 7). Other
++	// orders are heard as if in these: a 7.0 (L R C Ls Rs and a pair) with its first pair on both
++	// sides; a 6.1 with Cs last (VST3's and AU's 6.1, ffmpeg's 6.1(back)) with Rs on the left and Cs
++	// on the right, and a 4.1 with Cs (L R C LFE Cs) with its LFE on the left and Cs on the right. As
++	// below: a side of fewer speakers hears the mean of what's on it, an LFE the voice hasn't the mean
++	// of every channel, speakers it has nothing for their nearest. A speaker's volume applies to all
++	// it hears (unlike the centre below on 4), and on 4 to 8 speakers pan sets the front pair alone,
++	// as SoLoud's setters do for any voice not of 4, 6 or 8 channels. A gain of 0 takes nothing, so a
++	// channel's NaN or infinity doesn't spread to speakers that don't hear it.
++	static void panAndExpandOdd(AudioSourceInstance *aVoice, float *aBuffer, unsigned int aSamplesToRead, unsigned int aBufferSize, float *aScratch, unsigned int aChannels, float *aPan, const float *aPanIncrement)
++	{
++		const unsigned int in = aVoice->mChannels;
++		float g[MAX_CHANNELS][MAX_CHANNELS] = {};  // g[speaker][channel]
++		enum { L = 0, R = 1, C = 2 };
++		if (in == 3 && aChannels == 2)
++		{
++			g[0][L] = g[0][C] = 0.5f;
++			g[1][R] = g[1][C] = 0.5f;
++		}
++		else if (in == 5 && aChannels == 2)  // L R C Ls Rs
++		{
++			g[0][L] = g[0][C] = g[0][3] = 1.0f / 3;
++			g[1][R] = g[1][C] = g[1][4] = 1.0f / 3;
++		}
++		else if (in == 7 && aChannels == 2)  // L R C LFE Cs Ls Rs
++		{
++			g[0][L] = g[0][C] = g[0][3] = g[0][4] = g[0][5] = 0.2f;
++			g[1][R] = g[1][C] = g[1][3] = g[1][4] = g[1][6] = 0.2f;
++		}
++		else if (aChannels == 4)  // FL FR BL BR
++		{
++			g[0][L] = g[1][R] = 1;
++			g[0][C] = g[1][C] = 0.7f;
++			if (in == 3)
++				g[2][L] = g[3][R] = 1;
++			else if (in == 5)
++				g[2][3] = g[3][4] = 1;
++			else
++			{
++				g[0][3] = g[1][3] = 0.7f;
++				g[2][5] = g[3][6] = g[2][4] = g[3][4] = 0.5f;
++			}
++		}
++		else if (aChannels == 6 || aChannels == 8)  // L R C LFE, then Ls Rs; or BL BR SL SR
++		{
++			g[0][L] = g[1][R] = g[2][C] = 1;
++			const unsigned int sl = aChannels == 6 ? 4 : 6;  // the side pair
++			if (in == 7)
++			{
++				g[3][3] = 1;
++				g[sl][5] = g[sl + 1][6] = 1;
++				if (aChannels == 6)
++					g[4][4] = g[5][4] = g[4][5] = g[5][6] = 0.5f;
++				else
++					g[4][4] = g[5][4] = 0.7071f;  // Cs between the backs
++			}
++			else
++			{
++				for (unsigned int c = 0; c < in; c++)
++					g[3][c] = 1.0f / in;
++				const unsigned int sideL = in == 5 ? 3 : L, sideR = in == 5 ? 4 : R;
++				g[sl][sideL] = g[sl + 1][sideR] = 1;
++				if (aChannels == 8)
++				{
++					if (in == 5)
++						g[4][3] = g[4][L] = g[5][4] = g[5][R] = 0.5f;
++					else
++						g[4][L] = g[5][R] = 1;
++				}
++			}
++		}
++		else
++			return;
++
++		unsigned int j, k, c;
++		for (j = 0; j < aSamplesToRead; j++)
++		{
++			for (k = 0; k < aChannels; k++)
++			{
++				aPan[k] += aPanIncrement[k];
++				float v = 0;
++				for (c = 0; c < in; c++)
++					if (g[k][c] != 0)
++						v += g[k][c] * aScratch[aBufferSize * c + j];
++				aBuffer[aBufferSize * k + j] += v * aPan[k];
++			}
++		}
++	}
++
+ 	void panAndExpand(AudioSourceInstance *aVoice, float *aBuffer, unsigned int aSamplesToRead, unsigned int aBufferSize, float *aScratch, unsigned int aChannels)
+ 	{
+ #ifdef SOLOUD_SSE_INTRINSICS
+@@ -1406,6 +1499,9 @@ namespace SoLoud
+ 				}
+ #endif
+ 				break;
++			default: // [curated-score patch] 3, 5 or 7
++				panAndExpandOdd(aVoice, aBuffer, aSamplesToRead, aBufferSize, aScratch, aChannels, pan, pani);
++				break;
+ 			}
+ 			break;
+ 		case 4:
+@@ -1499,6 +1595,9 @@ namespace SoLoud
+ 					aBuffer[j + aBufferSize * 3] += s * pan[3];
+ 				}
+ 				break;
++			default: // [curated-score patch] 3, 5 or 7
++				panAndExpandOdd(aVoice, aBuffer, aSamplesToRead, aBufferSize, aScratch, aChannels, pan, pani);
++				break;
+ 			}
+ 			break;
+ 		case 6:
+@@ -1610,6 +1709,9 @@ namespace SoLoud
+ 					aBuffer[j + aBufferSize * 5] += s * pan[5];
+ 				}
+ 				break;
++			default: // [curated-score patch] 3, 5 or 7
++				panAndExpandOdd(aVoice, aBuffer, aSamplesToRead, aBufferSize, aScratch, aChannels, pan, pani);
++				break;
+ 			}
+ 			break;
+ 		case 8:
+@@ -1741,6 +1843,9 @@ namespace SoLoud
+ 					aBuffer[j + aBufferSize * 7] += s * pan[7];
+ 				}
+ 				break;
++			default: // [curated-score patch] 3, 5 or 7
++				panAndExpandOdd(aVoice, aBuffer, aSamplesToRead, aBufferSize, aScratch, aChannels, pan, pani);
++				break;
+ 			}
+ 			break;
+ 		}

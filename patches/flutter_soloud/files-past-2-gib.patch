@@ -1,0 +1,201 @@
+diff --git a/src/soloud/include/soloud_file.h b/src/soloud/include/soloud_file.h
+index 6cbc517..53e6aa3 100644
+--- a/src/soloud/include/soloud_file.h
++++ b/src/soloud/include/soloud_file.h
+@@ -32,6 +32,8 @@ typedef void* Soloud_Filehack;
+ 
+ namespace SoLoud
+ {
++	// [curated-score patch] Places in a file, and its length, in 64 bits: a file past 2 GiB (a
++	// recording of a few hours) was sought by an int and told where it was in an unsigned int.
+ 	class File
+ 	{
+ 	public:
+@@ -41,9 +43,9 @@ namespace SoLoud
+ 		unsigned int read32();
+ 		virtual int eof() = 0;
+ 		virtual unsigned int read(unsigned char *aDst, unsigned int aBytes) = 0;
+-		virtual unsigned int length() = 0;
+-		virtual void seek(int aOffset) = 0;
+-		virtual unsigned int pos() = 0;
++		virtual long long length() = 0;
++		virtual void seek(long long aOffset) = 0;
++		virtual long long pos() = 0;
+ 		virtual FILE * getFilePtr() { return 0; }
+ 		virtual const unsigned char * getMemPtr() { return 0; }
+ 	};
+@@ -55,9 +57,9 @@ namespace SoLoud
+ 
+ 		virtual int eof();
+ 		virtual unsigned int read(unsigned char *aDst, unsigned int aBytes);
+-		virtual unsigned int length();
+-		virtual void seek(int aOffset);
+-		virtual unsigned int pos();
++		virtual long long length();
++		virtual void seek(long long aOffset);
++		virtual long long pos();
+ 		virtual ~DiskFile();
+ 		DiskFile();
+ 		DiskFile(FILE *fp);
+@@ -75,9 +77,9 @@ namespace SoLoud
+ 
+ 		virtual int eof();
+ 		virtual unsigned int read(unsigned char *aDst, unsigned int aBytes);
+-		virtual unsigned int length();
+-		virtual void seek(int aOffset);
+-		virtual unsigned int pos();
++		virtual long long length();
++		virtual void seek(long long aOffset);
++		virtual long long pos();
+ 		virtual const unsigned char * getMemPtr();
+ 		virtual ~MemoryFile();
+ 		MemoryFile();
+diff --git a/src/soloud/src/audiosource/wav/soloud_wavstream.cpp b/src/soloud/src/audiosource/wav/soloud_wavstream.cpp
+index f4ba70e..f904519 100644
+--- a/src/soloud/src/audiosource/wav/soloud_wavstream.cpp
++++ b/src/soloud/src/audiosource/wav/soloud_wavstream.cpp
+@@ -56,30 +56,29 @@ namespace SoLoud
+ 		return fp->read((unsigned char*)pBufferOut, (unsigned int)bytesToRead);
+ 	}
+ 
++	// [curated-score patch] Where a decoder's seek takes the file, reckoned in 64 bits from
++	// where it says (the start, here, or the end): dr_wav and dr_flac seek a file past 2 GiB in
++	// steps of INT_MAX from where they are, and an int sum of the step and that place wrapped (a
++	// recording of a few hours played from somewhere else when sought); dr_mp3's seeks from the
++	// end (to find ID3v1 and APE tags) were taken from where it was.
+ 	drflac_bool32 drflac_seek_func(void* pUserData, int offset, drflac_seek_origin origin)
+ 	{
+ 		File *fp = (File*)pUserData;
+-		if (origin != DRFLAC_SEEK_SET)
+-			offset += fp->pos();
+-		fp->seek(offset);
++		fp->seek((origin == DRFLAC_SEEK_SET ? 0 : origin == DRFLAC_SEEK_CUR ? fp->pos() : fp->length()) + offset);
+ 		return 1;
+ 	}
+ 
+ 	drmp3_bool32 drmp3_seek_func(void* pUserData, int offset, drmp3_seek_origin origin)
+ 	{
+ 		File *fp = (File*)pUserData;
+-		if (origin != DRMP3_SEEK_SET)
+-			offset += fp->pos();
+-		fp->seek(offset);
++		fp->seek((origin == DRMP3_SEEK_SET ? 0 : origin == DRMP3_SEEK_CUR ? fp->pos() : fp->length()) + offset);
+ 		return 1;
+ 	}
+ 
+ 	drmp3_bool32 drwav_seek_func(void* pUserData, int offset, drwav_seek_origin origin)
+ 	{
+ 		File *fp = (File*)pUserData;
+-		if (origin != DRWAV_SEEK_SET)
+-			offset += fp->pos();
+-		fp->seek(offset);
++		fp->seek((origin == DRWAV_SEEK_SET ? 0 : origin == DRWAV_SEEK_CUR ? fp->pos() : fp->length()) + offset);
+ 		return 1;
+ 	}
+ 
+diff --git a/src/soloud/src/core/soloud_file.cpp b/src/soloud/src/core/soloud_file.cpp
+index 020f61a..24044ee 100644
+--- a/src/soloud/src/core/soloud_file.cpp
++++ b/src/soloud/src/core/soloud_file.cpp
+@@ -36,6 +36,16 @@ distribution.
+ #include <fcntl.h>
+ #endif
+ 
++// [curated-score patch] fseek and ftell take and give a long, 32 bits on Windows (and fseek's
++// offset was an int here): these take a file past 2 GiB.
++#ifdef _WIN32
++#define SOLOUD_FSEEK _fseeki64
++#define SOLOUD_FTELL _ftelli64
++#else
++#define SOLOUD_FSEEK fseeko
++#define SOLOUD_FTELL ftello
++#endif
++
+ namespace SoLoud
+ {
+ 	unsigned int File::read8()
+@@ -70,25 +80,25 @@ mFileHandle(fp)
+ 		return (unsigned int)fread(aDst, 1, aBytes, mFileHandle);
+ 	}
+ 
+-	unsigned int DiskFile::length()
++	long long DiskFile::length()
+ 	{
+ 		if (!mFileHandle)
+ 			return 0;
+-		unsigned int pos = (unsigned int)ftell(mFileHandle);
+-		fseek(mFileHandle, 0, SEEK_END);
+-		unsigned int len = (unsigned int)ftell(mFileHandle);
+-		fseek(mFileHandle, pos, SEEK_SET);
++		long long pos = SOLOUD_FTELL(mFileHandle);
++		SOLOUD_FSEEK(mFileHandle, 0, SEEK_END);
++		long long len = SOLOUD_FTELL(mFileHandle);
++		SOLOUD_FSEEK(mFileHandle, pos, SEEK_SET);
+ 		return len;
+ 	}
+ 
+-	void DiskFile::seek(int aOffset)
++	void DiskFile::seek(long long aOffset)
+ 	{
+-		fseek(mFileHandle, aOffset, SEEK_SET);
++		SOLOUD_FSEEK(mFileHandle, aOffset, SEEK_SET);
+ 	}
+ 
+-	unsigned int DiskFile::pos()
++	long long DiskFile::pos()
+ 	{
+-		return (unsigned int)ftell(mFileHandle);
++		return SOLOUD_FTELL(mFileHandle);
+ 	}
+ 
+ 	FILE *DiskFile::getFilePtr()
+@@ -150,22 +160,22 @@ mFileHandle(fp)
+ 		return aBytes;
+ 	}
+ 
+-	unsigned int MemoryFile::length()
++	long long MemoryFile::length()
+ 	{
+ 		return mDataLength;
+ 	}
+ 
+-	void MemoryFile::seek(int aOffset)
++	void MemoryFile::seek(long long aOffset)
+ 	{
+ 		if (aOffset >= 0)
+-			mOffset = aOffset;
++			mOffset = aOffset > mDataLength ? mDataLength : (unsigned int)aOffset;
+ 		else
+ 			mOffset = mDataLength + aOffset;
+ 		if (mOffset > mDataLength-1)
+ 			mOffset = mDataLength-1;
+ 	}
+ 
+-	unsigned int MemoryFile::pos()
++	long long MemoryFile::pos()
+ 	{
+ 		return mOffset;
+ 	}
+@@ -230,7 +240,10 @@ mFileHandle(fp)
+ 		if (res != SO_NO_ERROR)
+ 			return res;
+ 
+-		mDataLength = df.length();
++		// [curated-score patch] Held in memory, a file is counted in 32 bits: a longer one can't be.
++		if (df.length() > 0xffffffffLL)
++			return OUT_OF_MEMORY;
++		mDataLength = (unsigned int)df.length();
+ 		mDataPtr = new unsigned char[mDataLength];
+ 		if (mDataPtr == NULL)
+ 			return OUT_OF_MEMORY;
+@@ -248,7 +261,9 @@ mFileHandle(fp)
+ 		mDataPtr = 0;
+ 		mOffset = 0;
+ 
+-		mDataLength = aFile->length();
++		if (aFile->length() > 0xffffffffLL)
++			return OUT_OF_MEMORY;
++		mDataLength = (unsigned int)aFile->length();
+ 		mDataPtr = new unsigned char[mDataLength];
+ 		if (mDataPtr == NULL)
+ 			return OUT_OF_MEMORY;

@@ -1003,6 +1003,67 @@ void checkCapturer (const char* path, Curator& curator, const std::string& docum
         check (silent (outLeft) && silent (outRight), "nothing coming in: silence out");
     }
 
+    // A long capture (stereo at 48 kHz, [seconds] of it) begun: its file as long as it will be,
+    // nothing on the disk yet (silence till the DAW plays the span); then cancelled, the file
+    // going with it. Its header (its first [headerBytes]), empty when it wasn't begun, and
+    // whether it went.
+    auto beginLong = [&] (const std::string& name, int seconds, size_t headerBytes) {
+        const std::filesystem::path captures = fileOf (cache + slash + "DAW Link" + slash + "Captures");
+        const uint64_t data = static_cast<uint64_t> (seconds) * 48000 * 2 * 4;
+        std::filesystem::path file;
+        auto made = [&] {
+            std::error_code error;
+            for (auto it = std::filesystem::recursive_directory_iterator (captures, error); !error && it != std::filesystem::recursive_directory_iterator (); it.increment (error))
+            {
+                if (it->path ().filename () == fileOf (name + ".wav.part"))
+                {
+                    file = it->path ();
+                    return std::filesystem::file_size (file, error) == headerBytes + data && !error;
+                }
+            }
+            return false;
+        };
+        curator.say ("{\"t\":\"capture\",\"document\":\"" + document + "\",\"capturer\":\"" + savedCapturer + "\",\"from\":0.5,\"length\":" + std::to_string (seconds) +
+                         ",\"name\":\"" + name + "\"}",
+                     capturerLine);
+        bool begun = false;
+        for (auto end = std::chrono::steady_clock::now () + std::chrono::seconds (5); !begun && std::chrono::steady_clock::now () < end;)
+        {
+            begun = made ();
+            idle ();
+            std::this_thread::sleep_for (std::chrono::milliseconds (20));
+        }
+        std::string head;
+        if (begun)
+        {
+            head.resize (headerBytes);
+            std::ifstream wav (file, std::ios::binary);
+            wav.read (head.data (), static_cast<std::streamsize> (headerBytes));
+        }
+        curator.say ("{\"t\":\"cancel\",\"document\":\"" + document + "\",\"capturer\":\"" + savedCapturer + "\"}", capturerLine);
+        auto cancelled = curator.next ("captured", 5, idle);
+        std::error_code error;
+        return std::make_pair (head, cancelled["error"] == "cancelled" && !std::filesystem::exists (file, error));
+    };
+    // Past 2 GiB (8,000 s, 3.1 GB): Windows made none, its length cut to 32 bits (unwritable).
+    {
+        const auto [head, gone] = beginLong ("Long", 8000, 56);
+        uint32_t said = 0;
+        if (head.size () == 56)
+            std::memcpy (&said, head.data () + 52, 4);
+        check (head.compare (0, 4, "RIFF") == 0 && said == uint32_t { 8000 } * 48000 * 2 * 4, "a capture past 2 GiB: begun, as long as it will be");
+        check (gone, "and let go when cancelled, its file with it");
+    }
+    // Past what a RIFF file holds (4 GB: 12,000 s, 4.6 GB): RF64, not refused.
+    {
+        const auto [head, gone] = beginLong ("Longer", 12000, 92);
+        uint64_t said = 0;
+        if (head.size () == 92)
+            std::memcpy (&said, head.data () + 28, 8);
+        check (head.compare (0, 4, "RF64") == 0 && head.compare (12, 4, "ds64") == 0 && said == uint64_t { 12000 } * 48000 * 2 * 4, "a capture past 4 GB: begun, as RF64");
+        check (gone, "and let go when cancelled, its file with it");
+    }
+
     // A capture under way when Curator's connection ends is let go (its file with it): no one
     // waits for it, and the Capturer would else say it captures until the DAW played the span.
     {
@@ -1069,6 +1130,22 @@ int main (int argc, const char* argv[])
                    attacca::safeName ("LPT\xc2\xb3.mix") == "_LPT\xc2\xb3.mix" && attacca::safeName ("COM10") == "COM10" && attacca::safeName ("CON2") == "CON2",
                "never a name Windows keeps for a device (COM1, COM\xc2\xb9)");
 #endif
+    }
+
+    // A file's header: RIFF while its sizes fit 32 bits, RF64 past that (its sizes in ds64).
+    {
+        const int64_t mostRiff = (int64_t { 0xffffffff } - 48) / 8;  // stereo frames a RIFF file holds
+        const std::string riff = attacca::wavHeader (2, 48000, mostRiff), rf64 = attacca::wavHeader (2, 48000, mostRiff + 1);
+        auto u32 = [] (const std::string& h, size_t at) { uint32_t v; std::memcpy (&v, h.data () + at, 4); return v; };
+        auto u64 = [] (const std::string& h, size_t at) { uint64_t v; std::memcpy (&v, h.data () + at, 8); return v; };
+        const uint64_t data = static_cast<uint64_t> (mostRiff + 1) * 8;
+        check (riff.size () == 56 && riff.compare (0, 4, "RIFF") == 0 && u32 (riff, 4) == 48 + mostRiff * 8 && u32 (riff, 52) == mostRiff * 8,
+               "as much as RIFF holds: a RIFF file");
+        check (rf64.size () == 92 && rf64.compare (0, 4, "RF64") == 0 && u32 (rf64, 4) == 0xffffffff && rf64.compare (8, 8, "WAVEds64") == 0 &&
+                   u32 (rf64, 16) == 28 && u64 (rf64, 20) == 84 + data && u64 (rf64, 28) == data && u64 (rf64, 36) == static_cast<uint64_t> (mostRiff + 1) &&
+                   u32 (rf64, 44) == 0 && rf64.compare (48, 4, "fmt ") == 0 && u32 (rf64, 52) == 16 && rf64.compare (72, 4, "fact") == 0 &&
+                   u32 (rf64, 80) == 0xffffffff && rf64.compare (84, 4, "data") == 0 && u32 (rf64, 88) == 0xffffffff,
+               "a frame more: RF64, its sizes in ds64, fact's and data's all ones");
     }
 
     // A home of its own, where the plug-in looks for Curator's files: nothing of the real one is

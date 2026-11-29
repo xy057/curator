@@ -7,6 +7,7 @@ import 'dart:typed_data';
 import 'package:archive/archive.dart';
 import 'package:curated_score/app_settings.dart';
 import 'package:curated_score/attacca_version.dart';
+import 'package:curated_score/audio_format.dart';
 import 'package:curated_score/audio_track.dart';
 import 'package:curated_score/daw_follow_dialog.dart' show attaccaMissing;
 import 'package:curated_score/daw_link.dart';
@@ -484,6 +485,13 @@ void main() {
       expect(await decoded('right', (s) => [0, s]), heard(65536), reason: 'the right channel heard, not the left’s silence');
       expect(await decoded('both', (s) => [s, s]), heard(32768));
       expect(await decoded('right', (s) => [0, s], every: 4), heard(65536, every: 4));
+      // Its header says its rate and channels, every one of which it takes decoded in memory; an
+      // RF64 file's (a capture past 4 GB) after its ds64 chunk.
+      expect(AudioFormat.of('${media.path}/mono.wav'), (rate: 48000, channels: 1));
+      expect(AudioFormat.of('${media.path}/both.wav'), (rate: 48000, channels: 2));
+      final riff = _wav(List.filled(6 * 4, 0), channels: 6);
+      File('${media.path}/six.wav').writeAsBytesSync([...ascii.encode('RF64'), 255, 255, 255, 255, ...riff.sublist(8, 12), ...ascii.encode('ds64'), 28, 0, 0, 0, ...List.filled(28, 0), ...riff.sublist(12)]);
+      expect(AudioFormat.of('${media.path}/six.wav'), (rate: 48000, channels: 6));
       await media.delete(recursive: true);
     }
 

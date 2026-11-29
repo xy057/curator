@@ -7,7 +7,10 @@ PATCHES := $(sort $(wildcard patches/*.patch))
 # flutter_soloud (playback, and every sample read of a recording), patched: this version's archive
 # from pub.dev, checked against its SHA-256, unpacked where app/pubspec.yaml's path says, with
 # patches/flutter_soloud/*.patch applied (a recording's samples read from every channel, not the
-# first alone). Not in git.
+# first alone; a file past 2 GiB played from where it is sought; RF64, a WAV past 4 GB, opened; a
+# WAV of more than 8 channels read within SoLoud's buffers, and of no more frames than it holds; an
+# Ogg Vorbis's channels put in WAV's order, a chained one's by each link's own; a recording of 3, 5
+# or 7 channels mixed, not silent). Not in git.
 SOLOUD_VERSION := 5.2.3
 SOLOUD_SHA256 := 9a439ebd477ee7b1c5cdf0f70765fbfae21b484b5b5bfd1446057f61b4111003
 SOLOUD_DIR := packages/third_party/flutter_soloud

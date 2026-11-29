@@ -2,6 +2,7 @@
 // keeps its files, which process this is, and files by their UTF-8 names.
 #pragma once
 
+#include <cstdint>
 #include <filesystem>
 #include <string>
 
@@ -18,6 +19,11 @@ long processId ();
 
 // Whether no process is numbered [process] any longer (false when it can't be told).
 bool processGone (long process);
+
+// Makes the file at [path] [bytes] long, what it gains silence (zeros) that costs the disk nothing
+// yet; false when it can't. (Windows: not by std::filesystem's resize_file, which llvm-mingw's
+// libc++ gives a length cut to 32 bits, so a file past 2 GiB couldn't be made.)
+bool setFileLength (const std::string& path, int64_t bytes);
 
 // [path] as the system names files: Windows in UTF-16.
 inline std::filesystem::path fileOf (const std::string& path)
