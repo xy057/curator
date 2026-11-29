@@ -349,7 +349,7 @@ void main() {
     }
   });
 
-  test('older formats and modules: a project in CuraScript, Curator 0.1 to 0.11.0-beta1 ask for an update, every format kept in test/formats opens as the same project and the newest is written again as it was, a project or settings file saved before modules or in JSON opens, a module unknown here kept or refused, a kind, a MIDI project, damage said where', () async {
+  test('older formats and modules: a project in CuraScript, Curator 0.1 to 0.11.0-beta1 ask for an update, every format kept in test/formats opens as the same project and the newest is written again as it was, a project or settings file saved before modules or in JSON opens, a module unknown here kept or refused, a kind, a MIDI project, a PDF’s new project unsaved, damage said where', () async {
     // A project is in CuraScript: its fields, then every module. Curator 0.1 to 0.6.1 know a
     // project in modules, and 0.7 to 0.11.0-beta1 one in a later layout, and ask for an update.
     {
@@ -671,7 +671,7 @@ void main() {
         c.dispose();
       });
       await doc.importMidi(file.path);
-      expect((c.isMidi, c.projectState.kind, c.score!.isRoll, c.fileName), (true, ProjectKind.midi, true, 'duet.mid'));
+      expect((c.isMidi, c.projectState.kind, c.score!.isRoll, c.fileName, doc.isDirty), (true, ProjectKind.midi, true, 'duet.mid', false));
       expect([for (final p in c.score!.metadata.parts) (p.name, p.family)],
           [('Flute', InstrumentFamily.woodwinds), ('Cello', InstrumentFamily.strings)]);
       expect(c.score!.timeline.measureStarts, [0, 3, 6]);
@@ -737,6 +737,36 @@ void main() {
       final path = '${dir.path}/Untitled.ccs';
       await doc.save(path);
       expect((doc.isDirty, cura(path).fields['kind']), (false, 'score'));
+    }
+
+    // A PDF imported: what its import set out is in no file, so the new project is unsaved from
+    // the start; saved, it isn't, nor opened again (Open Recent).
+    {
+      final file = File('assets/exam/pdf-ai-exam.pdf'), bytes = file.readAsBytesSync();
+      final pages = await PdfPages.open(bytes);
+      final layout = PdfScoreLayout(title: 'Exam', pages: pages.sizes, instruments: const [PdfInstrument(id: 'P1', name: 'Violin')], systems: [
+        PdfSystem.cut(page: 0, top: 100, bottom: 140, left: 60, right: 500,
+            staves: const [PdfStaff(top: 110, space: 5, part: 'P1')], barlines: const [PdfBarline(280), PdfBarline(500)]),
+      ]);
+      final c = EditorController(vsync: const TestVSync());
+      final doc = ProjectDocument(c, AppSettings.memory()..autosave = Duration.zero);
+      addTearDown(() {
+        doc.dispose();
+        c.dispose();
+      });
+      await doc.importPdf(file.path, bytes, pages, layout);
+      expect((c.isPdf, doc.isDirty, doc.title), (true, true, 'pdf-ai-exam.pdf'));
+      final path = '${dir.path}/exam.ccs';
+      await doc.save(path);
+      expect((doc.isDirty, cura(path).fields['kind']), (false, 'pdf'));
+      final again = EditorController(vsync: const TestVSync());
+      final opened = ProjectDocument(again, AppSettings.memory()..autosave = Duration.zero);
+      addTearDown(() {
+        opened.dispose();
+        again.dispose();
+      });
+      await opened.open(path);
+      expect((again.isPdf, opened.isDirty), (true, false));
     }
 
     // A damaged module says where; CuraScript that doesn't read, its line. As a hand edit may

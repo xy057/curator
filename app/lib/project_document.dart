@@ -141,24 +141,28 @@ class ProjectDocument extends ChangeNotifier {
     return recordingProblem;
   }
 
-  /// Starts a new, unsaved project from a score file (Open… with a MusicXML score).
+  /// A score file at [path] as a new project, in no project file yet (Open… with a MusicXML
+  /// score): the file is all of it, so nothing is unsaved.
   Future<void> importScore(String path) => _oneAtATime(() async {
     await controller.openFile(path);
     _imported(path);
   });
 
   /// A PDF score at [path] ([bytes], open as [pages]) as a new project, read as [layout]
-  /// ([EditorController.openPdf]).
+  /// ([EditorController.openPdf]). What the import set out is in no file, so it has unsaved
+  /// changes from the start.
   Future<void> importPdf(String path, Uint8List bytes, PdfPages pages, PdfScoreLayout layout) => _oneAtATime(() async {
     await controller.openPdf(fileNameOf(path), bytes, pages, layout);
-    _imported(path);
+    _imported(path, unsaved: true);
   });
 
   /// A LilyPond score at [path] as a new project: its main file's [bytes], with the files it
   /// includes and LilyPond's engraving of it ([lilypond]; [EditorController.openLilyPond]).
-  Future<void> importLilyPond(String path, Uint8List bytes, LilyPondProject lilypond) => _oneAtATime(() async {
+  /// [edited]: put right in the LilyPond editor as it was imported, so in no file: it has unsaved
+  /// changes from the start.
+  Future<void> importLilyPond(String path, Uint8List bytes, LilyPondProject lilypond, {bool edited = false}) => _oneAtATime(() async {
     await controller.openLilyPond(fileNameOf(path), bytes, lilypond);
-    _imported(path);
+    _imported(path, unsaved: edited);
   });
 
   /// A MIDI file at [path] as a new project, shown as rows of its notes
@@ -186,8 +190,10 @@ class ProjectDocument extends ChangeNotifier {
   });
 
   /// A score opened as a new project, from the file at [path] (null: from none): nothing of the
-  /// one before kept, nothing saved yet.
-  void _imported(String? path) {
+  /// one before kept, nothing saved yet. [unsaved]: the file isn't all of it (a PDF's layout, a
+  /// score put right as it was imported), so it has unsaved changes from the start, as a score
+  /// from no file has.
+  void _imported(String? path, {bool unsaved = false}) {
     ScratchSpace.release(_mediaDirectory); // the project before had its recording unpacked there
     _mediaDirectory = null;
     _unreadTakes = null;
@@ -196,8 +202,8 @@ class ProjectDocument extends ChangeNotifier {
     _path = null;
     _isSample = false;
     _olderFormat = false;
-    // A score from no file has nothing kept anywhere yet: closing asks to save it.
-    _markSaved(path == null ? -1 : controller.editRevision.value);
+    // A score from no file, or more than its file, has nothing kept anywhere yet: closing asks to save it.
+    _markSaved(path == null || unsaved ? -1 : controller.editRevision.value);
     if (path != null) settings.addRecent(path);
   }
 

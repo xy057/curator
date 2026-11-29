@@ -1293,7 +1293,11 @@ to save unsaved changes first (`_ProjectPageState._confirmDiscard`), showing the
 (`AppLifecycleListener`'s `_AppWindowState._exitRequested`) asks of each project in turn, and Cancel
 keeps them all. On macOS the close button quits as Quit does
 (`MainFlutterWindow.windowShouldClose` → `NSApp.terminate`), so the question is asked while the
-window is still there.
+window is still there. A new project whose work is in no file starts unsaved
+(`ProjectDocument._imported`'s `unsaved`), so closing it asks: File ▸ New Project's, New
+LilyPond Score…'s, a PDF's (its layout is the import's work) and a LilyPond score's put right in
+the LilyPond editor as it was imported. One imported from a score file as it is (MusicXML, MIDI,
+LilyPond as LilyPond engraved it) is that file, and starts saved, as a project opened does.
 
 **A player map shows who plays** (the toolbar's Score / Player Map switch, View ▸ Show Player Map /
 Show Score, ⇧⌘M; `AppSettings.playerMap`, not an edit). In the score's place (the score kept offstage,
@@ -1645,7 +1649,8 @@ are matched to them by the PDF's text (names, abbreviations) or, with none, by h
 ink is (`PdfDetect.match`, a monotone alignment: a staff left out is a hidden instrument, a lone
 staff of a piano one of its two, a staff again a divisi). The user fixes what is wrong; that is the
 only place anything is worked out of the pixels. What it decided is a `PdfScoreLayout`, the
-project's `pdf` module (the PDF itself is the source score file, byte for byte), and a skeleton
+project's `pdf` module (the PDF itself is the source score file, byte for byte, so Import makes
+a new project with unsaved changes: the layout is in no file until it is saved), and a skeleton
 MusicXML written from it (`musicXML`: a part per player, a whole note where a bar is played, the
 meters, keys, upbeat and tempo the user gave) is the score the rest of Curator reads, so
 curation, sync, captions, export and the web page work as for any score. The project is a PDF's

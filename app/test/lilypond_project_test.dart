@@ -6,8 +6,10 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:archive/archive_io.dart';
+import 'package:curated_score/app_settings.dart';
 import 'package:curated_score/editor_controller.dart';
 import 'package:curated_score/lilypond.dart';
+import 'package:curated_score/project_document.dart';
 import 'package:curated_score/project_file.dart';
 import 'package:curated_score/project_state.dart';
 import 'package:flutter/services.dart' show rootBundle;
@@ -36,7 +38,7 @@ void main() {
     dir.deleteSync(recursive: true);
   });
 
-  test('a LilyPond project: opened as LilyPond engraved it, saved and opened again without LilyPond; one naming a file outside its folder, or missing one, damaged', () async {
+  test('a LilyPond project: opened as LilyPond engraved it, saved and opened again without LilyPond; put right as it was imported, unsaved; one naming a file outside its folder, or missing one, damaged', () async {
     // A LilyPond score opens as LilyPond engraved it, and saved, opens again without LilyPond.
     {
       final c = EditorController(vsync: const TestVSync());
@@ -69,6 +71,19 @@ void main() {
       expect((again.lilypond!.folder, again.lilypond!.svg == project.svg), ('score', true));
       expect(again.lilypond!.files.keys, ['global.ily']);
       expect(again.score!.timeline.measureStarts, c.score!.timeline.measureStarts);
+    }
+
+    // Imported as LilyPond engraved it, the file is all of it: saved; put right in the LilyPond
+    // editor as it was imported, it is in no file: unsaved from the start.
+    for (final edited in [false, true]) {
+      final c = EditorController(vsync: const TestVSync());
+      final doc = ProjectDocument(c, AppSettings.memory()..autosave = Duration.zero);
+      addTearDown(() {
+        doc.dispose();
+        c.dispose();
+      });
+      await doc.importLilyPond('$_fixture.ly', File('$_fixture.ly').readAsBytesSync(), _project(), edited: edited);
+      expect((c.isLilyPond, doc.isDirty), (true, edited));
     }
 
     // A project naming a LilyPond file outside its folder, or missing one, is damaged.
