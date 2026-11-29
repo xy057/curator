@@ -1,0 +1,448 @@
+diff --git a/src/soloud/include/soloud_audiosource.h b/src/soloud/include/soloud_audiosource.h
+index bdc88b2..60333b1 100644
+--- a/src/soloud/include/soloud_audiosource.h
++++ b/src/soloud/include/soloud_audiosource.h
+@@ -160,6 +160,9 @@ namespace SoLoud
+ 		float mSamplerate;
+ 		// Number of channels this audio source produces
+ 		unsigned int mChannels;
++		// [curated-score patch] Where they are heard (AudioSource::mChannelMask); 0: in the order the
++		// mixer takes for so many.
++		unsigned int mChannelMask;
+ 		// Relative play speed; samplerate = base samplerate * relative play speed
+ 		float mSetRelativePlaySpeed;
+ 		// Overall relative plays peed; overall = set * 3d
+@@ -293,6 +296,13 @@ namespace SoLoud
+ 		float mVolume;
+ 		// Number of channels this audio source produces
+ 		unsigned int mChannels;
++		// [curated-score patch] Where they are heard, as its file says (voiceChannelMask): the speakers'
++		// bits, WAV's (front left 0x1, front right 0x2, centre 0x4, LFE 0x8, back left 0x10 and right
++		// 0x20, left and right of centre 0x40 and 0x80, back centre 0x100, side left 0x200 and right
++		// 0x400, top centre 0x800, top front left, centre and right 0x1000 to 0x4000, top back left,
++		// centre and right 0x8000 to 0x20000), its channels on them in the order of their bits, any
++		// after on none; 0 where they are in the order the mixer takes for so many (panAndExpand).
++		unsigned int mChannelMask;
+ 		// Sound source ID. Assigned by SoLoud the first time it's played.
+ 		unsigned int mAudioSourceID;
+ 		// 3d min distance
+@@ -362,6 +372,13 @@ namespace SoLoud
+ 		// Stop all instances of this audio source
+ 		void stop();
+ 	};
++
++	// [curated-score patch] The mask a voice of a file's [aChannels] keeps (AudioSource::mChannelMask)
++	// of what the file says ([aMask]: a WAV's WAVE_FORMAT_EXTENSIBLE dwChannelMask): the bits of its first channels (at most MAX_CHANNELS); 0
++	// when it says nothing, for mono and stereo, and where they are in the order the mixer takes for
++	// so many (L R C; FL FR and a pair behind; L R C and a pair; L R C LFE and a pair; FLAC's 6.1, L R
++	// C LFE BC SL SR; 7.1, L R C LFE BL BR SL SR).
++	unsigned int voiceChannelMask(unsigned int aChannels, unsigned int aMask);
+ };
+ 
+ #endif
+diff --git a/src/soloud/src/audiosource/wav/soloud_wav.cpp b/src/soloud/src/audiosource/wav/soloud_wav.cpp
+index d0a1421..58b1abc 100755
+--- a/src/soloud/src/audiosource/wav/soloud_wav.cpp
++++ b/src/soloud/src/audiosource/wav/soloud_wav.cpp
+@@ -177,6 +177,8 @@ result Wav::loadwav(MemoryFile *aReader) {
+   mSampleCount = (unsigned int)samples;
+   mActualSampleCount = (unsigned int)samples;
+   mChannels = channels;
++  // [curated-score patch] Where its channels are heard, as a WAVE_FORMAT_EXTENSIBLE header says.
++  mChannelMask = voiceChannelMask(channels, decoder.fmt.channelMask);
+ 
+   drwav_uint64 i;
+   unsigned int j, k;
+@@ -390,6 +392,7 @@ result Wav::loadnativefile(const char *aFilename) {
+   mSampleCount = 0;
+   mActualSampleCount = 0;
+   mChannels = 1;
++  mChannelMask = 0; // [curated-score patch] said only by a WAV or FLAC read here
+   return adoptNativeDecoded(this, NativeAudioDecoder::decodeFile(aFilename));
+ }
+ 
+@@ -398,6 +401,7 @@ result Wav::testAndLoadFile(MemoryFile *aReader) {
+   mData = 0;
+   mSampleCount = 0;
+   mChannels = 1;
++  mChannelMask = 0; // [curated-score patch] said only by a WAV or FLAC
+   int tag = aReader->read32();
+   if (tag == MAKEDWORD('O', 'g', 'g', 'S')) {
+     return loadogg(aReader);
+@@ -485,6 +489,7 @@ result Wav::loadRawWave8(unsigned char *aMem, unsigned int aLength,
+   mSampleCount = aLength / aChannels;
+   mActualSampleCount = mSampleCount;
+   mChannels = aChannels;
++  mChannelMask = 0; // [curated-score patch] in the order the mixer takes
+   mBaseSamplerate = aSamplerate;
+   unsigned int i;
+   for (i = 0; i < aLength; i++)
+@@ -502,6 +507,7 @@ result Wav::loadRawWave16(short *aMem, unsigned int aLength, float aSamplerate,
+   mSampleCount = aLength / aChannels;
+   mActualSampleCount = mSampleCount;
+   mChannels = aChannels;
++  mChannelMask = 0; // [curated-score patch] in the order the mixer takes
+   mBaseSamplerate = aSamplerate;
+   unsigned int i;
+   for (i = 0; i < aLength; i++)
+@@ -525,6 +531,7 @@ result Wav::loadRawWave(float *aMem, unsigned int aLength, float aSamplerate,
+   mSampleCount = aLength / aChannels;
+   mActualSampleCount = mSampleCount;
+   mChannels = aChannels;
++  mChannelMask = 0; // [curated-score patch] in the order the mixer takes
+   mBaseSamplerate = aSamplerate;
+   return SO_NO_ERROR;
+ }
+diff --git a/src/soloud/src/audiosource/wav/soloud_wavstream.cpp b/src/soloud/src/audiosource/wav/soloud_wavstream.cpp
+index c38ed3c..29963e4 100644
+--- a/src/soloud/src/audiosource/wav/soloud_wavstream.cpp
++++ b/src/soloud/src/audiosource/wav/soloud_wavstream.cpp
+@@ -460,6 +460,8 @@ namespace SoLoud
+ 		{
+ 			mChannels = MAX_CHANNELS;
+ 		}
++		// [curated-score patch] Where its channels are heard, as a WAVE_FORMAT_EXTENSIBLE header says.
++		mChannelMask = voiceChannelMask(mChannels, decoder.fmt.channelMask);
+ 
+ 		mBaseSamplerate = (float)decoder.sampleRate;
+ 		mSampleCount = decoder.totalPCMFrameCount;
+@@ -670,6 +672,7 @@ namespace SoLoud
+ 	{
+ 		int tag = aFile->read32();
+ 		int res = SO_NO_ERROR;
++		mChannelMask = 0; // [curated-score patch] said only by a WAV or FLAC
+ 		if (tag == MAKEDWORD('O', 'g', 'g', 'S'))
+ 		{
+             printf("[WavStream::parse] -> loadogg\n");
+diff --git a/src/soloud/src/core/soloud.cpp b/src/soloud/src/core/soloud.cpp
+index a0df23e..3ca5566 100644
+--- a/src/soloud/src/core/soloud.cpp
++++ b/src/soloud/src/core/soloud.cpp
+@@ -22,6 +22,7 @@ freely, subject to the following restrictions:
+    distribution.
+ */
+ 
++#include <initializer_list> // [curated-score patch] panAndExpandBySpeaker
+ #include <string.h>
+ #include <stdlib.h>
+ #include <math.h> // sin
+@@ -1200,85 +1201,154 @@ namespace SoLoud
+ 
+ 
+ 
+-	// [curated-score patch] A voice of 3, 5 or 7 channels on [aChannels] speakers (2, 4, 6 or 8): the
+-	// mixer below has cases for 1, 2, 4, 6 and 8 alone, so such a voice (a WAV, FLAC or Ogg of LCR, 5.0
+-	// or 6.1; an Attacca capture of such a bus) was silent. SoLoud reads no channel mask, so its
+-	// channels are taken in the order WAV and FLAC give them unless told otherwise, as the cases below
+-	// take 4, 6 and 8: L R C; L R C Ls Rs; L R C LFE Cs Ls Rs (6.1, as FLAC and ffmpeg have 7). Other
+-	// orders are heard as if in these: a 7.0 (L R C Ls Rs and a pair) with its first pair on both
+-	// sides; a 6.1 with Cs last (VST3's and AU's 6.1, ffmpeg's 6.1(back)) with Rs on the left and Cs
+-	// on the right, and a 4.1 with Cs (L R C LFE Cs) with its LFE on the left and Cs on the right. As
+-	// below: a side of fewer speakers hears the mean of what's on it, an LFE the voice hasn't the mean
+-	// of every channel, speakers it has nothing for their nearest. A speaker's volume applies to all
+-	// it hears (unlike the centre below on 4), and on 4 to 8 speakers pan sets the front pair alone,
+-	// as SoLoud's setters do for any voice not of 4, 6 or 8 channels. A gain of 0 takes nothing, so a
+-	// channel's NaN or infinity doesn't spread to speakers that don't hear it.
+-	static void panAndExpandOdd(AudioSourceInstance *aVoice, float *aBuffer, unsigned int aSamplesToRead, unsigned int aBufferSize, float *aScratch, unsigned int aChannels, float *aPan, const float *aPanIncrement)
++	// [curated-score patch] A voice on [aChannels] speakers (2, 4, 6 or 8) by where each of its
++	// channels is heard. The mixer below has cases for voices of 1, 2, 4, 6 and 8 channels in the
++	// order WAV and FLAC give them for so many (L R; FL FR BL BR; L R C LFE Ls Rs; L R C LFE BL BR SL
++	// SR), so a voice of 3, 5 or 7 was silent, and one whose file says its channels are elsewhere
++	// (a WAV's channel mask: AudioSource::mChannelMask)
++	// was heard as if in that order (a 6.1 with its back centre last, VST3's and the Audio Units'
++	// and ffmpeg's 6.1(back), with its right surround on the left and its back centre on the right).
++	// Each channel is taken where its mask puts it, or for a voice of 3, 5 or 7 that has none in that
++	// order (L R C; L R C Ls Rs; L R C LFE Cs Ls Rs, FLAC's 6.1), a channel past the mask's speakers
++	// in the middle; tops where they are below, left of centre with the left. Then:
++	// - on 2: each side the mean of every channel not on the other (1/2, 1/3, 1/5, as the cases
++	//   below have 1/2 and 1/5 for 4 and 8);
++	// - on 4 (FL FR BL BR): a front its side's front channels' mean, 0.7 of the centre's and of the
++	//   LFE (as below), a back the mean of its side's back, side and back centre channels, a back
++	//   centre alone 0.7071 on each (as on 8), none there its side's front;
++	// - on 6 (L R C LFE BL BR): fronts and centre their channels' mean, a centre none half each
++	//   front's; the LFE its channel, or with none the mean of every channel; backs as on 4;
++	// - on 8 (L R C LFE BL BR SL SR): as on 6, but backs and sides each their own when the voice has
++	//   both; with one pair of them (a 5.1's surrounds), that pair on the sides and on the backs a back
++	//   centre (0.7071) or else half the pair and half the front (as below for 6 on 8); with neither,
++	//   the front on the sides and on the backs a back centre or the front.
++	// A speaker's volume applies to all it hears (unlike the centre below on 4), and on 4 to 8 speakers
++	// pan sets the front pair alone for a voice not of 4, 6 or 8 channels, as SoLoud's setters do. A
++	// gain of 0 takes nothing, so a channel's NaN or infinity doesn't spread to speakers that don't
++	// hear it.
++	static void panAndExpandBySpeaker(AudioSourceInstance *aVoice, float *aBuffer, unsigned int aSamplesToRead, unsigned int aBufferSize, float *aScratch, unsigned int aChannels, float *aPan, const float *aPanIncrement)
+ 	{
+-		const unsigned int in = aVoice->mChannels;
+-		float g[MAX_CHANNELS][MAX_CHANNELS] = {};  // g[speaker][channel]
+-		enum { L = 0, R = 1, C = 2 };
+-		if (in == 3 && aChannels == 2)
++		const unsigned int in = aVoice->mChannels > MAX_CHANNELS ? MAX_CHANNELS : aVoice->mChannels;
++		unsigned int mask = aVoice->mChannelMask;
++		if (!mask)
++			mask = in == 3 ? 0x7 : in == 5 ? 0x37 : in == 7 ? 0x70f : 0;
++		if (!mask || (aChannels != 2 && aChannels != 4 && aChannels != 6 && aChannels != 8))
++			return;
++
++		// Where each channel is: of these, by its speaker's bit (a channel past the mask's, the middle).
++		enum { FL, FR, C, LFE, BL, BR, SL, SR, BC, ZONES };
++		static const unsigned char zoneOf[18] = { FL, FR, C, LFE, BL, BR, FL, FR, BC, SL, SR, C, FL, C, FR, BL, BC, BR };
++		unsigned int zone[MAX_CHANNELS], n[ZONES] = {};
++		unsigned int c, b = 0;
++		for (c = 0; c < in; c++)
+ 		{
+-			g[0][L] = g[0][C] = 0.5f;
+-			g[1][R] = g[1][C] = 0.5f;
++			while (b < 18 && (mask & (1u << b)) == 0)
++				b++;
++			zone[c] = b < 18 ? zoneOf[b++] : C;
++			n[zone[c]]++;
+ 		}
+-		else if (in == 5 && aChannels == 2)  // L R C Ls Rs
++
++		float g[MAX_CHANNELS][MAX_CHANNELS] = {};  // g[speaker][channel]
++		// [aScale] of the mean of the channels in [zones] onto [speaker].
++		auto mean = [&](unsigned int speaker, float aScale, std::initializer_list<unsigned int> zones) {
++			unsigned int count = 0;
++			for (unsigned int z : zones)
++				count += n[z];
++			for (unsigned int k = 0; k < in; k++)
++			{
++				for (unsigned int z : zones)
++				{
++					if (zone[k] == z)
++						g[speaker][k] += aScale / count;
++				}
++			}
++		};
++		// Speaker [k] behind, on the side of [front], [back] and [side].
++		auto behind = [&](unsigned int k, unsigned int front, unsigned int back, unsigned int side) {
++			if (n[back] + n[side] + n[BC] == 0)
++				mean(k, 1, { front });
++			else if (n[back] + n[side] == 0)
++				mean(k, 0.7071f, { BC });
++			else
++				mean(k, 1, { back, side, BC });
++		};
++
++		if (aChannels == 2)
+ 		{
+-			g[0][L] = g[0][C] = g[0][3] = 1.0f / 3;
+-			g[1][R] = g[1][C] = g[1][4] = 1.0f / 3;
++			mean(0, 1, { FL, C, LFE, BL, SL, BC });
++			mean(1, 1, { FR, C, LFE, BR, SR, BC });
+ 		}
+-		else if (in == 7 && aChannels == 2)  // L R C LFE Cs Ls Rs
++		else if (aChannels == 4)
+ 		{
+-			g[0][L] = g[0][C] = g[0][3] = g[0][4] = g[0][5] = 0.2f;
+-			g[1][R] = g[1][C] = g[1][3] = g[1][4] = g[1][6] = 0.2f;
++			mean(0, 1, { FL });
++			mean(1, 1, { FR });
++			for (unsigned int k = 0; k < 2; k++)
++			{
++				mean(k, 0.7f, { C });
++				mean(k, 0.7f, { LFE });
++			}
++			behind(2, FL, BL, SL);
++			behind(3, FR, BR, SR);
+ 		}
+-		else if (aChannels == 4)  // FL FR BL BR
++		else
+ 		{
+-			g[0][L] = g[1][R] = 1;
+-			g[0][C] = g[1][C] = 0.7f;
+-			if (in == 3)
+-				g[2][L] = g[3][R] = 1;
+-			else if (in == 5)
+-				g[2][3] = g[3][4] = 1;
++			mean(0, 1, { FL });
++			mean(1, 1, { FR });
++			if (n[C])
++				mean(2, 1, { C });
+ 			else
+ 			{
+-				g[0][3] = g[1][3] = 0.7f;
+-				g[2][5] = g[3][6] = g[2][4] = g[3][4] = 0.5f;
++				mean(2, 0.5f, { FL });
++				mean(2, 0.5f, { FR });
+ 			}
+-		}
+-		else if (aChannels == 6 || aChannels == 8)  // L R C LFE, then Ls Rs; or BL BR SL SR
+-		{
+-			g[0][L] = g[1][R] = g[2][C] = 1;
+-			const unsigned int sl = aChannels == 6 ? 4 : 6;  // the side pair
+-			if (in == 7)
++			if (n[LFE])
++				mean(3, 1, { LFE });
++			else
++				mean(3, 1, { FL, FR, C, BL, BR, SL, SR, BC });
++			if (aChannels == 6)
+ 			{
+-				g[3][3] = 1;
+-				g[sl][5] = g[sl + 1][6] = 1;
+-				if (aChannels == 6)
+-					g[4][4] = g[5][4] = g[4][5] = g[5][6] = 0.5f;
+-				else
+-					g[4][4] = g[5][4] = 0.7071f;  // Cs between the backs
++				behind(4, FL, BL, SL);
++				behind(5, FR, BR, SR);
+ 			}
+ 			else
+ 			{
+-				for (unsigned int c = 0; c < in; c++)
+-					g[3][c] = 1.0f / in;
+-				const unsigned int sideL = in == 5 ? 3 : L, sideR = in == 5 ? 4 : R;
+-				g[sl][sideL] = g[sl + 1][sideR] = 1;
+-				if (aChannels == 8)
++				// Each side: its back (4, 5) and its side (6, 7).
++				const unsigned int sides[2][4] = { { FL, BL, SL, 4 }, { FR, BR, SR, 5 } };
++				for (const auto &s : sides)
+ 				{
+-					if (in == 5)
+-						g[4][3] = g[4][L] = g[5][4] = g[5][R] = 0.5f;
++					const unsigned int front = s[0], back = s[1], side = s[2], k = s[3];
++					if (n[back] && n[side])
++					{
++						mean(k + 2, 1, { side });
++						mean(k, 1, { back, BC });
++					}
++					else if (n[back] || n[side])
++					{
++						const unsigned int pair = n[back] ? back : side;
++						mean(k + 2, 1, { pair });
++						if (n[BC])
++							mean(k, 0.7071f, { BC });
++						else if (n[front])
++						{
++							mean(k, 0.5f, { pair });
++							mean(k, 0.5f, { front });
++						}
++						else
++							mean(k, 1, { pair });
++					}
+ 					else
+-						g[4][L] = g[5][R] = 1;
++					{
++						mean(k + 2, 1, { front });
++						if (n[BC])
++							mean(k, 0.7071f, { BC });
++						else
++							mean(k, 1, { front });
++					}
+ 				}
+ 			}
+ 		}
+-		else
+-			return;
+ 
+-		unsigned int j, k, c;
++		unsigned int j, k;
+ 		for (j = 0; j < aSamplesToRead; j++)
+ 		{
+ 			for (k = 0; k < aChannels; k++)
+@@ -1312,6 +1382,11 @@ namespace SoLoud
+ 		}
+ 
+ 		int ofs = 0;
++		// [curated-score patch] A voice whose file says its channels are elsewhere than the cases
++		// below take them for so many: by where each is heard (on one speaker all are summed, as below).
++		if (aVoice->mChannelMask && aChannels > 1)
++			panAndExpandBySpeaker(aVoice, aBuffer, aSamplesToRead, aBufferSize, aScratch, aChannels, pan, pani);
++		else
+ 		switch (aChannels)
+ 		{
+ 		case 1: // Target is mono. Sum everything. (1->1, 2->1, 4->1, 6->1, 8->1)
+@@ -1500,7 +1575,7 @@ namespace SoLoud
+ #endif
+ 				break;
+ 			default: // [curated-score patch] 3, 5 or 7
+-				panAndExpandOdd(aVoice, aBuffer, aSamplesToRead, aBufferSize, aScratch, aChannels, pan, pani);
++				panAndExpandBySpeaker(aVoice, aBuffer, aSamplesToRead, aBufferSize, aScratch, aChannels, pan, pani);
+ 				break;
+ 			}
+ 			break;
+@@ -1596,7 +1671,7 @@ namespace SoLoud
+ 				}
+ 				break;
+ 			default: // [curated-score patch] 3, 5 or 7
+-				panAndExpandOdd(aVoice, aBuffer, aSamplesToRead, aBufferSize, aScratch, aChannels, pan, pani);
++				panAndExpandBySpeaker(aVoice, aBuffer, aSamplesToRead, aBufferSize, aScratch, aChannels, pan, pani);
+ 				break;
+ 			}
+ 			break;
+@@ -1710,7 +1785,7 @@ namespace SoLoud
+ 				}
+ 				break;
+ 			default: // [curated-score patch] 3, 5 or 7
+-				panAndExpandOdd(aVoice, aBuffer, aSamplesToRead, aBufferSize, aScratch, aChannels, pan, pani);
++				panAndExpandBySpeaker(aVoice, aBuffer, aSamplesToRead, aBufferSize, aScratch, aChannels, pan, pani);
+ 				break;
+ 			}
+ 			break;
+@@ -1844,7 +1919,7 @@ namespace SoLoud
+ 				}
+ 				break;
+ 			default: // [curated-score patch] 3, 5 or 7
+-				panAndExpandOdd(aVoice, aBuffer, aSamplesToRead, aBufferSize, aScratch, aChannels, pan, pani);
++				panAndExpandBySpeaker(aVoice, aBuffer, aSamplesToRead, aBufferSize, aScratch, aChannels, pan, pani);
+ 				break;
+ 			}
+ 			break;
+diff --git a/src/soloud/src/core/soloud_audiosource.cpp b/src/soloud/src/core/soloud_audiosource.cpp
+index 279e21c..e629937 100644
+--- a/src/soloud/src/core/soloud_audiosource.cpp
++++ b/src/soloud/src/core/soloud_audiosource.cpp
+@@ -83,6 +83,7 @@ namespace SoLoud
+ 		mAudioSourceID = 0;
+ 		mActiveFader = 0;
+ 		mChannels = 1;
++		mChannelMask = 0;
+ 		mBusHandle = ~0u;
+ 		mLoopCount = 0;
+ 		mLoopPoint = 0;
+@@ -124,6 +125,7 @@ namespace SoLoud
+ 		mBaseSamplerate = aSource.mBaseSamplerate;
+ 		mSamplerate = mBaseSamplerate;
+ 		mChannels = aSource.mChannels;
++		mChannelMask = aSource.mChannelMask;
+ 		mStreamTime = 0.0f;
+ 		mStreamPosition = 0.0f;
+ 		mLoopPoint = aSource.mLoopPoint;
+@@ -200,6 +202,7 @@ namespace SoLoud
+ 		mAudioSourceID = 0;
+ 		mSoloud = 0;
+ 		mChannels = 1;
++		mChannelMask = 0;
+ 		m3dMinDistance = 1;
+ 		m3dMaxDistance = 1000000.0f;
+ 		m3dAttenuationRolloff = 1.0f;
+@@ -356,4 +359,30 @@ namespace SoLoud
+ 	}
+ 
+ 
++
++	unsigned int voiceChannelMask(unsigned int aChannels, unsigned int aMask)
++	{
++		const unsigned int channels = aChannels > MAX_CHANNELS ? MAX_CHANNELS : aChannels;
++		// WAV's speakers are its first 18 bits, a channel each, in their order.
++		unsigned int mask = 0, n = 0;
++		for (unsigned int b = 0; b < 18 && n < channels; b++)
++		{
++			if (aMask & (1u << b))
++			{
++				mask |= 1u << b;
++				n++;
++			}
++		}
++		if (channels < 3 || mask == 0)
++			return 0;
++		switch (channels)
++		{
++		case 3: return mask == 0x7 ? 0 : mask;
++		case 4: return mask == 0x33 || mask == 0x603 ? 0 : mask;
++		case 5: return mask == 0x37 || mask == 0x607 ? 0 : mask;
++		case 6: return mask == 0x3f || mask == 0x60f ? 0 : mask;
++		case 7: return mask == 0x70f ? 0 : mask;
++		default: return mask == 0x63f ? 0 : mask;
++		}
++	}
+ };
