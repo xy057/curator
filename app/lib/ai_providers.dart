@@ -338,8 +338,12 @@ enum AiSetting {
   /// The API key: not one a header holds, or refused (HTTP 401, 403).
   apiKey,
 
-  /// The API base URL: not a web address, no server there, or one sending elsewhere (HTTP 3xx).
+  /// The API base URL: not a web address, no server at one typed, or one sending elsewhere
+  /// (HTTP 3xx).
   baseUrl,
+
+  /// The API base URL and path a model is asked at: nothing there (HTTP 404 not naming the model).
+  path,
 
   /// The provider's custom headers (Advanced), or its custom body.
   headers,
@@ -349,7 +353,7 @@ enum AiSetting {
   modelHeaders,
   modelBody,
 
-  /// The model: none of that ID there (HTTP 404).
+  /// The model: none of that ID there (HTTP 404 naming it).
   model,
 }
 
@@ -371,6 +375,7 @@ class AiError implements Exception {
     return switch (setting) {
       AiSetting.apiKey => 'Check {provider}’s API key in Settings ▸ Remote AI Provider.'.fill(names),
       AiSetting.baseUrl => 'Check {provider}’s API base URL in Settings ▸ Remote AI Provider.'.fill(names),
+      AiSetting.path => 'Check {provider}’s API base URL and path in Settings ▸ Remote AI Provider.'.fill(names),
       AiSetting.headers => 'Check {provider}’s custom headers in Settings ▸ Remote AI Provider.'.fill(names),
       AiSetting.body => 'Check {provider}’s custom body in Settings ▸ Remote AI Provider.'.fill(names),
       AiSetting.modelHeaders => 'Check {model}’s custom headers in Settings ▸ Remote AI Provider ▸ {provider}.'.fill(names),
@@ -708,12 +713,14 @@ class AiClient {
   Future<Object?> _send(String? model, String method, Uri uri, [Object? body]) async {
     if (_closed) throw StateError('closed');
     final headers = _headersFor(model); // before anything is opened: a key that can't be sent
+    var connected = false;
     final client = HttpClient()
       ..connectionTimeout = timeout < _connecting ? timeout : _connecting
       ..userAgent = 'Curator/$appVersion';
     _open.add(client);
     try {
       final request = await client.openUrl(method, uri).timeout(timeout);
+      connected = true;
       if (_closed) {
         // Closed while its connection was being made, which closing the HttpClient doesn't end:
         // ended now it is made, before anything is sent.
@@ -743,8 +750,11 @@ class AiClient {
         throw AiError(_message(json) ?? (response.reasonPhrase.isEmpty ? 'No answer.'.tr : response.reasonPhrase),
             status: response.statusCode,
             setting: switch (response.statusCode) {
-              401 || 403 => AiSetting.apiKey,
-              404 when model != null => AiSetting.model,
+              401 || 403 => _credentialOf(model),
+              // Gemini's answer to a key it doesn't know.
+              400 when _reasonOf(json) == 'API_KEY_INVALID' => _credentialOf(model),
+              404 when model != null && (_message(json)?.contains(model) ?? false) => AiSetting.model,
+              404 when model != null => AiSetting.path,
               >= 300 && < 400 || 404 => AiSetting.baseUrl,
               _ => null,
             });
@@ -756,16 +766,59 @@ class AiClient {
     } on TimeoutException {
       throw AiError('The server didn’t answer in time.'.tr);
     } on SocketException catch (e) {
-      throw AiError(e.osError?.message.isNotEmpty == true ? e.osError!.message : e.message, setting: AiSetting.baseUrl);
+      throw AiError(e.osError?.message.isNotEmpty == true ? e.osError!.message : e.message, setting: _addressOf(connected));
     } on TlsException catch (e) {
       // A handshake refused, or a certificate that isn't the server's.
-      throw AiError(e.message.isNotEmpty ? e.message : '$e', setting: AiSetting.baseUrl);
+      throw AiError(e.message.isNotEmpty ? e.message : '$e', setting: _addressOf(connected));
     } on HttpException catch (e) {
       throw AiError(e.message);
     } finally {
       _open.remove(client);
       client.close(force: true);
     }
+  }
+
+  /// What a server that can't be reached (connecting: not [connected]) is said to be about: the
+  /// base URL where one was typed, not the provider's own (a computer offline, a connection
+  /// dropped, a proxy's certificate are none of the settings').
+  AiSetting? _addressOf(bool connected) {
+    if (connected) return null;
+    final own = AiProvider.builtIns.where((p) => p.id == provider.id).firstOrNull?.baseUrl;
+    return own == null || own.trim() != provider.baseUrl.trim() ? AiSetting.baseUrl : null;
+  }
+
+  /// Where the credential a refusal is about was set: the model's custom headers, or the
+  /// provider's, where they name the header the key goes in (theirs then goes in its place),
+  /// else the API key.
+  AiSetting _credentialOf(String? model) {
+    final name = switch (provider.format) {
+      AiFormat.openai => 'authorization',
+      AiFormat.anthropic => 'x-api-key',
+      AiFormat.gemini => 'x-goog-api-key',
+    };
+    bool names(String text) {
+      try {
+        return headersIn(text).containsKey(name);
+      } on AiError {
+        return false; // (refused before sending)
+      }
+    }
+
+    if (model != null && names(provider.infoOf(model).headers)) return AiSetting.modelHeaders;
+    if (names(provider.headers)) return AiSetting.headers;
+    return AiSetting.apiKey;
+  }
+
+  /// Why an API's error answer says it refused, where it says: Gemini's
+  /// `{"error": {"details": [{"reason": "API_KEY_INVALID"}]}}`.
+  static String? _reasonOf(Object? json) {
+    if (json is List && json.isNotEmpty) return _reasonOf(json.first);
+    if (json case {'error': {'details': final List details}}) {
+      for (final d in details) {
+        if (d case {'reason': final String reason}) return reason;
+      }
+    }
+    return null;
   }
 
   /// The message in an API's error answer: `{"error": {"message": …}}` (OpenAI, Anthropic,

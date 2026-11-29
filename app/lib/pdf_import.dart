@@ -503,31 +503,28 @@ class _PdfImportState extends State<PdfImport> {
         _changed(PdfAi.apply(layout, result.read));
         setState(() => _selection = null);
       }
-      if (result.errors case [final error, ...]) {
-        final n = result.errors.length;
-        _aiFailed(
-            error,
-            n == 1
-                ? 'AI couldn’t read 1 page. {error}'.fill({'error': _aiText(error)})
-                : 'AI couldn’t read {n} pages. {error}'.fill({'n': n, 'error': _aiText(error)}),
-            model);
-      }
+      if (result.errors case [final error, ...]) _aiFailed(error, model, pages: result.errors.length);
     } on Object catch (e) {
-      if (mounted && !reader.stopped) _aiFailed(e, 'Couldn’t read with AI. {error}'.fill({'error': _aiText(e)}), model);
+      if (mounted && !reader.stopped) _aiFailed(e, model);
     } finally {
       if (mounted) setState(() => _ai = null);
     }
   }
 
-  /// Read with AI's [error] said ([text]), and where it is put right when it is about [model]'s
-  /// settings ([AiError.setting]): Settings, opened from the status line.
-  void _aiFailed(Object error, String text, AiModel model) {
-    final where = error is AiError ? error.whereFor(model) : null;
-    setState(() => _notice = (
-          text: where == null ? text : '$text $where',
-          place: null,
-          settings: where != null && widget.aiSettings != null ? model : null,
-        ));
+  /// Read with AI's [error] said (ending it all, or the first of [pages] pages passed over), and
+  /// where it is put right when it is about [model]'s settings ([AiError.setting]): Settings,
+  /// opened from the status line.
+  void _aiFailed(Object error, AiModel model, {int? pages}) {
+    final values = {'error': _aiText(error), 'n': pages, 'where': error is AiError ? error.whereFor(model) : null};
+    final text = switch ((pages, values['where'] != null)) {
+      (null, false) => 'Couldn’t read with AI. {error}'.fill(values),
+      (null, true) => 'Couldn’t read with AI. {error} {where}'.fill(values),
+      (1, false) => 'AI couldn’t read 1 page. {error}'.fill(values),
+      (1, true) => 'AI couldn’t read 1 page. {error} {where}'.fill(values),
+      (_, false) => 'AI couldn’t read {n} pages. {error}'.fill(values),
+      (_, true) => 'AI couldn’t read {n} pages. {error} {where}'.fill(values),
+    };
+    setState(() => _notice = (text: text, place: null, settings: values['where'] != null && widget.aiSettings != null ? model : null));
   }
 
   /// What went wrong asking the model, as said to the user.

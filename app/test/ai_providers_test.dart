@@ -121,6 +121,18 @@ void main() {
               ],
             },
           '/away/models' || '/raw/models' => null,
+          // A model not there, named; an address with nothing there; Gemini's key it doesn't know.
+          '/gone/chat/completions' => {'error': {'message': 'The model `gpt-z` does not exist.'}},
+          '/void/chat/completions' => {'error': {'message': 'Not Found'}},
+          '/gkey/models/gem:generateContent' => [
+              {
+                'error': {
+                  'code': 400,
+                  'message': 'API key not valid. Please pass a valid API key.',
+                  'details': [{'reason': 'API_KEY_INVALID'}],
+                },
+              },
+            ],
           _ => {'error': {'message': 'Incorrect API key provided.'}},
         };
         if (request.uri.path == '/away/models') {
@@ -128,6 +140,10 @@ void main() {
           r.headers.set('location', 'http://example.com/steal');
         } else if (request.uri.path.startsWith('/bad')) {
           r.statusCode = 401;
+        } else if (request.uri.path.startsWith('/gone') || request.uri.path.startsWith('/void')) {
+          r.statusCode = 404;
+        } else if (request.uri.path.startsWith('/gkey')) {
+          r.statusCode = 400;
         }
         if (request.uri.path == '/raw/models') r.add([0x7b, 0xff, 0xfe, 0x7d]); // no UTF-8
         if (body != null) r.write(jsonEncode(body));
@@ -174,6 +190,31 @@ void main() {
       expect(const AiError('', setting: AiSetting.modelBody).whereFor((provider: at('o', AiFormat.openai), model: 'gpt-a')),
           'Check gpt-a’s custom body in Settings ▸ Remote AI Provider ▸ x.');
       expect(const AiError('').whereFor((provider: at('o', AiFormat.openai), model: 'gpt-a')), isNull);
+      Future<AiSetting?> settingOf(Future<Object?> asked) async {
+        try {
+          await asked;
+        } on AiError catch (e) {
+          return e.setting;
+        }
+        return null;
+      }
+
+      // The model when the answer names it, else the address it was asked at; Gemini's key;
+      // a refusal of a credential a custom header put in the key's place, that header's.
+      expect(await settingOf(AiClient(at('gone', AiFormat.openai)).ask('gpt-z', 'Hi')), AiSetting.model);
+      expect(await settingOf(AiClient(at('void', AiFormat.openai)).ask('gpt-z', 'Hi')), AiSetting.path);
+      expect(await settingOf(AiClient(at('gkey', AiFormat.gemini)).ask('gem', 'Hi')), AiSetting.apiKey);
+      expect(await settingOf(AiClient(at('bad', AiFormat.openai).copyWith(headers: 'Authorization: Bearer gateway')).models()), AiSetting.headers);
+      expect(
+          await settingOf(AiClient(at('bad', AiFormat.openai).copyWith(models: ['m'], details: {'m': const AiModelInfo(headers: 'Authorization: Bearer m')})).ask('m', 'Hi')),
+          AiSetting.modelHeaders);
+      // No server at a base URL typed: it is said to be the matter (at the provider's own, a
+      // computer offline, none of the settings is).
+      final closed = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+      final nowhere = 'http://127.0.0.1:${closed.port}';
+      await closed.close();
+      expect(await settingOf(AiClient(at('o', AiFormat.openai).copyWith(baseUrl: nowhere)).models()), AiSetting.baseUrl);
+
       // A redirect is refused, not followed: the key never leaves for another server.
       await expectLater(AiClient(at('away', AiFormat.openai)).models(),
           throwsA(isA<AiError>().having((e) => e.status, 'status', 302).having((e) => e.setting, 'setting', AiSetting.baseUrl)));

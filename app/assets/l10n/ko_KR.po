@@ -6491,3 +6491,19 @@ msgstr ""
 #: lib/pdf_import.dart
 msgid "Open Settings"
 msgstr ""
+
+#: lib/ai_providers.dart
+msgid "Check {provider}’s API base URL and path in Settings ▸ Remote AI Provider."
+msgstr ""
+
+#: lib/pdf_import.dart
+msgid "Couldn’t read with AI. {error} {where}"
+msgstr ""
+
+#: lib/pdf_import.dart
+msgid "AI couldn’t read 1 page. {error} {where}"
+msgstr ""
+
+#: lib/pdf_import.dart
+msgid "AI couldn’t read {n} pages. {error} {where}"
+msgstr ""

@@ -6507,3 +6507,19 @@ msgstr "{page} ページ目の段 {system} を測定できませんでした。{
 #: lib/pdf_import.dart
 msgid "Open Settings"
 msgstr "設定を開く"
+
+#: lib/ai_providers.dart
+msgid "Check {provider}’s API base URL and path in Settings ▸ Remote AI Provider."
+msgstr "「設定 ▸ リモート AI プロバイダー」で {provider} の API ベース URL とパスを確認してください。"
+
+#: lib/pdf_import.dart
+msgid "Couldn’t read with AI. {error} {where}"
+msgstr "AI で読み取れませんでした。{error} {where}"
+
+#: lib/pdf_import.dart
+msgid "AI couldn’t read 1 page. {error} {where}"
+msgstr "AI が 1 ページを読み取れませんでした。{error} {where}"
+
+#: lib/pdf_import.dart
+msgid "AI couldn’t read {n} pages. {error} {where}"
+msgstr "AI が {n} ページを読み取れませんでした。{error} {where}"
