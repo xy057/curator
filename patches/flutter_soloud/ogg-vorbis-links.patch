@@ -1,5 +1,5 @@
 diff --git a/src/soloud/src/audiosource/wav/mb_ogg.cpp b/src/soloud/src/audiosource/wav/mb_ogg.cpp
-index e9a3bdd..aac5194 100644
+index e9a3bdd..4b17d60 100644
 --- a/src/soloud/src/audiosource/wav/mb_ogg.cpp
 +++ b/src/soloud/src/audiosource/wav/mb_ogg.cpp
 @@ -249,6 +249,12 @@ bool MBOggDecoder::initVorbis() {
@@ -15,7 +15,7 @@ index e9a3bdd..aac5194 100644
    return true;
  }
  
-@@ -267,9 +273,18 @@ unsigned int MBOggDecoder::readVorbis(float *aBuffer, unsigned int aSamples,
+@@ -267,9 +273,27 @@ unsigned int MBOggDecoder::readVorbis(float *aBuffer, unsigned int aSamples,
      if (ret <= 0)
        break;
  
@@ -23,14 +23,23 @@ index e9a3bdd..aac5194 100644
 +    // fewer than the first, whose count the voice has, and those it hasn't were read past its
 +    // planes. A mono link is heard on every channel; another on the first of them, the rest
 +    // silent, so fainter as SoLoud mixes that many down (a stereo link after 6 channels at 0.3).
++    // And in the order SoLoud's mixer takes them, WAV's and FLAC's (L R C, LFE, then the pairs):
++    // Vorbis has its own for 3 to 8 (L C R, the pairs, LFE last), so an Ogg of LCR had its centre
++    // on the right and its right in the middle, and a 5.1 each channel but L heard as another
++    // (the spec's order put as ffmpeg puts it; past 8 the order is the encoder's own, kept).
++    static const unsigned char kVorbisPlane[8][8] = {
++        {0}, {0, 1}, {0, 2, 1}, {0, 1, 2, 3}, {0, 2, 1, 3, 4}, {0, 2, 1, 5, 3, 4},
++        {0, 2, 1, 6, 5, 3, 4}, {0, 2, 1, 7, 5, 6, 3, 4}};
 +    vorbis_info *link = ov_info(&mVorbisFile, bitstream);
 +    const int linkChannels = link ? link->channels : 0;
      for (int ch = 0; ch < outChannels; ch++) {
 -      memcpy(aBuffer + ch * aBufferSize + samplesRead, pcm[ch],
 -             sizeof(float) * ret);
 +      float *out = aBuffer + ch * aBufferSize + samplesRead;
-+      if (ch < linkChannels || linkChannels == 1)
-+        memcpy(out, pcm[ch < linkChannels ? ch : 0], sizeof(float) * ret);
++      if (ch < linkChannels)
++        memcpy(out, pcm[linkChannels <= 8 ? kVorbisPlane[linkChannels - 1][ch] : ch], sizeof(float) * ret);
++      else if (linkChannels == 1)
++        memcpy(out, pcm[0], sizeof(float) * ret);
 +      else
 +        memset(out, 0, sizeof(float) * ret);
      }
