@@ -515,6 +515,19 @@ void main() {
       expect(ChannelOrder.afconvertMap((labels: [65536, 65537, 65538], bitmap: false)), [0, 1, 2]);
       expect(ChannelOrder.afconvertMap((labels: bitmap71, bitmap: true)), [0, 1, 2, 3, 4, 5, 6, 7]);
       expect(ChannelOrder.afconvertMap((labels: [1, 2, 3, 4, 5, 6], bitmap: false)), isNull);
+      // FFmpeg's FLAC keeps the order channels come in (its mask unread), so they're moved to
+      // FLAC's, whole, by what FFmpeg says they are: a 6.1(back)'s back pair to the sides, a
+      // hexagonal's BC to the LFE's slot, a custom order put right; FLAC's own left as it is, and
+      // one whose channels FFmpeg doesn't name.
+      String? moved(String layout) => ChannelOrder.ffmpegFilter(ChannelOrder.ffmpegChannels('  Stream #0:1(und): Audio: aac (LC), 48000 Hz, $layout, fltp'));
+      expect([for (final l in ['6.1(back)', 'hexagonal', '4 channels (FR+FL+BC+FC)', '7.1', '5.1(side)', '6 channels']) moved(l)], [
+        'channelmap=map=0|1|2|3|6|4|5:channel_layout=6.1',
+        'channelmap=map=0|1|2|5|3|4:channel_layout=5.1',
+        'channelmap=map=1|0|2|3:channel_layout=quad',
+        null,
+        null,
+        null,
+      ]);
       if (Platform.isMacOS) {
         File('${media.path}/rear.caf').writeAsBytesSync(_caf([for (final s in sound) ...[0, 0, 0, 0, 0, s, 0]], channels: 7, tag: 140 << 16 | 7));
         File('${media.path}/wave71.caf').writeAsBytesSync(_caf(List.filled(8 * 4, 0), channels: 8, tag: 1 << 16, bitmap: 0x63F));

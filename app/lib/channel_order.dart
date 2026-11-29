@@ -16,10 +16,11 @@ typedef CoreAudioLayout = ({List<int> labels, bool bitmap});
 abstract final class ChannelOrder {
   /// For each of [slots] (FLAC's channels for their count, named as [labels] name the
   /// recording's), the recording's channel that goes there: the one of the slot's own name; one
-  /// with no slot of its own takes an empty one on its [side] (null for a name that says no
-  /// place, a discrete channel's, which keeps its order), then any left empty, in order. Every
-  /// channel goes somewhere; the first of two of one name to that name's slot.
-  static List<int> map<T>(List<T> labels, List<T> slots, Side? Function(T label) side) {
+  /// with no slot of its own takes an empty one of a surround pair where it is of one on that
+  /// side ([surround]: a side pair's for a back pair's), then one on its [side] (null for a name
+  /// that says no place, a discrete channel's, which keeps its order), then any left empty, in
+  /// order. Every channel goes somewhere; the first of two of one name to that name's slot.
+  static List<int> map<T>(List<T> labels, List<T> slots, Side? Function(T label) side, Side? Function(T label) surround) {
     final into = List<int?>.filled(slots.length, null);
     final placed = List<bool>.filled(labels.length, false);
     void place(int slot, int channel) {
@@ -31,11 +32,13 @@ abstract final class ChannelOrder {
       final c = [for (var c = 0; c < labels.length; c++) if (!placed[c] && labels[c] == slots[s]) c].firstOrNull;
       if (c != null) place(s, c);
     }
-    for (var c = 0; c < labels.length; c++) {
-      final at = side(labels[c]);
-      if (placed[c] || at == null) continue;
-      final s = [for (var s = 0; s < slots.length; s++) if (into[s] == null && side(slots[s]) == at) s].firstOrNull;
-      if (s != null) place(s, c);
+    for (final near in [surround, side]) {
+      for (var c = 0; c < labels.length; c++) {
+        final at = near(labels[c]);
+        if (placed[c] || at == null) continue;
+        final s = [for (var s = 0; s < slots.length; s++) if (into[s] == null && near(slots[s]) == at) s].firstOrNull;
+        if (s != null) place(s, c);
+      }
     }
     final rest = [for (var c = 0; c < labels.length; c++) if (!placed[c]) c].iterator;
     return [for (final c in into) c ?? (rest..moveNext()).current];
@@ -67,7 +70,7 @@ abstract final class ChannelOrder {
     if (layout == null || slots == null) return null;
     final labels = layout.labels;
     if (!layout.bitmap && labels.every(slots.contains) && labels.toSet().length == labels.length) return null;
-    return map(labels, slots, coreAudioSide);
+    return map(labels, slots, coreAudioSide, coreAudioSurround);
   }
 
   /// Where CoreAudio's channel label [label] is heard; null for one of no place (unused,
@@ -78,6 +81,69 @@ abstract final class ChannelOrder {
         3 || 4 || 9 || 12 || 14 || 17 || 37 || 42 || 44 || 53 || 59 || 62 => Side.middle,
         _ => null,
       };
+
+  /// The side of CoreAudio's surround label [label] (Ls, Lsd, Rls and theirs on the right).
+  static Side? coreAudioSurround(int label) => switch (label) { 5 || 10 || 33 => Side.left, 6 || 11 || 34 => Side.right, _ => null };
+
+  /// FLAC's channels for each count by FFmpeg's names, and FFmpeg's name for them together.
+  static const ffmpegSlots = {
+    1: ('mono', ['FC']),
+    2: ('stereo', ['FL', 'FR']),
+    3: ('3.0', ['FL', 'FR', 'FC']),
+    4: ('quad', ['FL', 'FR', 'BL', 'BR']),
+    5: ('5.0', ['FL', 'FR', 'FC', 'BL', 'BR']),
+    6: ('5.1', ['FL', 'FR', 'FC', 'LFE', 'BL', 'BR']),
+    7: ('6.1', ['FL', 'FR', 'FC', 'LFE', 'BC', 'SL', 'SR']),
+    8: ('7.1', ['FL', 'FR', 'FC', 'LFE', 'BL', 'BR', 'SL', 'SR']),
+  };
+
+  /// FFmpeg's channel layouts of up to 8 channels by name (`ffmpeg -layouts`), each its channels.
+  static const _ffmpegLayouts = {
+    'mono': 'FC', 'stereo': 'FL+FR', '2.1': 'FL+FR+LFE', '3.0': 'FL+FR+FC', '3.0(back)': 'FL+FR+BC', '4.0': 'FL+FR+FC+BC',
+    'quad': 'FL+FR+BL+BR', 'quad(side)': 'FL+FR+SL+SR', '3.1': 'FL+FR+FC+LFE', '5.0': 'FL+FR+FC+BL+BR', '5.0(side)': 'FL+FR+FC+SL+SR',
+    '4.1': 'FL+FR+FC+LFE+BC', '5.1': 'FL+FR+FC+LFE+BL+BR', '5.1(side)': 'FL+FR+FC+LFE+SL+SR', '6.0': 'FL+FR+FC+BC+SL+SR',
+    '6.0(front)': 'FL+FR+FLC+FRC+SL+SR', '3.1.2': 'FL+FR+FC+LFE+TFL+TFR', 'hexagonal': 'FL+FR+FC+BL+BR+BC',
+    '6.1': 'FL+FR+FC+LFE+BC+SL+SR', '6.1(back)': 'FL+FR+FC+LFE+BL+BR+BC', '6.1(front)': 'FL+FR+LFE+FLC+FRC+SL+SR',
+    '7.0': 'FL+FR+FC+BL+BR+SL+SR', '7.0(front)': 'FL+FR+FC+FLC+FRC+SL+SR', '7.1': 'FL+FR+FC+LFE+BL+BR+SL+SR',
+    '7.1(wide)': 'FL+FR+FC+LFE+BL+BR+FLC+FRC', '7.1(wide-side)': 'FL+FR+FC+LFE+FLC+FRC+SL+SR', '5.1.2': 'FL+FR+FC+LFE+SL+SR+TFL+TFR',
+    '5.1.2(back)': 'FL+FR+FC+LFE+BL+BR+TFL+TFR', 'octagonal': 'FL+FR+FC+BL+BR+BC+SL+SR', 'cube': 'FL+FR+BL+BR+TFL+TFR+TBL+TBR',
+    'binaural': 'BIL+BIR', 'downmix': 'DL+DR',
+  };
+
+  /// The channels of a recording's first sound track by FFmpeg's names, from what `ffmpeg -i`
+  /// says of it ([report]): its layout's name (`6.1(back)`), or its channels (`3 channels
+  /// (FL+FC+LFE)`); null where it names none (`6 channels`, `ambisonic 1`).
+  static List<String>? ffmpegChannels(String report) {
+    final layout = RegExp(r'Stream #.*: Audio: .*?, \d+ Hz, ([^,]+)').firstMatch(report)?.group(1)?.trim();
+    if (layout == null) return null;
+    final listed = RegExp(r'^(\d+) channels \((.+)\)$').firstMatch(layout);
+    final names = (_ffmpegLayouts[layout] ?? listed?.group(2))?.split('+');
+    return names == null || (listed != null && names.length != int.parse(listed.group(1)!)) ? null : names;
+  }
+
+  /// FFmpeg's filter putting a recording's channels, named so ([ffmpegChannels]), in FLAC's
+  /// order for their count ([map]), or null where they are in it. FFmpeg's FLAC writes them in
+  /// the order they come, with a channel mask saying where each goes, which SoLoud doesn't read
+  /// (a 6.1(back)'s BR heard on the left and its BC on the right); `channelmap` moves each,
+  /// whole, so none is mixed into another or made quieter, as `aformat` would (a 6.1(back) to a
+  /// 7.1 of 8 channels 4.6 dB down, its BC in both backs).
+  static String? ffmpegFilter(List<String>? names) {
+    final (layout, slots) = ffmpegSlots[names?.length] ?? (null, null);
+    if (names == null || layout == null || slots == null) return null;
+    final order = map(names, slots, ffmpegSide, ffmpegSurround);
+    return order.indexed.every((c) => c.$1 == c.$2) ? null : 'channelmap=map=${order.join('|')}:channel_layout=$layout';
+  }
+
+  /// Where FFmpeg's channel [name] is heard; null for one of no place.
+  static Side? ffmpegSide(String name) => switch (name) {
+        'FL' || 'BL' || 'FLC' || 'SL' || 'TFL' || 'TBL' || 'DL' || 'WL' || 'SDL' || 'TSL' || 'BFL' || 'BIL' => Side.left,
+        'FR' || 'BR' || 'FRC' || 'SR' || 'TFR' || 'TBR' || 'DR' || 'WR' || 'SDR' || 'TSR' || 'BFR' || 'BIR' => Side.right,
+        'FC' || 'LFE' || 'BC' || 'TC' || 'TFC' || 'TBC' || 'LFE2' || 'BFC' => Side.middle,
+        _ => null,
+      };
+
+  /// The side of FFmpeg's surround channel [name] (a back or side one).
+  static Side? ffmpegSurround(String name) => switch (name) { 'BL' || 'SL' => Side.left, 'BR' || 'SR' => Side.right, _ => null };
 
   /// The CoreAudio labels of the channels of the recording at [path] (its first sound track) as
   /// afconvert reads them, or null where it gives no layout, or none for its every channel. A
