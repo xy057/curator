@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'audio_format.dart';
+import 'channel_order.dart';
 import 'file_names.dart';
 import 'l10n/l10n.dart';
 
@@ -56,7 +57,7 @@ abstract final class MediaConverter {
     final problems = <String>[];
     final ffmpeg = findFfmpeg();
     Future<bool> afconvert() async {
-      final r = await Process.run('/usr/bin/afconvert', ['-f', 'flac', '-d', 'flac', input, output]);
+      final r = await Process.run('/usr/bin/afconvert', afconvertArguments(input, output, ChannelOrder.coreAudioLayout(input)));
       if (r.exitCode != 0) problems.add('afconvert: ${'${r.stderr}'.trim()}');
       return r.exitCode == 0;
     }
@@ -82,6 +83,11 @@ abstract final class MediaConverter {
     }
     throw MediaConversionException('Couldn’t read audio from this file.\n{error}'.fill({'error': problems.join('\n')}), input);
   }
+
+  /// afconvert: FLAC of every channel of a recording CoreAudio labels so ([layout]), in FLAC's
+  /// order for their count ([ChannelOrder.afconvertMap]).
+  static List<String> afconvertArguments(String input, String output, CoreAudioLayout? layout) =>
+      ['-f', 'flac', '-d', 'flac', if (ChannelOrder.afconvertMap(layout) case final map?) ...['-m', for (final c in map) '$c'], input, output];
 
   /// FFmpeg: the first sound track only (no video), as FLAC, overwriting, never waiting for input.
   static List<String> ffmpegArguments(String input, String output) =>
