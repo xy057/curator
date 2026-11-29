@@ -1810,9 +1810,11 @@ out); a lane two staves of one system are printed for (`laneTwice`: drawn over e
 staff no instrument has is none (left out, as asked). Nor is the panel's text that can't be
 taken passed over: an instrument's name left empty, a time signature that isn't one, an upbeat
 not under 64 beats, a tempo not from 10 to 400 stays as typed, its field in red, until it is
-put right (`_drafts`, by field, so the panel built again, Undo or another step keeps it), and
+put right (`_drafts`, by field, so the panel built again or another step keeps it) or the value
+is set some other way (a dialog, Undo, Read with AI) or its instrument removed (`_settle`), and
 keeps the import from importing too ("Tempo: use a number from 10 to 400."; its place the
-field, focused). The import says each (`_problems`) with
+field, focused: the panel builds every field, however many instruments there are, and each
+step's from its top). Undo and Redo let go of what went wrong (`_notice`), as an edit does. The import says each (`_problems`) with
 where it is (a `_Place`: its step, its system and staff, its instrument): the status line the
 first, in red with Show by it; Review all of them, each a click; a red dot by the name of each
 step holding one. Import (Done) is never greyed for them: pressed, it shows the first (`_show`:

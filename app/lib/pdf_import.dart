@@ -279,6 +279,21 @@ class _PdfImportState extends State<PdfImport> {
   final _fields = <String, FocusNode>{};
   FocusNode _fieldFocus(String field) => _fields.putIfAbsent(field, () => FocusNode(debugLabel: field));
 
+  /// The drafts the layout's going from [from] to [to] settles: a field's value set some other
+  /// way (a dialog, Undo, Read with AI) is what it shows, and an instrument gone has no name to
+  /// type. What is typed while a draft is kept elsewhere leaves it.
+  void _settle(PdfScoreLayout from, PdfScoreLayout to) {
+    if (to.meter != from.meter) _drafts.remove('meter');
+    if (to.pickup != from.pickup) _drafts.remove('pickup');
+    if (to.tempo != from.tempo) _drafts.remove('tempo');
+    _drafts.removeWhere((field, _) {
+      if (!field.endsWith('.name')) return false;
+      final id = field.substring(0, field.length - '.name'.length);
+      final now = to.instrument(id);
+      return now == null || now.name != from.instrument(id)?.name;
+    });
+  }
+
   /// [text] typed in [field] can't be taken (null: it was).
   void _draft(String field, String? text) {
     if (_drafts[field] == text) return;
@@ -688,6 +703,7 @@ class _PdfImportState extends State<PdfImport> {
       _redo.clear();
     }
     _typing = typing;
+    _settle(layout, next);
     setState(() {
       _layout = next;
       _edited = true;
@@ -707,8 +723,10 @@ class _PdfImportState extends State<PdfImport> {
     setState(() {
       _redo.add(layout);
       _layout = _undo.removeLast();
+      _settle(_redo.last, layout);
       _selection = null;
       _shown = null;
+      _notice = null;
       _rev++;
     });
   }
@@ -719,8 +737,10 @@ class _PdfImportState extends State<PdfImport> {
     setState(() {
       _undo.add(layout);
       _layout = _redo.removeLast();
+      _settle(_undo.last, layout);
       _selection = null;
       _shown = null;
+      _notice = null;
       _rev++;
     });
   }
@@ -2144,7 +2164,12 @@ class _PdfImportState extends State<PdfImport> {
     return Container(
       width: 300,
       color: colors.chrome,
-      child: ListView(padding: const EdgeInsets.all(16), children: switch (_step) {
+      // Every field built, however far down (an orchestra's instruments): Show focuses one, which
+      // then scrolls into view. Each step's from its top.
+      child: SingleChildScrollView(
+        key: ValueKey(_step),
+        padding: const EdgeInsets.all(16),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: switch (_step) {
         _Step.pages => _selectionFields(context),
         _Step.instruments => [
             _heading(context, 'Instruments'),
@@ -2194,7 +2219,8 @@ class _PdfImportState extends State<PdfImport> {
             _heading(context, 'Summary'),
             ..._summary(context),
           ],
-      }),
+        }),
+      ),
     );
   }
 
