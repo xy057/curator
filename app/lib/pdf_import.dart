@@ -832,7 +832,16 @@ class _PdfImportState extends State<PdfImport> {
       return;
     }
     final systems = [...layout.systems.where((s) => s.page < page), ...found, ...layout.systems.where((s) => s.page > page)];
-    _edit(layout.copyWith(systems: systems));
+    // A divided section found: its instrument as divided as its staves are numbered.
+    final most = <String, int>{};
+    for (final t in found.expand((s) => s.staves)) {
+      if (t.part case final id?) most.update(id, (n) => math.max(n, t.staff), ifAbsent: () => t.staff);
+    }
+    final instruments = [
+      for (final i in layout.instruments)
+        switch (most[i.id]) { final n? when i.staves == 1 && n > i.divisi => i.copyWith(divisi: math.min(n, 4)), _ => i },
+    ];
+    _edit(layout.copyWith(systems: systems, instruments: instruments));
     setState(() => _selection = null);
   }
 

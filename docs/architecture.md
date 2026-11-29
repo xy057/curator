@@ -1824,7 +1824,10 @@ wrong is said where it is too, in red before what keeps the import from importin
 until the next edit or try; how far a reading or measuring is comes first): measuring a system
 ("Couldn’t measure page 3, system 2. …", Show selecting it), Detect Page Again ("Couldn’t
 detect page 4 again. …", and where it finds nothing, the page left as it was: "Couldn’t find a
-staff on page 4."; Show turning to it), and Read with AI (below).
+staff on page 4."; Show turning to it), and Read with AI (below). Detect Page Again numbers a
+divided section's staves as the first read does (`PdfPages._assigned`, shared: a lone staff
+whose instrument the staff above is too is its next divisi), and raises its instrument's divisi
+to hold them in the same step, so a page found again is no lane twice.
 
 **Read with AI asks a model, then checks it against the page.** The import's toolbar button (by
 Undo and Redo, on every step) reads every page with systems with the model picked in Settings ▸
