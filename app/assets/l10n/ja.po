@@ -15,7 +15,7 @@ msgstr ""
 "X-Crowdin-File-ID: 21\n"
 "Language-Team: Japanese\n"
 "Language: ja_JP\n"
-"PO-Revision-Date: 2026-11-26 22:02\n"
+"PO-Revision-Date: 2026-11-29 23:46\n"
 
 #: lib/condensing_editor.dart lib/instrument_lanes/lane_header.dart
 msgid " and "
@@ -621,7 +621,7 @@ msgstr "アップデートを確認"
 msgid "Checking…"
 msgstr "確認中…"
 
-#: lib/audio_panel.dart
+#: lib/audio_panel.dart lib/score_view/page_anchors.dart
 msgid "Pick a spot between the neighboring anchors."
 msgstr "隣り合うアンカーの間の位置を選んでください。"
 
@@ -4738,6 +4738,9 @@ msgstr "1 拍 · ⇧ 16 分音符"
 msgid "1 BPM · ⇧ 0.1"
 msgstr ""
 
+msgid "A step · ⇧ a staff space, in a PDF"
+msgstr ""
+
 msgid "A bar · ⇧ a beat"
 msgstr "1 小節 · ⇧ 1 拍"
 
@@ -6405,5 +6408,9 @@ msgstr ""
 
 #: lib/main.dart
 msgid "A project from a newer Curator! Parts of it can’t be shown here, and changes to them won’t be saved. Update to edit them!"
+msgstr ""
+
+#: lib/score_view.dart
+msgid "Anchor Here"
 msgstr ""
 
