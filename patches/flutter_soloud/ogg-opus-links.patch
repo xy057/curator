@@ -1,0 +1,38 @@
+diff --git a/src/soloud/src/audiosource/wav/mb_ogg.cpp b/src/soloud/src/audiosource/wav/mb_ogg.cpp
+index aac5194..891c7c8 100644
+--- a/src/soloud/src/audiosource/wav/mb_ogg.cpp
++++ b/src/soloud/src/audiosource/wav/mb_ogg.cpp
+@@ -357,6 +357,12 @@ bool MBOggDecoder::initOpus() {
+       return false;
+     }
+   }
++  // [curated-score patch] A first link let go (decodeOpusPacket), of no channels or more than
++  // 2, is no Opus this reads, as before.
++  if (!mOpusDecoder) {
++    ogg_sync_clear(&mOpusOy);
++    return false;
++  }
+ 
+   // Scan for total length from beginning
+   mDataSource.seek(0);
+@@ -478,6 +484,20 @@ bool MBOggDecoder::decodeOpusPacket(ogg_packet *packet) {
+     if (packet->bytes >= 8 && memcmp(packet->packet, "OpusHead", 8) == 0) {
+       if (packet->bytes >= 19) {
+         unsigned char *data = (unsigned char *)packet->packet;
++        // [curated-score patch] The link's channels checked before they are taken: those of an
++        // OpusHead saying none (a damaged one, or one made so) were, and readOpus divided by
++        // them, reading on for ever (arm64) or ending the app (SIGFPE, x86-64). A decoder is
++        // made of 1 or 2 (channel mapping 0, all this reads); a link of any other count is let
++        // go, as one of more than 2 was, its packets not decoded, the read going on to the next
++        // link (it ended there, the rest unheard, where the read had only just begun). The
++        // first link must have a decoder (initOpus).
++        if (data[9] < 1 || data[9] > 2) {
++          if (mOpusDecoder)
++            opus_decoder_destroy(mOpusDecoder);
++          mOpusDecoder = nullptr;
++          mOpusPacketCount++;
++          return true;
++        }
+         mChannels = data[9];
+         mOpusPreSkip = (uint16_t)(data[10] | (data[11] << 8));
+ 
