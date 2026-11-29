@@ -3054,10 +3054,6 @@ msgid "Couldn’t Import PDF"
 msgstr "無法匯入 PDF"
 
 #: lib/pdf_import.dart
-msgid "Couldn’t measure the bars. {error}"
-msgstr "無法測量小節。{error}"
-
-#: lib/pdf_import.dart
 msgid "Couldn’t read the PDF. {error}"
 msgstr "無法讀取 PDF。{error}"
 
@@ -6467,3 +6463,47 @@ msgstr "弱起：請填寫小於 64 的拍數。"
 #: lib/pdf_import.dart
 msgid "Tempo: use a number from 10 to 400."
 msgstr "速度：請填寫 10 到 400 之間的數。"
+
+#: lib/ai_providers.dart
+msgid "Check {provider}’s API key in Settings ▸ Remote AI Provider."
+msgstr "請在「設定 ▸ 遠端 AI 供應商」中檢查 {provider} 的 API 金鑰。"
+
+#: lib/ai_providers.dart
+msgid "Check {provider}’s API base URL in Settings ▸ Remote AI Provider."
+msgstr "請在「設定 ▸ 遠端 AI 供應商」中檢查 {provider} 的 API 基礎 URL。"
+
+#: lib/ai_providers.dart
+msgid "Check {provider}’s custom headers in Settings ▸ Remote AI Provider."
+msgstr "請在「設定 ▸ 遠端 AI 供應商」中檢查 {provider} 的自訂請求標頭。"
+
+#: lib/ai_providers.dart
+msgid "Check {provider}’s custom body in Settings ▸ Remote AI Provider."
+msgstr "請在「設定 ▸ 遠端 AI 供應商」中檢查 {provider} 的自訂請求本文。"
+
+#: lib/ai_providers.dart
+msgid "Check {model}’s custom headers in Settings ▸ Remote AI Provider ▸ {provider}."
+msgstr "請在「設定 ▸ 遠端 AI 供應商 ▸ {provider}」中檢查 {model} 的自訂請求標頭。"
+
+#: lib/ai_providers.dart
+msgid "Check {model}’s custom body in Settings ▸ Remote AI Provider ▸ {provider}."
+msgstr "請在「設定 ▸ 遠端 AI 供應商 ▸ {provider}」中檢查 {model} 的自訂請求本文。"
+
+#: lib/ai_providers.dart
+msgid "Check the model {model} in Settings ▸ Remote AI Provider ▸ {provider}."
+msgstr "請在「設定 ▸ 遠端 AI 供應商 ▸ {provider}」中檢查模型 {model}。"
+
+#: lib/pdf_import.dart
+msgid "Couldn’t detect page {page} again. {error}"
+msgstr "無法重新辨識第 {page} 頁。{error}"
+
+#: lib/pdf_import.dart
+msgid "Couldn’t find a staff on page {page}."
+msgstr "在第 {page} 頁上找不到譜表。"
+
+#: lib/pdf_import.dart
+msgid "Couldn’t measure page {page}, system {system}. {error}"
+msgstr "無法測量第 {page} 頁第 {system} 個系統。{error}"
+
+#: lib/pdf_import.dart
+msgid "Open Settings"
+msgstr "打開設定"

@@ -3052,10 +3052,6 @@ msgid "Couldn’t Import PDF"
 msgstr ""
 
 #: lib/pdf_import.dart
-msgid "Couldn’t measure the bars. {error}"
-msgstr ""
-
-#: lib/pdf_import.dart
 msgid "Couldn’t read the PDF. {error}"
 msgstr ""
 
@@ -6450,4 +6446,48 @@ msgstr ""
 
 #: lib/pdf_import.dart
 msgid "Tempo: use a number from 10 to 400."
+msgstr ""
+
+#: lib/ai_providers.dart
+msgid "Check {provider}’s API key in Settings ▸ Remote AI Provider."
+msgstr ""
+
+#: lib/ai_providers.dart
+msgid "Check {provider}’s API base URL in Settings ▸ Remote AI Provider."
+msgstr ""
+
+#: lib/ai_providers.dart
+msgid "Check {provider}’s custom headers in Settings ▸ Remote AI Provider."
+msgstr ""
+
+#: lib/ai_providers.dart
+msgid "Check {provider}’s custom body in Settings ▸ Remote AI Provider."
+msgstr ""
+
+#: lib/ai_providers.dart
+msgid "Check {model}’s custom headers in Settings ▸ Remote AI Provider ▸ {provider}."
+msgstr ""
+
+#: lib/ai_providers.dart
+msgid "Check {model}’s custom body in Settings ▸ Remote AI Provider ▸ {provider}."
+msgstr ""
+
+#: lib/ai_providers.dart
+msgid "Check the model {model} in Settings ▸ Remote AI Provider ▸ {provider}."
+msgstr ""
+
+#: lib/pdf_import.dart
+msgid "Couldn’t detect page {page} again. {error}"
+msgstr ""
+
+#: lib/pdf_import.dart
+msgid "Couldn’t find a staff on page {page}."
+msgstr ""
+
+#: lib/pdf_import.dart
+msgid "Couldn’t measure page {page}, system {system}. {error}"
+msgstr ""
+
+#: lib/pdf_import.dart
+msgid "Open Settings"
 msgstr ""

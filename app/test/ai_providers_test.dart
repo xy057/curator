@@ -168,12 +168,18 @@ void main() {
       expect(heard, contains('POST /g/models/gem:generateContent secret'));
       await expectLater(AiClient(at('o', AiFormat.openai)).ask('gpt-a', 'Hi'), throwsA(isA<AiError>())); // no words in it
 
+      // Each error says what of the settings it is about, where it is about one, and where that is.
       await expectLater(AiClient(at('bad', AiFormat.openai)).models(),
-          throwsA(isA<AiError>().having((e) => '$e', 'text', 'HTTP 401: Incorrect API key provided.')));
+          throwsA(isA<AiError>().having((e) => '$e', 'text', 'HTTP 401: Incorrect API key provided.').having((e) => e.setting, 'setting', AiSetting.apiKey)));
+      expect(const AiError('', setting: AiSetting.modelBody).whereFor((provider: at('o', AiFormat.openai), model: 'gpt-a')),
+          'Check gpt-a’s custom body in Settings ▸ Remote AI Provider ▸ x.');
+      expect(const AiError('').whereFor((provider: at('o', AiFormat.openai), model: 'gpt-a')), isNull);
       // A redirect is refused, not followed: the key never leaves for another server.
-      await expectLater(AiClient(at('away', AiFormat.openai)).models(), throwsA(isA<AiError>().having((e) => e.status, 'status', 302)));
+      await expectLater(AiClient(at('away', AiFormat.openai)).models(),
+          throwsA(isA<AiError>().having((e) => e.status, 'status', 302).having((e) => e.setting, 'setting', AiSetting.baseUrl)));
       expect(heard.where((h) => h.contains('steal')), isEmpty);
-      await expectLater(AiClient(at('o', AiFormat.openai).copyWith(baseUrl: 'api.openai.com')).models(), throwsA(isA<AiError>()));
+      await expectLater(AiClient(at('o', AiFormat.openai).copyWith(baseUrl: 'api.openai.com')).models(),
+          throwsA(isA<AiError>().having((e) => e.setting, 'setting', AiSetting.baseUrl)));
       // An answer that is no text at all isn't JSON, said as every such answer is.
       await expectLater(AiClient(at('raw', AiFormat.openai)).models(), throwsA(isA<AiError>()));
       // An answer past the most one may be is ended there.
@@ -184,7 +190,9 @@ void main() {
       for (final key in ['sk-密钥', 'sk-a\nb', 'sk-“quoted”']) {
         await expectLater(
             AiClient(at('o', AiFormat.openai).copyWith(apiKey: key)).models(),
-            throwsA(isA<AiError>().having((e) => '$e', 'text', allOf(contains('API key'), isNot(contains('sk-'))))));
+            throwsA(isA<AiError>()
+                .having((e) => '$e', 'text', allOf(contains('API key'), isNot(contains('sk-'))))
+                .having((e) => e.setting, 'setting', AiSetting.apiKey)));
       }
       expect(heard.length, asked);
     }
@@ -256,8 +264,14 @@ void main() {
       expect((heard.last.body! as Map)['generationConfig'], {'responseMimeType': 'application/json', 'temperature': 0});
       // A custom header that isn't one: said, and nothing is asked.
       final asked = heard.length;
-      await expectLater(AiClient(provider.copyWith(headers: 'X-Key: 秘密')).models(), throwsA(isA<AiError>()));
-      await expectLater(AiClient(provider.copyWith(body: '[]')).ask('n', 'Hi'), throwsA(isA<AiError>()));
+      AiSetting? settingOf(Object? e) => (e! as AiError).setting;
+      await expectLater(AiClient(provider.copyWith(headers: 'X-Key: 秘密')).models(), throwsA(predicate((e) => settingOf(e) == AiSetting.headers)));
+      await expectLater(AiClient(provider.copyWith(body: '[]')).ask('n', 'Hi'), throwsA(predicate((e) => settingOf(e) == AiSetting.body)));
+      // The model's own, said to be its.
+      await expectLater(AiClient(provider.copyWith(details: {'n': const AiModelInfo(headers: 'no colon')})).ask('n', 'Hi'),
+          throwsA(predicate((e) => settingOf(e) == AiSetting.modelHeaders)));
+      await expectLater(AiClient(provider.copyWith(details: {'n': const AiModelInfo(body: '7')})).ask('n', 'Hi'),
+          throwsA(predicate((e) => settingOf(e) == AiSetting.modelBody)));
       expect(heard.length, asked);
     }
 

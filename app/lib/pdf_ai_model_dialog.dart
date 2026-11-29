@@ -141,7 +141,9 @@ class _PdfAiModelDialogState extends State<_PdfAiModelDialog> {
       });
       settings.setPdfAiExam(key, result);
     } on Object catch (e) {
-      if (mounted && !run.stopped && _choice == key) setState(() => _error = '$e');
+      // What it is about in the model's settings, where it is about them: where it is put right.
+      final where = e is AiError ? e.whereFor(model) : null;
+      if (mounted && !run.stopped && _choice == key) setState(() => _error = where == null ? '$e' : '$e\n$where');
     } finally {
       if (mounted && _run == run) setState(() => _run = null);
     }

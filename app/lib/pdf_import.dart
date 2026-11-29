@@ -12,6 +12,7 @@ import 'ai_providers.dart' show AiError, AiModel;
 import 'app_colors.dart';
 import 'app_icons.dart';
 import 'dialog_kit.dart';
+import 'error_text.dart';
 import 'l10n/l10n.dart';
 import 'lanes_common.dart';
 import 'menu_kit.dart';
@@ -28,14 +29,19 @@ import 'ui_kit.dart';
 /// [layout] is the one to edit; none: the PDF is read first ([PdfPages.read]). Returns the
 /// layout, each system's bars measured ([PdfPages.measure]); null when cancelled. With [ai] (Settings
 /// ▸ General ▸ AI for PDF import, as it is when asked), Read with AI reads the pages with that
-/// model ([PdfAiReader]).
+/// model ([PdfAiReader]); [aiSettings] opens Settings where what it says of a model's settings is
+/// put right.
 Future<PdfScoreLayout?> showPdfImport(BuildContext context, PdfPages pages,
-        {required String name, PdfScoreLayout? layout, AiModel? Function()? ai, Future<AiModel?> Function()? chooseAi}) =>
+        {required String name,
+        PdfScoreLayout? layout,
+        AiModel? Function()? ai,
+        Future<AiModel?> Function()? chooseAi,
+        void Function(AiModel model)? aiSettings}) =>
     Navigator.of(context, rootNavigator: true).push<PdfScoreLayout>(PageRouteBuilder(
       opaque: true,
       transitionDuration: motion(context, 200),
       reverseTransitionDuration: motion(context, 160),
-      pageBuilder: (_, _, _) => PdfImport(pages: pages, name: name, layout: layout, ai: ai, chooseAi: chooseAi),
+      pageBuilder: (_, _, _) => PdfImport(pages: pages, name: name, layout: layout, ai: ai, chooseAi: chooseAi, aiSettings: aiSettings),
       transitionsBuilder: (_, animation, _, child) =>
           FadeTransition(opacity: CurvedAnimation(parent: animation, curve: Curves.easeOutCubic), child: child),
     ));
@@ -60,13 +66,13 @@ enum _Step {
 }
 
 /// A place in the import, where something keeps it from importing ([_PdfImportState._show]):
-/// [step], and on it system [system] (an index into the layout's), its staff [staff]; the
-/// instrument [instrument] (an id) picked in the panel; the field [field] focused; the tool
-/// [tool] taken.
+/// [step], and on it system [system] (an index into the layout's), its staff [staff], or page
+/// [page]; the instrument [instrument] (an id) picked in the panel; the field [field] focused;
+/// the tool [tool] taken.
 class _Place {
-  const _Place(this.step, {this.system, this.staff, this.instrument, this.field, this.tool});
+  const _Place(this.step, {this.system, this.staff, this.page, this.instrument, this.field, this.tool});
   final _Step step;
-  final int? system, staff;
+  final int? system, staff, page;
   final String? instrument, field;
   final _Tool? tool;
 }
@@ -160,7 +166,7 @@ class _BarlineDrag extends _Drag {
 }
 
 class PdfImport extends StatefulWidget {
-  const PdfImport({super.key, required this.pages, required this.name, this.layout, this.ai, this.chooseAi});
+  const PdfImport({super.key, required this.pages, required this.name, this.layout, this.ai, this.chooseAi, this.aiSettings});
   final PdfPages pages;
   final String name;
   final PdfScoreLayout? layout;
@@ -172,6 +178,10 @@ class PdfImport extends StatefulWidget {
 
   /// Asks for a model to read with ([showPdfAiModelDialog]): the one chosen, or null.
   final Future<AiModel?> Function()? chooseAi;
+
+  /// Opens Settings ▸ Remote AI Provider at [AiModel.provider]: where what Read with AI says of
+  /// a model's settings ([AiError.setting]) is put right, over the import.
+  final void Function(AiModel model)? aiSettings;
 
   /// Whether there is Read with AI: a model, or a way to choose one (neither while AI is hidden).
   bool get offersAi => ai != null || chooseAi != null;
@@ -198,6 +208,8 @@ class _PdfImportState extends State<PdfImport> {
 
   /// Systems measured so far, while Done measures them.
   int? _measured;
+
+  /// Why the PDF couldn't be read, in place of its pages.
   String? _error;
 
   /// Reading the pages with AI ([_readWithAi]): nothing is edited meanwhile.
@@ -212,8 +224,10 @@ class _PdfImportState extends State<PdfImport> {
   /// Pages read with AI so far, and of how many.
   int _aiDone = 0, _aiOf = 0;
 
-  /// What went wrong reading with AI or finding a page's staves again, until the next edit.
-  String? _aiError;
+  /// What went wrong reading with AI, finding a page's staves again or measuring the bars, until
+  /// the next edit or try, and where it is put right: a place in the import ([_show]), or the
+  /// settings of the model asked ([PdfImport.aiSettings]).
+  ({String text, _Place? place, AiModel? settings})? _notice;
 
   /// Whether the import is measuring or reading with AI: nothing is edited meanwhile.
   bool get _busy => _measured != null || _ai != null;
@@ -327,7 +341,7 @@ class _PdfImportState extends State<PdfImport> {
       });
       unawaited(_readText());
     } on Object catch (e) {
-      if (mounted) setState(() => _error = '$e');
+      if (mounted) setState(() => _error = describeError(e));
     }
   }
 
@@ -453,7 +467,7 @@ class _PdfImportState extends State<PdfImport> {
       _ai = reader;
       _aiDone = 0;
       _aiOf = PdfAiReader.pagesOf(layout).length;
-      _aiError = null;
+      _notice = null;
       _tool = _Tool.select;
       _drag = null;
       _drawFrom = null;
@@ -476,15 +490,29 @@ class _PdfImportState extends State<PdfImport> {
       }
       if (result.errors case [final error, ...]) {
         final n = result.errors.length;
-        setState(() => _aiError = n == 1
-            ? 'AI couldn’t read 1 page. {error}'.fill({'error': _aiText(error)})
-            : 'AI couldn’t read {n} pages. {error}'.fill({'n': n, 'error': _aiText(error)}));
+        _aiFailed(
+            error,
+            n == 1
+                ? 'AI couldn’t read 1 page. {error}'.fill({'error': _aiText(error)})
+                : 'AI couldn’t read {n} pages. {error}'.fill({'n': n, 'error': _aiText(error)}),
+            model);
       }
     } on Object catch (e) {
-      if (mounted && !reader.stopped) setState(() => _aiError = 'Couldn’t read with AI. {error}'.fill({'error': _aiText(e)}));
+      if (mounted && !reader.stopped) _aiFailed(e, 'Couldn’t read with AI. {error}'.fill({'error': _aiText(e)}), model);
     } finally {
       if (mounted) setState(() => _ai = null);
     }
+  }
+
+  /// Read with AI's [error] said ([text]), and where it is put right when it is about [model]'s
+  /// settings ([AiError.setting]): Settings, opened from the status line.
+  void _aiFailed(Object error, String text, AiModel model) {
+    final where = error is AiError ? error.whereFor(model) : null;
+    setState(() => _notice = (
+          text: where == null ? text : '$text $where',
+          place: null,
+          settings: where != null && widget.aiSettings != null ? model : null,
+        ));
   }
 
   /// What went wrong asking the model, as said to the user.
@@ -592,10 +620,7 @@ class _PdfImportState extends State<PdfImport> {
       unawaited(_done());
       return;
     }
-    setState(() {
-      _error = null;
-      _aiError = null;
-    });
+    setState(() => _notice = null);
     _show(problems.first.place);
   }
 
@@ -614,6 +639,8 @@ class _PdfImportState extends State<PdfImport> {
         if (_step == _Step.pages) _selection = _RegionSelection(system, staff ?? 0);
       });
       _reveal(staff == null ? Rect.fromLTRB(s.left, s.top, s.right, s.bottom) : s.regionOf(staff));
+    } else if (place.page case final page?) {
+      _goTo(page);
     }
     if (place.instrument case final id?) {
       final i = layout.instruments.indexWhere((i) => i.id == id);
@@ -665,8 +692,7 @@ class _PdfImportState extends State<PdfImport> {
       _layout = next;
       _edited = true;
       _shown = null;
-      _error = null; // what couldn't be measured may have changed
-      _aiError = null;
+      _notice = null; // what went wrong may be put right
     });
   }
 
@@ -785,18 +811,26 @@ class _PdfImportState extends State<PdfImport> {
 
   /// The page showing found again, as when the PDF was first read, in place of what it had. The
   /// page asked for, though another is turned to meanwhile; not once measuring or reading with AI
-  /// has begun (they work on the systems as they were).
+  /// has begun (they work on the systems as they were). Found nothing, or not read, it stays as
+  /// it is, and the status line says so, Show turning to it.
   Future<void> _detectAgain() async {
     final page = _page;
     final List<PdfSystem> found;
+    final here = _Place(_Step.pages, page: page);
     try {
       found = await pages.detectAgain(page, [for (final i in layout.instruments) if (!i.blank) i]);
     } on Object catch (e) {
-      // The page couldn't be read again: it stays as it is, and the status line says why.
-      if (mounted) setState(() => _aiError = '$e');
+      if (mounted) {
+        setState(() => _notice =
+            (text: 'Couldn’t detect page {page} again. {error}'.fill({'page': page + 1, 'error': describeError(e)}), place: here, settings: null));
+      }
       return;
     }
     if (!mounted || _busy) return;
+    if (found.isEmpty) {
+      setState(() => _notice = (text: 'Couldn’t find a staff on page {page}.'.fill({'page': page + 1}), place: here, settings: null));
+      return;
+    }
     final systems = [...layout.systems.where((s) => s.page < page), ...found, ...layout.systems.where((s) => s.page > page)];
     _edit(layout.copyWith(systems: systems));
     setState(() => _selection = null);
@@ -1596,10 +1630,11 @@ class _PdfImportState extends State<PdfImport> {
     final from = layout, systems = [...from.systems];
     setState(() {
       _measured = 0;
-      _error = null; // an earlier try's
+      _notice = null; // an earlier try's
     });
+    var i = 0;
     try {
-      for (var i = 0; i < systems.length; i++) {
+      for (; i < systems.length; i++) {
         final s = systems[i];
         if (s.ink == null) {
           final masks = from.masksOf(s);
@@ -1611,7 +1646,14 @@ class _PdfImportState extends State<PdfImport> {
         setState(() => _measured = i + 1);
       }
     } on Object catch (e) {
-      if (mounted) setState(() => _error = '$e');
+      if (mounted) {
+        final (:page, :number) = _whereIs(i);
+        setState(() => _notice = (
+              text: 'Couldn’t measure page {page}, system {system}. {error}'.fill({'page': page, 'system': number, 'error': describeError(e)}),
+              place: _Place(_Step.pages, system: i),
+              settings: null,
+            ));
+      }
       return;
     } finally {
       if (mounted) setState(() => _measured = null);
@@ -1924,8 +1966,13 @@ class _PdfImportState extends State<PdfImport> {
       return said('Measuring system {n} of {count}…'.fill({'n': math.min(n + 1, layout.systems.length), 'count': layout.systems.length}));
     }
     if (_layout == null) return said('');
-    if (_error case final error?) return said('Couldn’t measure the bars. {error}'.fill({'error': error}), alert: true);
-    if (_aiError case final error?) return said(error, alert: true);
+    if (_notice case (:final text, :final place, :final settings)?) {
+      return said(text, alert: true, link: switch ((place, settings, widget.aiSettings)) {
+        (final place?, _, _) => ('Show'.trIn('place'), () => _show(place)),
+        (_, final model?, final open?) => ('Open Settings'.tr, () => open(model)),
+        _ => null,
+      });
+    }
     if (_problems.firstOrNull case final problem?) {
       return said(problem.text, alert: true, link: ('Show'.trIn('place'), () => _show(problem.place)));
     }

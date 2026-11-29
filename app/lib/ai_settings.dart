@@ -21,6 +21,10 @@ class AiSettingsPage extends StatefulWidget {
   /// The fill of a group of rows on a settings page (its models' list).
   final Color Function(BuildContext) groupColor;
 
+  /// Has the page show the provider [id] ([AiProvider.id]) when it next opens: where what an
+  /// [AiError] is about is put right ([AiError.whereFor]).
+  static void reopenOn(String id) => _AiSettingsPageState._lastChosen = id;
+
   @override
   State<AiSettingsPage> createState() => _AiSettingsPageState();
 }

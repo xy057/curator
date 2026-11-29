@@ -15,6 +15,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:score_engine/score_engine.dart';
 
 import 'ai_providers.dart' show AiModel;
+import 'ai_settings.dart' show AiSettingsPage;
 import 'app_colors.dart';
 import 'app_icons.dart';
 import 'app_menus.dart';
@@ -1319,6 +1320,15 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
   AiModel? Function()? get _pdfAi => settings.aiHidden ? null : () => settings.pdfAi;
   Future<AiModel?> Function()? get _choosePdfAi => settings.aiHidden ? null : () => showPdfAiModelDialog(context, settings);
 
+  /// Settings ▸ Remote AI Provider at a model's provider, over the import: where what Read with
+  /// AI says of its settings is put right.
+  void Function(AiModel model)? get _pdfAiSettings => settings.aiHidden
+      ? null
+      : (model) {
+          AiSettingsPage.reopenOn(model.provider.id);
+          showSettingsDialog(context, settings, controller: controller, page: 'Remote AI Provider');
+        };
+
   /// A PDF score: read and set out in the PDF import ([showPdfImport]), then a new project of
   /// it. Cancelled, nothing opens.
   Future<void> _importPdf(String path) async {
@@ -1327,7 +1337,7 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
     PdfScoreLayout? layout;
     try {
       if (mounted) {
-        layout = await showPdfImport(context, pages, name: fileNameOf(path), ai: _pdfAi, chooseAi: _choosePdfAi);
+        layout = await showPdfImport(context, pages, name: fileNameOf(path), ai: _pdfAi, chooseAi: _choosePdfAi, aiSettings: _pdfAiSettings);
       }
     } finally {
       if (layout == null || !mounted) pages.close();
@@ -1658,7 +1668,7 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
     ScoreReplacement? replacement;
     try {
       if (!mounted) return;
-      final layout = await showPdfImport(context, pages, name: name, ai: _pdfAi, chooseAi: _choosePdfAi);
+      final layout = await showPdfImport(context, pages, name: name, ai: _pdfAi, chooseAi: _choosePdfAi, aiSettings: _pdfAiSettings);
       if (layout == null || !mounted) return;
       replacement = await document.prepareReplacementWith(name, bytes, pdf: layout, pages: pages);
     } finally {
@@ -1732,7 +1742,7 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
     final pages = controller.pdfPages;
     final name = controller.fileName ?? 'Score.pdf';
     if (pages == null) return;
-    final next = await showPdfImport(context, pages, name: name, layout: layout, ai: _pdfAi, chooseAi: _choosePdfAi);
+    final next = await showPdfImport(context, pages, name: name, layout: layout, ai: _pdfAi, chooseAi: _choosePdfAi, aiSettings: _pdfAiSettings);
     if (next == null || !mounted) return;
     await _guard(() async => _putInPlace(await document.prepareReplacementWith(name, controller.source!.bytes, pdf: next)),
         title: 'Couldn’t Edit Score'.tr);

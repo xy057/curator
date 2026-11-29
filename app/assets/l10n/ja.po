@@ -3054,10 +3054,6 @@ msgid "Couldn’t Import PDF"
 msgstr "PDF を読み込めませんでした"
 
 #: lib/pdf_import.dart
-msgid "Couldn’t measure the bars. {error}"
-msgstr "小節を測定できませんでした。{error}"
-
-#: lib/pdf_import.dart
 msgid "Couldn’t read the PDF. {error}"
 msgstr "PDF を読み取れませんでした。{error}"
 
@@ -6467,3 +6463,47 @@ msgstr "アウフタクト：64 未満の拍数を入力してください。"
 #: lib/pdf_import.dart
 msgid "Tempo: use a number from 10 to 400."
 msgstr "テンポ：10 から 400 までの数を入力してください。"
+
+#: lib/ai_providers.dart
+msgid "Check {provider}’s API key in Settings ▸ Remote AI Provider."
+msgstr "「設定 ▸ リモート AI プロバイダー」で {provider} の API キーを確認してください。"
+
+#: lib/ai_providers.dart
+msgid "Check {provider}’s API base URL in Settings ▸ Remote AI Provider."
+msgstr "「設定 ▸ リモート AI プロバイダー」で {provider} の API ベース URL を確認してください。"
+
+#: lib/ai_providers.dart
+msgid "Check {provider}’s custom headers in Settings ▸ Remote AI Provider."
+msgstr "「設定 ▸ リモート AI プロバイダー」で {provider} のカスタムヘッダーを確認してください。"
+
+#: lib/ai_providers.dart
+msgid "Check {provider}’s custom body in Settings ▸ Remote AI Provider."
+msgstr "「設定 ▸ リモート AI プロバイダー」で {provider} のカスタムボディを確認してください。"
+
+#: lib/ai_providers.dart
+msgid "Check {model}’s custom headers in Settings ▸ Remote AI Provider ▸ {provider}."
+msgstr "「設定 ▸ リモート AI プロバイダー ▸ {provider}」で {model} のカスタムヘッダーを確認してください。"
+
+#: lib/ai_providers.dart
+msgid "Check {model}’s custom body in Settings ▸ Remote AI Provider ▸ {provider}."
+msgstr "「設定 ▸ リモート AI プロバイダー ▸ {provider}」で {model} のカスタムボディを確認してください。"
+
+#: lib/ai_providers.dart
+msgid "Check the model {model} in Settings ▸ Remote AI Provider ▸ {provider}."
+msgstr "「設定 ▸ リモート AI プロバイダー ▸ {provider}」でモデル {model} を確認してください。"
+
+#: lib/pdf_import.dart
+msgid "Couldn’t detect page {page} again. {error}"
+msgstr "{page} ページ目を再検出できませんでした。{error}"
+
+#: lib/pdf_import.dart
+msgid "Couldn’t find a staff on page {page}."
+msgstr "{page} ページ目に譜表が見つかりませんでした。"
+
+#: lib/pdf_import.dart
+msgid "Couldn’t measure page {page}, system {system}. {error}"
+msgstr "{page} ページ目の段 {system} を測定できませんでした。{error}"
+
+#: lib/pdf_import.dart
+msgid "Open Settings"
+msgstr "設定を開く"

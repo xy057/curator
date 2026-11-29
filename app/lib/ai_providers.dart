@@ -333,13 +333,52 @@ extension AiModels on List<AiProvider> {
   static String keyOf(AiModel model) => '${model.provider.id}/${model.model}';
 }
 
+/// What of a provider's settings (Settings ▸ Remote AI Provider) an [AiError] is about.
+enum AiSetting {
+  /// The API key: not one a header holds, or refused (HTTP 401, 403).
+  apiKey,
+
+  /// The API base URL: not a web address, no server there, or one sending elsewhere (HTTP 3xx).
+  baseUrl,
+
+  /// The provider's custom headers (Advanced), or its custom body.
+  headers,
+  body,
+
+  /// The model's own custom headers (Edit Model ▸ Advanced), or its custom body.
+  modelHeaders,
+  modelBody,
+
+  /// The model: none of that ID there (HTTP 404).
+  model,
+}
+
 /// What a provider's server answered when it refused, or why it couldn't be reached.
 class AiError implements Exception {
-  const AiError(this.message, {this.status});
+  const AiError(this.message, {this.status, this.setting});
   final String message;
 
   /// The HTTP status, when the server answered.
   final int? status;
+
+  /// The setting it is about, where one is: what to put right.
+  final AiSetting? setting;
+
+  /// Where [setting] is, as said for [model]'s: "Check OpenAI's API key in Settings ▸ Remote AI
+  /// Provider."; null with no setting.
+  String? whereFor(AiModel model) {
+    final names = {'provider': model.provider.name, 'model': model.model};
+    return switch (setting) {
+      AiSetting.apiKey => 'Check {provider}’s API key in Settings ▸ Remote AI Provider.'.fill(names),
+      AiSetting.baseUrl => 'Check {provider}’s API base URL in Settings ▸ Remote AI Provider.'.fill(names),
+      AiSetting.headers => 'Check {provider}’s custom headers in Settings ▸ Remote AI Provider.'.fill(names),
+      AiSetting.body => 'Check {provider}’s custom body in Settings ▸ Remote AI Provider.'.fill(names),
+      AiSetting.modelHeaders => 'Check {model}’s custom headers in Settings ▸ Remote AI Provider ▸ {provider}.'.fill(names),
+      AiSetting.modelBody => 'Check {model}’s custom body in Settings ▸ Remote AI Provider ▸ {provider}.'.fill(names),
+      AiSetting.model => 'Check the model {model} in Settings ▸ Remote AI Provider ▸ {provider}.'.fill(names),
+      null => null,
+    };
+  }
 
   @override
   String toString() => status == null ? message : 'HTTP $status: $message';
@@ -368,7 +407,7 @@ class AiClient {
     final text = provider.baseUrl.trim().replaceFirst(RegExp(r'/+$'), '');
     final uri = Uri.tryParse(text);
     if (uri == null || !(uri.isScheme('https') || uri.isScheme('http')) || uri.host.isEmpty) {
-      throw AiError('The base URL isn’t a web address.'.tr);
+      throw AiError('The base URL isn’t a web address.'.tr, setting: AiSetting.baseUrl);
     }
     return uri;
   }
@@ -386,16 +425,25 @@ class AiClient {
   /// the key, as dart:io's do; or when the custom ones aren't headers ([headersIn]).
   Map<String, String> _headersFor(String? model) {
     final key = provider.apiKey.trim();
-    if (key.codeUnits.any((c) => c < 0x20 || c > 0x7e)) throw AiError('The API key has invalid characters.'.tr);
+    if (key.codeUnits.any((c) => c < 0x20 || c > 0x7e)) throw AiError('The API key has invalid characters.'.tr, setting: AiSetting.apiKey);
     return {
       ...switch (provider.format) {
         AiFormat.openai => {if (key.isNotEmpty) 'authorization': 'Bearer $key'},
         AiFormat.anthropic => {if (key.isNotEmpty) 'x-api-key': key, 'anthropic-version': '2023-06-01'},
         AiFormat.gemini => {if (key.isNotEmpty) 'x-goog-api-key': key},
       },
-      ...headersIn(provider.headers),
-      if (model != null) ...headersIn(provider.infoOf(model).headers),
+      ..._said(() => headersIn(provider.headers), AiSetting.headers),
+      if (model != null) ..._said(() => headersIn(provider.infoOf(model).headers), AiSetting.modelHeaders),
     };
+  }
+
+  /// What [read] reads, an error in it said to be about [setting].
+  static T _said<T>(T Function() read, AiSetting setting) {
+    try {
+      return read();
+    } on AiError catch (e) {
+      throw AiError(e.message, status: e.status, setting: setting);
+    }
   }
 
   /// The headers [text] holds, one "Name: value" a line (blank lines passed over), by name in
@@ -433,7 +481,7 @@ class AiClient {
   /// model's: an object in both merged the same way, a null taking its name out, anything else
   /// in place of what was there.
   Map<String, Object?> _bodyFor(String model, Map<String, Object?> body) =>
-      _merged(_merged(body, bodyIn(provider.body)), bodyIn(provider.infoOf(model).body));
+      _merged(_merged(body, _said(() => bodyIn(provider.body), AiSetting.body)), _said(() => bodyIn(provider.infoOf(model).body), AiSetting.modelBody));
 
   static Map<String, Object?> _merged(Map base, Map extra) {
     final merged = <String, Object?>{for (final MapEntry(:key, :value) in base.entries) '$key': value};
@@ -693,7 +741,13 @@ class AiClient {
       }
       if (response.statusCode < 200 || response.statusCode >= 300) {
         throw AiError(_message(json) ?? (response.reasonPhrase.isEmpty ? 'No answer.'.tr : response.reasonPhrase),
-            status: response.statusCode);
+            status: response.statusCode,
+            setting: switch (response.statusCode) {
+              401 || 403 => AiSetting.apiKey,
+              404 when model != null => AiSetting.model,
+              >= 300 && < 400 || 404 => AiSetting.baseUrl,
+              _ => null,
+            });
       }
       if (json == null && text.isNotEmpty) throw AiError('The server’s answer isn’t JSON.'.tr);
       return json;
@@ -702,10 +756,10 @@ class AiClient {
     } on TimeoutException {
       throw AiError('The server didn’t answer in time.'.tr);
     } on SocketException catch (e) {
-      throw AiError(e.osError?.message.isNotEmpty == true ? e.osError!.message : e.message);
+      throw AiError(e.osError?.message.isNotEmpty == true ? e.osError!.message : e.message, setting: AiSetting.baseUrl);
     } on TlsException catch (e) {
       // A handshake refused, or a certificate that isn't the server's.
-      throw AiError(e.message.isNotEmpty ? e.message : '$e');
+      throw AiError(e.message.isNotEmpty ? e.message : '$e', setting: AiSetting.baseUrl);
     } on HttpException catch (e) {
       throw AiError(e.message);
     } finally {
