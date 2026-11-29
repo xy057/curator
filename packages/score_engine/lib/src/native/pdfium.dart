@@ -15,8 +15,10 @@ import '../words.dart';
 @Native<Void Function()>()
 external void FPDF_InitLibrary();
 
-@Native<Pointer<Void> Function(Pointer<Void>, Int, Pointer<Char>)>()
-external Pointer<Void> FPDF_LoadMemDocument(Pointer<Void> data, int size, Pointer<Char> password);
+// Its whole size (the 32-bit call takes 2 GiB and more wrongly: negative, refused with an error
+// left from before; 4 GiB and more, wrapped).
+@Native<Pointer<Void> Function(Pointer<Void>, Size, Pointer<Char>)>()
+external Pointer<Void> FPDF_LoadMemDocument64(Pointer<Void> data, int size, Pointer<Char> password);
 
 @Native<UnsignedLong Function()>()
 external int FPDF_GetLastError();
@@ -125,7 +127,7 @@ final class PdfiumDocument {
     _loaded = -1;
   }
 
-  /// Opens [bytes]; throws a [FormatException] saying why it can't. Its pages run to the last
+  /// Opens [bytes]; throws a [WordsFormatException] saying why it can't. Its pages run to the last
   /// PDFium loads (a page count past the pages its tree holds adds none); one before that which
   /// doesn't load, or is under a point either way, keeps its place and number at the first
   /// loaded page's size (one that doesn't load draws nothing). A PDF with no page that loads is
@@ -137,14 +139,17 @@ final class PdfiumDocument {
     }
     final data = malloc<Uint8>(bytes.length);
     data.asTypedList(bytes.length).setAll(0, bytes);
-    final handle = FPDF_LoadMemDocument(data.cast(), bytes.length, nullptr);
+    final handle = FPDF_LoadMemDocument64(data.cast(), bytes.length, nullptr);
     if (handle == nullptr) {
       final error = FPDF_GetLastError();
       malloc.free(data);
-      throw FormatException(switch (error) {
-        4 => 'This PDF has a password.',
-        3 => 'That doesn’t look like a PDF.',
-        _ => 'Couldn’t read the PDF (PDFium error $error).',
+      throw WordsFormatException(switch (error) {
+        3 when !_headed(bytes) => const Words('This isn’t a PDF.'),
+        3 => const Words('This PDF is damaged.'),
+        // A password to open it (or Standard encryption PDFium can't read).
+        4 => const Words('This PDF has a password.'),
+        5 => const Words('This PDF uses encryption Curator can’t read.'),
+        _ => Words('Couldn’t read the PDF (PDFium error {code}).', {'code': error}),
       });
     }
     final loaded = <(double, double)?>[];
@@ -167,6 +172,15 @@ final class PdfiumDocument {
     }
     final first = loaded.nonNulls.first;
     return PdfiumDocument._(handle, data, [for (final s in loaded.take(last + 1)) s ?? first]);
+  }
+
+  /// Whether [bytes] have "%PDF" in their first kilobyte, where PDFium looks for it: without it
+  /// PDFium reads nothing of them (not a PDF); with it, a format error is a PDF damaged.
+  static bool _headed(Uint8List bytes) {
+    for (var i = 0; i <= 1024 && i + 4 <= bytes.length; i++) {
+      if (bytes[i] == 0x25 && bytes[i + 1] == 0x50 && bytes[i + 2] == 0x44 && bytes[i + 3] == 0x46) return true;
+    }
+    return false;
   }
 
   /// The part [left], [top], [width] × [height] (points, from the page's top left) of page

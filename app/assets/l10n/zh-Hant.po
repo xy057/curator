@@ -6556,3 +6556,23 @@ msgstr "弱起（四分音符）"
 #: ../packages/score_engine/lib/src/native/pdfium.dart
 msgid "This PDF has no pages Curator can read."
 msgstr "這個 PDF 裡沒有 Curator 能讀取的頁面。"
+
+#: ../packages/score_engine/lib/src/native/pdfium.dart
+msgid "This isn’t a PDF."
+msgstr "這不是 PDF。"
+
+#: ../packages/score_engine/lib/src/native/pdfium.dart
+msgid "This PDF is damaged."
+msgstr "這個 PDF 已損壞。"
+
+#: ../packages/score_engine/lib/src/native/pdfium.dart
+msgid "This PDF has a password."
+msgstr "這個 PDF 設有密碼。"
+
+#: ../packages/score_engine/lib/src/native/pdfium.dart
+msgid "This PDF uses encryption Curator can’t read."
+msgstr "這個 PDF 使用了 Curator 無法讀取的加密方式。"
+
+#: ../packages/score_engine/lib/src/native/pdfium.dart
+msgid "Couldn’t read the PDF (PDFium error {code})."
+msgstr "無法讀取 PDF（PDFium 錯誤 {code}）。"

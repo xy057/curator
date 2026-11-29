@@ -6540,3 +6540,23 @@ msgstr ""
 #: ../packages/score_engine/lib/src/native/pdfium.dart
 msgid "This PDF has no pages Curator can read."
 msgstr ""
+
+#: ../packages/score_engine/lib/src/native/pdfium.dart
+msgid "This isn’t a PDF."
+msgstr ""
+
+#: ../packages/score_engine/lib/src/native/pdfium.dart
+msgid "This PDF is damaged."
+msgstr ""
+
+#: ../packages/score_engine/lib/src/native/pdfium.dart
+msgid "This PDF has a password."
+msgstr ""
+
+#: ../packages/score_engine/lib/src/native/pdfium.dart
+msgid "This PDF uses encryption Curator can’t read."
+msgstr ""
+
+#: ../packages/score_engine/lib/src/native/pdfium.dart
+msgid "Couldn’t read the PDF (PDFium error {code})."
+msgstr ""

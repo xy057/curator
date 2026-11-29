@@ -6556,3 +6556,23 @@ msgstr "弱起（4 分音符）"
 #: ../packages/score_engine/lib/src/native/pdfium.dart
 msgid "This PDF has no pages Curator can read."
 msgstr "この PDF には Curator が読めるページがありません。"
+
+#: ../packages/score_engine/lib/src/native/pdfium.dart
+msgid "This isn’t a PDF."
+msgstr "これは PDF ではありません。"
+
+#: ../packages/score_engine/lib/src/native/pdfium.dart
+msgid "This PDF is damaged."
+msgstr "この PDF は壊れています。"
+
+#: ../packages/score_engine/lib/src/native/pdfium.dart
+msgid "This PDF has a password."
+msgstr "この PDF にはパスワードがかかっています。"
+
+#: ../packages/score_engine/lib/src/native/pdfium.dart
+msgid "This PDF uses encryption Curator can’t read."
+msgstr "この PDF は Curator が読めない暗号化方式を使っています。"
+
+#: ../packages/score_engine/lib/src/native/pdfium.dart
+msgid "Couldn’t read the PDF (PDFium error {code})."
+msgstr "PDF を読み取れませんでした（PDFium エラー {code}）。"

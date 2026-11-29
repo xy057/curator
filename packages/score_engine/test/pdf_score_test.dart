@@ -60,7 +60,7 @@ PdfSystem _resized(PdfSystem s, int k, {double? top, double? bottom}) {
 }
 
 void main() {
-  test('PDF import: a page’s systems, staves and bars found (ties told from lines, a staff leaning), an AI model’s answer put on the ink, the layout round-tripping, an upbeat in its time signature’s notes, a PDF with no page to read refused', () async {
+  test('PDF import: a page’s systems, staves and bars found (ties told from lines, a staff leaning), an AI model’s answer put on the ink, the layout round-tripping, an upbeat in its time signature’s notes, a PDF with no page to read refused, what PDFium can’t open said why', () async {
     {
       final systems = PdfDetect.page(_page(), 0);
       expect(systems, hasLength(1));
@@ -311,6 +311,23 @@ void main() {
       } finally {
         pages.close();
       }
+      // What PDFium can't open is said why, in words the app says: no %PDF where PDFium looks for
+      // it, a PDF damaged, one locked with a password, one encrypted another way.
+      String locked(String filter) => '%PDF-1.4\n1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n'
+          '2 0 obj << /Type /Pages /Kids [] /Count 0 >> endobj\n'
+          '3 0 obj << /Filter /$filter /V 1 /R 2 /O <${'00' * 32}> /U <${'00' * 32}> /P -4 >> endobj\n'
+          'trailer << /Root 1 0 R /Encrypt 3 0 R /ID [<00> <00>] >>\n%%EOF\n';
+      Future<String?> refusal(String text) async {
+        try {
+          (await PdfPages.open(Uint8List.fromList(text.codeUnits))).close();
+          return null;
+        } on WordsFormatException catch (e) {
+          return e.words.text;
+        }
+      }
+
+      expect([for (final text in ['Not a PDF.', '%PDF-1.7\n${'x' * 64}', locked('Standard'), locked('Adobe.PubSec')]) await refusal(text)],
+          ['This isn’t a PDF.', 'This PDF is damaged.', 'This PDF has a password.', 'This PDF uses encryption Curator can’t read.']);
     }
   });
 }

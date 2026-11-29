@@ -1758,7 +1758,12 @@ staves' middle one has it. Still wrong, on the scores this was worked out on: a 
 accidentals touch is cut through, a staff of faint broken lines is not found, and a time signature
 a strip's move put a step in is read as no time signature.
 
-**A PDF's pages are those PDFium loads.** `PdfiumDocument.open` loads each page once for its
+**A PDF's pages are those PDFium loads.** A PDF PDFium can't open is said why, in words the app
+says (`PdfiumDocument.open`, a `WordsFormatException`): not a PDF (no "%PDF" in its first
+kilobyte, where PDFium looks), damaged, locked (a password, or Standard encryption PDFium can't
+read), encrypted another way, else PDFium's error number; PDFium is given its whole size
+(`FPDF_LoadMemDocument64`: the 32-bit call took 2 GiB and more wrongly, refused with an error
+left from before). `PdfiumDocument.open` loads each page once for its
 size. A PDF none of whose pages loads (none at all, or an empty or broken page tree, which PDFium
 opens all the same) is refused there, in words the app says (a `WordsFormatException`: "This PDF
 has no pages Curator can read."), so neither the import nor a project opens on nothing. Its pages

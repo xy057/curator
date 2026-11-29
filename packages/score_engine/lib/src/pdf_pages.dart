@@ -32,8 +32,8 @@ class PdfPages {
   final List<ui.Size> sizes;
   bool _closed = false;
 
-  /// Opens [bytes]; throws a [FormatException] saying why it can't, a PDF with no page to read
-  /// too ([PdfiumDocument.open]).
+  /// Opens [bytes]; throws a [WordsFormatException] saying why it can't (not a PDF, damaged, a
+  /// password, encryption it can't read, no page to read: [PdfiumDocument.open]).
   static Future<PdfPages> open(Uint8List bytes) async {
     final id = ++_lastId;
     final sizes = await _Worker.run((docs) {
