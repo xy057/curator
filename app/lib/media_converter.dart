@@ -43,8 +43,8 @@ abstract final class MediaFormats {
 /// FLAC is lossless, so sound that is already compressed (a video's AAC) isn't degraded a
 /// second time, and SoLoud plays it directly on every platform.
 ///
-/// Tools, tried in order:
-///  * macOS: the built-in `afconvert` (MP4, MOV, M4A, AIFF, CAF…);
+/// Tools, tried in order (but an Ogg of Opus by FFmpeg first, where there is one):
+///  * macOS: the built-in `afconvert` (MP4, MOV, M4A, AIFF, CAF, Opus…);
 ///  * FFmpeg, anywhere: bundled next to the app, on PATH, or where winget, Scoop,
 ///    Chocolatey or Homebrew put it (see [findFfmpeg]). Windows and Linux rely on it.
 abstract final class MediaConverter {
@@ -54,19 +54,31 @@ abstract final class MediaConverter {
     final output = '$directory${Platform.pathSeparator}${stemOf(fileNameOf(input))}.flac';
 
     final problems = <String>[];
-    if (Platform.isMacOS) {
-      final r = await Process.run('/usr/bin/afconvert', ['-f', 'flac', '-d', 'flac', input, output]);
-      if (r.exitCode == 0) return output;
-      problems.add('afconvert: ${'${r.stderr}'.trim()}');
-    }
     final ffmpeg = findFfmpeg();
+    Future<bool> afconvert() async {
+      final r = await Process.run('/usr/bin/afconvert', ['-f', 'flac', '-d', 'flac', input, output]);
+      if (r.exitCode != 0) problems.add('afconvert: ${'${r.stderr}'.trim()}');
+      return r.exitCode == 0;
+    }
+
+    Future<bool> byFfmpeg() async {
+      final r = await Process.run(ffmpeg!, ffmpegArguments(input, output));
+      if (r.exitCode != 0) problems.add('ffmpeg: ${_lastLines('${r.stderr}')}');
+      return r.exitCode == 0;
+    }
+
+    // Opus by FFmpeg first where there is one: afconvert leaves out the output gain its header
+    // may give (RFC 7845), which FFmpeg puts in, as it does exporting the recording, and stops
+    // at the end of a chained file's first link, where FFmpeg reads on through links of the same
+    // channels.
+    final opusByFfmpeg = ffmpeg != null && AudioFormat.isOggOpus(input);
+    if (opusByFfmpeg && await byFfmpeg()) return output;
+    if (Platform.isMacOS && await afconvert()) return output;
     if (ffmpeg == null) {
       if (problems.isEmpty) throw MediaConversionException(missingFfmpegHelp(), input);
       problems.add(missingFfmpegHelp()); // afconvert failed; FFmpeg reads more formats
-    } else {
-      final r = await Process.run(ffmpeg, ffmpegArguments(input, output));
-      if (r.exitCode == 0) return output;
-      problems.add('ffmpeg: ${_lastLines('${r.stderr}')}');
+    } else if (!opusByFfmpeg && await byFfmpeg()) {
+      return output;
     }
     throw MediaConversionException('Couldn’t read audio from this file.\n{error}'.fill({'error': problems.join('\n')}), input);
   }
