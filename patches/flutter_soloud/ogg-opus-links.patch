@@ -1,0 +1,128 @@
+diff --git a/src/soloud/src/audiosource/wav/mb_ogg.cpp b/src/soloud/src/audiosource/wav/mb_ogg.cpp
+index aac5194..c1b707e 100644
+--- a/src/soloud/src/audiosource/wav/mb_ogg.cpp
++++ b/src/soloud/src/audiosource/wav/mb_ogg.cpp
+@@ -69,8 +69,8 @@ MBOggDecoder::MBOggDecoder()
+       mOpusDecoder(nullptr), mOpusStreamInit(false), mOpusHeaderParsed(false),
+       mOpusPacketCount(0), mOpusSkipSamples(0), mOpusTotalOutputSamples(0),
+       mOpusTotalSamplesExpected(-1), mOpusMaxFrameSize(0), mOpusPcmReadPos(0),
+-      mOpusPreSkip(0), mFlacDecoder(nullptr), mFlacPcmReadPos(0),
+-      mFlacBitsPerSample(0) {
++      mOpusPreSkip(0), mOpusLinkChannels(0), mFlacDecoder(nullptr),
++      mFlacPcmReadPos(0), mFlacBitsPerSample(0) {
+   memset(&mVorbisFile, 0, sizeof(mVorbisFile));
+   memset(&mOpusOy, 0, sizeof(mOpusOy));
+   memset(&mOpusOs, 0, sizeof(mOpusOs));
+@@ -114,6 +114,7 @@ void MBOggDecoder::close() {
+   mOpusPcmBuffer.clear();
+   mOpusPcmReadPos = 0;
+   mOpusPreSkip = 0;
++  mOpusLinkChannels = 0;
+   mFlacPcmBuffer.clear();
+   mFlacPcmReadPos = 0;
+   mFlacBitsPerSample = 0;
+@@ -357,6 +358,14 @@ bool MBOggDecoder::initOpus() {
+       return false;
+     }
+   }
++  // [curated-score patch] A first link let go (decodeOpusPacket), of no channels or more than
++  // 2, is no Opus this reads, as before.
++  if (!mOpusDecoder) {
++    ogg_sync_clear(&mOpusOy);
++    return false;
++  }
++  // [curated-score patch] The voice has the first link's channels, whatever a later link's.
++  mChannels = mOpusLinkChannels;
+ 
+   // Scan for total length from beginning
+   mDataSource.seek(0);
+@@ -478,20 +487,34 @@ bool MBOggDecoder::decodeOpusPacket(ogg_packet *packet) {
+     if (packet->bytes >= 8 && memcmp(packet->packet, "OpusHead", 8) == 0) {
+       if (packet->bytes >= 19) {
+         unsigned char *data = (unsigned char *)packet->packet;
+-        mChannels = data[9];
++        // [curated-score patch] The link's channels checked before they are taken: those of an
++        // OpusHead saying none (a damaged one, or one made so) were, and readOpus divided by
++        // them, reading on for ever (arm64) or ending the app (SIGFPE, x86-64). A decoder is
++        // made of 1 or 2 (channel mapping 0, all this reads); a link of any other count is let
++        // go, as one of more than 2 was, its packets not decoded, the read going on to the next
++        // link (it ended there, the rest unheard, where the read had only just begun). The
++        // first link must have a decoder (initOpus).
++        if (data[9] < 1 || data[9] > 2) {
++          if (mOpusDecoder)
++            opus_decoder_destroy(mOpusDecoder);
++          mOpusDecoder = nullptr;
++          mOpusPacketCount++;
++          return true;
++        }
++        mOpusLinkChannels = data[9];
+         mOpusPreSkip = (uint16_t)(data[10] | (data[11] << 8));
+ 
+         int error = OPUS_OK;
+         if (mOpusDecoder)
+           opus_decoder_destroy(mOpusDecoder);
+-        mOpusDecoder = opus_decoder_create(48000, mChannels, &error);
++        mOpusDecoder = opus_decoder_create(48000, mOpusLinkChannels, &error);
+         if (error != OPUS_OK || !mOpusDecoder) {
+           mOpusDecoder = nullptr;
+           return false;
+         }
+         opus_decoder_ctl(mOpusDecoder, OPUS_RESET_STATE);
+         mOpusMaxFrameSize = 48000 * 60 / 1000;
+-        mOpusOutputBuffer.resize(mOpusMaxFrameSize * mChannels);
++        mOpusOutputBuffer.resize(mOpusMaxFrameSize * mOpusLinkChannels);
+         mOpusSkipSamples = (int)((int64_t)mOpusPreSkip * 48000 + 47999) / 48000;
+       }
+     } else if (packet->bytes >= 8 &&
+@@ -526,8 +549,8 @@ bool MBOggDecoder::decodeOpusPacket(ogg_packet *packet) {
+     if (usable <= 0)
+       return true;
+ 
+-    size_t startIdx = (size_t)skipped * mChannels;
+-    size_t count = (size_t)usable * mChannels;
++    size_t startIdx = (size_t)skipped * mOpusLinkChannels;
++    size_t count = (size_t)usable * mOpusLinkChannels;
+     mOpusPcmBuffer.insert(mOpusPcmBuffer.end(),
+                           mOpusOutputBuffer.begin() + startIdx,
+                           mOpusOutputBuffer.begin() + startIdx + count);
+@@ -544,16 +567,22 @@ unsigned int MBOggDecoder::readOpus(float *aBuffer, unsigned int aSamples,
+     outChannels = MAX_CHANNELS;
+ 
+   while (samplesRead < aSamples) {
+-    size_t avail = (mOpusPcmBuffer.size() - mOpusPcmReadPos) / mChannels;
++    // [curated-score patch] Read by the link's channels, the voice's kept: feedOpusData may go
++    // on to a chained Ogg's next link partway through a read, and a stereo link's mono
++    // successor was read for the 2 channels the read began with (a float past mOpusPcmBuffer),
++    // then for its own 1, the voice's second left as it was. A mono link is heard on every
++    // channel; a stereo one on a mono voice, its first.
++    const int link = mOpusLinkChannels;
++    size_t avail = (mOpusPcmBuffer.size() - mOpusPcmReadPos) / link;
+     if (avail > 0) {
+       size_t toCopy = std::min((size_t)(aSamples - samplesRead), avail);
+       for (int ch = 0; ch < outChannels; ch++) {
++        const float *in = mOpusPcmBuffer.data() + mOpusPcmReadPos + (ch < link ? ch : 0);
+         for (size_t i = 0; i < toCopy; i++) {
+-          aBuffer[ch * aBufferSize + samplesRead + i] =
+-              mOpusPcmBuffer[mOpusPcmReadPos + i * mChannels + ch];
++          aBuffer[ch * aBufferSize + samplesRead + i] = in[i * link];
+         }
+       }
+-      mOpusPcmReadPos += toCopy * mChannels;
++      mOpusPcmReadPos += toCopy * link;
+       if (mOpusPcmReadPos >= mOpusPcmBuffer.size()) {
+         mOpusPcmBuffer.clear();
+         mOpusPcmReadPos = 0;
+diff --git a/src/soloud/src/audiosource/wav/mb_ogg.h b/src/soloud/src/audiosource/wav/mb_ogg.h
+index 5e004e7..415e4f6 100644
+--- a/src/soloud/src/audiosource/wav/mb_ogg.h
++++ b/src/soloud/src/audiosource/wav/mb_ogg.h
+@@ -121,6 +121,9 @@ namespace SoLoud
+         std::vector<float> mOpusPcmBuffer;
+         size_t mOpusPcmReadPos;
+         int mOpusPreSkip;
++        // [curated-score patch] The channels of the link being read, which those of
++        // mOpusPcmBuffer's frames are; mChannels, the voice's, are its first link's.
++        int mOpusLinkChannels;
+ 
+         // FLAC
+         FLAC__StreamDecoder *mFlacDecoder;

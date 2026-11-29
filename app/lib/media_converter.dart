@@ -1,15 +1,17 @@
 import 'dart:io';
+import 'audio_format.dart';
 import 'file_names.dart';
 import 'l10n/l10n.dart';
 
 /// The recordings the app takes, by what it does with them. The one list every part of the
 /// app (the player, the file picker, drag and drop) goes by.
 abstract final class MediaFormats {
-  /// Audio the player reads as it is.
-  static const playable = {'wav', 'mp3', 'flac', 'ogg', 'opus'};
+  /// Audio the player reads as it is (but an Ogg of Opus: [readsAsIs]).
+  static const playable = {'wav', 'mp3', 'flac', 'ogg'};
 
-  /// Audio converted to FLAC first ([MediaConverter]).
-  static const convertedAudio = {'m4a', 'aac', 'aif', 'aiff', 'caf'};
+  /// Audio converted to FLAC first ([MediaConverter]). Opus too: SoLoud plays it, but its
+  /// waveform reader has no Opus, so it never opened.
+  static const convertedAudio = {'m4a', 'aac', 'aif', 'aiff', 'caf', 'opus'};
 
   /// Video: only its soundtrack is used, converted to FLAC.
   static const video = {'mp4', 'mov', 'm4v', 'mkv', 'webm', 'avi'};
@@ -18,6 +20,11 @@ abstract final class MediaFormats {
   static const all = {...playable, ...convertedAudio, ...video};
 
   static bool isPlayable(String path) => playable.contains(extensionOf(path));
+
+  /// Whether the player reads the file at [path] as it is: [isPlayable] by its name, and no Ogg
+  /// of Opus by what it holds, which a `.ogg` may be as an `.opus` is (SoLoud reads a file by
+  /// what it holds, and its waveform reader has no Opus).
+  static bool readsAsIs(String path) => isPlayable(path) && !AudioFormat.isOggOpus(path);
   static bool isVideo(String path) => video.contains(extensionOf(path));
   static bool isRecording(String path) => all.contains(extensionOf(path));
 
@@ -31,13 +38,13 @@ abstract final class MediaFormats {
   static bool isMidi(String path) => midi.contains(extensionOf(path));
 }
 
-/// Turns recordings SoLoud can't read (videos, AAC/M4A, AIFF, CAF…) into FLAC audio.
+/// Turns recordings SoLoud can't read (videos, AAC/M4A, AIFF, CAF, Opus…) into FLAC audio.
 ///
 /// FLAC is lossless, so sound that is already compressed (a video's AAC) isn't degraded a
 /// second time, and SoLoud plays it directly on every platform.
 ///
-/// Tools, tried in order:
-///  * macOS: the built-in `afconvert` (MP4, MOV, M4A, AIFF, CAF…);
+/// Tools, tried in order (but an Ogg of Opus by FFmpeg first, where there is one):
+///  * macOS: the built-in `afconvert` (MP4, MOV, M4A, AIFF, CAF, Opus…);
 ///  * FFmpeg, anywhere: bundled next to the app, on PATH, or where winget, Scoop,
 ///    Chocolatey or Homebrew put it (see [findFfmpeg]). Windows and Linux rely on it.
 abstract final class MediaConverter {
@@ -47,19 +54,31 @@ abstract final class MediaConverter {
     final output = '$directory${Platform.pathSeparator}${stemOf(fileNameOf(input))}.flac';
 
     final problems = <String>[];
-    if (Platform.isMacOS) {
-      final r = await Process.run('/usr/bin/afconvert', ['-f', 'flac', '-d', 'flac', input, output]);
-      if (r.exitCode == 0) return output;
-      problems.add('afconvert: ${'${r.stderr}'.trim()}');
-    }
     final ffmpeg = findFfmpeg();
+    Future<bool> afconvert() async {
+      final r = await Process.run('/usr/bin/afconvert', ['-f', 'flac', '-d', 'flac', input, output]);
+      if (r.exitCode != 0) problems.add('afconvert: ${'${r.stderr}'.trim()}');
+      return r.exitCode == 0;
+    }
+
+    Future<bool> byFfmpeg() async {
+      final r = await Process.run(ffmpeg!, ffmpegArguments(input, output));
+      if (r.exitCode != 0) problems.add('ffmpeg: ${_lastLines('${r.stderr}')}');
+      return r.exitCode == 0;
+    }
+
+    // Opus by FFmpeg first where there is one: afconvert leaves out the output gain its header
+    // may give (RFC 7845), which FFmpeg puts in, as it does exporting the recording, and stops
+    // at the end of a chained file's first link, where FFmpeg reads on through links of the same
+    // channels.
+    final opusByFfmpeg = ffmpeg != null && AudioFormat.isOggOpus(input);
+    if (opusByFfmpeg && await byFfmpeg()) return output;
+    if (Platform.isMacOS && await afconvert()) return output;
     if (ffmpeg == null) {
       if (problems.isEmpty) throw MediaConversionException(missingFfmpegHelp(), input);
       problems.add(missingFfmpegHelp()); // afconvert failed; FFmpeg reads more formats
-    } else {
-      final r = await Process.run(ffmpeg, ffmpegArguments(input, output));
-      if (r.exitCode == 0) return output;
-      problems.add('ffmpeg: ${_lastLines('${r.stderr}')}');
+    } else if (!opusByFfmpeg && await byFfmpeg()) {
+      return output;
     }
     throw MediaConversionException('Couldn’t read audio from this file.\n{error}'.fill({'error': problems.join('\n')}), input);
   }

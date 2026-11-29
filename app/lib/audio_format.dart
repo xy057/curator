@@ -67,6 +67,21 @@ abstract final class AudioFormat {
     return _mp3(b);
   }
 
+  /// Whether the file at [path] is an Ogg stream of Opus, by its first packet, whatever it's
+  /// named (a `.ogg` may hold Opus as well as Vorbis).
+  static bool isOggOpus(String path) {
+    RandomAccessFile? file;
+    try {
+      file = File(path).openSync();
+      final b = file.readSync(27 + 255 + 8); // a page's header, its segments, the packet's start
+      return _ascii(b, 0, 'OggS') && b.length > 27 && _ascii(b, 27 + b[26], 'OpusHead');
+    } catch (_) {
+      return false;
+    } finally {
+      file?.closeSync();
+    }
+  }
+
   /// WAV: walks the RIFF chunks to `fmt ` (tools put LIST or bext chunks first).
   static AudioHeader? _wav(Uint8List Function(int offset, int count) read, int start) {
     var offset = start + 12;

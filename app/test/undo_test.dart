@@ -15,6 +15,7 @@ import 'package:curated_score/editor_controller.dart';
 import 'package:curated_score/file_names.dart';
 import 'package:curated_score/l10n/l10n.dart';
 import 'package:curated_score/macros.dart' show macroRanText;
+import 'package:curated_score/media_converter.dart';
 import 'package:curated_score/project_file.dart';
 import 'package:curated_score/project_modules.dart';
 import 'package:curated_score/project_state.dart';
@@ -492,6 +493,14 @@ void main() {
       final riff = _wav(List.filled(6 * 4, 0), channels: 6);
       File('${media.path}/six.wav').writeAsBytesSync([...ascii.encode('RF64'), 255, 255, 255, 255, ...riff.sublist(8, 12), ...ascii.encode('ds64'), 28, 0, 0, 0, ...List.filled(28, 0), ...riff.sublist(12)]);
       expect(AudioFormat.of('${media.path}/six.wav'), (rate: 48000, channels: 6));
+      // An Ogg of Opus is converted first, as an `.opus` is, whatever it's named (SoLoud's
+      // waveform reader has no Opus); one of Vorbis is read as it is.
+      void ogg(String name, String packet) =>
+          File('${media.path}/$name').writeAsBytesSync([...ascii.encode('OggS'), 0, 2, ...List.filled(20, 0), 1, packet.length, ...ascii.encode(packet)]);
+      ogg('vorbis.ogg', '\x01vorbis');
+      ogg('opus.ogg', 'OpusHead');
+      ogg('opus.opus', 'OpusHead');
+      expect([for (final name in ['vorbis.ogg', 'opus.ogg', 'opus.opus', 'mono.wav']) MediaFormats.readsAsIs('${media.path}/$name')], [true, false, false, true]);
       await media.delete(recursive: true);
     }
 
