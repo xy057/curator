@@ -5,6 +5,7 @@
 #pragma once
 
 #include "link_client.h"
+#include "link_files.h"
 
 #include <atomic>
 #include <memory>
@@ -20,8 +21,9 @@ public:
     Capturer ();
     ~Capturer ();
 
-    // What it is given to process, before it does (not on the audio thread).
-    void prepare (double sampleRate, int channels);
+    // What it is given to process, before it does (not on the audio thread): its channels, and
+    // where the DAW says each is heard (the file it writes says so).
+    void prepare (double sampleRate, const SpeakerLayout& layout);
 
     // On the audio thread, lock-free: [frames] frames of [channels] at song sample [songSample]
     // (the first heard), kept while a capture is under way and the DAW is [playing], once it
@@ -49,11 +51,11 @@ private:
     void publishAll ();
 
     std::string id_, name_;  // under the registry's lock
+    SpeakerLayout layout_ = SpeakerLayout::plain (2);  // likewise
     LinkClient& client_;
     int listener_ { 0 };
 
     std::atomic<double> sampleRate_ { 44100 };
-    std::atomic<int> channels_ { 2 };
 
     std::mutex mutex_;  // starting and finishing, never the audio thread
     std::unique_ptr<Capture> capture_;

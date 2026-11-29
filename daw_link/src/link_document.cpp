@@ -583,11 +583,31 @@ void LinkDocumentController::publish ()
 
 namespace {
 
+// Where each channel of [source] is heard, as the DAW says (its channel arrangement: a VST3
+// speaker arrangement, or Core Audio's layout in an Audio Unit host), for its [channels] read;
+// mono the centre and stereo left and right where it says nothing (ARA lets a DAW leave those
+// unsaid), more unsaid.
+SpeakerLayout layoutOf (const LinkAudioSource& source, int channels)
+{
+    const ARA::ChannelFormat& format = source.getChannelFormat ();
+    if (static_cast<int> (format.getChannelCount ()) == channels && format.getChannelArrangement ())
+    {
+        if (format.getChannelArrangementDataType () == ARA::kARAChannelArrangementVST3SpeakerArrangement)
+            return SpeakerLayout::ofVst3 (*static_cast<const uint64_t*> (format.getChannelArrangement ()), channels);
+#if defined(__APPLE__)
+        if (format.getChannelArrangementDataType () == ARA::kARAChannelArrangementCoreAudioChannelLayout)
+            return SpeakerLayout::ofCoreAudio (*static_cast<const AudioChannelLayout*> (format.getChannelArrangement ()), channels);
+#endif
+    }
+    return SpeakerLayout::plain (channels);
+}
+
 // Writes a 32-bit float WAV (RF64 past what RIFF holds: [wavHeader]) of [frames] frames of
-// [channels] at [rate] to [path], through a file beside it put in place at the end ([putInPlace]:
-// where it is then, usually [path]); [fill] gives [n] frames from frame [at], interleaved, and
-// [progress] hears the share written. Empty when it can't be written or [cancel] is set.
-std::string writeFloatWav (const std::string& path, int channels, double rate, int64_t frames, const std::atomic<bool>& cancel,
+// [channels] at [rate], each where [mask] says, to [path], through a file beside it put in place
+// at the end ([putInPlace]: where it is then, usually [path]); [fill] gives [n] frames from frame
+// [at], interleaved, and [progress] hears the share written. Empty when it can't be written or
+// [cancel] is set.
+std::string writeFloatWav (const std::string& path, int channels, double rate, int64_t frames, uint32_t mask, const std::atomic<bool>& cancel,
                     const std::function<void (float* block, int64_t at, int64_t n)>& fill, const std::function<void (double done)>& progress)
 {
     const std::string partial = path + ".part";
@@ -597,7 +617,7 @@ std::string writeFloatWav (const std::string& path, int channels, double rate, i
     bool ok = f.is_open ();
     if (ok)
     {
-        const std::string header = wavHeader (channels, rate, frames);
+        const std::string header = wavHeader (channels, rate, frames, mask);
         f.write (header.data (), static_cast<std::streamsize> (header.size ()));
 
         std::vector<float> block (static_cast<size_t> (chunkFrames * channels));
@@ -764,17 +784,20 @@ void LinkDocumentController::startRecording (const ExportJob& job)
     const char* sourceName = found->getName ();
     const std::string path = nativePath (folder + "/" + safeName (sourceName ? sourceName : "") + ".wav");
 
-    auto write = [this, found, path, reply, sourceID] {
+    // Its channels in WAV's order, each where the DAW says it is heard (read here, as the DAW asks
+    // for updates, where ARA lets the model be read).
+    const SpeakerLayout layout = layoutOf (*found, found->channels ());
+    auto write = [this, found, path, reply, sourceID, layout] {
         // Written once every sample is read.
         while (found->framesRead () < found->frames () && !cancelExport_.load ())
             std::this_thread::sleep_for (std::chrono::milliseconds (50));
         const int channels = found->channels ();
         const std::string written = writeFloatWav (
-            path, channels, found->getSampleRate (), found->frames (), cancelExport_,
-            [found, channels] (float* block, int64_t at, int64_t n) {
+            path, channels, found->getSampleRate (), found->frames (), layout.mask, cancelExport_,
+            [found, channels, &layout] (float* block, int64_t at, int64_t n) {
                 for (int64_t i = 0; i < n; ++i)
                     for (int c = 0; c < channels; ++c)
-                        block[static_cast<size_t> (i * channels + c)] = found->channel (c)[at + i];
+                        block[static_cast<size_t> (i * channels + c)] = found->channel (layout.hostChannel (c))[at + i];
             },
             [this, sourceID] (double done) {
                 client_.progress (id_, "source", sourceID, done);
@@ -842,6 +865,25 @@ void LinkDocumentController::startStem (const ExportJob& job)
     // (Weighed before it is counted, which a length past any song would overflow.)
     if (job.length * rate * channels > static_cast<double> (maxFileSamples))
         return reply ("error", "too long");
+    // Where each channel is heard: as the DAW says of its recordings of as many channels (those of
+    // fewer are averaged into every one), when they all say the same; else unsaid.
+    SpeakerLayout layout = SpeakerLayout::plain (channels);
+    bool first = true;
+    for (const auto* source : sources)
+    {
+        if (source->channels () != channels)
+            continue;
+        const SpeakerLayout said = layoutOf (*source, channels);
+        if (first)
+            layout = said;
+        else if (said.mask != layout.mask || said.from != layout.from)
+            layout = SpeakerLayout::plain (channels);
+        first = false;
+    }
+    // The file's channel each of the recordings' is.
+    std::vector<int> toFile (static_cast<size_t> (channels));
+    for (int c = 0; c < channels; ++c)
+        toFile[static_cast<size_t> (layout.hostChannel (c))] = c;
     const int64_t frames = static_cast<int64_t> (std::llround (job.length * rate));
     if (frames <= 0)
         return reply ("error", "empty");
@@ -853,7 +895,7 @@ void LinkDocumentController::startStem (const ExportJob& job)
     const std::string path = nativePath (folder + "/" + safeName (trackName && *trackName ? trackName : "Track") + ".wav");
     const double from = job.from;
 
-    auto write = [this, pieces, sources, path, reply, trackID, rate, channels, frames, from] {
+    auto write = [this, pieces, sources, path, reply, trackID, rate, channels, frames, from, layout, toFile] {
         for (const auto* source : sources)
         {
             while (source->framesRead () < source->frames () && !cancelExport_.load ())
@@ -862,15 +904,15 @@ void LinkDocumentController::startStem (const ExportJob& job)
         // As the song plays the track, from [from] on: each region at its source's own speed,
         // resampled linearly, a source of another layout averaged into every channel.
         const std::string written = writeFloatWav (
-            path, channels, rate, frames, cancelExport_,
-            [&pieces, rate, channels, from] (float* block, int64_t at, int64_t n) {
+            path, channels, rate, frames, layout.mask, cancelExport_,
+            [&pieces, &toFile, rate, channels, from] (float* block, int64_t at, int64_t n) {
                 std::fill (block, block + n * channels, 0.0f);
                 for (const auto& p : pieces)
                 {
                     const auto [first, last] = framesWithin (p.from (), p.to (), rate, from * rate + static_cast<double> (at), n);
                     p.mix (
                         p.source->frames (), channels, first, last, [&] (int64_t i) { return from + static_cast<double> (at + i) / rate; },
-                        [block, channels] (int64_t i, int c, float v) { block[i * channels + c] += v; });
+                        [block, channels, &toFile] (int64_t i, int c, float v) { block[i * channels + toFile[static_cast<size_t> (c)]] += v; });
                 }
             },
             [this, trackID] (double done) {

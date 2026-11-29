@@ -204,6 +204,11 @@ sends and the mix. To take the recording as you hear it instead, put **Attacca C
 ▸ Attacca Capturer; installed with Attacca: a VST3 of its own, so no DAW offers it as an ARA
 extension, and a second Audio Unit in Attacca's component) as an insert, usually in the
 last slot of the DAW's output (Stereo Out, the main bus). It passes everything through untouched.
+What it keeps says where each channel is heard, as the DAW says of its bus (a VST3 bus's
+speaker arrangement; an Audio Unit host's channel layout, its channels put in WAV's order: an
+Audio Unit's 7.0 is L R Ls Rs C Rls Rrs), so a 6.1 with its back centre last isn't taken for
+one with it fifth. An Audio Unit host that says no layout leaves a mix of more than two
+channels unsaid.
 
 It works together with Attacca on a track, which still tells Curator the song. It is linked to
 it in **Attacca's** window: its **Capturer** menu lists the Capturers in the DAW (by the DAW's
@@ -326,11 +331,16 @@ project, because everything it knows the DAW sends again.
 | `linked` | Curator | `ids` (one a line): to a connection with Capturers, those linked to an Attacca with a document in the same DAW process |
 | `cancel` | Curator | `document`, `capturer`: the capture under way ends (`captured` with `error`: `cancelled`) |
 | `ready` | plug-in | `document`, `capturer`: a capture asked for listens now, the DAW stopped and fallen quiet (what it heard before is dropped); Curator asks the DAW to play then |
-| `captured` | plug-in | `document`, `capturer`, then `path` (a 32-bit float WAV under `DAW Link/Captures/`, `name`.wav; RF64 past 4 GB) once every frame was heard, or `error` (`empty`, `too long`: more samples than a day of eight channels at 192 kHz, `out of memory`, `unwritable`, `cancelled`); `progress` with `capturer` before it says how much was heard |
+| `captured` | plug-in | `document`, `capturer`, then `path` (a 32-bit float WAV under `DAW Link/Captures/`, `name`.wav, its channels where the bus has them; RF64 past 4 GB) once every frame was heard, or `error` (`empty`, `too long`: more samples than a day of eight channels at 192 kHz, `out of memory`, `unwritable`, `cancelled`); `progress` with `capturer` before it says how much was heard |
 
 A stem has the most channels and the highest sample rate of the recordings on its track. Each
 region plays in it as it plays in the song, unstretched; one of another layout is averaged into
 every channel. The files are written one at a time, after the recordings they need are read.
+Every file is WAVE_FORMAT_EXTENSIBLE (IEEE float), its channel mask saying where each channel
+is heard, in WAV's order: a recording's as the DAW says of it (ARA's channel arrangement: a VST3
+speaker arrangement, or Core Audio's layout in an Audio Unit host), a stem's as the DAW says of its
+recordings of as many channels when they all say the same, a capture's as its bus has them; mono
+the centre and stereo left and right where nothing is said, more on no speaker.
 
 The plug-in sends a document after every edit the DAW makes, but only when something differs.
 A recording's samples let be read (`access`) outside an edit are told when the DAW next asks the
@@ -369,7 +379,10 @@ every Curator from before compares as older without either side knowing of the c
      which must say so;
    - checks what Curator is told;
    - asks for the recording, and checks the file sample by sample; asks again while it holds
-     the first open, and checks the second is whole (on Windows, beside the first);
+     the first open, and checks the second is whole (on Windows, beside the first); asks for
+     recordings of 7 channels the DAW says are VST3's 6.1 Cine and (on a Mac) Core Audio's 7.0,
+     each channel's sound its own, and checks each file's and its track's stem's channels and
+     mask;
    - asks for the track as a stem from before its region, and checks the silence, then the
      region where the song plays it;
    - plays the region through the plug-in, and checks it sample by sample against the song;

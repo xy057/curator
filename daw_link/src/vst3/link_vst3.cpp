@@ -400,8 +400,10 @@ public:
     {
         if (state)
         {
+            // Its bus's channels, and where each is heard (the order of the arrangement's bits).
             auto* bus = FCast<Vst::AudioBus> (audioInputs.at (0).get ());
-            capturer_.prepare (processSetup.sampleRate, bus ? Vst::SpeakerArr::getChannelCount (bus->getArrangement ()) : 2);
+            capturer_.prepare (processSetup.sampleRate, bus ? SpeakerLayout::ofVst3 (bus->getArrangement (), Vst::SpeakerArr::getChannelCount (bus->getArrangement ()))
+                                                            : SpeakerLayout::plain (2));
         }
         return AudioEffect::setActive (state);
     }

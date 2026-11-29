@@ -204,18 +204,30 @@ const char* commaLocale ()
 
 // MARK: The host's side of ARA
 
-ARAAudioReaderHostRef ARA_CALL createAudioReader (ARAAudioAccessControllerHostRef, ARAAudioSourceHostRef, ARABool use64)
+// The recordings of 7 channels are those the host calls 20 and on; each channel c of them the tone
+// at (c + 1) / 8, so each says which it is.
+constexpr intptr_t sevenChannels = 20;
+float sevenAt (int channel, ARASamplePosition frame) { return toneAt (frame) * static_cast<float> (channel + 1) / 8; }
+
+// A reader says which recording it reads (the host's ref) and whether in doubles.
+ARAAudioReaderHostRef ARA_CALL createAudioReader (ARAAudioAccessControllerHostRef, ARAAudioSourceHostRef source, ARABool use64)
 {
-    return reinterpret_cast<ARAAudioReaderHostRef> (use64 ? 2 : 1);
+    return reinterpret_cast<ARAAudioReaderHostRef> (reinterpret_cast<intptr_t> (source) * 2 + (use64 ? 1 : 0));
 }
 ARABool ARA_CALL readAudioSamples (ARAAudioAccessControllerHostRef, ARAAudioReaderHostRef reader, ARASamplePosition at, ARASampleCount count, void* const buffers[])
 {
-    for (ARASampleCount i = 0; i < count; ++i)
+    const intptr_t ref = reinterpret_cast<intptr_t> (reader);
+    const int channels = ref / 2 >= sevenChannels ? 7 : 1;
+    for (int c = 0; c < channels; ++c)
     {
-        if (reader == reinterpret_cast<ARAAudioReaderHostRef> (2))
-            static_cast<double*> (buffers[0])[i] = toneAt (at + i);
-        else
-            static_cast<float*> (buffers[0])[i] = toneAt (at + i);
+        for (ARASampleCount i = 0; i < count; ++i)
+        {
+            const float v = channels == 1 ? toneAt (at + i) : sevenAt (c, at + i);
+            if (ref & 1)
+                static_cast<double*> (buffers[c])[i] = v;
+            else
+                static_cast<float*> (buffers[c])[i] = v;
+        }
     }
     return kARATrue;
 }
@@ -550,6 +562,20 @@ OSStatus transportState (void*, Boolean* playing, Boolean* recording, Boolean* c
     return noErr;
 }
 
+// What comes into the Capturer as an Audio Unit: each channel c a ramp of its own, by song sample.
+float rampOf (int64_t song, int c) { return static_cast<float> ((song % 997) / 997.0) * static_cast<float> (c + 1) / 8; }
+
+OSStatus feedRamps (void*, AudioUnitRenderActionFlags*, const AudioTimeStamp* time, UInt32, UInt32 frames, AudioBufferList* data) noexcept
+{
+    for (UInt32 c = 0; c < data->mNumberBuffers; ++c)
+    {
+        auto* samples = static_cast<float*> (data->mBuffers[c].mData);
+        for (UInt32 i = 0; samples && i < frames; ++i)
+            samples[i] = rampOf (static_cast<int64_t> (time->mSampleTime) + i, static_cast<int> (c));
+    }
+    return noErr;
+}
+
 OSStatus beatAndTempo (void*, Float64* beat, Float64* tempo) noexcept
 {
     if (beat)
@@ -662,7 +688,7 @@ void checkVst3View (const char* path, Curator& curator)
 // Registered in this process alone (nothing is installed), made, given its host's transport and
 // bound to a document of its own ARA factory as playback renderer: it must play the region as the
 // VST3 does.
-void checkAudioUnit (const char* path, const ARADocumentControllerHostInstance& hostInstance)
+void checkAudioUnit (const char* path, const ARADocumentControllerHostInstance& hostInstance, Curator& curator)
 {
     std::printf ("The Audio Unit plays it too\n");
     CFURLRef url = CFURLCreateFromFileSystemRepresentation (nullptr, reinterpret_cast<const UInt8*> (path), static_cast<CFIndex> (std::strlen (path)), true);
@@ -806,6 +832,96 @@ void checkAudioUnit (const char* path, const ARADocumentControllerHostInstance& 
     if (view.mCocoaAUViewClass[0])
         CFRelease (view.mCocoaAUViewClass[0]);
     AudioUnitUninitialize (capturer);
+
+    // On a 7.0 bus as an Audio Unit host says it (L R Ls Rs C Rls Rrs, not WAV's order): the
+    // layout taken, the file in WAV's order (L R C, Rls Rrs the back, Ls Rs the sides: 0x637),
+    // each channel the host's own.
+    std::printf ("The Capturer as an Audio Unit captures a 7.0 bus\n");
+    {
+        AudioStreamBasicDescription seven { 48000, kAudioFormatLinearPCM, static_cast<AudioFormatFlags> (kAudioFormatFlagsNativeFloatPacked) | kAudioFormatFlagIsNonInterleaved, 4, 1, 4, 7, 32, 0 };
+        check (AudioUnitSetProperty (capturer, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Input, 0, &seven, sizeof seven) == noErr &&
+                   AudioUnitSetProperty (capturer, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Output, 0, &seven, sizeof seven) == noErr,
+               "seven channels at 48 kHz");
+        UInt32 size = 0;
+        Boolean writable = false;
+        std::vector<AudioChannelLayoutTag> tags;
+        if (AudioUnitGetPropertyInfo (capturer, kAudioUnitProperty_SupportedChannelLayoutTags, kAudioUnitScope_Input, 0, &size, &writable) == noErr)
+        {
+            tags.resize (size / sizeof (AudioChannelLayoutTag));
+            AudioUnitGetProperty (capturer, kAudioUnitProperty_SupportedChannelLayoutTags, kAudioUnitScope_Input, 0, tags.data (), &size);
+        }
+        check (std::find (tags.begin (), tags.end (), kAudioChannelLayoutTag_AudioUnit_7_0) != tags.end () &&
+                   std::find (tags.begin (), tags.end (), kAudioChannelLayoutTag_UseChannelDescriptions) != tags.end (),
+               "it names the layouts it takes (any)");
+        AudioChannelLayout layout {};
+        layout.mChannelLayoutTag = kAudioChannelLayoutTag_AudioUnit_7_0;
+        check (AudioUnitSetProperty (capturer, kAudioUnitProperty_AudioChannelLayout, kAudioUnitScope_Input, 0, &layout, sizeof layout) == noErr, "a 7.0 layout taken");
+        HostCallbackInfo transport {};
+        transport.transportStateProc2 = &transportState;
+        AudioUnitSetProperty (capturer, kAudioUnitProperty_HostCallbacks, kAudioUnitScope_Global, 0, &transport, sizeof transport);
+        AURenderCallbackStruct input { &feedRamps, nullptr };
+        AudioUnitSetProperty (capturer, kAudioUnitProperty_SetRenderCallback, kAudioUnitScope_Input, 0, &input, sizeof input);
+        constexpr UInt32 block = 512;
+        AudioUnitSetProperty (capturer, kAudioUnitProperty_MaximumFramesPerSlice, kAudioUnitScope_Global, 0, &block, sizeof block);
+        check (AudioUnitInitialize (capturer) == noErr, "set up");
+
+        std::string said;
+        for (int i = 0; i < 4 && !contains (said, "\"channels\":7"); ++i)
+        {
+            curator.next ("capturers", 5);
+            said = curator.lines.back ();
+        }
+        check (contains (said, "\"channels\":7,\"rate\":48000"), "Curator told of its seven channels");
+        const size_t line = curator.from;
+        const std::string key = "\"list\":[{\"id\":\"";
+        const size_t at = said.find (key) + key.size ();
+        const std::string id = said.substr (at, said.find ('"', at) - at);
+        curator.say ("{\"t\":\"capture\",\"document\":\"au\",\"capturer\":\"" + id + "\",\"from\":0.5,\"length\":0.25,\"name\":\"Seven\"}", line);
+        curator.next ("ready", 5);  // nothing played for a second: it listens
+
+        std::vector<std::vector<float>> out (7, std::vector<float> (block));
+        std::vector<char> room (offsetof (AudioBufferList, mBuffers) + 7 * sizeof (AudioBuffer));
+        auto* buffers = reinterpret_cast<AudioBufferList*> (room.data ());
+        playingNow = true;
+        for (int64_t song = 24000; song < 36000; song += block)
+        {
+            buffers->mNumberBuffers = 7;
+            for (size_t c = 0; c < 7; ++c)
+                buffers->mBuffers[c] = { 1, block * 4, out[c].data () };
+            sampleNow = static_cast<Float64> (song);
+            AudioUnitRenderActionFlags flags = 0;
+            AudioTimeStamp time {};
+            time.mSampleTime = sampleNow;
+            time.mFlags = kAudioTimeStampSampleTimeValid;
+            if (AudioUnitRender (capturer, &flags, &time, 0, block, buffers) != noErr)
+                fail ("the Capturer doesn't render");
+        }
+        auto captured = curator.next ("captured", 10);
+        check (captured["error"].empty () && contains (captured["path"], "Seven.wav"), "captured without an error " + captured["error"]);
+        std::ifstream wav (captured["path"], std::ios::binary);
+        std::vector<char> bytes ((std::istreambuf_iterator<char> (wav)), std::istreambuf_iterator<char> ());
+        uint16_t channels = 0;
+        uint32_t mask = 0;
+        if (bytes.size () >= 80)
+        {
+            std::memcpy (&channels, bytes.data () + 22, 2);
+            std::memcpy (&mask, bytes.data () + 40, 4);
+        }
+        check (bytes.size () == 80 + static_cast<size_t> (12000) * 7 * 4 && channels == 7 && mask == 0x637, "seven channels, where WAV's 7.0 has them (0x637)");
+        const int from[7] { 0, 1, 4, 5, 6, 2, 3 };  // the host's channel each of the file's is
+        bool same = true;
+        for (int64_t k = 0; same && k < 12000; k += 7)
+        {
+            for (int c = 0; c < 7; ++c)
+            {
+                float v;
+                std::memcpy (&v, bytes.data () + 80 + (k * 7 + c) * 4, 4);
+                same = same && v == rampOf (24000 + k, from[c]);
+            }
+        }
+        check (same, "each channel the host's own, in WAV's order");
+        AudioUnitUninitialize (capturer);
+    }
     AudioComponentInstanceDispose (capturer);
 }
 #endif  // __APPLE__
@@ -955,13 +1071,16 @@ void checkCapturer (const char* path, Curator& curator, const std::string& docum
     {
         std::ifstream wav (fileOf (file), std::ios::binary);
         std::vector<char> bytes ((std::istreambuf_iterator<char> (wav)), std::istreambuf_iterator<char> ());
-        check (bytes.size () == 56 + static_cast<size_t> (48000) * 2 * 4, "a stereo float WAV as long as asked");
+        check (bytes.size () == 80 + static_cast<size_t> (48000) * 2 * 4, "a stereo float WAV as long as asked");
+        uint32_t mask = 0;
+        std::memcpy (&mask, bytes.data () + 40, 4);
+        check (mask == 0x3, "its channels left and right");
         bool same = true;
         for (int64_t k = 0; k < 48000; k += 7)
         {
             float l, r;
-            std::memcpy (&l, bytes.data () + 56 + k * 8, 4);
-            std::memcpy (&r, bytes.data () + 56 + k * 8 + 4, 4);
+            std::memcpy (&l, bytes.data () + 80 + k * 8, 4);
+            std::memcpy (&r, bytes.data () + 80 + k * 8 + 4, 4);
             same = same && l == heard (24000 + k, 0) && r == heard (24000 + k, 1);
         }
         check (same, "each frame where the song has it");
@@ -981,11 +1100,11 @@ void checkCapturer (const char* path, Curator& curator, const std::string& docum
     {
         std::ifstream wav (fileOf (region["path"]), std::ios::binary);
         std::vector<char> bytes ((std::istreambuf_iterator<char> (wav)), std::istreambuf_iterator<char> ());
-        bool right = bytes.size () == 56 + static_cast<size_t> (48000) * 2 * 4;
+        bool right = bytes.size () == 80 + static_cast<size_t> (48000) * 2 * 4;
         for (int64_t k = 0; right && k < 48000; k += 7)
         {
             float l;
-            std::memcpy (&l, bytes.data () + 56 + k * 8, 4);
+            std::memcpy (&l, bytes.data () + 80 + k * 8, 4);
             right = l == (k >= 12000 && k < 24000 ? heard (24000 + k, 0) : 0.0f);
         }
         check (right, "as long as the recording, silent outside the region");
@@ -1047,18 +1166,18 @@ void checkCapturer (const char* path, Curator& curator, const std::string& docum
     };
     // Past 2 GiB (8,000 s, 3.1 GB): Windows made none, its length cut to 32 bits (unwritable).
     {
-        const auto [head, gone] = beginLong ("Long", 8000, 56);
+        const auto [head, gone] = beginLong ("Long", 8000, 80);
         uint32_t said = 0;
-        if (head.size () == 56)
-            std::memcpy (&said, head.data () + 52, 4);
+        if (head.size () == 80)
+            std::memcpy (&said, head.data () + 76, 4);
         check (head.compare (0, 4, "RIFF") == 0 && said == uint32_t { 8000 } * 48000 * 2 * 4, "a capture past 2 GiB: begun, as long as it will be");
         check (gone, "and let go when cancelled, its file with it");
     }
     // Past what a RIFF file holds (4 GB: 12,000 s, 4.6 GB): RF64, not refused.
     {
-        const auto [head, gone] = beginLong ("Longer", 12000, 92);
+        const auto [head, gone] = beginLong ("Longer", 12000, 116);
         uint64_t said = 0;
-        if (head.size () == 92)
+        if (head.size () == 116)
             std::memcpy (&said, head.data () + 28, 8);
         check (head.compare (0, 4, "RF64") == 0 && head.compare (12, 4, "ds64") == 0 && said == uint64_t { 12000 } * 48000 * 2 * 4, "a capture past 4 GB: begun, as RF64");
         check (gone, "and let go when cancelled, its file with it");
@@ -1093,6 +1212,77 @@ void checkCapturer (const char* path, Curator& curator, const std::string& docum
         curator.connections[capturerLine] = net::none;
         check (within (3, [&] { return !partial (); }), "a capture let go as Curator's connection ends");
         curator.next ("capturers", 5, idle);  // connected again: its Capturers said anew
+    }
+
+    // On a 6.1 Cine bus (L R C LFE Ls Rs Cs, its back centre last): seven channels, each as the
+    // DAW gave it, the file saying where each is heard (WAV's front three, LFE, back left, right
+    // and centre: 0x13F), so a 6.1 isn't heard as one with its back centre fifth (FLAC's order).
+    {
+        processor->setProcessing (false);
+        component->setActive (false);
+        Vst::SpeakerArrangement cine = Vst::SpeakerArr::k61Cine;
+        check (processor->setBusArrangements (&cine, 1, &cine, 1) == kResultOk, "a 6.1 Cine bus taken");
+        component->setActive (true);
+        processor->setProcessing (true);
+        std::string said;
+        for (int i = 0; i < 3 && !contains (said, "\"channels\":7"); ++i)
+        {
+            curator.next ("capturers", 5, idle);
+            said = curator.lines.back ();
+        }
+        check (contains (said, "\"channels\":7"), "Curator told of its seven channels");
+        const size_t sevenLine = curator.from;
+        auto sound = [] (int64_t song, int c) { return static_cast<float> ((song % 997) / 997.0) * static_cast<float> (c + 1) / 8; };
+        std::vector<std::vector<float>> seven (7, std::vector<float> (block)), sevenOut (7, std::vector<float> (block));
+        float* sevenIns[7];
+        float* sevenOuts[7];
+        for (size_t c = 0; c < 7; ++c)
+        {
+            sevenIns[c] = seven[c].data ();
+            sevenOuts[c] = sevenOut[c].data ();
+        }
+        in.numChannels = out.numChannels = 7;
+        in.channelBuffers32 = sevenIns;
+        out.channelBuffers32 = sevenOuts;
+        curator.say ("{\"t\":\"capture\",\"document\":\"" + document + "\",\"capturer\":\"" + savedCapturer + "\",\"from\":0.5,\"length\":0.25,\"name\":\"Cine\"}", sevenLine);
+        curator.next ("ready", 5, idle);  // nothing played for a second: it listens
+        context.state = Vst::ProcessContext::kPlaying;
+        for (int64_t song = 24000; song < 36000; song += block)
+        {
+            for (size_t c = 0; c < 7; ++c)
+            {
+                for (int i = 0; i < block; ++i)
+                    seven[c][static_cast<size_t> (i)] = sound (song + i, static_cast<int> (c));
+            }
+            context.projectTimeSamples = song;
+            processor->process (data);
+        }
+        auto captured7 = curator.next ("captured", 10, idle);
+        check (captured7["error"].empty () && contains (captured7["path"], slash + "Cine.wav"), "captured without an error " + captured7["error"]);
+        std::ifstream wav (fileOf (captured7["path"]), std::ios::binary);
+        std::vector<char> bytes ((std::istreambuf_iterator<char> (wav)), std::istreambuf_iterator<char> ());
+        uint16_t channels = 0;
+        uint32_t mask = 0;
+        if (bytes.size () >= 80)
+        {
+            std::memcpy (&channels, bytes.data () + 22, 2);
+            std::memcpy (&mask, bytes.data () + 40, 4);
+        }
+        check (bytes.size () == 80 + static_cast<size_t> (12000) * 7 * 4 && channels == 7 && mask == 0x13f, "seven channels, its back centre last (0x13F)");
+        bool same = true;
+        for (int64_t k = 0; same && k < 12000; k += 7)
+        {
+            for (int c = 0; c < 7; ++c)
+            {
+                float v;
+                std::memcpy (&v, bytes.data () + 80 + (k * 7 + c) * 4, 4);
+                same = same && v == sound (24000 + k, c);
+            }
+        }
+        check (same, "each channel as the DAW gave it");
+        in.numChannels = out.numChannels = 2;
+        in.channelBuffers32 = ins;
+        out.channelBuffers32 = outs;
     }
 
     processor->setProcessing (false);
@@ -1132,20 +1322,72 @@ int main (int argc, const char* argv[])
 #endif
     }
 
-    // A file's header: RIFF while its sizes fit 32 bits, RF64 past that (its sizes in ds64).
+    // A file's header: RIFF while its sizes fit 32 bits, RF64 past that (its sizes in ds64);
+    // WAVE_FORMAT_EXTENSIBLE, IEEE float, saying where each channel is heard.
     {
-        const int64_t mostRiff = (int64_t { 0xffffffff } - 48) / 8;  // stereo frames a RIFF file holds
-        const std::string riff = attacca::wavHeader (2, 48000, mostRiff), rf64 = attacca::wavHeader (2, 48000, mostRiff + 1);
+        const int64_t mostRiff = (int64_t { 0xffffffff } - 72) / 8;  // stereo frames a RIFF file holds
+        const std::string riff = attacca::wavHeader (2, 48000, mostRiff, 0x3), rf64 = attacca::wavHeader (2, 48000, mostRiff + 1, 0x3);
+        auto u16 = [] (const std::string& h, size_t at) { uint16_t v; std::memcpy (&v, h.data () + at, 2); return v; };
         auto u32 = [] (const std::string& h, size_t at) { uint32_t v; std::memcpy (&v, h.data () + at, 4); return v; };
         auto u64 = [] (const std::string& h, size_t at) { uint64_t v; std::memcpy (&v, h.data () + at, 8); return v; };
         const uint64_t data = static_cast<uint64_t> (mostRiff + 1) * 8;
-        check (riff.size () == 56 && riff.compare (0, 4, "RIFF") == 0 && u32 (riff, 4) == 48 + mostRiff * 8 && u32 (riff, 52) == mostRiff * 8,
+        check (riff.size () == 80 && riff.compare (0, 4, "RIFF") == 0 && u32 (riff, 4) == 72 + mostRiff * 8 && riff.compare (72, 4, "data") == 0 && u32 (riff, 76) == mostRiff * 8,
                "as much as RIFF holds: a RIFF file");
-        check (rf64.size () == 92 && rf64.compare (0, 4, "RF64") == 0 && u32 (rf64, 4) == 0xffffffff && rf64.compare (8, 8, "WAVEds64") == 0 &&
-                   u32 (rf64, 16) == 28 && u64 (rf64, 20) == 84 + data && u64 (rf64, 28) == data && u64 (rf64, 36) == static_cast<uint64_t> (mostRiff + 1) &&
-                   u32 (rf64, 44) == 0 && rf64.compare (48, 4, "fmt ") == 0 && u32 (rf64, 52) == 16 && rf64.compare (72, 4, "fact") == 0 &&
-                   u32 (rf64, 80) == 0xffffffff && rf64.compare (84, 4, "data") == 0 && u32 (rf64, 88) == 0xffffffff,
+        check (riff.compare (12, 4, "fmt ") == 0 && u32 (riff, 16) == 40 && u16 (riff, 20) == 0xfffe && u16 (riff, 22) == 2 && u32 (riff, 24) == 48000 &&
+                   u32 (riff, 28) == 48000 * 8 && u16 (riff, 32) == 8 && u16 (riff, 34) == 32 && u16 (riff, 36) == 22 && u16 (riff, 38) == 32 && u32 (riff, 40) == 0x3 &&
+                   riff.compare (44, 16, std::string ("\x03\x00\x00\x00\x00\x00\x10\x00\x80\x00\x00\xaa\x00\x38\x9b\x71", 16)) == 0 && riff.compare (60, 4, "fact") == 0,
+               "WAVE_FORMAT_EXTENSIBLE: IEEE float, its channels' speakers");
+        check (rf64.size () == 116 && rf64.compare (0, 4, "RF64") == 0 && u32 (rf64, 4) == 0xffffffff && rf64.compare (8, 8, "WAVEds64") == 0 &&
+                   u32 (rf64, 16) == 28 && u64 (rf64, 20) == 108 + data && u64 (rf64, 28) == data && u64 (rf64, 36) == static_cast<uint64_t> (mostRiff + 1) &&
+                   u32 (rf64, 44) == 0 && rf64.compare (48, 4, "fmt ") == 0 && u32 (rf64, 52) == 40 && rf64.compare (56, 40, riff.substr (20, 40)) == 0 &&
+                   rf64.compare (96, 4, "fact") == 0 && u32 (rf64, 104) == 0xffffffff && rf64.compare (108, 4, "data") == 0 && u32 (rf64, 112) == 0xffffffff,
                "a frame more: RF64, its sizes in ds64, fact's and data's all ones");
+
+        // Where each channel is heard: the speakers' bits, and which of the host's channels each
+        // of the file's is (the file's in the order of their bits).
+        auto is = [] (const attacca::SpeakerLayout& layout, int channels, uint32_t mask, std::vector<int> from) {
+            bool same = layout.channels == channels && layout.mask == mask;
+            for (size_t c = 0; same && c < from.size (); ++c)
+                same = layout.from[c] == from[c];
+            return same;
+        };
+        check (is (attacca::SpeakerLayout::plain (1), 1, 0x4, { 0 }) && is (attacca::SpeakerLayout::plain (2), 2, 0x3, { 0, 1 }) &&
+                   is (attacca::SpeakerLayout::plain (6), 6, 0, { 0, 1, 2, 3, 4, 5 }),
+               "unsaid: mono the centre, stereo left and right, more on none");
+        check (is (attacca::SpeakerLayout::ofVst3 (Steinberg::Vst::SpeakerArr::k61Cine, 7), 7, 0x13f, { 0, 1, 2, 3, 4, 5, 6 }) &&
+                   is (attacca::SpeakerLayout::ofVst3 (Steinberg::Vst::SpeakerArr::k41Cine, 5), 5, 0x10f, { 0, 1, 2, 3, 4 }) &&
+                   is (attacca::SpeakerLayout::ofVst3 (Steinberg::Vst::SpeakerArr::k70Music, 7), 7, 0x637, { 0, 1, 2, 3, 4, 5, 6 }) &&
+                   is (attacca::SpeakerLayout::ofVst3 (Steinberg::Vst::SpeakerArr::kMono, 1), 1, 0x4, { 0 }) &&
+                   is (attacca::SpeakerLayout::ofVst3 (Steinberg::Vst::SpeakerArr::k71_4, 12), 12, 0x2d63f, { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11 }),
+               "a VST3 bus's: its speakers' bits (6.1 Cine, 4.1 Cine, 7.0, mono, 7.1.4)");
+        check (is (attacca::SpeakerLayout::ofVst3 (Steinberg::Vst::SpeakerArr::k51_2_TS, 8), 8, 0x3f, { 0, 1, 2, 3, 4, 5, 6, 7 }),
+               "5.1.2 with top sides (none in WAV): those on none, after the rest");
+#if defined(__APPLE__)
+        auto tagged = [] (AudioChannelLayoutTag tag) {
+            AudioChannelLayout layout {};
+            layout.mChannelLayoutTag = tag;
+            return attacca::SpeakerLayout::ofCoreAudio (layout, static_cast<int> (AudioChannelLayoutTag_GetNumberOfChannels (tag)));
+        };
+        check (is (tagged (kAudioChannelLayoutTag_AudioUnit_5_0), 5, 0x37, { 0, 1, 4, 2, 3 }) && is (tagged (kAudioChannelLayoutTag_AudioUnit_6_1), 7, 0x13f, { 0, 1, 2, 3, 4, 5, 6 }) &&
+                   is (tagged (kAudioChannelLayoutTag_AudioUnit_7_0), 7, 0x637, { 0, 1, 4, 5, 6, 2, 3 }) && is (tagged (kAudioChannelLayoutTag_AudioUnit_7_1), 8, 0x63f, { 0, 1, 2, 3, 6, 7, 4, 5 }) &&
+                   is (tagged (kAudioChannelLayoutTag_Atmos_7_1_4), 12, 0x2d63f, { 0, 1, 2, 3, 6, 7, 4, 5, 8, 9, 10, 11 }) && is (tagged (kAudioChannelLayoutTag_Mono), 1, 0x4, { 0 }),
+               "a Core Audio layout's: L R Ls Rs C in WAV's order, Ls Rs beside a rear pair the sides");
+        {
+            AudioChannelLayout bitmap {};
+            bitmap.mChannelLayoutTag = kAudioChannelLayoutTag_UseChannelBitmap;
+            bitmap.mChannelBitmap = kAudioChannelBit_Left | kAudioChannelBit_Right | kAudioChannelBit_Center | kAudioChannelBit_CenterSurround;
+            struct {
+                AudioChannelLayout layout;
+                AudioChannelDescription second;  // its descriptions run on past the struct
+            } described {};
+            described.layout.mChannelLayoutTag = kAudioChannelLayoutTag_UseChannelDescriptions;
+            described.layout.mNumberChannelDescriptions = 2;
+            described.layout.mChannelDescriptions[0].mChannelLabel = kAudioChannelLabel_Right;
+            described.second.mChannelLabel = kAudioChannelLabel_Right;
+            check (is (attacca::SpeakerLayout::ofCoreAudio (bitmap, 4), 4, 0x107, { 0, 1, 2, 3 }) && is (attacca::SpeakerLayout::ofCoreAudio (described.layout, 2), 2, 0x2, { 0, 1 }),
+                   "by its bitmap, or its channels described: one said twice on none");
+        }
+#endif
     }
 
     // A home of its own, where the plug-in looks for Curator's files: nothing of the real one is
@@ -1448,19 +1690,21 @@ int main (int argc, const char* argv[])
     {
         std::ifstream wav (fileOf (path), std::ios::binary);
         std::vector<char> bytes ((std::istreambuf_iterator<char> (wav)), std::istreambuf_iterator<char> ());
-        check (bytes.size () == 56 + static_cast<size_t> (sourceFrames) * 4, "a float WAV of every frame");
+        check (bytes.size () == 80 + static_cast<size_t> (sourceFrames) * 4, "a float WAV of every frame");
         check (std::memcmp (bytes.data (), "RIFF", 4) == 0 && std::memcmp (bytes.data () + 8, "WAVE", 4) == 0, "RIFF WAVE");
-        uint16_t format, channels;
-        uint32_t rate;
+        uint16_t format, channels, subformat;
+        uint32_t rate, mask;
         std::memcpy (&format, bytes.data () + 20, 2);
         std::memcpy (&channels, bytes.data () + 22, 2);
         std::memcpy (&rate, bytes.data () + 24, 4);
-        check (format == 3 && channels == 1 && rate == 44100, "IEEE float, mono, 44.1 kHz");
+        std::memcpy (&mask, bytes.data () + 40, 4);
+        std::memcpy (&subformat, bytes.data () + 44, 2);
+        check (format == 0xfffe && subformat == 3 && channels == 1 && rate == 44100 && mask == 0x4, "IEEE float, mono (the centre), 44.1 kHz");
         bool same = true;
         for (ARASamplePosition i = 0; i < sourceFrames; i += 997)
         {
             float v;
-            std::memcpy (&v, bytes.data () + 56 + i * 4, 4);
+            std::memcpy (&v, bytes.data () + 80 + i * 4, 4);
             same = same && v == toneAt (i);
         }
         check (same, "the samples the host gave");
@@ -1513,13 +1757,13 @@ int main (int argc, const char* argv[])
         std::ifstream wav (fileOf (stemPath), std::ios::binary);
         std::vector<char> bytes ((std::istreambuf_iterator<char> (wav)), std::istreambuf_iterator<char> ());
         constexpr int64_t stemFrames = 2 * 44100;
-        check (bytes.size () == 56 + static_cast<size_t> (stemFrames) * 4, "a float WAV as long as asked");
+        check (bytes.size () == 80 + static_cast<size_t> (stemFrames) * 4, "a float WAV as long as asked");
         bool silent = true;
         double worst = 0;
         for (int64_t i = 0; i < stemFrames; ++i)
         {
             float v;
-            std::memcpy (&v, bytes.data () + 56 + i * 4, 4);
+            std::memcpy (&v, bytes.data () + 80 + i * 4, 4);
             if (i < 22050)
                 silent = silent && v == 0;
             else
@@ -1527,6 +1771,108 @@ int main (int argc, const char* argv[])
         }
         check (silent, "silence before the region");
         check (worst < 1e-5, "the region where the song plays it");
+    }
+
+    // Recordings the DAW says where each channel of is heard: written so, as they are and as a
+    // track's stem (WAV's order, its channel mask). VST3's 6.1 Cine (L R C LFE Ls Rs Cs: WAV's
+    // order, 0x13F); in an Audio Unit host, Core Audio's 7.0 (L R Ls Rs C Rls Rrs: the file's
+    // channels the DAW's 0 1 4 5 6 2 3, 0x637).
+    {
+        struct Said
+        {
+            const char* name;
+            ARAChannelArrangementDataType type;
+            const void* arrangement;
+            uint32_t mask;
+            std::vector<int> from;
+        };
+        const Steinberg::Vst::SpeakerArrangement cine = Steinberg::Vst::SpeakerArr::k61Cine;
+        std::vector<Said> said { { "Cine", kARAChannelArrangementVST3SpeakerArrangement, &cine, 0x13f, { 0, 1, 2, 3, 4, 5, 6 } } };
+#if defined(__APPLE__)
+        AudioChannelLayout seven {};
+        seven.mChannelLayoutTag = kAudioChannelLayoutTag_AudioUnit_7_0;
+        said.push_back ({ "Seven", kARAChannelArrangementCoreAudioChannelLayout, &seven, 0x637, { 0, 1, 4, 5, 6, 2, 3 } });
+#endif
+        // A second of each, its file's channels each the DAW's [from] of it.
+        constexpr ARASampleCount frames = 44100;
+        auto heard = [&] (const std::string& file, const Said& s, bool stem) {
+            std::ifstream wav (fileOf (file), std::ios::binary);
+            std::vector<char> bytes ((std::istreambuf_iterator<char> (wav)), std::istreambuf_iterator<char> ());
+            uint16_t channels = 0;
+            uint32_t mask = 0;
+            if (bytes.size () >= 80)
+            {
+                std::memcpy (&channels, bytes.data () + 22, 2);
+                std::memcpy (&mask, bytes.data () + 40, 4);
+            }
+            double worst = 0;
+            if (bytes.size () == 80 + static_cast<size_t> (frames) * 7 * 4)
+            {
+                for (ARASamplePosition i = 0; i < frames; i += 7)
+                {
+                    for (int c = 0; c < 7; ++c)
+                    {
+                        float v;
+                        std::memcpy (&v, bytes.data () + 80 + (i * 7 + c) * 4, 4);
+                        const float want = sevenAt (s.from[static_cast<size_t> (c)], i);
+                        worst = std::max<double> (worst, stem ? std::fabs (v - want) : v == want ? 0 : 1);
+                    }
+                }
+            }
+            else
+                worst = 1;
+            char got[96];
+            std::snprintf (got, sizeof got, " (%zu bytes, %d channels, mask 0x%x, off by %g)", bytes.size (), channels, mask, worst);
+            check (channels == 7 && mask == s.mask && worst < 1e-5, std::string (stem ? "its track's stem: " : "the recording: ") + s.name + ", each channel where the DAW says" + (channels == 7 && mask == s.mask && worst < 1e-5 ? "" : got));
+        };
+        intptr_t ref = sevenChannels;
+        for (const auto& s : said)
+        {
+            const std::string persistentID = std::string ("seven-") + s.name;
+            dc->beginEditing (controller);
+            const ARAAudioSourceProperties properties = { ARA_IMPLEMENTED_STRUCT_SIZE (ARAAudioSourceProperties, channelArrangement),
+                                                          s.name, persistentID.c_str (), frames, sourceRate, 7, kARAFalse, s.type, s.arrangement };
+            const auto seven = dc->createAudioSource (controller, reinterpret_cast<ARAAudioSourceHostRef> (ref++), &properties);
+            const std::string editID = persistentID + "-edit";
+            const ARAAudioModificationProperties editProperties = { ARA_IMPLEMENTED_STRUCT_SIZE (ARAAudioModificationProperties, persistentID), s.name, editID.c_str () };
+            const auto edit = dc->createAudioModification (controller, seven, reinterpret_cast<ARAAudioModificationHostRef> (30), &editProperties);
+            const ARARegionSequenceProperties surroundProperties = { ARA_IMPLEMENTED_STRUCT_SIZE (ARARegionSequenceProperties, color), s.name, 1, context, &strings };
+            const auto surround = dc->createRegionSequence (controller, reinterpret_cast<ARARegionSequenceHostRef> (31), &surroundProperties);
+            // The whole second at the song's start.
+            const ARAPlaybackRegionProperties placed = { ARA_IMPLEMENTED_STRUCT_SIZE (ARAPlaybackRegionProperties, color), kARAPlaybackTransformationNoChanges,
+                                                         0, 1, 0, 1, nullptr, surround, s.name, nullptr };
+            const auto played = dc->createPlaybackRegion (controller, edit, reinterpret_cast<ARAPlaybackRegionHostRef> (32), &placed);
+            dc->endEditing (controller);
+            dc->enableAudioSourceSamplesAccess (controller, seven, kARATrue);
+
+            curator.say ("{\"t\":\"export\",\"document\":\"" + id + "\",\"source\":\"" + persistentID + "\"}");
+            auto written = curator.next ("exported", 10, [&] { dc->notifyModelUpdates (controller); });
+            check (written["error"].empty (), "written without an error " + written["error"]);
+            heard (written["path"], s, false);
+
+            // Its track's ID, as the document said it after the edit (passed over while waiting).
+            std::string surroundID;
+            const std::string after = "\",\"order\":1,\"name\":\"" + std::string (s.name) + "\"";
+            for (auto told = curator.lines.rbegin (); told != curator.lines.rend () && surroundID.empty (); ++told)
+            {
+                const size_t named = contains (*told, "\"t\":\"document\"") ? told->find (after) : std::string::npos;
+                const size_t start = named == std::string::npos ? named : told->rfind ("{\"id\":\"", named);
+                if (start != std::string::npos)
+                    surroundID = told->substr (start + 7, named - start - 7);
+            }
+            curator.say ("{\"t\":\"stem\",\"document\":\"" + id + "\",\"track\":\"" + surroundID + "\",\"from\":0,\"length\":1}");
+            auto stem = curator.next ("stemmed", 10, [&] { dc->notifyModelUpdates (controller); });
+            check (!surroundID.empty () && stem["error"].empty (), "its track stemmed without an error " + stem["error"]);
+            heard (stem["path"], s, true);
+
+            dc->enableAudioSourceSamplesAccess (controller, seven, kARAFalse);
+            dc->beginEditing (controller);
+            dc->destroyPlaybackRegion (controller, played);
+            dc->destroyAudioModification (controller, edit);
+            dc->destroyAudioSource (controller, seven);
+            dc->destroyRegionSequence (controller, surround);
+            dc->endEditing (controller);
+        }
     }
 
     std::printf ("Attacca Capturer captures the mix (Record from DAW…)\n");
@@ -1594,7 +1940,7 @@ int main (int argc, const char* argv[])
     VST3UnloadBinary (binary);
 
 #if defined(__APPLE__)
-    checkAudioUnit (argv[3], hostInstance);
+    checkAudioUnit (argv[3], hostInstance, curator);
 #endif
 
     std::filesystem::remove_all (homeFolder, homeError);
