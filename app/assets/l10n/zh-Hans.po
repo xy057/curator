@@ -15,7 +15,7 @@ msgstr ""
 "X-Crowdin-File-ID: 21\n"
 "Language-Team: Chinese Simplified\n"
 "Language: zh_CN\n"
-"PO-Revision-Date: 2026-11-26 22:02\n"
+"PO-Revision-Date: 2026-11-29 23:46\n"
 
 #: lib/condensing_editor.dart lib/instrument_lanes/lane_header.dart
 msgid " and "
@@ -621,7 +621,7 @@ msgstr "检查更新"
 msgid "Checking…"
 msgstr "正在检查…"
 
-#: lib/audio_panel.dart
+#: lib/audio_panel.dart lib/score_view/page_anchors.dart
 msgid "Pick a spot between the neighboring anchors."
 msgstr "请在相邻锚点之间选个位置。"
 
@@ -4738,6 +4738,9 @@ msgstr "一拍 · ⇧ 十六分音符"
 msgid "1 BPM · ⇧ 0.1"
 msgstr ""
 
+msgid "A step · ⇧ a staff space, in a PDF"
+msgstr ""
+
 msgid "A bar · ⇧ a beat"
 msgstr "一小节 · ⇧ 一拍"
 
@@ -6405,5 +6408,9 @@ msgstr ""
 
 #: lib/main.dart
 msgid "A project from a newer Curator! Parts of it can’t be shown here, and changes to them won’t be saved. Update to edit them!"
+msgstr ""
+
+#: lib/score_view.dart
+msgid "Anchor Here"
 msgstr ""
 
