@@ -43,7 +43,7 @@ PdfSystem _resized(PdfSystem s, int k, {double? top, double? bottom}) {
 }
 
 void main() {
-  test('PDF import: a page’s systems, staves and bars found (ties told from lines, a staff leaning), an AI model’s answer put on the ink, the layout round-tripping', () {
+  test('PDF import: a page’s systems, staves and bars found (ties told from lines, a staff leaning), an AI model’s answer put on the ink, the layout round-tripping, an upbeat in its time signature’s notes', () {
     {
       final systems = PdfDetect.page(_page(), 0);
       expect(systems, hasLength(1));
@@ -217,6 +217,25 @@ void main() {
       expect([_band(layout.systems[1], 0), _band(layout.systems[1], 1)], [(20.0, 40.0), (48.0, 76.0)]);
       expect([layout.systems[0].top, layout.systems[1].top, layout.systems[1].bottom], [20.0, 20.0, 76.0]);
       expect(PdfScoreLayout.fromJson(layout.toJson()).toJson(), layout.toJson());
+      // An upbeat typed in its time signature's notes: an eighth in 6/8 (then bars of two dotted
+      // beats), a quarter in 2/2 half a half; none from a bar on, nor one too short to write; a
+      // time signature set after keeps its length, counted anew, and one it makes a bar or longer
+      // doesn't fit.
+      final eighth = layout.copyWith(meter: const PdfMeter('6', 8)).withPickupNotes(1)!;
+      var at = 0.0;
+      final starts = [0.0, for (var b = 0; b < 4; b++) at += eighth.quartersOf(b)];
+      final upbeat = ScoreMetadata.read(eighth.musicXML());
+      final grid = BeatGrid(starts, meters: upbeat.meters, pickups: upbeat.pickups);
+      expect([starts, upbeat.pickups, grid.beatsIn(0), grid.beatsIn(1)], [[0, 0.5, 3.5, 6.5, 9.5], {0}, [0], [0.5, 2]]);
+      expect(eighth.musicXML(), contains('<measure number="0" implicit="yes">'));
+      expect(RegExp(r'<duration>(\d+)</duration>').firstMatch(eighth.musicXML())![1], '12');
+      expect(PdfScoreLayout.fromJson(eighth.toJson()).pickup, 0.5); // kept in quarters, as before
+      expect([eighth.withPickupNotes(6), eighth.withPickupNotes(-1), eighth.withPickupNotes(0.01), eighth.withPickupNotes(double.nan)],
+          [null, null, null, null]);
+      expect(layout.copyWith(meter: const PdfMeter('2', 2)).withPickupNotes(0.5)?.pickup, 1);
+      final quarter = layout.withPickupNotes(1)!;
+      expect([quarter.copyWith(meter: const PdfMeter('6', 8)).pickupNotes, quarter.copyWith(meter: const PdfMeter('2', 2)).pickupNotes], [2, 0.5]);
+      expect([quarter.pickupFits, layout.withPickupNotes(3)!.copyWith(meter: const PdfMeter('2', 4)).pickupFits], [true, false]);
       // A change at a bar before the first is damage, said as such.
       for (final (field, value) in [('meters', '3/4'), ('keys', 2), ('tempos', {'words': 'rit.'})]) {
         expect(() => PdfScoreLayout.fromJson({...layout.toJson(), field: {'-1': value}}),

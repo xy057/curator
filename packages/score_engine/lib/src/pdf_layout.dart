@@ -759,8 +759,11 @@ class PdfMeter {
 
   static const common = PdfMeter('4', 4);
 
+  /// Notes of [unit] in a bar: the numerator, its groups summed (2+3/8: 5).
+  int get count => beats.split('+').map((b) => int.tryParse(b.trim()) ?? 0).fold(0, (a, b) => a + b);
+
   /// Quarters in a bar.
-  double get quarters => beats.split('+').map((b) => int.tryParse(b.trim()) ?? 0).fold(0, (a, b) => a + b) * 4 / unit;
+  double get quarters => count * 4 / unit;
 
   @override
   String toString() => '$beats/$unit';
@@ -840,7 +843,8 @@ class PdfScoreLayout {
   final Map<int, PdfMeter> meters;
   final Map<int, int> keys;
 
-  /// The first bar's length in quarters when it is an upbeat; 0 when it is whole.
+  /// The first bar's length in quarters when it is an upbeat; 0 when it is whole. Typed in its
+  /// time signature's notes ([pickupNotes]).
   final double pickup;
 
   /// Quarters a minute, before a recording sets the tempo.
@@ -1009,6 +1013,23 @@ class PdfScoreLayout {
 
   /// Bar [bar]'s length in quarters.
   double quartersOf(int bar) => bar == 0 && pickup > 0 ? pickup : meterAt(bar).quarters;
+
+  /// [pickup] counted in the first bar's time signature's notes, its lower number's (eighths in
+  /// 6/8, halves in 2/2): what the import's Upbeat field shows. A time signature set after keeps
+  /// the upbeat as long as it is, counted anew (a quarter is 2 in 6/8).
+  double get pickupNotes => pickup * meterAt(0).unit / 4;
+
+  /// This layout with an upbeat of [notes] of the first bar's time signature's notes
+  /// ([pickupNotes]; 0: none); null where that isn't from 0 to under a bar, or is too short for
+  /// the MusicXML to hold (it counts in 24ths of a quarter).
+  PdfScoreLayout? withPickupNotes(double notes) {
+    final m = meterAt(0), quarters = notes * 4 / m.unit;
+    return notes >= 0 && notes < m.count && (quarters == 0 || (quarters * 24).round() > 0) ? copyWith(pickup: quarters) : null;
+  }
+
+  /// Whether [pickup] is shorter than a bar of the first bar's time signature (or none): one a
+  /// time signature set after made a bar or longer isn't an upbeat.
+  bool get pickupFits => pickup < meterAt(0).quarters;
 
   /// Staves each instrument is printed on in the score written for it, numbered through the score
   /// as MusicXML numbers them (from 1): instrument id → its first staff's number.

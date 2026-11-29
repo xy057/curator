@@ -3205,9 +3205,6 @@ msgstr "反覆開始"
 msgid "Time"
 msgstr "拍號"
 
-msgid "Upbeat (beats)"
-msgstr "弱起（拍）"
-
 #: lib/pdf_import.dart lib/pdf_import_changes.dart
 msgid "in {key}"
 msgstr "{key} 調"
@@ -6457,10 +6454,6 @@ msgid "Time: use a time signature, like 3/4."
 msgstr "拍號：請填寫拍號，如 3/4。"
 
 #: lib/pdf_import.dart
-msgid "Upbeat: use a number of beats under 64."
-msgstr "弱起：請填寫小於 64 的拍數。"
-
-#: lib/pdf_import.dart
 msgid "Tempo: use a number from 10 to 400."
 msgstr "速度：請填寫 10 到 400 之間的數。"
 
@@ -6531,3 +6524,31 @@ msgstr "無法匯入。{error}"
 #: lib/pdf_import.dart
 msgid "Importing…"
 msgstr "正在匯入…"
+
+#: lib/pdf_import.dart
+msgid "Upbeat: use a number under {n}."
+msgstr "弱起：請填寫小於 {n} 的數。"
+
+#: lib/pdf_import.dart
+msgid "Upbeat (wholes)"
+msgstr "弱起（全音符）"
+
+#: lib/pdf_import.dart
+msgid "Upbeat (halves)"
+msgstr "弱起（二分音符）"
+
+#: lib/pdf_import.dart
+msgid "Upbeat (eighths)"
+msgstr "弱起（八分音符）"
+
+#: lib/pdf_import.dart
+msgid "Upbeat (16ths)"
+msgstr "弱起（十六分音符）"
+
+#: lib/pdf_import.dart
+msgid "Upbeat (32nds)"
+msgstr "弱起（三十二分音符）"
+
+#: lib/pdf_import.dart
+msgid "Upbeat (quarters)"
+msgstr "弱起（四分音符）"

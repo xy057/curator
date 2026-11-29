@@ -1820,13 +1820,18 @@ numbered past what its instrument has (`staffPast`: its staves, or its divisi; i
 out); a lane two staves of one system are printed for (`laneTwice`: drawn over each other). A
 staff no instrument has is none (left out, as asked). Nor is the panel's text that can't be
 taken passed over: an instrument's name left empty, a time signature that isn't one, an upbeat
-not under 64 beats, a tempo not from 10 to 400 stays as typed, its field in red, until it is
+not shorter than the first bar, a tempo not from 10 to 400 stays as typed, its field in red, until it is
 put right (`_drafts`, by field, so the panel built again or another step keeps it) or the value
 is set some other way (Undo, Read with AI: `_settle`; a dialog, Read Names or a tempo accepted
 claims its field even with the value it had) or its instrument removed, and
 keeps the import from importing too ("Tempo: use a number from 10 to 400."; its place the
 field, focused: the panel builds every field, however many instruments there are, and each
-step's from its top). Undo and Redo let go of what went wrong (`_notice`), as an edit does. The import says each (`_problems`) with
+step's from its top). The upbeat is typed in the first bar's time signature's notes, its lower
+number's (eighths in 6/8, halves in 2/2: `PdfScoreLayout.pickupNotes`, `withPickupNotes`; the
+field's label names them), and kept in quarters as before; a time signature set after keeps its
+length, counted anew (an upbeat typed before that the new one takes is set), and one that makes
+it a bar or longer is said the same way, the field red, as is one saved so by an earlier Curator
+(`pickupFits`: Edit… won't import it till it is put right). Undo and Redo let go of what went wrong (`_notice`), as an edit does. The import says each (`_problems`) with
 where it is (a `_Place`: its step, its system and staff, its instrument): the status line the
 first, in red with Show by it; Review all of them, each a click; a red dot by the name of each
 step holding one. Import (Done) is never greyed for them: pressed, it shows the first (`_show`:

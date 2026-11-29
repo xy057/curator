@@ -3205,9 +3205,6 @@ msgstr "Inicio de repetición"
 msgid "Time"
 msgstr "Compás"
 
-msgid "Upbeat (beats)"
-msgstr "Anacrusa (en pulsos)"
-
 #: lib/pdf_import.dart lib/pdf_import_changes.dart
 msgid "in {key}"
 msgstr "en {key}"
@@ -6455,10 +6452,6 @@ msgid "Time: use a time signature, like 3/4."
 msgstr ""
 
 #: lib/pdf_import.dart
-msgid "Upbeat: use a number of beats under 64."
-msgstr ""
-
-#: lib/pdf_import.dart
 msgid "Tempo: use a number from 10 to 400."
 msgstr ""
 
@@ -6528,4 +6521,32 @@ msgstr ""
 
 #: lib/pdf_import.dart
 msgid "Importing…"
+msgstr ""
+
+#: lib/pdf_import.dart
+msgid "Upbeat: use a number under {n}."
+msgstr ""
+
+#: lib/pdf_import.dart
+msgid "Upbeat (wholes)"
+msgstr ""
+
+#: lib/pdf_import.dart
+msgid "Upbeat (halves)"
+msgstr ""
+
+#: lib/pdf_import.dart
+msgid "Upbeat (eighths)"
+msgstr ""
+
+#: lib/pdf_import.dart
+msgid "Upbeat (16ths)"
+msgstr ""
+
+#: lib/pdf_import.dart
+msgid "Upbeat (32nds)"
+msgstr ""
+
+#: lib/pdf_import.dart
+msgid "Upbeat (quarters)"
 msgstr ""

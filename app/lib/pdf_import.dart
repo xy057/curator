@@ -629,7 +629,8 @@ class _PdfImportState extends State<PdfImport> {
         if (_drafts.containsKey('${i.id}.name'))
           field('${i.id}.name', _Step.instruments, 'Instrument {n} has no name.'.fill({'n': n + 1}), instrument: i.id),
       if (_drafts.containsKey('meter')) field('meter', _Step.review, 'Time: use a time signature, like 3/4.'.tr),
-      if (_drafts.containsKey('pickup')) field('pickup', _Step.review, 'Upbeat: use a number of beats under 64.'.tr),
+      if (_drafts.containsKey('pickup') || !layout.pickupFits)
+        field('pickup', _Step.review, 'Upbeat: use a number under {n}.'.fill({'n': layout.meterAt(0).count})),
       if (_drafts.containsKey('tempo')) field('tempo', _Step.review, 'Tempo: use a number from 10 to 400.'.tr),
     ];
   }
@@ -741,6 +742,13 @@ class _PdfImportState extends State<PdfImport> {
   /// [next] in place of the layout, one Undo step (or, typing in field [typing], one with the
   /// step before while it is the same field).
   void _edit(PdfScoreLayout next, {String? typing}) {
+    // Another time signature counts an upbeat typed before in its own notes: one it takes is set.
+    if (next.meterAt(0) != layout.meterAt(0) && _drafts['pickup'] != null) {
+      if (_pickupOf(next, _drafts['pickup']!) case final taken?) {
+        next = taken;
+        _drafts.remove('pickup');
+      }
+    }
     if (typing == null || typing != _typing) {
       _undo.add(layout);
       _redo.clear();
@@ -2964,8 +2972,9 @@ class _SuggestionRow extends StatelessWidget {
   }
 }
 
-/// The score's title, meter, key, upbeat and tempo. What is typed and can't be taken stays as
-/// typed, in red ([drafts], told by [onDraft]: null, taken).
+/// The score's title, meter, key, upbeat (in the first bar's time signature's notes) and tempo.
+/// What is typed and can't be taken stays as typed, in red ([drafts], told by [onDraft]: null,
+/// taken).
 class _ScoreFields extends StatefulWidget {
   const _ScoreFields(
       {super.key, required this.layout, required this.drafts, required this.onDraft, required this.focusOf, required this.onChanged});
@@ -2982,7 +2991,7 @@ class _ScoreFields extends StatefulWidget {
 class _ScoreFieldsState extends State<_ScoreFields> {
   late final _title = TextEditingController(text: widget.layout.title);
   late final _meter = TextEditingController(text: widget.drafts['meter'] ?? widget.layout.meter.toString());
-  late final _pickup = TextEditingController(text: widget.drafts['pickup'] ?? plainNumber(widget.layout.pickup));
+  late final _pickup = TextEditingController(text: widget.drafts['pickup'] ?? plainNumber(widget.layout.pickupNotes));
   late final _tempo = TextEditingController(text: widget.drafts['tempo'] ?? plainNumber(widget.layout.tempo));
 
   @override
@@ -2992,6 +3001,16 @@ class _ScoreFieldsState extends State<_ScoreFields> {
     _pickup.dispose();
     _tempo.dispose();
     super.dispose();
+  }
+
+  // Another time signature counts the upbeat in its own notes, its length kept (a quarter: 2 in
+  // 6/8). (Typed in Time, the fields stay: the one typed in isn't made again.)
+  @override
+  void didUpdateWidget(_ScoreFields old) {
+    super.didUpdateWidget(old);
+    if (old.layout.meterAt(0).unit != widget.layout.meterAt(0).unit && !widget.drafts.containsKey('pickup')) {
+      _pickup.text = plainNumber(widget.layout.pickupNotes);
+    }
   }
 
   /// [text] typed in [field]: [next] taken from it (null: it can't be, and stays a draft).
@@ -3025,13 +3044,18 @@ class _ScoreFieldsState extends State<_ScoreFields> {
           child: AppTextField(
             controller: _pickup,
             focusNode: widget.focusOf('pickup'),
-            label: 'Upbeat (beats)',
-            bad: widget.drafts.containsKey('pickup'),
+            // In the first bar's time signature's notes, the lower number's.
+            label: switch (layout.meterAt(0).unit) {
+              1 => 'Upbeat (wholes)'.tr,
+              2 => 'Upbeat (halves)'.tr,
+              8 => 'Upbeat (eighths)'.tr,
+              16 => 'Upbeat (16ths)'.tr,
+              32 => 'Upbeat (32nds)'.tr,
+              _ => 'Upbeat (quarters)'.tr,
+            },
+            bad: widget.drafts.containsKey('pickup') || !layout.pickupFits,
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            onChanged: (v) => _typed('pickup', v, switch (double.tryParse(v.trim().isEmpty ? '0' : v)) {
-              final n? when n >= 0 && n < 64 => layout.copyWith(pickup: n),
-              _ => null,
-            }),
+            onChanged: (v) => _typed('pickup', v, _pickupOf(layout, v)),
           ),
         ),
         const SizedBox(width: 12),
@@ -3052,6 +3076,11 @@ class _ScoreFieldsState extends State<_ScoreFields> {
     ]);
   }
 }
+
+/// [layout] with the upbeat [text] says, in the first bar's time signature's notes (empty: none);
+/// null where it says none that can be.
+PdfScoreLayout? _pickupOf(PdfScoreLayout layout, String text) =>
+    switch (double.tryParse(text.trim().isEmpty ? '0' : text.trim())) { final n? => layout.withPickupNotes(n), null => null };
 
 /// A key signature, by its major key (a concert key).
 class _KeyField extends StatelessWidget {
