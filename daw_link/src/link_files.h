@@ -142,6 +142,9 @@ struct SpeakerLayout {
     // Unit's 5.0 is L R Ls Rs C, a WAV's L R C Ls Rs).
     std::array<uint8_t, 64> from {};
 
+    // The host's channel the file's [c] is: past the 64 a layout holds, as they come.
+    int hostChannel (int c) const noexcept { return c < channels ? from[static_cast<size_t> (c)] : c; }
+
     // [channels] (at most 64) whose speakers are [speakers] (each one's bit, or -1 for none WAV
     // has): one said twice is on none after the first.
     static SpeakerLayout of (const int* speakers, int channels)

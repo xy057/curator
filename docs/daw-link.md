@@ -337,7 +337,10 @@ A stem has the most channels and the highest sample rate of the recordings on it
 region plays in it as it plays in the song, unstretched; one of another layout is averaged into
 every channel. The files are written one at a time, after the recordings they need are read.
 Every file is WAVE_FORMAT_EXTENSIBLE (IEEE float), its channel mask saying where each channel
-is heard: mono the centre, stereo left and right; a capture's as its bus has them.
+is heard, in WAV's order: a recording's as the DAW says of it (ARA's channel arrangement: a VST3
+speaker arrangement, or Core Audio's layout in an Audio Unit host), a stem's as the DAW says of its
+recordings of as many channels when they all say the same, a capture's as its bus has them; mono
+the centre and stereo left and right where nothing is said, more on no speaker.
 
 The plug-in sends a document after every edit the DAW makes, but only when something differs.
 A recording's samples let be read (`access`) outside an edit are told when the DAW next asks the
@@ -376,7 +379,10 @@ every Curator from before compares as older without either side knowing of the c
      which must say so;
    - checks what Curator is told;
    - asks for the recording, and checks the file sample by sample; asks again while it holds
-     the first open, and checks the second is whole (on Windows, beside the first);
+     the first open, and checks the second is whole (on Windows, beside the first); asks for
+     recordings of 7 channels the DAW says are VST3's 6.1 Cine and (on a Mac) Core Audio's 7.0,
+     each channel's sound its own, and checks each file's and its track's stem's channels and
+     mask;
    - asks for the track as a stem from before its region, and checks the silence, then the
      region where the song plays it;
    - plays the region through the plug-in, and checks it sample by sample against the song;

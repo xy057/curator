@@ -204,18 +204,30 @@ const char* commaLocale ()
 
 // MARK: The host's side of ARA
 
-ARAAudioReaderHostRef ARA_CALL createAudioReader (ARAAudioAccessControllerHostRef, ARAAudioSourceHostRef, ARABool use64)
+// The recordings of 7 channels are those the host calls 20 and on; each channel c of them the tone
+// at (c + 1) / 8, so each says which it is.
+constexpr intptr_t sevenChannels = 20;
+float sevenAt (int channel, ARASamplePosition frame) { return toneAt (frame) * static_cast<float> (channel + 1) / 8; }
+
+// A reader says which recording it reads (the host's ref) and whether in doubles.
+ARAAudioReaderHostRef ARA_CALL createAudioReader (ARAAudioAccessControllerHostRef, ARAAudioSourceHostRef source, ARABool use64)
 {
-    return reinterpret_cast<ARAAudioReaderHostRef> (use64 ? 2 : 1);
+    return reinterpret_cast<ARAAudioReaderHostRef> (reinterpret_cast<intptr_t> (source) * 2 + (use64 ? 1 : 0));
 }
 ARABool ARA_CALL readAudioSamples (ARAAudioAccessControllerHostRef, ARAAudioReaderHostRef reader, ARASamplePosition at, ARASampleCount count, void* const buffers[])
 {
-    for (ARASampleCount i = 0; i < count; ++i)
+    const intptr_t ref = reinterpret_cast<intptr_t> (reader);
+    const int channels = ref / 2 >= sevenChannels ? 7 : 1;
+    for (int c = 0; c < channels; ++c)
     {
-        if (reader == reinterpret_cast<ARAAudioReaderHostRef> (2))
-            static_cast<double*> (buffers[0])[i] = toneAt (at + i);
-        else
-            static_cast<float*> (buffers[0])[i] = toneAt (at + i);
+        for (ARASampleCount i = 0; i < count; ++i)
+        {
+            const float v = channels == 1 ? toneAt (at + i) : sevenAt (c, at + i);
+            if (ref & 1)
+                static_cast<double*> (buffers[c])[i] = v;
+            else
+                static_cast<float*> (buffers[c])[i] = v;
+        }
     }
     return kARATrue;
 }
@@ -1759,6 +1771,108 @@ int main (int argc, const char* argv[])
         }
         check (silent, "silence before the region");
         check (worst < 1e-5, "the region where the song plays it");
+    }
+
+    // Recordings the DAW says where each channel of is heard: written so, as they are and as a
+    // track's stem (WAV's order, its channel mask). VST3's 6.1 Cine (L R C LFE Ls Rs Cs: WAV's
+    // order, 0x13F); in an Audio Unit host, Core Audio's 7.0 (L R Ls Rs C Rls Rrs: the file's
+    // channels the DAW's 0 1 4 5 6 2 3, 0x637).
+    {
+        struct Said
+        {
+            const char* name;
+            ARAChannelArrangementDataType type;
+            const void* arrangement;
+            uint32_t mask;
+            std::vector<int> from;
+        };
+        const Steinberg::Vst::SpeakerArrangement cine = Steinberg::Vst::SpeakerArr::k61Cine;
+        std::vector<Said> said { { "Cine", kARAChannelArrangementVST3SpeakerArrangement, &cine, 0x13f, { 0, 1, 2, 3, 4, 5, 6 } } };
+#if defined(__APPLE__)
+        AudioChannelLayout seven {};
+        seven.mChannelLayoutTag = kAudioChannelLayoutTag_AudioUnit_7_0;
+        said.push_back ({ "Seven", kARAChannelArrangementCoreAudioChannelLayout, &seven, 0x637, { 0, 1, 4, 5, 6, 2, 3 } });
+#endif
+        // A second of each, its file's channels each the DAW's [from] of it.
+        constexpr ARASampleCount frames = 44100;
+        auto heard = [&] (const std::string& file, const Said& s, bool stem) {
+            std::ifstream wav (fileOf (file), std::ios::binary);
+            std::vector<char> bytes ((std::istreambuf_iterator<char> (wav)), std::istreambuf_iterator<char> ());
+            uint16_t channels = 0;
+            uint32_t mask = 0;
+            if (bytes.size () >= 80)
+            {
+                std::memcpy (&channels, bytes.data () + 22, 2);
+                std::memcpy (&mask, bytes.data () + 40, 4);
+            }
+            double worst = 0;
+            if (bytes.size () == 80 + static_cast<size_t> (frames) * 7 * 4)
+            {
+                for (ARASamplePosition i = 0; i < frames; i += 7)
+                {
+                    for (int c = 0; c < 7; ++c)
+                    {
+                        float v;
+                        std::memcpy (&v, bytes.data () + 80 + (i * 7 + c) * 4, 4);
+                        const float want = sevenAt (s.from[static_cast<size_t> (c)], i);
+                        worst = std::max<double> (worst, stem ? std::fabs (v - want) : v == want ? 0 : 1);
+                    }
+                }
+            }
+            else
+                worst = 1;
+            char got[96];
+            std::snprintf (got, sizeof got, " (%zu bytes, %d channels, mask 0x%x, off by %g)", bytes.size (), channels, mask, worst);
+            check (channels == 7 && mask == s.mask && worst < 1e-5, std::string (stem ? "its track's stem: " : "the recording: ") + s.name + ", each channel where the DAW says" + (channels == 7 && mask == s.mask && worst < 1e-5 ? "" : got));
+        };
+        intptr_t ref = sevenChannels;
+        for (const auto& s : said)
+        {
+            const std::string persistentID = std::string ("seven-") + s.name;
+            dc->beginEditing (controller);
+            const ARAAudioSourceProperties properties = { ARA_IMPLEMENTED_STRUCT_SIZE (ARAAudioSourceProperties, channelArrangement),
+                                                          s.name, persistentID.c_str (), frames, sourceRate, 7, kARAFalse, s.type, s.arrangement };
+            const auto seven = dc->createAudioSource (controller, reinterpret_cast<ARAAudioSourceHostRef> (ref++), &properties);
+            const std::string editID = persistentID + "-edit";
+            const ARAAudioModificationProperties editProperties = { ARA_IMPLEMENTED_STRUCT_SIZE (ARAAudioModificationProperties, persistentID), s.name, editID.c_str () };
+            const auto edit = dc->createAudioModification (controller, seven, reinterpret_cast<ARAAudioModificationHostRef> (30), &editProperties);
+            const ARARegionSequenceProperties surroundProperties = { ARA_IMPLEMENTED_STRUCT_SIZE (ARARegionSequenceProperties, color), s.name, 1, context, &strings };
+            const auto surround = dc->createRegionSequence (controller, reinterpret_cast<ARARegionSequenceHostRef> (31), &surroundProperties);
+            // The whole second at the song's start.
+            const ARAPlaybackRegionProperties placed = { ARA_IMPLEMENTED_STRUCT_SIZE (ARAPlaybackRegionProperties, color), kARAPlaybackTransformationNoChanges,
+                                                         0, 1, 0, 1, nullptr, surround, s.name, nullptr };
+            const auto played = dc->createPlaybackRegion (controller, edit, reinterpret_cast<ARAPlaybackRegionHostRef> (32), &placed);
+            dc->endEditing (controller);
+            dc->enableAudioSourceSamplesAccess (controller, seven, kARATrue);
+
+            curator.say ("{\"t\":\"export\",\"document\":\"" + id + "\",\"source\":\"" + persistentID + "\"}");
+            auto written = curator.next ("exported", 10, [&] { dc->notifyModelUpdates (controller); });
+            check (written["error"].empty (), "written without an error " + written["error"]);
+            heard (written["path"], s, false);
+
+            // Its track's ID, as the document said it after the edit (passed over while waiting).
+            std::string surroundID;
+            const std::string after = "\",\"order\":1,\"name\":\"" + std::string (s.name) + "\"";
+            for (auto told = curator.lines.rbegin (); told != curator.lines.rend () && surroundID.empty (); ++told)
+            {
+                const size_t named = contains (*told, "\"t\":\"document\"") ? told->find (after) : std::string::npos;
+                const size_t start = named == std::string::npos ? named : told->rfind ("{\"id\":\"", named);
+                if (start != std::string::npos)
+                    surroundID = told->substr (start + 7, named - start - 7);
+            }
+            curator.say ("{\"t\":\"stem\",\"document\":\"" + id + "\",\"track\":\"" + surroundID + "\",\"from\":0,\"length\":1}");
+            auto stem = curator.next ("stemmed", 10, [&] { dc->notifyModelUpdates (controller); });
+            check (!surroundID.empty () && stem["error"].empty (), "its track stemmed without an error " + stem["error"]);
+            heard (stem["path"], s, true);
+
+            dc->enableAudioSourceSamplesAccess (controller, seven, kARAFalse);
+            dc->beginEditing (controller);
+            dc->destroyPlaybackRegion (controller, played);
+            dc->destroyAudioModification (controller, edit);
+            dc->destroyAudioSource (controller, seven);
+            dc->destroyRegionSequence (controller, surround);
+            dc->endEditing (controller);
+        }
     }
 
     std::printf ("Attacca Capturer captures the mix (Record from DAW…)\n");
