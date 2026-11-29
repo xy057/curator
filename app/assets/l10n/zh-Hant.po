@@ -6552,3 +6552,7 @@ msgstr "弱起（三十二分音符）"
 #: lib/pdf_import.dart
 msgid "Upbeat (quarters)"
 msgstr "弱起（四分音符）"
+
+#: ../packages/score_engine/lib/src/native/pdfium.dart
+msgid "This PDF has no pages Curator can read."
+msgstr "這個 PDF 裡沒有 Curator 能讀取的頁面。"

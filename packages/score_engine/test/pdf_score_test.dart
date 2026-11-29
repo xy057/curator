@@ -36,6 +36,23 @@ PdfRaster _page({bool crossing = false}) {
 (double, double) _band(PdfSystem s, int k) => (s.regionOf(k).top, s.regionOf(k).bottom);
 
 /// [s] with staff [k]'s region's [top] or [bottom] moved, its sides as they were.
+/// A PDF whose page tree holds [pages] (its entries), its objects from 3 on [objects] (1 the
+/// catalogue, 2 the tree), with an exact cross-reference table (PDFium refuses one without).
+Uint8List _pdf(String pages, [List<String> objects = const []]) {
+  final out = StringBuffer('%PDF-1.4\n'), at = <int>[];
+  for (final (i, o) in ['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages $pages >>', ...objects].indexed) {
+    at.add(out.length);
+    out.write('${i + 1} 0 obj\n$o\nendobj\n');
+  }
+  final xref = out.length;
+  out.write('xref\n0 ${at.length + 1}\n0000000000 65535 f \n');
+  for (final a in at) {
+    out.write('${'$a'.padLeft(10, '0')} 00000 n \n');
+  }
+  out.write('trailer\n<< /Size ${at.length + 1} /Root 1 0 R >>\nstartxref\n$xref\n%%EOF\n');
+  return Uint8List.fromList(out.toString().codeUnits);
+}
+
 PdfSystem _resized(PdfSystem s, int k, {double? top, double? bottom}) {
   final r = s.regionOf(k), t = s.staves[k];
   return s.withRegion(k, ui.Rect.fromLTRB(r.left, top ?? r.top, r.right, bottom ?? r.bottom),
@@ -43,7 +60,7 @@ PdfSystem _resized(PdfSystem s, int k, {double? top, double? bottom}) {
 }
 
 void main() {
-  test('PDF import: a page’s systems, staves and bars found (ties told from lines, a staff leaning), an AI model’s answer put on the ink, the layout round-tripping, an upbeat in its time signature’s notes', () {
+  test('PDF import: a page’s systems, staves and bars found (ties told from lines, a staff leaning), an AI model’s answer put on the ink, the layout round-tripping, an upbeat in its time signature’s notes, a PDF with no page to read refused', () async {
     {
       final systems = PdfDetect.page(_page(), 0);
       expect(systems, hasLength(1));
@@ -241,6 +258,12 @@ void main() {
         expect(() => PdfScoreLayout.fromJson({...layout.toJson(), field: {'-1': value}}),
             throwsA(isA<FormatException>().having((e) => e.message, 'message', '$field is damaged.')), reason: field);
       }
+      // A page an earlier Curator saved with a side of 0 (one PDFium couldn't load, or under
+      // 0.005 pt) is the first page with a size's; none with one is damage.
+      expect(PdfScoreLayout.fromJson({...layout.toJson(), 'pages': [[0.0, 0.0], [240.0, 120.0]]}).pages, layout.pages);
+      expect(PdfScoreLayout.fromJson({...layout.toJson(), 'pages': [[240.0, 120.0], [0.0, 800.0]]}).pages, layout.pages);
+      expect(() => PdfScoreLayout.fromJson({...layout.toJson(), 'pages': [[0.0, 0.0], [0.0, 0.0]]}),
+          throwsA(isA<FormatException>().having((e) => e.message, 'message', 'pages is damaged.')));
       // As the pdf module's version 1 kept it: a system's top, bottom, cuts and gaps.
       final v1 = {
         ...layout.toJson(),
@@ -270,6 +293,24 @@ void main() {
           [const PdfFault(PdfFaultKind.noInstrument, system: 0, staff: 0)]);
       expect(faults([one, staves(two, [('P1', 1), ('P1', 3)])]), [const PdfFault(PdfFaultKind.staffPast, system: 1, staff: 1)]);
       expect(faults([one, staves(two, [('P1', 2), ('P1', 2)])]), [const PdfFault(PdfFaultKind.laneTwice, system: 1, staff: 1)]);
+    }
+
+    // A PDF with no page PDFium loads is refused, in words the app says; one that doesn't load
+    // before the last that does keeps its place at the first readable one's size, and one counted
+    // past them is none: a layout of it saved reads again.
+    {
+      for (final tree in ['/Kids [] /Count 0', '/Kids [9 0 R] /Count 1']) {
+        await expectLater(PdfPages.open(_pdf(tree)),
+            throwsA(isA<WordsFormatException>().having((e) => e.words.text, 'words', 'This PDF has no pages Curator can read.')), reason: tree);
+      }
+      final pages = await PdfPages.open(_pdf('/Kids [9 0 R 3 0 R] /Count 3', ['<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] >>']));
+      try {
+        expect(pages.sizes, const [ui.Size(200, 100), ui.Size(200, 100)]);
+        final read = await pages.read();
+        expect(PdfScoreLayout.fromJson(read.toJson()).pages, pages.sizes);
+      } finally {
+        pages.close();
+      }
     }
   });
 }

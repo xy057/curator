@@ -10,6 +10,8 @@ import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
 
+import '../words.dart';
+
 @Native<Void Function()>()
 external void FPDF_InitLibrary();
 
@@ -87,7 +89,9 @@ final class PdfiumDocument {
   final Pointer<Void> _handle;
   final Pointer<Uint8> _data;
 
-  /// Each page's width and height, points, as shown (its rotation applied).
+  /// Each page's width and height, points, as shown (its rotation applied): to the last page
+  /// PDFium loads; one before it that doesn't, or is under a point either way, at the first
+  /// loaded page's size ([open]).
   final List<(double, double)> pageSizes;
 
   // The page asked of last stays loaded, with its text once that is asked for: PDFium keeps what
@@ -121,7 +125,11 @@ final class PdfiumDocument {
     _loaded = -1;
   }
 
-  /// Opens [bytes]; throws a [FormatException] saying why it can't.
+  /// Opens [bytes]; throws a [FormatException] saying why it can't. Its pages run to the last
+  /// PDFium loads (a page count past the pages its tree holds adds none); one before that which
+  /// doesn't load, or is under a point either way, keeps its place and number at the first
+  /// loaded page's size (one that doesn't load draws nothing). A PDF with no page that loads is
+  /// refused.
   static PdfiumDocument open(Uint8List bytes) {
     if (!_started) {
       FPDF_InitLibrary();
@@ -139,17 +147,26 @@ final class PdfiumDocument {
         _ => 'Couldn’t read the PDF (PDFium error $error).',
       });
     }
-    final sizes = <(double, double)>[];
-    for (var i = 0; i < FPDF_GetPageCount(handle); i++) {
+    final loaded = <(double, double)?>[];
+    for (var i = 0, n = FPDF_GetPageCount(handle); i < n; i++) {
       final page = FPDF_LoadPage(handle, i);
       if (page == nullptr) {
-        sizes.add((0, 0));
+        loaded.add(null);
         continue;
       }
-      sizes.add((FPDF_GetPageWidthF(page), FPDF_GetPageHeightF(page)));
+      final (w, h) = (FPDF_GetPageWidthF(page), FPDF_GetPageHeightF(page));
       FPDF_ClosePage(page);
+      // Under a point: too small to be a page (a side under 0.005 a layout saves as 0).
+      loaded.add(w >= 1 && h >= 1 ? (w, h) : null);
     }
-    return PdfiumDocument._(handle, data, sizes);
+    final last = loaded.lastIndexWhere((s) => s != null);
+    if (last < 0) {
+      FPDF_CloseDocument(handle);
+      malloc.free(data);
+      throw const WordsFormatException(Words('This PDF has no pages Curator can read.'));
+    }
+    final first = loaded.nonNulls.first;
+    return PdfiumDocument._(handle, data, [for (final s in loaded.take(last + 1)) s ?? first]);
   }
 
   /// The part [left], [top], [width] × [height] (points, from the page's top left) of page

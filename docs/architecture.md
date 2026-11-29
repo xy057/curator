@@ -1758,6 +1758,18 @@ staves' middle one has it. Still wrong, on the scores this was worked out on: a 
 accidentals touch is cut through, a staff of faint broken lines is not found, and a time signature
 a strip's move put a step in is read as no time signature.
 
+**A PDF's pages are those PDFium loads.** `PdfiumDocument.open` loads each page once for its
+size. A PDF none of whose pages loads (none at all, or an empty or broken page tree, which PDFium
+opens all the same) is refused there, in words the app says (a `WordsFormatException`: "This PDF
+has no pages Curator can read."), so neither the import nor a project opens on nothing. Its pages
+run to the last that loads: PDFium trusts a page count up to about a million, and the pages past
+those its tree holds are none, not a million blank ones read in turn. One before it that doesn't
+load keeps its place and number, drawn as nothing and found empty, at the size of the first that
+does; one that loads but is under a point either way takes that size too. So every page a layout
+saves has a size, and `PdfScoreLayout.fromJson` reads a side of 0 an earlier Curator saved for one
+as that size, and its projects open again. (An earlier Curator opens a project of this one's, but
+its import can't go to pages it counts past the last that loads.)
+
 **A PDF's page stays loaded while it is asked of.** PDFium keeps what it worked out of a page
 (a scan's picture decoded, some 105 of the 135 ms a render of a 600 dpi page takes; its text)
 only while the page is loaded, and a page is asked of many times in a row: each staff's name as

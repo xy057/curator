@@ -27,11 +27,13 @@ class PdfPages {
 
   final int _id;
 
-  /// Each page's size, points.
+  /// Each page's size, points: to the last PDFium loads; one that doesn't at the first that
+  /// does ([PdfiumDocument.open]).
   final List<ui.Size> sizes;
   bool _closed = false;
 
-  /// Opens [bytes]; throws a [FormatException] saying why it can't.
+  /// Opens [bytes]; throws a [FormatException] saying why it can't, a PDF with no page to read
+  /// too ([PdfiumDocument.open]).
   static Future<PdfPages> open(Uint8List bytes) async {
     final id = ++_lastId;
     final sizes = await _Worker.run((docs) {

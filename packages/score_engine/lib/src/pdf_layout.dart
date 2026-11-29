@@ -1206,10 +1206,19 @@ class PdfScoreLayout {
 
   /// Reads what [toJson] wrote; throws a [FormatException] naming the damaged field.
   static PdfScoreLayout fromJson(Map<String, Object?> json) {
-    final pages = [
+    final sizes = [
       for (final p in _list(json, 'pages'))
-        if (p case [final num w, final num h] when w > 0 && h > 0) ui.Size(w.toDouble(), h.toDouble()) else throw _bad('pages'),
+        switch (p) {
+          [final num w, final num h] when w > 0 && h > 0 => ui.Size(w.toDouble(), h.toDouble()),
+          // A page PDFium couldn't load, or under 0.005 pt, as an earlier Curator saved it.
+          [final num w, final num h] when w >= 0 && h >= 0 => null,
+          _ => throw _bad('pages'),
+        },
     ];
+    // Such a page at the first with a size's, as [PdfPages.sizes] gives it now; none with one is damage.
+    final readable = sizes.nonNulls.firstOrNull;
+    if (readable == null && sizes.isNotEmpty) throw _bad('pages');
+    final pages = [for (final s in sizes) s ?? readable!];
     final systems = [for (final s in _list(json, 'systems')) PdfSystem.fromJson(_map(s, 'systems'))];
     if (systems.any((s) => s.page < 0 || s.page >= pages.length)) throw _bad('systems');
     final instruments = [for (final i in _list(json, 'instruments')) PdfInstrument.fromJson(_map(i, 'instruments'))];

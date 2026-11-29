@@ -6527,3 +6527,7 @@ msgstr ""
 #: lib/pdf_import.dart
 msgid "Upbeat (quarters)"
 msgstr ""
+
+#: ../packages/score_engine/lib/src/native/pdfium.dart
+msgid "This PDF has no pages Curator can read."
+msgstr ""
