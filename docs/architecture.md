@@ -2366,7 +2366,9 @@ as the default (Project Settings ▸ Engraving ▸ Save as default:
 `AppSettings.musicFont`/`textFont`/`embedFont`, by name, as the app keeps no font file;
 `EditorController.newProjectFonts`); a music font not installed where a score is imported is
 kept by name, as a project naming one is (Bravura standing in, the snack bar), a text font
-Academico. Settings rows are keyed by item, so a control keeps its state when a `shown` row
+Academico; one installed but unreadable (a FormatException preparing it) makes the new project's
+fonts the standard ones, a score's (`openMusicXml`) and a PDF's (`openPdf`) alike, so a setting
+never loses an import's work. Settings rows are keyed by item, so a control keeps its state when a `shown` row
 above it comes or goes.
 Text: Academico (metrics written under Verovio's `Times*` names by
 `Tools/make_text_metrics.swift`) or any installed family. The app finds installed fonts itself,
