@@ -193,4 +193,17 @@ class TakeSplice implements ScoreTimeline {
     final start = position.measure < measureStarts.length ? measureStarts[position.measure] : 0.0;
     return secondsAtQuarter(start + position.beat, pass: pass);
   }
+
+  /// Where its pieces of pass [pass] meet (one recording's tempo giving way to another's), and
+  /// the pins inside each, its recording's.
+  @override
+  List<double> pinsIn(int pass) {
+    final out = <double>[];
+    for (final p in _pieces) {
+      if (p.pass != pass) continue;
+      if (p.start > passes[pass].start + 1e-9) out.add(p.start);
+      out.addAll(_takes[p.take].pinsIn(p.takePass).where((q) => q > p.start + 1e-9 && q < p.end - 1e-9));
+    }
+    return out;
+  }
 }

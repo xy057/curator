@@ -80,6 +80,7 @@ changing how a score is engraved, what a project stores, or how edits are made.
 | `daw_link/` | Attacca itself, the ARA plug-in (C++: VST3 and, on macOS, Audio Unit, `make daw-link`; for Windows `make daw-link-windows`, built on a Mac with llvm-mingw): the document read after each of the DAW's edits and published (`link_document.cpp`), the line to Curator shared by every instance in the DAW (`link_client.cpp`), the regions played from the recordings read into memory, a recording written out as a WAV; what differs between the systems in one place each (`link_system.cpp`: Curator's folders, the process; `link_socket.h`: sockets; the window, `mac/link_view.mm` and `win/link_view.cpp`); `test/link_host.cpp`, the DAW in miniature that checks it on both before it is zipped |
 | `controller_settings.dart` | `EditorController.takeSettings`: everything the app's settings set in the editor, in one place |
 | `score_view/attach_image.dart` | Attach Image in the score view (a part of `score_view.dart`): selecting, moving, resizing and cropping an image by its handles; adding one from a file, the clipboard or a drop |
+| `score_view/page_anchors.dart` | A PDF's page taking anchors in the score view (a part of `score_view.dart`, see *A PDF's page takes anchors*): ⌥-click and right-click ▸ Anchor Here on the music, the cross held under ⌥, the ticks at the frame's top |
 | `image_patch.dart` | Images on the score: `ImagePatch` (where one sits, as an extension's `images.list` gives it), `PatchImage` (its file), SVG and raster drawing (animated too), the clipboard |
 | `span_lane.dart` | `SpanLane`: a lane pinned under the ruler whose stretches (`SpanLaneModel`) are drawn, moved, trimmed and erased the way regions are; the Captions, Spacers, Tonality and recordings' lanes (`take_lanes.dart`) are four. One whose model `paints` (key areas) has its stretches go over each other as regions do, each in its own `color` |
 | `spacer_dialogs.dart`, `spacer_lane.dart`, `score_view/spacer_handles.dart` | Attach Image's spacers: their dialogs; the Spacers lane (a `SpanLane` of the horizontal ones, with add and remove buttons); selecting, moving and resizing them in the score view |
@@ -331,7 +332,8 @@ Between onsets only the speed is free, and it is the curve with the least accele
 relative to its speed (a natural spline weighted by 1 / speed², `_Curve._tangentsOf`), held
 above a quarter of each stretch's mean speed so the score never stalls or runs back. In
 between, x is the weighted mean of the two curves: both put every beat on time and never run
-back, so the blend does too. The anchors are read when the map is built; changing `follow`
+back, so the blend does too. A bar with no onsets (a PDF's, a MIDI file's rows) also has where the timeline is pinned
+in it among both curves' points (`ScoreTimeline.pinsIn`; see *A PDF's page takes anchors*). The anchors are read when the map is built; changing `follow`
 (`withFollow`) reuses them, and each curve is solved once, when first used.
 
 **How the score moves is the project's** (Project Settings ▸ Animation, `EditState.motion`, an Undo
@@ -1688,6 +1690,36 @@ curation hides them. A blank lane (`PdfInstrument.blank`, the import's Add Blank
 no staff of the PDF is: a staff's room in the main view, drawn empty and unnamed, no signature in
 its frozen zone (`_bareStaves`, `_unnamed`); auto-curation leaves it shown (`isBlankLane`), and its
 lane and Spacing… say when and how much room there is. Export to Web writes each system's picture as `score/pdf/N.png`: those the page's bars are in, and a frame's width of the music either side of them, which a page of some bars shows too.
+
+**A PDF's page takes anchors.** A PDF has no notes for Align to hear, and its beats are a guess (the
+meter typed at the import, else 4/4) that says nothing of where a beat is printed: a bar's place
+runs evenly from its left barline to its right (`MeasureLayout` with no onsets, so `ScoreAxis` is
+linear across it), and an anchor on a beat puts that share of the bar, not the note printed there,
+under the pointer. So in a PDF's project (`SyncEditing.onPage`: its sync set by hand, no MIDI tempo
+map, one take or a take picked), with the Audio tab showing and the score in its place, the page
+itself is where an anchor goes: ⌥-click a place on the music (right of the names and the frozen
+zone, which cover music gone by), or right-click it ▸ Anchor Here (`_PageAnchors`), and the place
+clicked (`CuratedScene.quarterAtFrameX`, unsnapped) sounds at the playhead's time (the menu's, when
+it was opened), one Undo step, all that is selected (`SyncEditing.pin`, `SyncMap.pin`; an image, a
+spacer or a key area selected before is let go, so Delete takes the anchor). It takes the place of a
+plain anchor of its pass within 50 ms of that time (`pinWithin`: clicking again puts it right), never
+a warp's or one across a warp; a place that isn't between its neighbours' is refused ("Pick a spot
+between the neighboring anchors."), where an anchor ⌥-clicked in the lane drops those it crosses. The
+⌥-press is the gesture's: no image or spacer under it is dragged, and a second click pins again rather
+than opening a dialog (`_pinTook`). Then ←/→ nudge its time as for any anchor, and ⇧↑/↓ move the
+selected anchors a staff space of the printed page on or back, together or not at all, none leaving
+the score (`stepAlongPage`: `PdfEngraving.along`, one `PdfEngraving.unit` of the engraving's x, each
+system's own staff space; `SyncMap.repointAnchors`, of which `shiftAnchors`, ↑/↓ by the step, is one);
+in a score's project ⇧↑/↓ are ↑/↓. A place pinned between beats is under the pointer exactly when it
+sounds: in a bar with no onsets `ScrollMap` puts where the timeline is pinned (`ScoreTimeline.pinsIn`:
+a sync's plain anchors in that pass, a splice's too and where one recording gives way to another)
+among its curves' points, beats' and notes' alike, so every scroll setting goes through them (a bar
+with onsets scrolls as before; the MIDI view's rows, whose bars have none and whose x runs evenly too,
+go through them alike). While the page takes anchors a tick down from the frame's top marks each
+anchor's place among those of the pass sounding (`_AnchorTicks`: a warp's at its arrival in the pass it
+ends and at its jump in its own; over the music only), the selected in the accent; the cursor is a cross
+while ⌥ is held over the music. The ticks, the cross and the menu item are not in a video or a web page;
+the scroll through the pins is, as everything that scrolls a PDF shares it.
 
 **What is found on a page, and how a scan's is.** `PdfDetect.page` looks at the page with its staff
 lines level (`PdfDetect.flat`: a scan of a page that lay curved has a staff's lines rise or fall

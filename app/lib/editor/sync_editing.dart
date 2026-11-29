@@ -300,6 +300,40 @@ class SyncEditing {
   /// ←/→: nudge the selected anchors in time, together.
   void nudge(double seconds) => _sync?.moveAnchors(_valid, seconds);
 
+  // MARK: A PDF's page
+
+  /// Whether the page takes anchors (⌥-click, right-click ▸ Anchor Here: [pin]) and ⇧↑/↓ move
+  /// them along it ([stepAlongPage]): a PDF's project, its sync set by hand. A PDF has no notes
+  /// and its beats are a guess, so a place is where it is printed.
+  bool get onPage => _editor.isPdf && _sync != null && _editor.editsSync;
+
+  /// How near the playhead an anchor is that a place pinned there replaces, in seconds.
+  static const pinWithin = 0.05;
+
+  /// The place [quarter] on a PDF's page sounds at [seconds] (the playhead's time when not
+  /// given), in place of an anchor of its pass within [pinWithin] of it (not a warp), and is
+  /// all that is selected (Delete, ←/→ and ⇧↑/↓ go to it, not to an image or a key area
+  /// selected before). False (changing nothing) where it isn't between the neighbouring
+  /// anchors' places.
+  bool pin(double quarter, {double? seconds}) {
+    final sync = _sync, t = seconds ?? _editor.playback.time.value;
+    if (sync == null || !onPage || !t.isFinite) return false;
+    final anchor = SyncAnchor(quarter.clamp(0.0, sync.totalQuarters), math.max(0.0, t));
+    if (!sync.pin(anchor, within: pinWithin)) return false;
+    _editor.clearSelection();
+    select(sync.anchors.indexOf(anchor));
+    return true;
+  }
+
+  /// ⇧↑/↓ on a PDF's page: the selected anchors point a staff space of the printed page on
+  /// ([direction] > 0) or back, together; none moves where one would leave the score or put
+  /// them out of order.
+  void stepAlongPage(int direction) {
+    final sync = _sync, axis = onPage ? _editor.scene?.axis : null;
+    if (sync == null || axis == null) return;
+    if (sync.repointAnchors(_valid, (q) => PdfEngraving.along(axis, q, direction.sign.toDouble()))) _editor._changed();
+  }
+
   /// ←/→ with a change of the MIDI tempo map selected: moves it to the next / previous beat
   /// of the score ([fine]: a sixteenth on), stopping short of its neighbours.
   void moveTempo(int direction, {bool fine = false}) {

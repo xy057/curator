@@ -19,6 +19,29 @@ void main() {
     expect(taps.tap(10.0).quarter, 16, reason: 'a late tap still lands on the next bar');
     expect(m.segmentTempo(2), closeTo(4 / 2.7 * 60, 1e-9));
 
+    // A place on a PDF's page pinned at a time: in place of a plain anchor that near it, never a
+    // warp; refused between neighbours it doesn't fit; re-pointed along the page together, or not at all.
+    final pinned = map()..load(const [SyncAnchor(0, 0), SyncAnchor(8, 4), SyncAnchor(16, 8, jumpTo: 0), SyncAnchor(16, 16)]);
+    expect(pinned.pin(const SyncAnchor(9.5, 4.03), within: 0.05), isTrue);
+    expect(pinned.anchors.map((a) => (a.quarter, a.seconds)), [(0, 0), (9.5, 4.03), (16, 8), (16, 16)]);
+    expect(pinned.pin(const SyncAnchor(17, 6)), isFalse, reason: 'past the place the next anchor arrives at');
+    expect(pinned.pin(const SyncAnchor(2, 8.02), within: 0.05), isTrue, reason: 'beside the warp, after it: it goes on from 0');
+    expect(pinned.anchors.map((a) => a.seconds), [0, 4.03, 8, 8.02, 16]);
+    expect(pinned.pin(const SyncAnchor(15, 8)), isFalse, reason: 'a warp at its very time stays');
+    final before = pinned.anchors;
+    expect(pinned.repointAnchors({1, 3}, (q) => q + 0.25), isTrue);
+    expect(pinned.anchors.map((a) => a.quarter), [0, 9.75, 16, 2.25, 16]);
+    expect(pinned.anchors[2].jumpTo, 0);
+    expect(pinned.repointAnchors({1, 3}, (q) => q + 6.5), isFalse, reason: 'the first past the warp: none moves');
+    expect(pinned.anchors.map((a) => a.quarter), [0, 9.75, 16, 2.25, 16]);
+    expect(pinned.repointAnchors({1}, (q) => q - 0.25), isTrue);
+    expect(pinned.anchors[1], before[1]);
+    expect(pinned.repointAnchors({0, 1}, (q) => q - 0.25), isFalse, reason: 'the first out of the score: none moves');
+    // Across a warp is another pass: pinning the first bar after a repeat leaves the last anchor before it.
+    final repeat = map()..load(const [SyncAnchor(0, 0), SyncAnchor(15.9, 7.97), SyncAnchor(16, 8, jumpTo: 0), SyncAnchor(4, 10)]);
+    expect(repeat.pin(const SyncAnchor(0.1, 8.02), within: 0.05), isTrue);
+    expect(repeat.anchors.map((a) => a.seconds), [0, 7.97, 8, 8.02, 10]);
+
     // One plays bars 1–4 twice (a warp back at 8 s), the other straight through, slower: a
     // time carried across is the same place in the score.
     final twice = map()..load(const [SyncAnchor(0, 0), SyncAnchor(16, 8, jumpTo: 0), SyncAnchor(64, 40)]);
@@ -78,6 +101,7 @@ void main() {
     ]);
     expect([splice.secondsAtQuarter(16), splice.secondsAtQuarter(32), splice.secondsAtQuarter(64), splice.quarterAtSeconds(16)],
         [closeTo(8, 1e-9), closeTo(24, 1e-9), closeTo(56, 1e-9), closeTo(24, 1e-9)]);
+    expect(splice.pinsIn(0), [16, 32], reason: 'where one recording gives way to another, a PDF scrolls through');
     final [first, second] = splice.chunks;
     expect((first.take, first.from, first.at, first.fadeOut), (0, 0.0, 0.0, 0.3));
     expect((second.take, second.at, second.from), (1, 7.75, 16.75));

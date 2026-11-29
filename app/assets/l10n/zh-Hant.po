@@ -623,7 +623,7 @@ msgstr "檢查更新"
 msgid "Checking…"
 msgstr "正在檢查…"
 
-#: lib/audio_panel.dart
+#: lib/audio_panel.dart lib/score_view/page_anchors.dart
 msgid "Pick a spot between the neighboring anchors."
 msgstr "請在相鄰錨點之間選個位置。"
 
@@ -4752,6 +4752,9 @@ msgstr "一拍 · ⇧ 十六分音符"
 msgid "1 BPM · ⇧ 0.1"
 msgstr ""
 
+msgid "A step · ⇧ a staff space, in a PDF"
+msgstr "一個步長 · PDF 中 ⇧ 一個譜間距"
+
 msgid "A bar · ⇧ a beat"
 msgstr "一小節 · ⇧ 一拍"
 
@@ -6423,3 +6426,7 @@ msgstr "{macro}：{said}"
 #: lib/main.dart
 msgid "A project from a newer Curator! Parts of it can’t be shown here, and changes to them won’t be saved. Update to edit them!"
 msgstr "這個專案來自較新的 Curator！其中有些部分在這裡顯示不了，對它們的變更也不會儲存。更新後就能編輯！"
+
+#: lib/score_view.dart
+msgid "Anchor Here"
+msgstr "在此設錨點"

@@ -199,6 +199,21 @@ void main() {
       });
       final xml = layout.musicXML();
       expect(ScoreMetadata.read(xml).parts.map((p) => p.name), ['Violin', 'Violin 2']);
+      // A staff space along the printed page (an anchor's ⇧↑/↓ on it): each bar is 20 spaces wide
+      // as printed, in 4/4 (none typed), so a fifth of a quarter, across a barline and a system's end too.
+      final engraving = PdfEngraving.of(layout, ScoreMetadata.read(xml));
+      final axis = ScoreAxis(engraving, const [0, 4, 8, 12, 16]);
+      expect([PdfEngraving.along(axis, 1, 1), PdfEngraving.along(axis, 3.9, 1), PdfEngraving.along(axis, 8.1, -1)],
+          [closeTo(1.2, 1e-9), closeTo(4.1, 1e-9), closeTo(7.9, 1e-9)]);
+      // Its bars have no onsets, so the scroll goes through a place pinned between beats: under the
+      // pointer when it sounds, in each pass of a repeat, whatever the scroll follows.
+      final sync = SyncMap(measureStarts: const [0, 4, 8, 12, 16], defaultTempo: 120)
+        ..load(const [SyncAnchor(0, 0), SyncAnchor(2.6, 3), SyncAnchor(8, 8, jumpTo: 0), SyncAnchor(1.3, 9.5), SyncAnchor(16, 20)]);
+      expect([sync.pinsIn(0), sync.pinsIn(1)], [[0, 2.6], [1.3, 16]]);
+      for (final follow in [0.0, 0.4, 1.0]) {
+        final scroll = ScrollMap(engraving, sync, beats: BeatGrid(const [0, 4, 8, 12, 16]), follow: follow);
+        expect([scroll.xAt(3), scroll.xAt(9.5)], [closeTo(axis.xAt(2.6), 1e-6), closeTo(axis.xAt(1.3), 1e-6)], reason: 'following $follow');
+      }
       expect([_band(layout.systems[1], 0), _band(layout.systems[1], 1)], [(20.0, 40.0), (48.0, 76.0)]);
       expect([layout.systems[0].top, layout.systems[1].top, layout.systems[1].bottom], [20.0, 20.0, 76.0]);
       expect(PdfScoreLayout.fromJson(layout.toJson()).toJson(), layout.toJson());

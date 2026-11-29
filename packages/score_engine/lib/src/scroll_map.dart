@@ -59,6 +59,12 @@ abstract interface class ScoreTimeline {
   double secondsAtQuarter(double quarter, {int pass = 0});
   double quarterAtSeconds(double seconds);
   double secondsAt(MusicalPosition position, {int pass = 0});
+
+  /// Where pass [pass]'s tempo may change (a sync's anchors; its ends may be among them), as
+  /// score quarters in order. A bar with notes scrolls by them and its beats; one with none (a PDF's, whose beats
+  /// are a guess) scrolls through these too, so a place pinned there is under the pointer
+  /// when it sounds ([ScrollMap]).
+  List<double> pinsIn(int pass);
 }
 
 /// A stretch of the score as it sounds in one pass: score quarters [start]–[end], heard
@@ -145,6 +151,9 @@ class ConstantTempoTimeline implements ScoreTimeline {
     final start = p.measure < measureStarts.length ? measureStarts[p.measure] : 0.0;
     return secondsAtQuarter(start + p.beat);
   }
+
+  @override
+  List<double> pinsIn(int pass) => const [];
 }
 
 /// Part of a performance, as if it were all there is: from score quarter [start] in pass
@@ -204,6 +213,12 @@ class ClippedTimeline implements ScoreTimeline {
 
   @override
   double secondsAt(MusicalPosition position, {int pass = 0}) => whole.secondsAt(position, pass: _pass(pass));
+
+  @override
+  List<double> pinsIn(int pass) {
+    final p = passes[pass.clamp(0, passes.length - 1)];
+    return [for (final q in whole.pinsIn(_pass(pass))) if (q > p.start && q < p.end) q];
+  }
 }
 
 /// Playback time → the score x that sits under the fixed pointer.
@@ -253,10 +268,18 @@ class ScrollMap {
     }
     final (:beatQuarters, :beatXs, :onsetQuarters, :onsetXs, :xAtQuarter) = shape.at;
 
+    // Whether the bar at [q] has no onsets (a PDF's): there the scroll goes through where the
+    // timeline is pinned too, or an anchor between its beats would pass under the pointer early
+    // or late.
+    bool bare(double q) {
+      final i = lastAtOrBefore(measures.length, q, (i) => starts[i]);
+      return i >= 0 && measures[i].onsetTimes.isEmpty;
+    }
+
     // One pass's anchors: strictly increasing times and x (an anchor no further on than the
     // one before can't be reached any later; the pass's end is always kept, as a warp jumps
-    // from there).
-    (List<double>, List<double>) anchors(List<double> all, List<double> allXs, ScorePass pass, int k) {
+    // from there); [pins] (in order) among them, where no point already is.
+    (List<double>, List<double>) anchors(List<double> all, List<double> allXs, List<double> pins, ScorePass pass, int k) {
       final times = <double>[], xs = <double>[];
       void add(double q, double x, {required bool last}) {
         final t = timeline.secondsAtQuarter(q, pass: k);
@@ -269,10 +292,22 @@ class ScrollMap {
         xs.add(xs.isEmpty ? x : math.max(x, xs.last + 1e-3));
       }
 
+      var p = 0;
+      // The pins before [q] (those on it are it).
+      void pinsTo(double q) {
+        for (; p < pins.length && pins[p] < q + 1e-6; p++) {
+          final pin = pins[p];
+          if (pin > pass.start + 1e-6 && pin < q - 1e-6) add(pin, xAtQuarter(pin), last: false);
+        }
+      }
+
       add(pass.start, xAtQuarter(pass.start), last: false);
       for (final (j, q) in all.indexed) {
-        if (q > pass.start + 1e-9 && q < pass.end - 1e-9) add(q, allXs[j], last: false);
+        if (q <= pass.start + 1e-9 || q >= pass.end - 1e-9) continue;
+        pinsTo(q);
+        add(q, allXs[j], last: false);
       }
+      pinsTo(pass.end);
       add(pass.end, xAtQuarter(pass.end), last: true);
       return (times, xs);
     }
@@ -283,8 +318,9 @@ class ScrollMap {
     final beatCurves = <_Curve>[], onsetCurves = <_Curve>[];
     final passStarts = <double>[];
     for (final (k, pass) in timeline.passes.indexed) {
-      final (bt, bx) = anchors(beatQuarters, beatXs, pass, k);
-      final (ot, ox) = anchors(onsetQuarters, onsetXs, pass, k);
+      final pins = [for (final q in timeline.pinsIn(k)) if (bare(q)) q]..sort();
+      final (bt, bx) = anchors(beatQuarters, beatXs, pins, pass, k);
+      final (ot, ox) = anchors(onsetQuarters, onsetXs, pins, pass, k);
       beatCurves.add(_Curve(bt, bx, followsNotes: false, floor: motion.slowest, tail: motion));
       onsetCurves.add(_Curve(ot, ox, followsNotes: true, floor: motion.slowest, tail: motion));
       passStarts.add(k == 0 ? double.negativeInfinity : timeline.secondsAtQuarter(pass.start, pass: k));
