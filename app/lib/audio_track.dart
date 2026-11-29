@@ -302,14 +302,15 @@ class AudioEngine {
   static const memoryBudget = 2 << 30;
 
   /// Reads a recording: audio, or a video whose soundtrack becomes the track. Anything SoLoud
-  /// can't read is converted to FLAC first, into a scratch folder that goes with the track.
+  /// can't read, or draw ([MediaFormats.readsAsIs]), is converted to FLAC first, into a scratch
+  /// folder that goes with the track.
   /// Nothing changes until it is [put] in.
   Future<AudioTrack> read(String path) async {
     final scratch = ScratchSpace.folder('recording');
     AudioSource? source;
     try {
       final audio = MediaFormats.isVideo(path) ? await MediaConverter.toFlac(path, scratch.path) : path;
-      final playable = MediaFormats.isPlayable(audio) ? audio : await MediaConverter.toFlac(audio, scratch.path);
+      final playable = MediaFormats.readsAsIs(audio) ? audio : await MediaConverter.toFlac(audio, scratch.path);
       await _ensureInitialized();
       source = await _load(playable, LoadMode.disk);
       final length = SoLoud.instance.getLength(source).inMicroseconds / 1e6;
