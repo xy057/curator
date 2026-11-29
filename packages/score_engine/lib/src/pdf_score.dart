@@ -9,6 +9,7 @@ import 'engraving.dart';
 import 'pdf_layout.dart';
 import 'pdf_pages.dart';
 import 'score_metadata.dart';
+import 'score_patch.dart';
 import 'search.dart';
 
 /// Where a PDF score's systems are drawn from: its PDF read here ([PdfPagesSource]), or pictures
@@ -212,6 +213,11 @@ abstract final class PdfEngraving {
   static const unit = 20.0;
   static const _lead = 2 * unit;
   static const _staffGap = 24 * unit;
+
+  /// [quarter] moved [spaces] staff spaces of the printed page on (back where negative), on
+  /// the [axis] of an engraving [of] made: a bar's place is where it is printed, its beats
+  /// unknown, so this is the step an anchor pinned on the page takes (⇧↑/↓).
+  static double along(ScoreAxis axis, double quarter, double spaces) => axis.quarterAt(axis.xAt(quarter) + spaces * unit);
 
   /// The engraving [layout] is drawn as, its staves [metadata]'s (the score written for it, with
   /// any spacers' parts after its own): bars, staves, and the clef, key and time signatures the

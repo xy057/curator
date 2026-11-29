@@ -5,7 +5,7 @@ import 'package:flutter/foundation.dart' show defaultTargetPlatform, TargetPlatf
 import 'package:flutter/gestures.dart' show DragStartBehavior, PointerScrollEvent, PointerScrollInertiaCancelEvent, kPrimaryButton;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:score_engine/score_engine.dart' show CuratedScene, ExtensionRuntime, GraphNode, HorizontalSpacer, ScenePatch, VerticalSpacer;
+import 'package:score_engine/score_engine.dart' show CuratedScene, Curation, ExtensionRuntime, GraphNode, HorizontalSpacer, ScenePatch, VerticalSpacer;
 
 import 'app_colors.dart';
 import 'editor_controller.dart';
@@ -22,11 +22,13 @@ import 'video_export.dart';
 import 'l10n/l10n.dart';
 
 part 'score_view/attach_image.dart';
+part 'score_view/page_anchors.dart';
 part 'score_view/spacer_handles.dart';
 
-/// Where the context menu was opened: the patch, caption or spacer there, and the score quarter
-/// and staff spaces down.
-typedef _MenuAt = ({int? patch, int? caption, String? spacer, int? gap, double quarter, double top});
+/// Where the context menu was opened: the patch, caption or spacer there, the score quarter and
+/// staff spaces down, and where the page takes an anchor there ([_PageAnchors]), the playhead's
+/// time then (null where it doesn't).
+typedef _MenuAt = ({int? patch, int? caption, String? spacer, int? gap, double quarter, double top, double? pinAt});
 
 /// The curated score preview, drawn by CuratedScene.paint: a frame is a function of the
 /// time alone, which video export reuses (CuratedScene.renderFrame, VideoExport). It shows
@@ -66,7 +68,7 @@ class ScoreView extends StatefulWidget {
   State<ScoreView> createState() => ScoreViewState();
 }
 
-class ScoreViewState extends State<ScoreView> with _SpacerHandles, _AttachImage, SingleTickerProviderStateMixin {
+class ScoreViewState extends State<ScoreView> with _SpacerHandles, _AttachImage, _PageAnchors, SingleTickerProviderStateMixin {
   // MARK: Swiping
 
   /// Playing, the music waits for the swipe and its glide to be over ([Playback.scrub]).
@@ -116,6 +118,9 @@ class ScoreViewState extends State<ScoreView> with _SpacerHandles, _AttachImage,
   void _onDoubleTap(TapDownDetails details, VideoFrame frame) {
     final scene = c.scene, curation = c.curation;
     if (scene == null || curation == null) return;
+    // A double click whose first press pinned, or whose second is an ⌥-click on the music, is
+    // the pin's (its down is heard before the Listener's, so [_pinTook] is still the first's).
+    if (_pinTook || HardwareKeyboard.instance.isAltPressed && _pinPlace(details.localPosition, frame) != null) return;
     if (!frame.rect.contains(details.localPosition)) return;
     final p = frame.toLayout(details.localPosition);
     final size = frame.layout;
@@ -162,7 +167,8 @@ class ScoreViewState extends State<ScoreView> with _SpacerHandles, _AttachImage,
     final scene = c.scene;
     final extensions = c.extensions.menu('preview').isNotEmpty || c.extensions.menu('caption').isNotEmpty;
     final plugins = PluginScope.read(context)?.commandsWhere((command) => command.preview).isNotEmpty ?? false;
-    if (!(c.images.enabled || extensions || plugins) || scene == null || !frame.rect.contains(d.localPosition)) return;
+    final pins = _pinPlace(d.localPosition, frame) != null;
+    if (!(c.images.enabled || extensions || plugins || pins) || scene == null || !frame.rect.contains(d.localPosition)) return;
     final p = frame.toLayout(d.localPosition);
     final hit = _patchAt(p, frame), caption = hit == null ? _captionAt(p, frame) : null;
     final gap = hit == null && caption == null ? _gapAt(p, frame) : null;
@@ -176,6 +182,7 @@ class ScoreViewState extends State<ScoreView> with _SpacerHandles, _AttachImage,
           gap: gap,
           quarter: scene.quarterAtFrameX(p.dx, time, frame.layout),
           top: p.dy / scene.style.staffSpace,
+          pinAt: pins ? time : null,
         ));
     _menu.open(position: d.localPosition);
   }
@@ -223,7 +230,7 @@ class ScoreViewState extends State<ScoreView> with _SpacerHandles, _AttachImage,
       ];
     }
     final mac = defaultTargetPlatform == TargetPlatform.macOS;
-    return [
+    final others = [
       if (c.images.enabled) ...[
         MenuItemButton(onPressed: () => _addFromFile(at), child: Text('Add Image…'.tr)),
         MenuItemButton(
@@ -238,6 +245,14 @@ class ScoreViewState extends State<ScoreView> with _SpacerHandles, _AttachImage,
       if (PluginScope.read(context) case final plugins?)
         for (final entry in plugins.commandsWhere((command) => command.preview))
           MenuItemButton(onPressed: plugins.actionOf(entry, [at.quarter]), child: Text(plugins.titleOf(entry))),
+    ];
+    return [
+      // A PDF's page in the Audio tab: the place clicked sounds at the playhead's time.
+      if (at.pinAt case final time?) ...[
+        MenuItemButton(onPressed: () => _pin(at.quarter, seconds: time), child: Text('Anchor Here'.tr)),
+        if (others.isNotEmpty) const Divider(height: 1),
+      ],
+      ...others,
     ];
   }
 
@@ -261,6 +276,7 @@ class ScoreViewState extends State<ScoreView> with _SpacerHandles, _AttachImage,
           spacers: c.spacers.vertical,
           gaps: c.spacers.horizontal,
           reengraving: c.isReengraving,
+          onPage: c.tab == BottomTab.audio && c.anchors.onPage,
         ),
         builder: (context, _) => ValueListenableBuilder(
           valueListenable: c.automation.scoreInPlace,
@@ -294,6 +310,10 @@ class ScoreViewState extends State<ScoreView> with _SpacerHandles, _AttachImage,
           Positioned.fill(
             child: IgnorePointer(child: CustomPaint(painter: _SpacerOverlay(this, frame, colors))),
           ),
+        if (_pinning)
+          Positioned.fill(
+            child: IgnorePointer(child: CustomPaint(painter: _AnchorTicks(c, frame, colors))),
+          ),
         if (inPlace && c.images.enabled && c.images.selected != null)
           Positioned.fill(
             child: IgnorePointer(
@@ -307,13 +327,17 @@ class ScoreViewState extends State<ScoreView> with _SpacerHandles, _AttachImage,
             controller: _menu,
             menuChildren: _menuItems(),
             child: MouseRegion(
-              cursor: _drag?.grip.cursor ?? _cursor,
-              onHover: (e) => _onHover(e, frame),
+              cursor: _drag?.grip.cursor ?? (_crossed ? SystemMouseCursors.precise : _cursor),
+              onHover: (e) {
+                _pinHover(e.localPosition);
+                _onHover(e, frame);
+              },
+              onExit: (_) => _pinHover(null),
               child: Listener(
                 behavior: HitTestBehavior.translucent, // the detector below has no child to hit
                 onPointerDown: (e) {
                   _swipe.press();
-                  _onPointerDown(e, frame);
+                  if (!_pinPressed(e, frame)) _onPointerDown(e, frame);
                 },
                 onPointerSignal: (e) => switch (e) {
                   PointerScrollInertiaCancelEvent() => _swipe.stop(),
@@ -333,6 +357,7 @@ class ScoreViewState extends State<ScoreView> with _SpacerHandles, _AttachImage,
                   // Kept while a drag lasts: Attach Image turned off under it, its end still comes.
                   onPanStart: panning
                       ? (d) {
+                          if (_pinTook) return; // an ⌥-click's: it pinned an anchor
                           _onPanStart(d, frame);
                           if (_drag == null) _spacerPanStart(d, frame);
                         }

@@ -623,7 +623,7 @@ msgstr "Buscar actualizaciones"
 msgid "Checking…"
 msgstr "Comprobando…"
 
-#: lib/audio_panel.dart
+#: lib/audio_panel.dart lib/score_view/page_anchors.dart
 msgid "Pick a spot between the neighboring anchors."
 msgstr "Elige un punto entre los dos puntos de sincronización contiguos."
 
@@ -4752,6 +4752,9 @@ msgstr "Un pulso · ⇧ una semicorchea"
 msgid "1 BPM · ⇧ 0.1"
 msgstr "1 BPM · ⇧ 0.1"
 
+msgid "A step · ⇧ a staff space, in a PDF"
+msgstr ""
+
 msgid "A bar · ⇧ a beat"
 msgstr "Un compás · ⇧ un pulso"
 
@@ -6420,4 +6423,8 @@ msgstr ""
 
 #: lib/main.dart
 msgid "A project from a newer Curator! Parts of it can’t be shown here, and changes to them won’t be saved. Update to edit them!"
+msgstr ""
+
+#: lib/score_view.dart
+msgid "Anchor Here"
 msgstr ""

@@ -108,13 +108,15 @@ class EditCommands {
   }
 
   /// ↑/↓ move the selection to the lane above / below, re-bar the selected anchors (↑ the
-  /// next bar or beat, ↓ the previous), or change the selected tempo change's tempo (1 BPM,
-  /// [fine] 0.1).
+  /// next bar or beat, ↓ the previous; [fine] on a PDF's page a staff space along it), or
+  /// change the selected tempo change's tempo (1 BPM, [fine] 0.1).
   void vertical(int direction, {bool fine = false}) {
     if (_curating) {
       if (!fine) _lanes.selectNextLane(direction);
     } else if (_syncing && _anchors.selectedTempo != null) {
       _anchors.retune(-direction, fine: fine);
+    } else if (_syncing && fine && _anchors.onPage) {
+      _anchors.stepAlongPage(-direction);
     } else if (_syncing) {
       _anchors.shift(-direction);
     }

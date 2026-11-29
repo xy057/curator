@@ -222,6 +222,21 @@ class SyncMap extends ChangeNotifier implements ScoreTimeline {
     return secondsAtQuarter(start + p.beat, pass: pass);
   }
 
+  /// The plain anchors of pass [pass] (a warp ends one pass and starts the next: its ends).
+  @override
+  List<double> pinsIn(int pass) {
+    final out = <double>[];
+    var k = 0;
+    for (final a in _anchors) {
+      if (a.isWarp) {
+        k++;
+      } else if (k == pass) {
+        out.add(a.quarter);
+      }
+    }
+    return out;
+  }
+
   // MARK: Grid
 
   int measureAt(double quarter) => beats.measureAt(quarter);
@@ -305,6 +320,24 @@ class SyncMap extends ChangeNotifier implements ScoreTimeline {
     ]..sort((a, b) => a.seconds.compareTo(b.seconds));
     _anchors = _fitted(anchors, keep: anchors.indexOf(anchor));
     _changed();
+  }
+
+  /// Pins [anchor] (a place on a PDF's page, at the playhead's time) in place of any plain
+  /// anchor of its pass within [within] seconds of it, every other kept as it is (one across a
+  /// warp ends or starts another pass, not a pin of this place). Returns false (changing
+  /// nothing) when they wouldn't stay in order with it: a place not between its neighbours',
+  /// or a warp at its very time.
+  bool pin(SyncAnchor anchor, {double within = 0}) {
+    final pass = passAt(anchor.seconds);
+    final anchors = [
+      for (final a in _anchors)
+        if (a.isWarp || passAt(a.seconds) != pass || (a.seconds - anchor.seconds).abs() > within + 1e-9) a,
+      anchor,
+    ]..sort((a, b) => a.seconds.compareTo(b.seconds));
+    if (!_inOrder(anchors)) return false;
+    _anchors = List.unmodifiable(anchors);
+    _changed();
+    return true;
   }
 
   /// Moves anchor [index] in time, kept between its neighbours (where they leave no room,
@@ -423,14 +456,19 @@ class SyncMap extends ChangeNotifier implements ScoreTimeline {
   /// Re-points every anchor at [indices] to the next ([direction] > 0) or previous grid point,
   /// e.g. "all of these were one bar off" (a warp's arrival; it still jumps to the same place). Returns false (and changes nothing) if that would
   /// put anchors out of order.
-  bool shiftAnchors(Set<int> indices, int direction, SyncGrid grid) {
+  bool shiftAnchors(Set<int> indices, int direction, SyncGrid grid) =>
+      repointAnchors(indices, (q) => direction > 0 ? nextGrid(q, grid) : previousGrid(q, grid));
+
+  /// Re-points every anchor at [indices] to [to] of where it points now (a warp's arrival; it
+  /// still jumps to the same place), together. Returns false (and changes nothing) if that
+  /// would put anchors out of order or out of the score, or moves none.
+  bool repointAnchors(Set<int> indices, double Function(double quarter) to) {
     if (indices.isEmpty) return false;
     final shifted = [
-      for (final (i, a) in _anchors.indexed)
-        indices.contains(i) ? a.pointingAt(direction > 0 ? nextGrid(a.quarter, grid) : previousGrid(a.quarter, grid)) : a,
+      for (final (i, a) in _anchors.indexed) indices.contains(i) ? a.pointingAt(to(a.quarter)) : a,
     ];
     if (!_inOrder(shifted)) return false;
-    if (indices.every((i) => shifted[i].quarter == _anchors[i].quarter)) return false;
+    if (indices.every((i) => i < 0 || i >= shifted.length || shifted[i].quarter == _anchors[i].quarter)) return false;
     _anchors = List.unmodifiable(shifted);
     _changed();
     return true;

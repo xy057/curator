@@ -621,7 +621,7 @@ msgstr ""
 msgid "Checking…"
 msgstr ""
 
-#: lib/audio_panel.dart
+#: lib/audio_panel.dart lib/score_view/page_anchors.dart
 msgid "Pick a spot between the neighboring anchors."
 msgstr ""
 
@@ -4738,6 +4738,9 @@ msgstr ""
 msgid "1 BPM · ⇧ 0.1"
 msgstr ""
 
+msgid "A step · ⇧ a staff space, in a PDF"
+msgstr ""
+
 msgid "A bar · ⇧ a beat"
 msgstr ""
 
@@ -6406,4 +6409,8 @@ msgstr ""
 
 #: lib/main.dart
 msgid "A project from a newer Curator! Parts of it can’t be shown here, and changes to them won’t be saved. Update to edit them!"
+msgstr ""
+
+#: lib/score_view.dart
+msgid "Anchor Here"
 msgstr ""

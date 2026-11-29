@@ -623,7 +623,7 @@ msgstr "アップデートを確認"
 msgid "Checking…"
 msgstr "確認中…"
 
-#: lib/audio_panel.dart
+#: lib/audio_panel.dart lib/score_view/page_anchors.dart
 msgid "Pick a spot between the neighboring anchors."
 msgstr "隣り合うアンカーの間の位置を選んでください。"
 
@@ -4752,6 +4752,9 @@ msgstr "1 拍 · ⇧ 16 分音符"
 msgid "1 BPM · ⇧ 0.1"
 msgstr ""
 
+msgid "A step · ⇧ a staff space, in a PDF"
+msgstr "1 ステップ · PDF では ⇧ で 1 譜線間隔"
+
 msgid "A bar · ⇧ a beat"
 msgstr "1 小節 · ⇧ 1 拍"
 
@@ -6423,3 +6426,7 @@ msgstr "{macro}：{said}"
 #: lib/main.dart
 msgid "A project from a newer Curator! Parts of it can’t be shown here, and changes to them won’t be saved. Update to edit them!"
 msgstr "このプロジェクトは新しい Curator のものです！一部はここでは表示できず、その変更は保存されません。アップデートすると編集できます！"
+
+#: lib/score_view.dart
+msgid "Anchor Here"
+msgstr "ここにアンカー"
