@@ -1811,7 +1811,8 @@ staff no instrument has is none (left out, as asked). Nor is the panel's text th
 taken passed over: an instrument's name left empty, a time signature that isn't one, an upbeat
 not under 64 beats, a tempo not from 10 to 400 stays as typed, its field in red, until it is
 put right (`_drafts`, by field, so the panel built again or another step keeps it) or the value
-is set some other way (a dialog, Undo, Read with AI) or its instrument removed (`_settle`), and
+is set some other way (Undo, Read with AI: `_settle`; a dialog, Read Names or a tempo accepted
+claims its field even with the value it had) or its instrument removed, and
 keeps the import from importing too ("Tempo: use a number from 10 to 400."; its place the
 field, focused: the panel builds every field, however many instruments there are, and each
 step's from its top). Undo and Redo let go of what went wrong (`_notice`), as an edit does. The import says each (`_problems`) with

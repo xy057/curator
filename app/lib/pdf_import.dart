@@ -280,8 +280,9 @@ class _PdfImportState extends State<PdfImport> {
   FocusNode _fieldFocus(String field) => _fields.putIfAbsent(field, () => FocusNode(debugLabel: field));
 
   /// The drafts the layout's going from [from] to [to] settles: a field's value set some other
-  /// way (a dialog, Undo, Read with AI) is what it shows, and an instrument gone has no name to
-  /// type. What is typed while a draft is kept elsewhere leaves it.
+  /// way (Undo, Read with AI) is what it shows, and an instrument gone has no name to type. What
+  /// is typed while a draft is kept elsewhere leaves it. (A dialog setting a field, or Read
+  /// Names, claims it even with the value it had: each drops that field's draft itself.)
   void _settle(PdfScoreLayout from, PdfScoreLayout to) {
     if (to.meter != from.meter) _drafts.remove('meter');
     if (to.pickup != from.pickup) _drafts.remove('pickup');
@@ -410,7 +411,15 @@ class _PdfImportState extends State<PdfImport> {
           _ => i,
         },
     ];
-    if (listEquals(next, layout.instruments)) return false;
+    // The names read are the Name fields' too: what was typed there gives way, read the same or not.
+    var claimed = false;
+    for (final i in layout.instruments) {
+      if (found[i.id] != null && (!onlyUnnamed || _unnamed.hasMatch(i.name))) claimed = _drafts.remove('${i.id}.name') != null || claimed;
+    }
+    if (listEquals(next, layout.instruments)) {
+      if (claimed) setState(() => _rev++);
+      return false;
+    }
     _changed(layout.copyWith(instruments: next));
     return true;
   }
@@ -449,6 +458,7 @@ class _PdfImportState extends State<PdfImport> {
       tempos[bar] = bar == 0 ? PdfTempo(mark.words) : mark;
       if (bar == 0) first = mark.bpm;
     }
+    if (first != null) _drafts.remove('tempo'); // the Tempo field's, set the same or not
     _changed(layout.copyWith(tempos: tempos, tempo: first));
   }
 
@@ -1398,6 +1408,7 @@ class _PdfImportState extends State<PdfImport> {
     if (index < 0) return;
     final next = await showPdfInstrumentDialog(context, layout.instruments[index]);
     if (next == null || !mounted) return;
+    _drafts.remove('${next.id}.name'); // the Name field's, set the same or not
     _changedInstrument(next);
     setState(() => _instrument = index);
   }
@@ -1440,6 +1451,7 @@ class _PdfImportState extends State<PdfImport> {
   Future<void> _editTempo(int bar) async {
     final change = await showPdfTempoDialog(context, bar: bar, mark: layout.tempos[bar], tempo: layout.tempo);
     if (change == null || !mounted) return;
+    if (bar == 0 && change.value?.bpm != null) _drafts.remove('tempo'); // the Tempo field's, set the same or not
     final tempos = {...layout.tempos}..remove(bar);
     if (change.value case final mark? when bar > 0 || mark.words.isNotEmpty) tempos[bar] = bar == 0 ? PdfTempo(mark.words) : mark;
     _changed(layout.copyWith(tempos: tempos, tempo: bar == 0 ? change.value?.bpm : null));
@@ -1472,7 +1484,10 @@ class _PdfImportState extends State<PdfImport> {
         removable: bar > 0 && layout.meters.containsKey(bar));
     if (change == null || !mounted) return;
     if (bar == 0) {
-      if (change.value case final m?) _changed(layout.copyWith(meter: m));
+      if (change.value case final m?) {
+        _drafts.remove('meter'); // the Time field's, set the same or not
+        _changed(layout.copyWith(meter: m));
+      }
       return;
     }
     final meters = {...layout.meters}..remove(bar);
