@@ -742,13 +742,7 @@ class _PdfImportState extends State<PdfImport> {
   /// [next] in place of the layout, one Undo step (or, typing in field [typing], one with the
   /// step before while it is the same field).
   void _edit(PdfScoreLayout next, {String? typing}) {
-    // Another time signature counts an upbeat typed before in its own notes: one it takes is set.
-    if (next.meterAt(0) != layout.meterAt(0) && _drafts['pickup'] != null) {
-      if (_pickupOf(next, _drafts['pickup']!) case final taken?) {
-        next = taken;
-        _drafts.remove('pickup');
-      }
-    }
+    next = _carryPickup(layout, next);
     if (typing == null || typing != _typing) {
       _undo.add(layout);
       _redo.clear();
@@ -773,7 +767,7 @@ class _PdfImportState extends State<PdfImport> {
     _typing = null;
     setState(() {
       _redo.add(layout);
-      _layout = _undo.removeLast();
+      _layout = _carryPickup(layout, _undo.removeLast());
       _settle(_redo.last, layout);
       _selection = null;
       _shown = null;
@@ -787,13 +781,32 @@ class _PdfImportState extends State<PdfImport> {
     _typing = null;
     setState(() {
       _undo.add(layout);
-      _layout = _redo.removeLast();
+      _layout = _carryPickup(layout, _redo.removeLast());
       _settle(_undo.last, layout);
       _selection = null;
       _shown = null;
       _notice = null;
       _rev++;
     });
+  }
+
+  /// [next] with the upbeat typed in the Upbeat field and not taken ([_drafts]) carried from
+  /// [from]: another first time signature keeps its length, as it keeps an upbeat set's (typed in
+  /// [from]'s notes, counted in [next]'s), taking it where [next] makes it an upbeat, else leaving
+  /// it typed, counted anew. (A time signature half typed, 6/1 on the way to 6/16, so changes no
+  /// upbeat's length.)
+  PdfScoreLayout _carryPickup(PdfScoreLayout from, PdfScoreLayout next) {
+    final text = _drafts['pickup'], was = from.meterAt(0), now = next.meterAt(0);
+    if (text == null || was == now) return next;
+    final n = double.tryParse(text.trim());
+    if (n == null || !n.isFinite) return next; // no number: as typed
+    final notes = n * now.unit / was.unit;
+    if (next.withPickupNotes(notes) case final taken?) {
+      _drafts.remove('pickup');
+      return taken;
+    }
+    if (now.unit != was.unit) _drafts['pickup'] = plainNumber(notes);
+    return next;
   }
 
   void _setSystem(int index, PdfSystem system, {String? typing}) =>
@@ -3009,8 +3022,8 @@ class _ScoreFieldsState extends State<_ScoreFields> {
   @override
   void didUpdateWidget(_ScoreFields old) {
     super.didUpdateWidget(old);
-    if (old.layout.meterAt(0).unit != widget.layout.meterAt(0).unit && !widget.drafts.containsKey('pickup')) {
-      _pickup.text = plainNumber(widget.layout.pickupNotes);
+    if (old.layout.meterAt(0).unit != widget.layout.meterAt(0).unit) {
+      _pickup.text = widget.drafts['pickup'] ?? plainNumber(widget.layout.pickupNotes);
     }
   }
 

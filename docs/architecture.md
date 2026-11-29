@@ -1846,7 +1846,9 @@ field, focused: the panel builds every field, however many instruments there are
 step's from its top). The upbeat is typed in the first bar's time signature's notes, its lower
 number's (eighths in 6/8, halves in 2/2: `PdfScoreLayout.pickupNotes`, `withPickupNotes`; the
 field's label names them), and kept in quarters as before; a time signature set after keeps its
-length, counted anew (an upbeat typed before that the new one takes is set), and one that makes
+length, counted anew, and one typed and not taken too (`_carryPickup`: read in the time signature
+it was typed in, taken where the new one makes it an upbeat, else counted anew; by Undo and Redo
+the same, and 6/1 on the way to 6/16 changes no length), and one that makes
 it a bar or longer is said the same way, the field red, as is one saved so by an earlier Curator
 (`pickupFits`: Edit… won't import it till it is put right). Undo and Redo let go of what went wrong (`_notice`), as an edit does. The import says each (`_problems`) with
 where it is (a `_Place`: its step, its system and staff, its instrument): the status line the

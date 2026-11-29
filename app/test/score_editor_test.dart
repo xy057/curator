@@ -209,6 +209,37 @@ void main() {
       await tester.pump();
       await tester.enterText(find.widgetWithText(TextField, 'Exam'), 'Exam 2');
       await tester.pump();
+      // The upbeat in the first bar's time signature's notes, typed and not taken kept by its
+      // length as one set is: a bar of 4/4 is said; 6/8 counts it in eighths, and Undo and Redo
+      // count it anew; 6/1 on the way to 6/16 changes no length (taken as wholes, then too long
+      // in 16ths); 6/4 makes it an upbeat.
+      Finder upbeat(String label) =>
+          find.descendant(of: find.ancestor(of: find.text(label), matching: find.byType(Column)).first, matching: find.byType(TextField));
+      String upbeatIn(String label) => tester.widget<TextField>(upbeat(label)).controller!.text;
+      bool said(int n) => find.text('Upbeat: use a number under $n.').evaluate().isNotEmpty;
+      Future<void> type(Finder field, String text) async {
+        await tester.enterText(field, text);
+        await tester.pump();
+      }
+
+      Future<void> press(String tip) async {
+        await tester.tap(find.byWidgetPredicate((w) => w is ToolbarButton && (w.tooltip?.startsWith(tip) ?? false)));
+        await tester.pump();
+      }
+
+      await type(upbeat('Upbeat (quarters)'), '4');
+      expect(said(4), isTrue);
+      await type(find.widgetWithText(TextField, '4/4'), '6/8');
+      expect((upbeatIn('Upbeat (eighths)'), said(6)), ('8', true));
+      await press('Undo');
+      expect((upbeatIn('Upbeat (quarters)'), said(4)), ('4', true));
+      await press('Redo');
+      expect((upbeatIn('Upbeat (eighths)'), said(6)), ('8', true));
+      await type(find.widgetWithText(TextField, '6/8'), '6/1');
+      await type(find.widgetWithText(TextField, '6/1'), '6/16');
+      expect((upbeatIn('Upbeat (16ths)'), said(6)), ('16', true));
+      await type(find.widgetWithText(TextField, '6/16'), '6/4');
+      expect((upbeatIn('Upbeat (quarters)'), find.textContaining('Upbeat: use').evaluate().isEmpty), ('4', true));
       Future<void> measured() async {
         for (var i = 0; made.length < 2 && !find.text('Importing…').tryEvaluate() && i < 200; i++) {
           await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
@@ -223,6 +254,7 @@ void main() {
       await tester.pump();
       await measured();
       expect(made, hasLength(1));
+      expect((made.single.meter, made.single.pickup), (const PdfMeter('6', 4), 4));
       Navigator.of(tester.element(find.text('Over'))).pop();
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
