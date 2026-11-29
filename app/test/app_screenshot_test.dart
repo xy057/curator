@@ -3,6 +3,7 @@
 // Run: SCREENSHOT_DIR=/some/dir flutter test test/app_screenshot_test.dart
 
 import 'dart:async';
+import 'dart:io';
 
 import 'package:curated_score/app_settings.dart';
 import 'package:curated_score/audio_track.dart';
@@ -13,6 +14,7 @@ import 'package:curated_score/key_bindings.dart';
 import 'package:curated_score/macros.dart';
 import 'package:curated_score/main.dart';
 import 'package:curated_score/panel_bar.dart';
+import 'package:curated_score/pdf_import.dart';
 import 'package:curated_score/phrase_search_window.dart';
 import 'package:curated_score/player_map_view.dart';
 import 'package:curated_score/plugins/plugin_actions.dart';
@@ -560,6 +562,45 @@ void main() {
     await screenshot(tester, 'app-find-phrase-toolbar', outermost: true);
     PhraseSearchWindow.close();
     await tester.pump();
+
+    // The PDF import over the project, something set in it: quitting (⌘Q, the close button) asks
+    // what its Cancel asks, before any project; Keep Editing keeps the app open and the import as
+    // it was.
+    {
+      final pdf = (await tester.runAsync(() => PdfPages.open(File('assets/exam/pdf-ai-exam.pdf').readAsBytesSync())))!;
+      final layout = PdfScoreLayout(title: 'Exam', pages: pdf.sizes, instruments: const [PdfInstrument(id: 'P1', name: 'Violin')], systems: [
+        PdfSystem.cut(page: 0, top: 100, bottom: 140, left: 60, right: 500,
+            staves: const [PdfStaff(top: 110, space: 5, part: 'P1')], barlines: const [PdfBarline(280), PdfBarline(500)]),
+      ]);
+      unawaited(showPdfImport(tester.element(find.byType(ProjectPage)), pdf, name: 'Exam.pdf', layout: layout));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.tap(find.text('Review').first);
+      await tester.pump();
+      await tester.enterText(find.widgetWithText(TextField, 'Exam'), 'Exam 2');
+      await tester.pump();
+      ByteData? answer; // what the engine is told of System.requestAppExit
+      unawaited(tester.binding.defaultBinaryMessenger.handlePlatformMessage(SystemChannels.platform.name,
+          SystemChannels.platform.codec.encodeMethodCall(const MethodCall('System.requestAppExit')), (reply) => answer = reply));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.text('Discard Your Changes?'), findsOneWidget, reason: 'the import’s question, first');
+      expect(find.textContaining('Save your changes'), findsNothing);
+      await tester.tap(find.text('Keep Editing'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(SystemChannels.platform.codec.decodeEnvelope(answer!), {'response': 'cancel'});
+      expect(find.text('Exam 2'), findsOneWidget, reason: 'the import kept as it was');
+      // Its Cancel asks the same; Discard takes it away.
+      await tester.tap(find.widgetWithText(OutlinedButton, 'Cancel'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.tap(find.text('Discard'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.byType(PdfImport), findsNothing);
+      pdf.close();
+    }
 
     // Audio tab with the demo recording and its sync through the closing ritardando.
     final recording = await tester.runAsync(demoWaveform);

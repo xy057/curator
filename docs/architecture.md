@@ -1290,8 +1290,13 @@ fitting a new score's lanes to the frame (`curatedToFit`, a few hundred millisec
 
 **Closing asks before anything goes.** Close (⌘W, or a tab's ×), Quit and the window's close button offer
 to save unsaved changes first (`_ProjectPageState._confirmDiscard`), showing the project they are in; quitting
-(`AppLifecycleListener`'s `_AppWindowState._exitRequested`) asks of each project in turn, and Cancel
-keeps them all. On macOS the close button quits as Quit does
+(`AppLifecycleListener`'s `_AppWindowState._exitRequested`) first asks what an editor open over the
+window would lose (`QuitGuards`: the PDF import's Cancel question, Discard Your Changes?, once it
+has read the pages or been changed; one Cancel has up already is the one answered), then each
+project in turn, and Keep Editing or Cancel keeps them all, the editor as it was. Under a dialog
+the project asked about isn't shown (the dialog is its tab's): the question names it. One round of
+questions at a time: another request meanwhile waits for its answer (on Windows; on macOS a
+second Quit while they are asked quits at once, as Flutter's termination handler has it). On macOS the close button quits as Quit does
 (`MainFlutterWindow.windowShouldClose` → `NSApp.terminate`), so the question is asked while the
 window is still there. A new project whose work is in no file starts unsaved
 (`ProjectDocument._imported`'s `unsaved`), so closing it asks: File ▸ New Project's, New

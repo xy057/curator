@@ -508,8 +508,8 @@ class _AppChipState extends State<AppChip> {
   }
 }
 
-/// Asks whether to throw away what was changed (an editor's Cancel or Esc), [content] saying
-/// what stays as it was. True: discard.
+/// Asks whether to throw away what was changed (an editor's Cancel or Esc, and quitting while it
+/// is open: [QuitGuards]), [content] saying what stays as it was. True: discard.
 Future<bool> confirmDiscard(BuildContext context, {String? content}) async =>
     await showAppDialog<bool>(
       context: context,
@@ -524,6 +524,25 @@ Future<bool> confirmDiscard(BuildContext context, {String? content}) async =>
       ),
     ) ==
     true;
+
+/// What quitting asks first: an editor open over the window that would lose what was done in it
+/// puts its question here while it is open (the PDF import's: what its Cancel asks), and the app
+/// asks them, the newest first, before its projects (main.dart's `_exitRequested`).
+abstract final class QuitGuards {
+  static final _guards = <Future<bool> Function()>[];
+
+  /// [guard] asked before quitting until [remove]d: true lets the app quit.
+  static void add(Future<bool> Function() guard) => _guards.add(guard);
+  static void remove(Future<bool> Function() guard) => _guards.remove(guard);
+
+  /// Asks each, the newest first: false as soon as one keeps the app open.
+  static Future<bool> mayQuit() async {
+    for (final guard in _guards.reversed.toList()) {
+      if (!await guard()) return false;
+    }
+    return true;
+  }
+}
 
 /// [job] run while a dialog titled [title] shows how far it has got (the 0–1 it is told; at 0
 /// the bar runs unmeasured), [note] under the bar, Cancel calling [onCancel] when given. Nothing
