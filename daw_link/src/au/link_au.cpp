@@ -13,6 +13,7 @@ _Pragma ("GCC diagnostic pop")
 
 #include <AudioToolbox/AudioUnitProperties.h>
 
+#include <algorithm>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -260,7 +261,57 @@ public:
     OSStatus Initialize () override
     {
         const OSStatus result = AUEffectBase::Initialize ();
-        capturer_.prepare (GetSampleRate (), static_cast<int> (GetNumberOfChannels ()));
+        prepare ();
+        return result;
+    }
+
+    // The layouts a host may say its channels are in: any (the AudioUnitSDK takes
+    // kAudioChannelLayoutTag_UseChannelDescriptions among them to mean so), Core Audio's usual
+    // ones named for a host looking for its own. Unless one says, the Capturer can't tell where a
+    // channel of more than two is heard.
+    std::vector<AudioChannelLayoutTag> GetChannelLayoutTags (AudioUnitScope scope, AudioUnitElement element) override
+    {
+        if ((scope != kAudioUnitScope_Input && scope != kAudioUnitScope_Output) || element != 0)
+            return AUEffectBase::GetChannelLayoutTags (scope, element);
+        std::vector<AudioChannelLayoutTag> tags {
+            kAudioChannelLayoutTag_UseChannelDescriptions, kAudioChannelLayoutTag_Mono, kAudioChannelLayoutTag_Stereo, kAudioChannelLayoutTag_StereoHeadphones,
+            kAudioChannelLayoutTag_Quadraphonic, kAudioChannelLayoutTag_AudioUnit_4, kAudioChannelLayoutTag_AudioUnit_5, kAudioChannelLayoutTag_AudioUnit_6,
+            kAudioChannelLayoutTag_AudioUnit_8, kAudioChannelLayoutTag_AudioUnit_5_0, kAudioChannelLayoutTag_AudioUnit_6_0, kAudioChannelLayoutTag_AudioUnit_7_0,
+            kAudioChannelLayoutTag_AudioUnit_7_0_Front, kAudioChannelLayoutTag_AudioUnit_5_1, kAudioChannelLayoutTag_AudioUnit_6_1, kAudioChannelLayoutTag_AudioUnit_7_1,
+            kAudioChannelLayoutTag_AudioUnit_7_1_Front, kAudioChannelLayoutTag_MPEG_3_0_A, kAudioChannelLayoutTag_MPEG_3_0_B, kAudioChannelLayoutTag_MPEG_4_0_A,
+            kAudioChannelLayoutTag_MPEG_4_0_B, kAudioChannelLayoutTag_MPEG_5_0_A, kAudioChannelLayoutTag_MPEG_5_0_B, kAudioChannelLayoutTag_MPEG_5_0_C,
+            kAudioChannelLayoutTag_MPEG_5_0_D, kAudioChannelLayoutTag_MPEG_5_1_A, kAudioChannelLayoutTag_MPEG_5_1_B, kAudioChannelLayoutTag_MPEG_5_1_C,
+            kAudioChannelLayoutTag_MPEG_5_1_D, kAudioChannelLayoutTag_MPEG_6_1_A, kAudioChannelLayoutTag_MPEG_7_1_A, kAudioChannelLayoutTag_MPEG_7_1_B,
+            kAudioChannelLayoutTag_MPEG_7_1_C, kAudioChannelLayoutTag_Atmos_5_1_2, kAudioChannelLayoutTag_Atmos_5_1_4, kAudioChannelLayoutTag_Atmos_7_1_2,
+            kAudioChannelLayoutTag_Atmos_7_1_4, kAudioChannelLayoutTag_Atmos_9_1_6, kAudioChannelLayoutTag_Logic_4_0_A, kAudioChannelLayoutTag_Logic_4_0_B,
+            kAudioChannelLayoutTag_Logic_4_0_C, kAudioChannelLayoutTag_Logic_5_0_A, kAudioChannelLayoutTag_Logic_5_0_B, kAudioChannelLayoutTag_Logic_5_0_C,
+            kAudioChannelLayoutTag_Logic_5_0_D, kAudioChannelLayoutTag_Logic_5_1_A, kAudioChannelLayoutTag_Logic_5_1_B, kAudioChannelLayoutTag_Logic_5_1_C,
+            kAudioChannelLayoutTag_Logic_5_1_D, kAudioChannelLayoutTag_Logic_6_0_A, kAudioChannelLayoutTag_Logic_6_0_B, kAudioChannelLayoutTag_Logic_6_0_C,
+            kAudioChannelLayoutTag_Logic_6_1_A, kAudioChannelLayoutTag_Logic_6_1_B, kAudioChannelLayoutTag_Logic_6_1_C, kAudioChannelLayoutTag_Logic_6_1_D,
+            kAudioChannelLayoutTag_Logic_7_1_A, kAudioChannelLayoutTag_Logic_7_1_B, kAudioChannelLayoutTag_Logic_7_1_C, kAudioChannelLayoutTag_Logic_7_1_SDDS_A,
+            kAudioChannelLayoutTag_Logic_7_1_SDDS_B, kAudioChannelLayoutTag_Logic_7_1_SDDS_C, kAudioChannelLayoutTag_Logic_Atmos_5_1_2, kAudioChannelLayoutTag_Logic_Atmos_5_1_4,
+            kAudioChannelLayoutTag_Logic_Atmos_7_1_2, kAudioChannelLayoutTag_Logic_Atmos_7_1_4_A, kAudioChannelLayoutTag_Logic_Atmos_7_1_4_B, kAudioChannelLayoutTag_Logic_Atmos_7_1_6,
+        };
+        // (Some are others' names too.)
+        std::sort (tags.begin (), tags.end ());
+        tags.erase (std::unique (tags.begin (), tags.end ()), tags.end ());
+        return tags;
+    }
+
+    // A layout said (or taken back) once it is set up: the Capturer told.
+    OSStatus SetAudioChannelLayout (AudioUnitScope scope, AudioUnitElement element, const AudioChannelLayout* layout) override
+    {
+        const OSStatus result = AUEffectBase::SetAudioChannelLayout (scope, element, layout);
+        if (result == noErr && IsInitialized ())
+            prepare ();
+        return result;
+    }
+
+    OSStatus RemoveAudioChannelLayout (AudioUnitScope scope, AudioUnitElement element) override
+    {
+        const OSStatus result = AUEffectBase::RemoveAudioChannelLayout (scope, element);
+        if (result == noErr && IsInitialized ())
+            prepare ();
         return result;
     }
 
@@ -318,6 +369,19 @@ public:
     }
 
 private:
+    // The Capturer told its rate, its channels and where the host says each is heard: by the
+    // layout said of what comes in, else of what goes out (the same channels), else none.
+    void prepare ()
+    {
+        const int channels = static_cast<int> (GetNumberOfChannels ());
+        for (const ausdk::AUChannelLayout* layout : { &Input (0).ChannelLayout (), &Output (0).ChannelLayout () })
+        {
+            if (layout->IsValid () && static_cast<int> (layout->NumberChannels ()) == channels)
+                return capturer_.prepare (GetSampleRate (), SpeakerLayout::ofCoreAudio (layout->Layout (), channels));
+        }
+        capturer_.prepare (GetSampleRate (), SpeakerLayout::plain (channels));
+    }
+
     Capturer capturer_;
 };
 

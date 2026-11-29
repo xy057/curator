@@ -584,7 +584,8 @@ void LinkDocumentController::publish ()
 namespace {
 
 // Writes a 32-bit float WAV (RF64 past what RIFF holds: [wavHeader]) of [frames] frames of
-// [channels] at [rate] to [path], through a file beside it put in place at the end ([putInPlace]:
+// [channels] at [rate] (mono the centre, stereo left and right, more not said where) to [path],
+// through a file beside it put in place at the end ([putInPlace]:
 // where it is then, usually [path]); [fill] gives [n] frames from frame [at], interleaved, and
 // [progress] hears the share written. Empty when it can't be written or [cancel] is set.
 std::string writeFloatWav (const std::string& path, int channels, double rate, int64_t frames, const std::atomic<bool>& cancel,
@@ -597,7 +598,7 @@ std::string writeFloatWav (const std::string& path, int channels, double rate, i
     bool ok = f.is_open ();
     if (ok)
     {
-        const std::string header = wavHeader (channels, rate, frames);
+        const std::string header = wavHeader (channels, rate, frames, SpeakerLayout::plain (channels).mask);
         f.write (header.data (), static_cast<std::streamsize> (header.size ()));
 
         std::vector<float> block (static_cast<size_t> (chunkFrames * channels));

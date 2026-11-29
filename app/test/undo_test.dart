@@ -488,12 +488,39 @@ void main() {
       expect(await decoded('both', (s) => [s, s]), heard(32768));
       expect(await decoded('right', (s) => [0, s], every: 4), heard(65536, every: 4));
       // Its header says its rate and channels, every one of which it takes decoded in memory; an
-      // RF64 file's (a capture past 4 GB) after its ds64 chunk.
+      // RF64 file's (a capture past 4 GB) after its ds64 chunk; an extensible one's (Attacca's: a
+      // format chunk of 40 bytes, saying where each channel is heard) from the fields every one has.
       expect(AudioFormat.of('${media.path}/mono.wav'), (rate: 48000, channels: 1));
       expect(AudioFormat.of('${media.path}/both.wav'), (rate: 48000, channels: 2));
       final riff = _wav(List.filled(6 * 4, 0), channels: 6);
       File('${media.path}/six.wav').writeAsBytesSync([...ascii.encode('RF64'), 255, 255, 255, 255, ...riff.sublist(8, 12), ...ascii.encode('ds64'), 28, 0, 0, 0, ...List.filled(28, 0), ...riff.sublist(12)]);
       expect(AudioFormat.of('${media.path}/six.wav'), (rate: 48000, channels: 6));
+      final extensible = ByteData(80 + 7 * 4)
+        ..setUint32(0, 0x52494646) // RIFF
+        ..setUint32(4, 72 + 7 * 4, Endian.little)
+        ..setUint32(8, 0x57415645) // WAVE
+        ..setUint32(12, 0x666d7420) // fmt
+        ..setUint32(16, 40, Endian.little)
+        ..setUint16(20, 0xfffe, Endian.little) // WAVE_FORMAT_EXTENSIBLE
+        ..setUint16(22, 7, Endian.little)
+        ..setUint32(24, 48000, Endian.little)
+        ..setUint32(28, 48000 * 7 * 4, Endian.little)
+        ..setUint16(32, 7 * 4, Endian.little)
+        ..setUint16(34, 32, Endian.little)
+        ..setUint16(36, 22, Endian.little)
+        ..setUint16(38, 32, Endian.little)
+        ..setUint32(40, 0x13f, Endian.little) // 6.1, its back centre last
+        ..setUint32(44, 3, Endian.little) // IEEE float
+        ..setUint32(48, 0x00001000)
+        ..setUint32(52, 0x800000aa)
+        ..setUint32(56, 0x00389b71)
+        ..setUint32(60, 0x66616374) // fact
+        ..setUint32(64, 4, Endian.little)
+        ..setUint32(68, 1, Endian.little)
+        ..setUint32(72, 0x64617461) // data
+        ..setUint32(76, 7 * 4, Endian.little);
+      File('${media.path}/seven.wav').writeAsBytesSync(extensible.buffer.asUint8List());
+      expect(AudioFormat.of('${media.path}/seven.wav'), (rate: 48000, channels: 7));
       // An Ogg of Opus is converted first, as an `.opus` is, whatever it's named (SoLoud's
       // waveform reader has no Opus); one of Vorbis is read as it is.
       void ogg(String name, String packet) =>

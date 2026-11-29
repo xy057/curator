@@ -44,6 +44,8 @@ constexpr int64_t blockFrames = 512;
 struct Capture {
     std::string document, path;
     int channels { 2 };
+    // Where each channel is heard, the file's in WAV's order: its channel c the DAW's from[c].
+    SpeakerLayout layout;
     double rate { 44100 };
     int64_t start { 0 }, frames { 0 };
     int64_t headerBytes { 0 };  // the file's header (RF64's is longer than RIFF's): its samples after it
@@ -104,7 +106,7 @@ struct Capture {
                 for (int c = 0; c < channels; ++c)
                 {
                     // A channel the insert hasn't: its last one again (mono into stereo).
-                    const int source = inChannels > 0 ? std::min (c, inChannels - 1) : -1;
+                    const int source = inChannels > 0 ? std::min<int> (layout.from[static_cast<size_t> (c)], inChannels - 1) : -1;
                     out[i * channels + c] = source < 0 || !in[source] ? 0.0f : in[source][from + i];
                 }
             }
@@ -188,12 +190,15 @@ void Capturer::setName (const std::string& name)
     publishAll ();
 }
 
-void Capturer::prepare (double sampleRate, int channels)
+void Capturer::prepare (double sampleRate, const SpeakerLayout& layout)
 {
     if (sampleRate > 0)
         sampleRate_.store (sampleRate);
-    if (channels > 0)
-        channels_.store (std::min (channels, 64));
+    if (layout.channels > 0)
+    {
+        std::lock_guard<std::mutex> lock (registryMutex);
+        layout_ = layout;
+    }
     publishAll ();
 }
 
@@ -205,7 +210,7 @@ void Capturer::publishAll ()
     {
         std::lock_guard<std::mutex> lock (registryMutex);
         for (const auto* c : registry)
-            w.object ().field ("id", c->id_).field ("name", c->name_).field ("channels", static_cast<double> (c->channels_.load ())).field ("rate", c->sampleRate_.load ()).endObject ();
+            w.object ().field ("id", c->id_).field ("name", c->name_).field ("channels", static_cast<double> (c->layout_.channels)).field ("rate", c->sampleRate_.load ()).endObject ();
     }
     w.endArray ().endObject ();
     client_.publish ("capturers", w.text ());
@@ -270,7 +275,11 @@ void Capturer::start (const std::string& document, double from, double length, c
 
     auto capture = std::make_unique<Capture> ();
     capture->document = document;
-    capture->channels = channels_.load ();
+    {
+        std::lock_guard<std::mutex> lock (registryMutex);
+        capture->layout = layout_;
+    }
+    capture->channels = capture->layout.channels;
     capture->rate = sampleRate_.load ();
     capture->start = std::llround (from * capture->rate);
     // (Weighed before it is counted, which a length past any song would overflow; past 4 GB the
@@ -290,7 +299,7 @@ void Capturer::start (const std::string& document, double from, double length, c
     std::error_code error;
     {
         std::ofstream made (fileOf (partial), std::ios::binary | std::ios::trunc);
-        const std::string header = wavHeader (capture->channels, capture->rate, capture->frames);
+        const std::string header = wavHeader (capture->channels, capture->rate, capture->frames, capture->layout.mask);
         capture->headerBytes = static_cast<int64_t> (header.size ());
         made.write (header.data (), static_cast<std::streamsize> (header.size ()));
         made.close ();
