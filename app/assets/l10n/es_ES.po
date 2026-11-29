@@ -6449,3 +6449,19 @@ msgstr ""
 msgctxt "place"
 msgid "Show"
 msgstr ""
+
+#: lib/pdf_import.dart
+msgid "Instrument {n} has no name."
+msgstr ""
+
+#: lib/pdf_import.dart
+msgid "Time: use a time signature, like 3/4."
+msgstr ""
+
+#: lib/pdf_import.dart
+msgid "Upbeat: use a number of beats under 64."
+msgstr ""
+
+#: lib/pdf_import.dart
+msgid "Tempo: use a number from 10 to 400."
+msgstr ""

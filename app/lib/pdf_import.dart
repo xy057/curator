@@ -61,12 +61,13 @@ enum _Step {
 
 /// A place in the import, where something keeps it from importing ([_PdfImportState._show]):
 /// [step], and on it system [system] (an index into the layout's), its staff [staff]; the
-/// instrument [instrument] (an id) picked in the panel; the tool [tool] taken.
+/// instrument [instrument] (an id) picked in the panel; the field [field] focused; the tool
+/// [tool] taken.
 class _Place {
-  const _Place(this.step, {this.system, this.staff, this.instrument, this.tool});
+  const _Place(this.step, {this.system, this.staff, this.instrument, this.field, this.tool});
   final _Step step;
   final int? system, staff;
-  final String? instrument;
+  final String? instrument, field;
   final _Tool? tool;
 }
 
@@ -254,6 +255,22 @@ class _PdfImportState extends State<PdfImport> {
   /// (an index into the layout's), its staff (null: the whole system).
   (int, int?)? _shown;
 
+  /// What is typed in a field of the panel that can't be taken (a time signature that isn't
+  /// one, a tempo out of range, a name left empty), by field: kept as typed, the field in red,
+  /// and the import kept from importing ([_problems]) until it is put right. Fields: "meter",
+  /// "pickup", "tempo", an instrument's id and ".name".
+  final _drafts = <String, String>{};
+
+  /// The panel's fields' focus, by field (as [_drafts]): [_show] focuses one.
+  final _fields = <String, FocusNode>{};
+  FocusNode _fieldFocus(String field) => _fields.putIfAbsent(field, () => FocusNode(debugLabel: field));
+
+  /// [text] typed in [field] can't be taken (null: it was).
+  void _draft(String field, String? text) {
+    if (_drafts[field] == text) return;
+    setState(() => text == null ? _drafts.remove(field) : _drafts[field] = text);
+  }
+
   /// The lines a region dragged has snapped to, page points: drawn while it is held.
   List<(Offset, Offset)> _guides = const [];
 
@@ -283,6 +300,9 @@ class _PdfImportState extends State<PdfImport> {
   void dispose() {
     _ai?.stop();
     _focus.dispose();
+    for (final f in _fields.values) {
+      f.dispose();
+    }
     _horizontal.dispose();
     _vertical.dispose();
     for (final i in _images.values) {
@@ -513,7 +533,20 @@ class _PdfImportState extends State<PdfImport> {
 
   /// What keeps the import from importing, each where it is, in the steps' order: none, and
   /// Import imports.
-  List<_Problem> get _problems => _layout == null ? const [] : [for (final f in layout.faults) _problemOf(f)];
+  List<_Problem> get _problems {
+    if (_layout == null) return const [];
+    _Problem field(String field, _Step step, String text, {String? instrument}) =>
+        (text: text, place: _Place(step, field: field, instrument: instrument));
+    return [
+      for (final f in layout.faults) _problemOf(f),
+      for (final (n, i) in layout.instruments.indexed)
+        if (_drafts.containsKey('${i.id}.name'))
+          field('${i.id}.name', _Step.instruments, 'Instrument {n} has no name.'.fill({'n': n + 1}), instrument: i.id),
+      if (_drafts.containsKey('meter')) field('meter', _Step.review, 'Time: use a time signature, like 3/4.'.tr),
+      if (_drafts.containsKey('pickup')) field('pickup', _Step.review, 'Upbeat: use a number of beats under 64.'.tr),
+      if (_drafts.containsKey('tempo')) field('tempo', _Step.review, 'Tempo: use a number from 10 to 400.'.tr),
+    ];
+  }
 
   _Problem _problemOf(PdfFault fault) {
     final system = fault.system, staff = fault.staff;
@@ -567,7 +600,8 @@ class _PdfImportState extends State<PdfImport> {
   }
 
   /// [place] shown: its step, its page turned to and scrolled to, what is there outlined in red
-  /// ([_shown]; on Pages, its region selected), its instrument picked, its tool taken.
+  /// ([_shown]; on Pages, its region selected), its instrument picked, its tool taken, its field
+  /// focused.
   void _show(_Place place) {
     if (_layout == null || _busy) return;
     if (place.step != _step) _goToStep(place.step);
@@ -587,6 +621,12 @@ class _PdfImportState extends State<PdfImport> {
     }
     if (place.tool case final tool?) setState(() => _tool = tool);
     _focus.requestFocus();
+    if (place.field case final field?) {
+      // Once the step's panel holds it.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _fieldFocus(field).requestFocus();
+      });
+    }
   }
 
   /// The page scrolled, once it is laid out, so [area] (page points) is in view: as it is when it
@@ -2072,6 +2112,9 @@ class _PdfImportState extends State<PdfImport> {
               _InstrumentFields(
                 key: ValueKey((picked.id, _rev)),
                 instrument: picked,
+                drafts: _drafts,
+                onDraft: _draft,
+                focusOf: _fieldFocus,
                 onChanged: (next, field) =>
                     _edit(layout.copyWith(instruments: [...layout.instruments]..[_instrument] = next), typing: '${next.id}.$field'),
               ),
@@ -2083,7 +2126,14 @@ class _PdfImportState extends State<PdfImport> {
             for (final p in _problems) _ProblemRow(text: p.text, onTap: () => _show(p.place)),
             if (_problems.isNotEmpty) const SizedBox(height: 18),
             _heading(context, 'Score'),
-            _ScoreFields(key: ValueKey(_rev), layout: layout, onChanged: (next, field) => _edit(next, typing: field)),
+            _ScoreFields(
+              key: ValueKey(_rev),
+              layout: layout,
+              drafts: _drafts,
+              onDraft: _draft,
+              focusOf: _fieldFocus,
+              onChanged: (next, field) => _edit(next, typing: field),
+            ),
             const SizedBox(height: 24),
             _heading(context, 'Summary'),
             ..._summary(context),
@@ -2744,10 +2794,15 @@ class _SuggestionRow extends StatelessWidget {
   }
 }
 
-/// The score's title, meter, key, upbeat and tempo.
+/// The score's title, meter, key, upbeat and tempo. What is typed and can't be taken stays as
+/// typed, in red ([drafts], told by [onDraft]: null, taken).
 class _ScoreFields extends StatefulWidget {
-  const _ScoreFields({super.key, required this.layout, required this.onChanged});
+  const _ScoreFields(
+      {super.key, required this.layout, required this.drafts, required this.onDraft, required this.focusOf, required this.onChanged});
   final PdfScoreLayout layout;
+  final Map<String, String> drafts;
+  final void Function(String field, String? text) onDraft;
+  final FocusNode Function(String field) focusOf;
   final void Function(PdfScoreLayout next, String field) onChanged;
 
   @override
@@ -2756,11 +2811,9 @@ class _ScoreFields extends StatefulWidget {
 
 class _ScoreFieldsState extends State<_ScoreFields> {
   late final _title = TextEditingController(text: widget.layout.title);
-  late final _meter = TextEditingController(text: widget.layout.meter.toString());
-  late final _pickup = TextEditingController(text: plainNumber(widget.layout.pickup));
-  late final _tempo = TextEditingController(text: plainNumber(widget.layout.tempo));
-  bool _badMeter = false;
-
+  late final _meter = TextEditingController(text: widget.drafts['meter'] ?? widget.layout.meter.toString());
+  late final _pickup = TextEditingController(text: widget.drafts['pickup'] ?? plainNumber(widget.layout.pickup));
+  late final _tempo = TextEditingController(text: widget.drafts['tempo'] ?? plainNumber(widget.layout.tempo));
 
   @override
   void dispose() {
@@ -2769,6 +2822,12 @@ class _ScoreFieldsState extends State<_ScoreFields> {
     _pickup.dispose();
     _tempo.dispose();
     super.dispose();
+  }
+
+  /// [text] typed in [field]: [next] taken from it (null: it can't be, and stays a draft).
+  void _typed(String field, String text, PdfScoreLayout? next) {
+    widget.onDraft(field, next == null ? text : null);
+    if (next != null) widget.onChanged(next, field);
   }
 
   @override
@@ -2781,13 +2840,10 @@ class _ScoreFieldsState extends State<_ScoreFields> {
         Expanded(
           child: AppTextField(
             controller: _meter,
+            focusNode: widget.focusOf('meter'),
             label: 'Time',
-            bad: _badMeter,
-            onChanged: (v) {
-              final meter = PdfMeter.parse(v);
-              setState(() => _badMeter = meter == null);
-              if (meter != null) widget.onChanged(layout.copyWith(meter: meter), 'meter');
-            },
+            bad: widget.drafts.containsKey('meter'),
+            onChanged: (v) => _typed('meter', v, switch (PdfMeter.parse(v)) { final m? => layout.copyWith(meter: m), null => null }),
           ),
         ),
         const SizedBox(width: 12),
@@ -2798,24 +2854,28 @@ class _ScoreFieldsState extends State<_ScoreFields> {
         Expanded(
           child: AppTextField(
             controller: _pickup,
+            focusNode: widget.focusOf('pickup'),
             label: 'Upbeat (beats)',
+            bad: widget.drafts.containsKey('pickup'),
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            onChanged: (v) {
-              final n = double.tryParse(v.trim().isEmpty ? '0' : v);
-              if (n != null && n >= 0 && n < 64) widget.onChanged(layout.copyWith(pickup: n), 'pickup');
-            },
+            onChanged: (v) => _typed('pickup', v, switch (double.tryParse(v.trim().isEmpty ? '0' : v)) {
+              final n? when n >= 0 && n < 64 => layout.copyWith(pickup: n),
+              _ => null,
+            }),
           ),
         ),
         const SizedBox(width: 12),
         Expanded(
           child: AppTextField(
             controller: _tempo,
+            focusNode: widget.focusOf('tempo'),
             label: 'Tempo',
+            bad: widget.drafts.containsKey('tempo'),
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            onChanged: (v) {
-              final n = double.tryParse(v);
-              if (n != null && n >= 10 && n <= 400) widget.onChanged(layout.copyWith(tempo: n), 'tempo');
-            },
+            onChanged: (v) => _typed('tempo', v, switch (double.tryParse(v)) {
+              final n? when n >= 10 && n <= 400 => layout.copyWith(tempo: n),
+              _ => null,
+            }),
           ),
         ),
       ]),
@@ -2903,10 +2963,15 @@ class _ChangeTag extends StatelessWidget {
       );
 }
 
-/// An instrument's name, abbreviation, clef, staves and transposition.
+/// An instrument's name, abbreviation, clef, staves and transposition. A name left empty stays
+/// so, in red ([drafts], told by [onDraft]: null, taken).
 class _InstrumentFields extends StatefulWidget {
-  const _InstrumentFields({super.key, required this.instrument, required this.onChanged});
+  const _InstrumentFields(
+      {super.key, required this.instrument, required this.drafts, required this.onDraft, required this.focusOf, required this.onChanged});
   final PdfInstrument instrument;
+  final Map<String, String> drafts;
+  final void Function(String field, String? text) onDraft;
+  final FocusNode Function(String field) focusOf;
   final void Function(PdfInstrument next, String field) onChanged;
 
   @override
@@ -2914,7 +2979,7 @@ class _InstrumentFields extends StatefulWidget {
 }
 
 class _InstrumentFieldsState extends State<_InstrumentFields> {
-  late final _name = TextEditingController(text: widget.instrument.name);
+  late final _name = TextEditingController(text: widget.drafts['${widget.instrument.id}.name'] ?? widget.instrument.name);
   late final _abbreviation = TextEditingController(text: widget.instrument.abbreviation);
 
   @override
@@ -2926,12 +2991,16 @@ class _InstrumentFieldsState extends State<_InstrumentFields> {
 
   @override
   Widget build(BuildContext context) {
-    final i = widget.instrument;
+    final i = widget.instrument, field = '${i.id}.name';
     final name = AppTextField(
         controller: _name,
+        focusNode: widget.focusOf(field),
         label: 'Name',
+        bad: widget.drafts.containsKey(field),
         onChanged: (v) {
-          if (v.trim().isNotEmpty) widget.onChanged(i.blank ? i.copyWith(name: v) : i.renamed(v), 'name');
+          final blank = v.trim().isEmpty;
+          widget.onDraft(field, blank ? v : null);
+          if (!blank) widget.onChanged(i.blank ? i.copyWith(name: v) : i.renamed(v), 'name');
         });
     if (i.blank) return name; // a blank lane is only named
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [

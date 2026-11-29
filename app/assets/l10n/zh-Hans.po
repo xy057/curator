@@ -6451,3 +6451,19 @@ msgstr "第 {page} 页第 {system} 个系统有两个 {staff}。"
 msgctxt "place"
 msgid "Show"
 msgstr "定位"
+
+#: lib/pdf_import.dart
+msgid "Instrument {n} has no name."
+msgstr "第 {n} 个乐器没有名称。"
+
+#: lib/pdf_import.dart
+msgid "Time: use a time signature, like 3/4."
+msgstr "拍号：请填写拍号，如 3/4。"
+
+#: lib/pdf_import.dart
+msgid "Upbeat: use a number of beats under 64."
+msgstr "弱起：请填写小于 64 的拍数。"
+
+#: lib/pdf_import.dart
+msgid "Tempo: use a number from 10 to 400."
+msgstr "速度：请填写 10 到 400 之间的数。"

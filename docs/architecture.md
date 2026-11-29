@@ -1807,7 +1807,12 @@ space of its end, no barline between; it would be left out, and with no bar at a
 couldn't be built); no staff an instrument's (`noInstrument`, said at the first staff); a staff
 numbered past what its instrument has (`staffPast`: its staves, or its divisi; it would be left
 out); a lane two staves of one system are printed for (`laneTwice`: drawn over each other). A
-staff no instrument has is none (left out, as asked). The import says each (`_problems`) with
+staff no instrument has is none (left out, as asked). Nor is the panel's text that can't be
+taken passed over: an instrument's name left empty, a time signature that isn't one, an upbeat
+not under 64 beats, a tempo not from 10 to 400 stays as typed, its field in red, until it is
+put right (`_drafts`, by field, so the panel built again, Undo or another step keeps it), and
+keeps the import from importing too ("Tempo: use a number from 10 to 400."; its place the
+field, focused). The import says each (`_problems`) with
 where it is (a `_Place`: its step, its system and staff, its instrument): the status line the
 first, in red with Show by it; Review all of them, each a click; a red dot by the name of each
 step holding one. Import (Done) is never greyed for them: pressed, it shows the first (`_show`:

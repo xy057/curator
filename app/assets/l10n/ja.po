@@ -6451,3 +6451,19 @@ msgstr "{page} ページ目の段 {system} に {staff} が 2 つあります。"
 msgctxt "place"
 msgid "Show"
 msgstr "表示"
+
+#: lib/pdf_import.dart
+msgid "Instrument {n} has no name."
+msgstr "楽器 {n} に名前がありません。"
+
+#: lib/pdf_import.dart
+msgid "Time: use a time signature, like 3/4."
+msgstr "拍子：3/4 のような拍子を入力してください。"
+
+#: lib/pdf_import.dart
+msgid "Upbeat: use a number of beats under 64."
+msgstr "アウフタクト：64 未満の拍数を入力してください。"
+
+#: lib/pdf_import.dart
+msgid "Tempo: use a number from 10 to 400."
+msgstr "テンポ：10 から 400 までの数を入力してください。"
