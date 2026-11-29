@@ -6414,3 +6414,24 @@ msgstr ""
 #: lib/score_view.dart
 msgid "Anchor Here"
 msgstr ""
+
+#: lib/pdf_import.dart
+msgid "No systems yet. Draw a staff with Draw Region (R)."
+msgstr ""
+
+#: lib/pdf_import.dart
+msgid "Page {page}, system {system} has no bars."
+msgstr ""
+
+#: lib/pdf_import.dart
+msgid "Page {page}, system {system}: {instrument} has no staff {n}."
+msgstr ""
+
+#: lib/pdf_import.dart
+msgid "Page {page}, system {system} has {staff} twice."
+msgstr ""
+
+#: lib/pdf_import.dart
+msgctxt "place"
+msgid "Show"
+msgstr ""

@@ -6430,3 +6430,24 @@ msgstr "這個專案來自較新的 Curator！其中有些部分在這裡顯示�
 #: lib/score_view.dart
 msgid "Anchor Here"
 msgstr "在此設錨點"
+
+#: lib/pdf_import.dart
+msgid "No systems yet. Draw a staff with Draw Region (R)."
+msgstr "還沒有系統。用繪製區域（R）畫出一個譜表。"
+
+#: lib/pdf_import.dart
+msgid "Page {page}, system {system} has no bars."
+msgstr "第 {page} 頁第 {system} 個系統沒有小節。"
+
+#: lib/pdf_import.dart
+msgid "Page {page}, system {system}: {instrument} has no staff {n}."
+msgstr "第 {page} 頁第 {system} 個系統：{instrument} 沒有第 {n} 個譜表。"
+
+#: lib/pdf_import.dart
+msgid "Page {page}, system {system} has {staff} twice."
+msgstr "第 {page} 頁第 {system} 個系統有兩個 {staff}。"
+
+#: lib/pdf_import.dart
+msgctxt "place"
+msgid "Show"
+msgstr "定位"

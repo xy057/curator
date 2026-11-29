@@ -711,6 +711,43 @@ class PdfMask {
 /// A piece of one bar: a stretch of one system (a bar may run on from one system into the next).
 typedef PdfPiece = ({int system, double left, double right});
 
+/// What keeps a layout from being the score its import shows ([PdfScoreLayout.faults]).
+enum PdfFaultKind {
+  /// No system on any page: nothing to import.
+  noSystems,
+
+  /// A system with no bar (its music starts within a staff space of its end, no barline
+  /// between): left out of the score.
+  noBars,
+
+  /// No staff is an instrument's: the score would show nothing. Said at the first staff.
+  noInstrument,
+
+  /// A staff numbered past what its instrument has (its staves, or its divisi): left out.
+  staffPast,
+
+  /// A staff printed for the lane one before it in its system is: the two drawn over each other.
+  laneTwice,
+}
+
+/// A [PdfFaultKind], and where: system [system] (an index into [PdfScoreLayout.systems]), its
+/// staff [staff].
+@immutable
+class PdfFault {
+  const PdfFault(this.kind, {this.system, this.staff});
+  final PdfFaultKind kind;
+  final int? system, staff;
+
+  @override
+  bool operator ==(Object other) => other is PdfFault && other.kind == kind && other.system == system && other.staff == staff;
+
+  @override
+  int get hashCode => Object.hash(kind, system, staff);
+
+  @override
+  String toString() => 'PdfFault(${kind.name}, system: $system, staff: $staff)';
+}
+
 /// A time signature: "3/4", "6/8", "2+3/8".
 @immutable
 class PdfMeter {
@@ -906,6 +943,34 @@ class PdfScoreLayout {
     for (final (bar, pieces) in bars.indexed) {
       for (final p in pieces) {
         out[p.system].add(bar);
+      }
+    }
+    return out;
+  }();
+
+  /// What keeps this layout from being the score its import shows, in the import's steps' order
+  /// (the systems', then the staves'): none, and it can be imported. A staff no instrument has
+  /// is no fault (it is left out, as asked), unless none has one.
+  late final List<PdfFault> faults = () {
+    if (systems.isEmpty) return const [PdfFault(PdfFaultKind.noSystems)];
+    final out = [
+      for (final (i, s) in systems.indexed)
+        if (s.segments.isEmpty) PdfFault(PdfFaultKind.noBars, system: i),
+    ];
+    if (!systems.any((s) => s.staves.any((t) => t.part != null))) {
+      out.add(PdfFault(PdfFaultKind.noInstrument, system: 0, staff: systems.first.staves.isEmpty ? null : 0));
+    }
+    for (final (i, s) in systems.indexed) {
+      final lanes = <(String, int)>{};
+      for (final (k, staff) in s.staves.indexed) {
+        final whose = instrument(staff.part);
+        if (whose == null) continue;
+        final part = partOf(staff), n = staffInPart(staff);
+        if (part == null || n > whose.staves) {
+          out.add(PdfFault(PdfFaultKind.staffPast, system: i, staff: k));
+        } else if (!lanes.add((part, n))) {
+          out.add(PdfFault(PdfFaultKind.laneTwice, system: i, staff: k));
+        }
       }
     }
     return out;

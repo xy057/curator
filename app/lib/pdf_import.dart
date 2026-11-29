@@ -59,6 +59,20 @@ enum _Step {
   final String label;
 }
 
+/// A place in the import, where something keeps it from importing ([_PdfImportState._show]):
+/// [step], and on it system [system] (an index into the layout's), its staff [staff]; the
+/// instrument [instrument] (an id) picked in the panel; the tool [tool] taken.
+class _Place {
+  const _Place(this.step, {this.system, this.staff, this.instrument, this.tool});
+  final _Step step;
+  final int? system, staff;
+  final String? instrument;
+  final _Tool? tool;
+}
+
+/// What keeps the import from importing, as said, and where it is.
+typedef _Problem = ({String text, _Place place});
+
 /// What is selected on the page.
 sealed class _Selection {
   const _Selection();
@@ -235,6 +249,10 @@ class _PdfImportState extends State<PdfImport> {
 
   /// The region under the pointer, outlined (Pages); null: none.
   (int, int)? _hovered;
+
+  /// What [_show] went to, outlined in red until the next click, edit, page or step: a system
+  /// (an index into the layout's), its staff (null: the whole system).
+  (int, int?)? _shown;
 
   /// The lines a region dragged has snapped to, page points: drawn while it is held.
   List<(Offset, Offset)> _guides = const [];
@@ -463,6 +481,7 @@ class _PdfImportState extends State<PdfImport> {
     setState(() {
       _step = step;
       _selection = null;
+      _shown = null;
       _tool = _Tool.select;
       if (step == _Step.edit && _maskLane == null && _instrument < layout.instruments.length && !layout.instruments[_instrument].blank) {
         _maskLane = layout.instruments[_instrument].id;
@@ -474,19 +493,120 @@ class _PdfImportState extends State<PdfImport> {
     _focus.requestFocus();
   }
 
-  /// Whether any staff is an instrument's: with none the score would have no instrument, and
-  /// nothing to show, so it isn't imported.
-  bool get _anyAssigned => layout.systems.any((s) => s.staves.any((t) => t.part != null));
-
   /// Staves no instrument has.
   int get _unassigned => layout.systems.fold(0, (n, s) => n + s.staves.where((t) => t.part == null).length);
 
-  /// The next page, from the one showing on, with a staff no instrument has.
+  /// The next staff no instrument has, shown ([_show]): after the one shown, else the first on
+  /// the page showing or after it, round to the first.
   void _showUnassigned() {
-    for (var k = 1; k <= pages.length; k++) {
-      final p = (_page + k) % pages.length;
-      if (layout.systems.any((s) => s.page == p && s.staves.any((t) => t.part == null))) return _goTo(p);
+    final all = [
+      for (final (i, s) in layout.systems.indexed)
+        for (final (k, t) in s.staves.indexed)
+          if (t.part == null) (i, k),
+    ];
+    if (all.isEmpty) return;
+    final at = switch (_shown) { (final i, final k?) => all.indexOf((i, k)), _ => -1 };
+    final (system, staff) =
+        at >= 0 ? all[(at + 1) % all.length] : all.firstWhere((p) => layout.systems[p.$1].page >= _page, orElse: () => all.first);
+    _show(_Place(_step, system: system, staff: staff));
+  }
+
+  /// What keeps the import from importing, each where it is, in the steps' order: none, and
+  /// Import imports.
+  List<_Problem> get _problems => _layout == null ? const [] : [for (final f in layout.faults) _problemOf(f)];
+
+  _Problem _problemOf(PdfFault fault) {
+    final system = fault.system, staff = fault.staff;
+    switch (fault.kind) {
+      case PdfFaultKind.noSystems:
+        return (text: 'No systems yet. Draw a staff with Draw Region (R).'.tr, place: const _Place(_Step.pages, tool: _Tool.drawRegion));
+      case PdfFaultKind.noBars:
+        final (:page, :number) = _whereIs(system!);
+        return (
+          text: 'Page {page}, system {system} has no bars.'.fill({'page': page, 'system': number}),
+          place: _Place(_Step.pages, system: system),
+        );
+      case PdfFaultKind.noInstrument:
+        return (text: 'No staff has an instrument yet.'.tr, place: _Place(_Step.instruments, system: system, staff: staff));
+      case PdfFaultKind.staffPast || PdfFaultKind.laneTwice:
+        final (:page, :number) = _whereIs(system!);
+        final t = layout.systems[system].staves[staff!], i = layout.instrument(t.part)!;
+        return (
+          text: fault.kind == PdfFaultKind.staffPast
+              ? 'Page {page}, system {system}: {instrument} has no staff {n}.'.fill({'page': page, 'system': number, 'instrument': i.name, 'n': t.staff})
+              : 'Page {page}, system {system} has {staff} twice.'.fill({
+                  'page': page,
+                  'system': number,
+                  'staff': i.staves > 1 || i.divisi > 1 ? '${i.name} ${t.staff}' : i.name,
+                }),
+          place: _Place(_Step.instruments, system: system, staff: staff, instrument: i.id),
+        );
     }
+  }
+
+  /// System [system]'s page, and which of the page's systems it is, each from 1.
+  ({int page, int number}) _whereIs(int system) {
+    final s = layout.systems[system];
+    return (page: s.page + 1, number: layout.systems.take(system).where((o) => o.page == s.page).length + 1);
+  }
+
+  /// Import (Done): what keeps it from importing shown (the first), what went wrong before let
+  /// go; else the bars measured and the import left.
+  void _import() {
+    if (_layout == null || _busy) return;
+    final problems = _problems;
+    if (problems.isEmpty) {
+      unawaited(_done());
+      return;
+    }
+    setState(() {
+      _error = null;
+      _aiError = null;
+    });
+    _show(problems.first.place);
+  }
+
+  /// [place] shown: its step, its page turned to and scrolled to, what is there outlined in red
+  /// ([_shown]; on Pages, its region selected), its instrument picked, its tool taken.
+  void _show(_Place place) {
+    if (_layout == null || _busy) return;
+    if (place.step != _step) _goToStep(place.step);
+    if (place.system case final system? when system < layout.systems.length) {
+      final s = layout.systems[system];
+      final staff = place.staff != null && place.staff! < s.staves.length ? place.staff : null;
+      _goTo(s.page);
+      setState(() {
+        _shown = (system, staff);
+        if (_step == _Step.pages) _selection = _RegionSelection(system, staff ?? 0);
+      });
+      _reveal(staff == null ? Rect.fromLTRB(s.left, s.top, s.right, s.bottom) : s.regionOf(staff));
+    }
+    if (place.instrument case final id?) {
+      final i = layout.instruments.indexWhere((i) => i.id == id);
+      if (i >= 0) setState(() => _instrument = i);
+    }
+    if (place.tool case final tool?) setState(() => _tool = tool);
+    _focus.requestFocus();
+  }
+
+  /// The page scrolled, once it is laid out, so [area] (page points) is in view: as it is when it
+  /// is, else in the middle (from its top, when it is taller). Beyond Pages, from the page's
+  /// left, where the staves' chips are.
+  void _reveal(Rect area) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final duration = motion(context, 240);
+      void into(ScrollController c, double from, double to) {
+        if (!c.hasClients) return;
+        final p = c.position, view = p.viewportDimension;
+        if (from >= p.pixels && to <= p.pixels + view) return;
+        final target = (to - from > view - 48 ? from - 24 : (from + to - view) / 2).clamp(p.minScrollExtent, p.maxScrollExtent);
+        duration == Duration.zero ? c.jumpTo(target) : c.animateTo(target, duration: duration, curve: Curves.easeOutCubic);
+      }
+
+      into(_vertical, _margin + area.top * _zoom, _margin + area.bottom * _zoom);
+      into(_horizontal, _step == _Step.pages ? _gutter + area.left * _zoom : 0, _gutter + area.right * _zoom);
+    });
   }
 
   // MARK: Editing
@@ -504,6 +624,7 @@ class _PdfImportState extends State<PdfImport> {
     setState(() {
       _layout = next;
       _edited = true;
+      _shown = null;
       _error = null; // what couldn't be measured may have changed
       _aiError = null;
     });
@@ -521,6 +642,7 @@ class _PdfImportState extends State<PdfImport> {
       _redo.add(layout);
       _layout = _undo.removeLast();
       _selection = null;
+      _shown = null;
       _rev++;
     });
   }
@@ -532,6 +654,7 @@ class _PdfImportState extends State<PdfImport> {
       _undo.add(layout);
       _layout = _redo.removeLast();
       _selection = null;
+      _shown = null;
       _rev++;
     });
   }
@@ -647,6 +770,7 @@ class _PdfImportState extends State<PdfImport> {
     setState(() {
       _page = p;
       _selection = null;
+      _shown = null;
     });
     if (_vertical.hasClients) _vertical.jumpTo(0);
   }
@@ -834,6 +958,7 @@ class _PdfImportState extends State<PdfImport> {
   void _down(Offset local) {
     _focus.requestFocus();
     if (_busy) return;
+    if (_shown != null) setState(() => _shown = null);
     final p = _toPage(local);
     if ((_step == _Step.edit && _tool != _Tool.select) || (_step == _Step.pages && _tool == _Tool.drawRegion)) {
       _drawFrom = p;
@@ -1535,7 +1660,7 @@ class _PdfImportState extends State<PdfImport> {
             Flexible(child: Text(widget.name, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: colors.textMuted))),
           ]),
         ),
-        _StepBar(step: _step, enabled: _layout != null && !_busy, onPick: _goToStep),
+        _StepBar(step: _step, enabled: _layout != null && !_busy, faulty: {for (final p in _problems) p.place.step}, onPick: _goToStep),
         Expanded(
           child: Align(alignment: Alignment.centerRight, child: OutlinedButton(onPressed: _cancel, child: Text('Cancel'.tr))),
         ),
@@ -1704,43 +1829,67 @@ class _PdfImportState extends State<PdfImport> {
     }
   }
 
-  /// How far the import is, Back and Next (on the last step, Import).
+  /// How far the import is, or what keeps it from importing and a link there; Back and Next (on
+  /// the last step, Import: with something keeping it from importing, that is shown).
   Widget _footer(BuildContext context) {
     final colors = context.colors, style = AppStyle.of(context);
     final ready = _layout != null && !_busy;
     final last = _step == _Step.review;
+    final status = _status;
     return Container(
       height: style.control + 20,
       color: colors.chrome,
       padding: const EdgeInsets.symmetric(horizontal: 16),
       child: Row(children: [
-        Expanded(child: Text(_status, style: TextStyle(fontSize: 12, color: colors.textMuted), overflow: TextOverflow.ellipsis)),
+        Expanded(
+          child: Row(children: [
+            if (status.alert) ...[
+              Icon(AppIcon.warning.of(context), size: 15, color: colors.erase),
+              const SizedBox(width: 6),
+            ],
+            Flexible(
+              child: Tooltip(
+                message: status.alert ? status.text : '',
+                waitDuration: const Duration(milliseconds: 600),
+                child: Text(status.text,
+                    style: TextStyle(fontSize: 12, color: status.alert ? colors.text : colors.textMuted), overflow: TextOverflow.ellipsis),
+              ),
+            ),
+            if (status.link case (final label, final onTap)) ...[
+              const SizedBox(width: 4),
+              TextButton(onPressed: onTap, child: Text(label)),
+            ],
+            const SizedBox(width: 12),
+          ]),
+        ),
         if (_step.index > 0) ...[
           OutlinedButton(onPressed: ready ? () => _goToStep(_Step.values[_step.index - 1]) : null, child: Text('Back'.tr)),
           const SizedBox(width: 8),
         ],
         FilledButton(
-          onPressed: !ready
-              ? null
-              : last
-                  ? (layout.systems.isNotEmpty && _anyAssigned ? _done : null)
-                  : () => _goToStep(_Step.values[_step.index + 1]),
+          onPressed: !ready ? null : (last ? _import : () => _goToStep(_Step.values[_step.index + 1])),
           child: Text((last ? (widget.layout == null ? 'Import' : 'Done') : 'Next').tr),
         ),
       ]),
     );
   }
 
-  String get _status {
-    if (_error case final error? when _layout != null) return 'Couldn’t measure the bars. {error}'.fill({'error': error});
-    if (_ai != null) return 'Reading with AI… {n} of {count}'.fill({'n': math.min(_aiDone + 1, _aiOf), 'count': _aiOf});
-    if (_aiError case final error?) return error;
+  /// What the status line says: how far the import is; what went wrong; what keeps it from
+  /// importing ([alert]: in red, and said whole under the pointer), with a [link] there.
+  ({String text, bool alert, (String, VoidCallback)? link}) get _status {
+    ({String text, bool alert, (String, VoidCallback)? link}) said(String text, {bool alert = false, (String, VoidCallback)? link}) =>
+        (text: text, alert: alert, link: link);
+    if (_ai != null) return said('Reading with AI… {n} of {count}'.fill({'n': math.min(_aiDone + 1, _aiOf), 'count': _aiOf}));
     if (_measured case final n?) {
-      return 'Measuring system {n} of {count}…'.fill({'n': math.min(n + 1, layout.systems.length), 'count': layout.systems.length});
+      return said('Measuring system {n} of {count}…'.fill({'n': math.min(n + 1, layout.systems.length), 'count': layout.systems.length}));
     }
-    if (_layout == null) return '';
-    if (layout.systems.isNotEmpty && !_anyAssigned) return 'No staff has an instrument yet.'.tr;
-    return '{bars} bars · {systems} systems'.fill({'bars': layout.bars.length, 'systems': layout.systems.length});
+    if (_layout == null) return said('');
+    if (_error case final error?) return said('Couldn’t measure the bars. {error}'.fill({'error': error}), alert: true);
+    if (_aiError case final error?) return said(error, alert: true);
+    if (_problems.firstOrNull case final problem?) {
+      return said(problem.text, alert: true, link: ('Show'.trIn('place'), () => _show(problem.place)));
+    }
+    return said('{bars} bars · {systems} systems'.fill({'bars': layout.bars.length, 'systems': layout.systems.length}));
   }
 
   Widget _reading(BuildContext context) {
@@ -1778,6 +1927,7 @@ class _PdfImportState extends State<PdfImport> {
             child: _StaffChip(
               layout: layout,
               staff: staff,
+              marked: _shown == (i, k),
               onChanged: (part, number) {
                 final staves = [...s.staves];
                 staves[k] = staff.copyWith(part: () => part, staff: number);
@@ -1865,6 +2015,7 @@ class _PdfImportState extends State<PdfImport> {
                             drawing: _drawing,
                             drawingRegion: _step == _Step.pages,
                             hovered: _drag == null ? _hovered : null,
+                            shown: _shown,
                             guides: _guides,
                             colors: context.colors,
                             colorOf: (id) => _colorOf(layout.instruments.indexWhere((i) => i.id == id)),
@@ -1929,6 +2080,8 @@ class _PdfImportState extends State<PdfImport> {
         _Step.edit => _selection is _MaskSelection ? _selectionFields(context) : _maskList(context),
         _Step.changes => [..._selectionFields(context), ..._suggestionFields(context)],
         _Step.review => [
+            for (final p in _problems) _ProblemRow(text: p.text, onTap: () => _show(p.place)),
+            if (_problems.isNotEmpty) const SizedBox(height: 18),
             _heading(context, 'Score'),
             _ScoreFields(key: ValueKey(_rev), layout: layout, onChanged: (next, field) => _edit(next, typing: field)),
             const SizedBox(height: 24),
@@ -2258,9 +2411,17 @@ class _InstrumentRowState extends State<_InstrumentRow> {
 /// instrument (no one's: makes it a new one).
 class _StaffChip extends StatelessWidget {
   const _StaffChip(
-      {required this.layout, required this.staff, required this.onChanged, required this.onRename, required this.onNew});
+      {required this.layout,
+      required this.staff,
+      this.marked = false,
+      required this.onChanged,
+      required this.onRename,
+      required this.onNew});
   final PdfScoreLayout layout;
   final PdfStaff staff;
+
+  /// Whether it is where something keeps the import from importing, shown: outlined in red.
+  final bool marked;
   final void Function(String? part, int staff) onChanged;
 
   /// Its instrument renamed, or a new one made for it.
@@ -2324,7 +2485,7 @@ class _StaffChip extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 8),
             decoration: BoxDecoration(
               color: color.withValues(alpha: 0.14),
-              border: Border.all(color: color.withValues(alpha: 0.7)),
+              border: marked ? Border.all(color: colors.erase, width: 2) : Border.all(color: color.withValues(alpha: 0.7)),
               borderRadius: AppStyle.of(context).radius(6),
             ),
             child: Text(label, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: colors.text)),
@@ -2338,9 +2499,12 @@ class _StaffChip extends StatelessWidget {
 /// The import's steps across the top: each numbered (a tick once passed), the one showing
 /// filled; a click goes to any.
 class _StepBar extends StatelessWidget {
-  const _StepBar({required this.step, required this.enabled, required this.onPick});
+  const _StepBar({required this.step, required this.enabled, required this.faulty, required this.onPick});
   final _Step step;
   final bool enabled;
+
+  /// The steps where something keeps the import from importing: a red dot on each.
+  final Set<_Step> faulty;
   final ValueChanged<_Step> onPick;
 
   @override
@@ -2380,12 +2544,48 @@ class _StepBar extends StatelessWidget {
               const SizedBox(width: 6),
               Text(s.label.tr,
                   style: TextStyle(fontSize: 13, fontWeight: current ? FontWeight.w600 : FontWeight.w400, color: tone)),
+              if (faulty.contains(s)) ...[
+                const SizedBox(width: 5),
+                Container(width: 6, height: 6, decoration: BoxDecoration(color: colors.erase, shape: BoxShape.circle)),
+              ],
             ]),
           ),
         ),
       ));
     }
     return Row(mainAxisSize: MainAxisSize.min, children: children);
+  }
+}
+
+/// Something keeping the import from importing, in Review: a click shows where it is.
+class _ProblemRow extends StatelessWidget {
+  const _ProblemRow({required this.text, required this.onTap});
+  final String text;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: AppStyle.of(context).radius(6),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          decoration: BoxDecoration(
+            color: colors.erase.withValues(alpha: 0.08),
+            border: Border.all(color: colors.erase.withValues(alpha: 0.5)),
+            borderRadius: AppStyle.of(context).radius(6),
+          ),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Padding(padding: const EdgeInsets.only(top: 1), child: Icon(AppIcon.warning.of(context), size: 14, color: colors.erase)),
+            const SizedBox(width: 8),
+            Expanded(child: Text(text, style: TextStyle(fontSize: 13, color: colors.text))),
+          ]),
+        ),
+      ),
+    );
   }
 }
 
@@ -2802,6 +3002,7 @@ class _PagePainter extends CustomPainter {
     required this.drawing,
     required this.drawingRegion,
     required this.hovered,
+    required this.shown,
     required this.guides,
     required this.colors,
     required this.colorOf,
@@ -2818,6 +3019,10 @@ class _PagePainter extends CustomPainter {
 
   /// The region under the pointer (its system and staff), outlined.
   final (int, int)? hovered;
+
+  /// What keeps the import from importing, shown: a staff's region (its system and staff), or
+  /// a system's (no staff), outlined in red.
+  final (int, int?)? shown;
 
   /// The lines a region dragged has snapped to.
   final List<(Offset, Offset)> guides;
@@ -2850,6 +3055,16 @@ class _PagePainter extends CustomPainter {
     for (final (i, s) in layout.systems.indexed) {
       if (s.page != page) continue;
       _system(canvas, i, s, px);
+    }
+    if (shown case (final system, final staff) when system < layout.systems.length && layout.systems[system].page == page) {
+      final s = layout.systems[system];
+      final area = staff != null && staff < s.staves.length ? s.regionOf(staff) : Rect.fromLTRB(s.left, s.top, s.right, s.bottom);
+      canvas.drawRect(
+          area.inflate(2 * px),
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 2 * px
+            ..color = colors.erase);
     }
     for (final (i, m) in layout.masks.indexed) {
       if (m.page != page) continue;
@@ -3047,6 +3262,7 @@ class _PagePainter extends CustomPainter {
       old.drawing != drawing ||
       old.drawingRegion != drawingRegion ||
       old.hovered != hovered ||
+      old.shown != shown ||
       !listEquals(old.guides, guides) ||
       old.colors != colors ||
       old.editing != editing ||

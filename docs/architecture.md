@@ -1801,6 +1801,21 @@ the end goes with it, and it stops at the barline before); a drag's Undo
 step is made at its first move, so a click on a barline only selects it; opened again
 (Edit…) and left as it came, Done hands nothing back, and nothing is replaced.
 
+**What keeps the import from importing is said, and where.** `PdfScoreLayout.faults`, in the
+steps' order: no system (`noSystems`); a system with no bar (`noBars`: its music starts within a
+space of its end, no barline between; it would be left out, and with no bar at all the score
+couldn't be built); no staff an instrument's (`noInstrument`, said at the first staff); a staff
+numbered past what its instrument has (`staffPast`: its staves, or its divisi; it would be left
+out); a lane two staves of one system are printed for (`laneTwice`: drawn over each other). A
+staff no instrument has is none (left out, as asked). The import says each (`_problems`) with
+where it is (a `_Place`: its step, its system and staff, its instrument): the status line the
+first, in red with Show by it; Review all of them, each a click; a red dot by the name of each
+step holding one. Import (Done) is never greyed for them: pressed, it shows the first (`_show`:
+its step, the page turned and scrolled to it, its staff's region, or its system, outlined in red
+and its chip too, `_shown`, until the next click, edit, page or step; on Pages its region
+selected; its instrument picked; Draw Region taken where there is no system). Show Next Staff
+without an Instrument goes the same way, staff by staff, the page showing among them.
+
 **Read with AI asks a model, then checks it against the page.** The import's toolbar button (by
 Undo and Redo, on every step) reads every page with systems with the model picked in Settings ▸
 General ▸ AI for PDF import (`AppSettings.pdfAi`, asked at each reading through `PdfImport.ai`:

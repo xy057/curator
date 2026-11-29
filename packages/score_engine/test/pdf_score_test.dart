@@ -237,6 +237,20 @@ void main() {
         ],
       };
       expect(PdfScoreLayout.fromJson(PdfScoreLayout.upgradeJson(v1)).systems.single, layout.systems[1]);
+      // What keeps a layout from importing, and where: none here; no system; a system with no
+      // bar (its music starting within a space of its end, no barline between); no staff an
+      // instrument's (said at the first); a staff past its instrument's divisi; one lane twice.
+      expect(layout.faults, isEmpty);
+      expect(PdfScoreLayout(title: 'Blank', pages: const [ui.Size(240, 120)]).faults, [const PdfFault(PdfFaultKind.noSystems)]);
+      final [one, two] = layout.systems;
+      PdfSystem staves(PdfSystem s, List<(String?, int)> parts) =>
+          s.copyWith(staves: [for (final (k, (part, n)) in parts.indexed) s.staves[k].copyWith(part: () => part, staff: n)]);
+      List<PdfFault> faults(List<PdfSystem> systems) => layout.copyWith(systems: systems).faults;
+      expect(faults([one.copyWith(left: 197, barlines: const [PdfBarline(197)]), two]), [const PdfFault(PdfFaultKind.noBars, system: 0)]);
+      expect(faults([staves(one, [(null, 1)]), staves(two, [(null, 1), (null, 1)])]),
+          [const PdfFault(PdfFaultKind.noInstrument, system: 0, staff: 0)]);
+      expect(faults([one, staves(two, [('P1', 1), ('P1', 3)])]), [const PdfFault(PdfFaultKind.staffPast, system: 1, staff: 1)]);
+      expect(faults([one, staves(two, [('P1', 2), ('P1', 2)])]), [const PdfFault(PdfFaultKind.laneTwice, system: 1, staff: 1)]);
     }
   });
 }

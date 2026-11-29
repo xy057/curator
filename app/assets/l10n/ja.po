@@ -6430,3 +6430,24 @@ msgstr "このプロジェクトは新しい Curator のものです！一部は
 #: lib/score_view.dart
 msgid "Anchor Here"
 msgstr "ここにアンカー"
+
+#: lib/pdf_import.dart
+msgid "No systems yet. Draw a staff with Draw Region (R)."
+msgstr "段がまだありません。領域を描く（R）で譜表を描いてください。"
+
+#: lib/pdf_import.dart
+msgid "Page {page}, system {system} has no bars."
+msgstr "{page} ページ目の段 {system} に小節がありません。"
+
+#: lib/pdf_import.dart
+msgid "Page {page}, system {system}: {instrument} has no staff {n}."
+msgstr "{page} ページ目の段 {system}：{instrument} に譜表 {n} はありません。"
+
+#: lib/pdf_import.dart
+msgid "Page {page}, system {system} has {staff} twice."
+msgstr "{page} ページ目の段 {system} に {staff} が 2 つあります。"
+
+#: lib/pdf_import.dart
+msgctxt "place"
+msgid "Show"
+msgstr "表示"
