@@ -1791,7 +1791,7 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
         await gone()) {
       return controller.discardReplacement(replacement);
     }
-    await document.replaceScore(replacement);
+    await document.replaceScore(replacement, gone: gone); // asked again as it goes in
     way?.arrived(); // the project's own question asks from here
     final warnings = replacement.score.warnings;
     if (warnings.isNotEmpty && mounted) await showImportWarnings(context, replacement.name, warnings);

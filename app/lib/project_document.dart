@@ -222,8 +222,8 @@ class ProjectDocument extends ChangeNotifier {
 
   /// Puts [replacement] in place of the score: the project, its path and recording stay,
   /// with unsaved changes.
-  Future<void> replaceScore(ScoreReplacement replacement) =>
-      _oneAtATime(() => controller.replaceScore(replacement));
+  Future<void> replaceScore(ScoreReplacement replacement, {Future<bool> Function()? gone}) =>
+      _oneAtATime(() => controller.replaceScore(replacement, gone: gone));
 
   /// Opens the demo project to try things in; it can't be saved ([isSample]). Returns the
   /// same as [open].

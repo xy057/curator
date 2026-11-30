@@ -719,6 +719,9 @@ void main() {
       final scorePath = '${dir.path}/score.ccs';
       await scoreDoc.save(scorePath);
       expect(module(scorePath, 'midi'), isEmpty);
+      // Let go as it goes in (an editor's work Discarded on quitting meanwhile): nothing changes.
+      await scoreDoc.replaceScore(await scoreDoc.prepareReplacementWith('duet.mid', duetMidi, midi: true), gone: () async => true);
+      expect((score.isMidi, scoreDoc.isDirty), (false, false));
       await scoreDoc.replaceScore(await scoreDoc.prepareReplacementWith('duet.mid', duetMidi, midi: true));
       expect((score.isMidi, score.score!.isRoll, score.score!.metadata.parts.length), (true, true, 2));
     }

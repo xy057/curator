@@ -1314,8 +1314,9 @@ editor read as a new project, asked over its own tab (shown first, as a project 
 Discard letting it go: the score as it was, or a new project's tab closed unasked there and then,
 before any project is asked (its question saying nothing of a score; New LilyPond Score…'s asked from the window for the frame before its
 page reads it); what is made while
-the question is up waits for its answer, and once the work is in, the project's own question
-asks instead; closing its tab asks the same first), then each
+the question is up waits for its answer (asked last as the replacement goes in, after any save
+before it in the project's queue: `EditorController.replaceScore`'s `gone`), and once the work is
+in, the project's own question asks instead; closing its tab asks the same first), then each
 project in turn, and Keep Editing or Cancel keeps the app open, an editor kept as it was. Under a dialog
 still up once the editors are asked (Settings, the PDF import making its score; not an editor its
 Discard took away) the project asked about isn't shown (the dialog is its tab's): the question names it. One round of

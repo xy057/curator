@@ -647,11 +647,13 @@ class EditorController extends ChangeNotifier {
       });
 
   /// Puts [replacement] in place of the score, keeping the recording; Undo starts again from
-  /// here. Does nothing if another score was opened since it was made.
-  Future<void> replaceScore(ScoreReplacement replacement) async {
+  /// here. Does nothing if another score was opened since it was made, or if [gone] says it was
+  /// let go meanwhile (an editor's work Discarded on quitting: asked last, nothing waited for after
+  /// it).
+  Future<void> replaceScore(ScoreReplacement replacement, {Future<bool> Function()? gone}) async {
     if (replacement.replacing != _score) return discardReplacement(replacement);
     final arts = await ImageEditing._decodeAll(replacement.state.images);
-    if (replacement.replacing != _score) {
+    if (replacement.replacing != _score || (await gone?.call() ?? false) || replacement.replacing != _score) {
       discardReplacement(replacement);
       return arts.values.forEach(ImageEditing._dispose);
     }
