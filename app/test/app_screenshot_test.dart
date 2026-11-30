@@ -604,8 +604,9 @@ void main() {
     }
 
     // Project Info ▸ Score ▸ Edit…, a note typed, Done: until the score is replaced (the edit
-    // engraved, "Replace with …?" asked) quitting asks what the editor asked; Discard lets it go
-    // whatever is asked next (here a question that keeps the app), the score as it was.
+    // engraved, "Replace with …?" asked) quitting asks what the editor asked, the edit made
+    // meanwhile waiting for its answer; Discard lets it go whatever is asked next (here a question
+    // that keeps the app), the score as it was.
     {
       final before = controller.score!.musicXML;
       Future<bool> stay() async => false; // a later question, answered Cancel
@@ -644,17 +645,18 @@ void main() {
       await tester.pump(const Duration(milliseconds: 400));
       expect(find.text('Discard Your Changes?'), findsOneWidget, reason: 'the edit on its way, asked about');
       expect(find.text('The score stays as it was.'), findsOneWidget);
-      await tester.tap(find.text('Discard'));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 400));
-      expect(SystemChannels.platform.codec.decodeEnvelope(answer!), {'response': 'cancel'});
+      // Engraved while the question is up: it waits for the answer, not put in under it.
       for (var i = 0; !(made && !controller.isLoading) && i < 400; i++) {
         await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
         await tester.pump();
       }
-      await tester.pump(const Duration(milliseconds: 400));
       controller.loadStage.removeListener(loading);
-      expect((made, controller.isLoading), (true, false));
+      expect((made, controller.isLoading, controller.score!.musicXML == before), (true, false, true), reason: 'waiting for the answer');
+      await tester.tap(find.text('Discard'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(SystemChannels.platform.codec.decodeEnvelope(answer!), {'response': 'cancel'});
+      await tester.pump(const Duration(milliseconds: 400));
       expect(find.textContaining('Replace with'), findsNothing);
       expect(controller.score!.musicXML == before, isTrue, reason: 'discarded: the score as it was');
       QuitGuards.remove(stay);
