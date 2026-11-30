@@ -6584,3 +6584,7 @@ msgstr "「{name}」への変更を破棄しますか？"
 #: lib/main.dart
 msgid "Couldn’t quit. {error}"
 msgstr "終了できませんでした。{error}"
+
+#: lib/main.dart
+msgid "Curator has unsaved changes."
+msgstr "Curator に保存されていない変更があります。"

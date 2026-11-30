@@ -532,9 +532,19 @@ Future<bool> confirmDiscard(BuildContext context, {String? title, String? conten
 abstract final class QuitGuards {
   static final _guards = <Future<bool> Function()>[];
 
+  /// How many are there now, told as it changes: while any is, quitting may ask.
+  static final count = ValueNotifier(0);
+
   /// [guard] asked before quitting until [remove]d: true lets the app quit.
-  static void add(Future<bool> Function() guard) => _guards.add(guard);
-  static void remove(Future<bool> Function() guard) => _guards.remove(guard);
+  static void add(Future<bool> Function() guard) {
+    _guards.add(guard);
+    count.value = _guards.length;
+  }
+
+  static void remove(Future<bool> Function() guard) {
+    _guards.remove(guard);
+    count.value = _guards.length;
+  }
 
   /// Asks each, the newest first: false as soon as one keeps the app open.
   static Future<bool> mayQuit() async {

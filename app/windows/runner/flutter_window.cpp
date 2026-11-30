@@ -1,5 +1,6 @@
 #include "flutter_window.h"
 
+#include <flutter/method_result_functions.h>
 #include <flutter/standard_method_codec.h>
 #include <commdlg.h>
 #include <flutter_windows.h>
@@ -154,6 +155,28 @@ bool FlutterWindow::OnCreate() {
           result->Success();
           return;
         }
+        // Whether quitting now would ask anything, and what to say held up shutting down for it.
+        if (call.method_name() == "setUnsaved" && args != nullptr) {
+          auto unsaved = args->find(flutter::EncodableValue("unsaved"));
+          auto reason = args->find(flutter::EncodableValue("reason"));
+          const bool* yes = unsaved == args->end() ? nullptr : std::get_if<bool>(&unsaved->second);
+          const std::string* text = reason == args->end() ? nullptr : std::get_if<std::string>(&reason->second);
+          unsaved_ = yes != nullptr && *yes;
+          if (unsaved_) {
+            ::ShutdownBlockReasonCreate(GetHandle(), Utf16FromUtf8(text != nullptr ? *text : "Unsaved changes").c_str());
+          } else {
+            ::ShutdownBlockReasonDestroy(GetHandle());
+          }
+          result->Success();
+          return;
+        }
+        // In front, out of the taskbar if minimised: a question asked as the app quits is seen.
+        if (call.method_name() == "bringForward") {
+          if (::IsIconic(GetHandle())) ::ShowWindow(GetHandle(), SW_RESTORE);
+          ::SetForegroundWindow(GetHandle());
+          result->Success();
+          return;
+        }
         if (call.method_name() != "setDocument" || args == nullptr) {
           result->NotImplemented();
           return;
@@ -230,10 +253,56 @@ void FlutterWindow::OnDestroy() {
   Win32Window::OnDestroy();
 }
 
+void FlutterWindow::AskToQuit() {
+  if (quit_asked_ || !window_channel_) return;
+  quit_asked_ = true;
+  // Closes the window on a later turn of the message loop: never from inside Flutter's answer,
+  // which destroying the window (and Flutter's view with it) would pull out from under.
+  auto quit = [this]() {
+    quit_asked_ = false;
+    quit_granted_ = true;
+    ::PostMessage(GetHandle(), WM_CLOSE, 0, 0);
+  };
+  window_channel_->InvokeMethod(
+      "quitRequested", nullptr,
+      std::make_unique<flutter::MethodResultFunctions<flutter::EncodableValue>>(
+          [this, quit](const flutter::EncodableValue* answer) {
+            const bool* yes = answer != nullptr ? std::get_if<bool>(answer) : nullptr;
+            if (yes != nullptr && !*yes) {
+              quit_asked_ = false;  // kept open
+              return;
+            }
+            quit();
+          },
+          // Asking failed: the app stays open (Dart says why).
+          [this](const std::string&, const std::string&, const flutter::EncodableValue*) { quit_asked_ = false; },
+          // Dart isn't listening yet: nothing is open to ask about.
+          [quit]() { quit(); }));
+}
+
 LRESULT
 FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
                               WPARAM const wparam,
                               LPARAM const lparam) noexcept {
+  // Closing (the close button, Alt+F4, the taskbar's Close) asks Dart first, as quitting does
+  // on macOS, and the window goes only on its yes. Not through Flutter's own exit request: the
+  // engine asks only while it takes this window for the process's last top-level one, so any
+  // other (one a file dialog's shell or an input method leaves behind) let a close go unasked.
+  if (message == WM_CLOSE && flutter_controller_) {
+    if (quit_granted_) {
+      ::DestroyWindow(hwnd);
+    } else {
+      AskToQuit();
+    }
+    return 0;
+  }
+  // Windows shutting down, restarting or logging off: held up while quitting would ask anything,
+  // its questions asked (Windows lists the app as holding it up, with the reason Dart gave); it
+  // goes on once the app has quit, or the user tells Windows to go on regardless.
+  if (message == WM_QUERYENDSESSION && unsaved_ && !quit_granted_) {
+    AskToQuit();
+    return FALSE;
+  }
   // Give Flutter, including plugins, an opportunity to handle window messages.
   if (flutter_controller_) {
     std::optional<LRESULT> result =

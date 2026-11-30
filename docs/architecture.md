@@ -1328,7 +1328,15 @@ Dart over the window channel (`AppDelegate.applicationShouldTerminate` → `Main
 `quitRequested`, answered by `_exitRequested`), not through FlutterAppDelegate's termination handler,
 which takes a quit as granted from the moment it asks it, so a second ⌘Q while the questions were up
 quit at once; a quit asked before Dart listens quits (nothing is open), one whose asking failed
-doesn't. Quitting waits for a save under way before it asks (`ProjectDocument.saved`): a project being
+doesn't. Windows asks the same way (`FlutterWindow::MessageHandler`: WM_CLOSE → `AskToQuit` →
+`quitRequested`, the window destroyed by the WM_CLOSE posted on its yes), not through the engine's
+exit request, which asks only while it takes the window for the process's last top-level one (any
+other a file dialog's shell or an input method leaves let a close go unasked). Windows shutting down,
+restarting or logging off is held up (WM_QUERYENDSESSION answered FALSE, `ShutdownBlockReasonCreate`
+saying "Curator has unsaved changes.") while quitting would ask anything (`WindowChrome.setUnsaved`:
+an edited project, or a [QuitGuards] editor open), and its questions are asked. Before asking, the
+window is brought forward (`WindowChrome.bringForward`: out of the Dock or the taskbar, the app shown
+if hidden), and on macOS a quit asked again while they are up brings it forward again. Quitting waits for a save under way before it asks (`ProjectDocument.saved`): a project being
 written is still unsaved, and a copy being saved still embeds its recording from the scratch space
 quitting deletes. A question that fails keeps the app open and says so ("Couldn’t quit."); what is let
 go of on the way out (recordings, the scratch space, DAW Link, the window's frame) goes each whatever

@@ -7,6 +7,7 @@
 #include <flutter/method_channel.h>
 
 #include <memory>
+#include <string>
 #include <vector>
 
 #include "win32_window.h"
@@ -28,6 +29,20 @@ class FlutterWindow : public Win32Window {
  private:
   // The window's icon (title bar, taskbar, Alt-Tab): |png|'s image, or the exe's icon when null.
   void SetAppIcon(const std::vector<uint8_t>* png);
+
+  // Asks Dart whether the app may quit (window_chrome.dart: quitRequested), closing the window
+  // on its yes; asked again while it asks, nothing more is asked.
+  void AskToQuit();
+
+  // Whether Dart is asking whether the app may quit.
+  bool quit_asked_ = false;
+
+  // Dart said the app may quit: the WM_CLOSE posted then destroys the window.
+  bool quit_granted_ = false;
+
+  // Whether quitting now would ask anything (window_chrome.dart: setUnsaved): Windows shutting
+  // down or logging off is held up for its questions then.
+  bool unsaved_ = false;
 
   // The icons SetAppIcon made, destroyed when replaced.
   HICON big_icon_ = nullptr;

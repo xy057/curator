@@ -60,10 +60,12 @@ abstract final class WindowChrome {
   /// project in the Finder, Open With, dropping on the Dock icon), including the one that
   /// launched it. Elsewhere (and in tests) there are none.
   ///
-  /// And on macOS [onQuit] when the app is asked to quit (⌘Q, the close button, the Dock's Quit,
-  /// logging out): true lets it quit. The runner asks it so, not through Flutter's own exit
-  /// request, which takes a second quit while the first is asked as granted
-  /// (AppDelegate.swift); Windows and Linux ask through Flutter's ([AppLifecycleListener]).
+  /// And [onQuit] when the app is asked to quit (macOS: ⌘Q, the close button, the Dock's Quit,
+  /// logging out; Windows: the close button, Alt+F4, the taskbar's Close, shutting down): true
+  /// lets it quit. The runners ask it so, not through Flutter's own exit request, which on macOS
+  /// takes a second quit while the first is asked as granted (AppDelegate.swift) and on Windows
+  /// asks only while it takes the window for the process's last (flutter_window.cpp); Linux asks
+  /// through Flutter's ([AppLifecycleListener]).
   static Future<void> listenForOpenedFiles(void Function(List<String> paths) onOpen, {Future<bool> Function()? onQuit}) async {
     _channel.setMethodCallHandler((call) async {
       switch (call.method) {
@@ -77,6 +79,35 @@ abstract final class WindowChrome {
     try {
       final pending = await _channel.invokeListMethod<String>('takePendingFiles');
       if (pending != null && pending.isNotEmpty) onOpen(pending);
+    } on MissingPluginException {
+      // no native window (tests), or a runner without it
+    } on PlatformException {
+      // the same
+    }
+  }
+
+  /// The window in front, out of the Dock or the taskbar if minimised, shown if the app is hidden:
+  /// a question asked as the app quits would otherwise be asked unseen.
+  static Future<void> bringForward() async {
+    if (defaultTargetPlatform != TargetPlatform.macOS && defaultTargetPlatform != TargetPlatform.windows) return;
+    try {
+      await _channel.invokeMethod<void>('bringForward');
+    } on MissingPluginException {
+      // no native window (tests), or a runner without it
+    } on PlatformException {
+      // the same
+    }
+  }
+
+  static bool? _unsaved;
+
+  /// Whether quitting now would ask anything: Windows, shutting down or logging off, waits for
+  /// the questions then, saying [reason] while it does (the runner's WM_QUERYENDSESSION).
+  static Future<void> setUnsaved(bool unsaved, {required String reason}) async {
+    if (unsaved == _unsaved || defaultTargetPlatform != TargetPlatform.windows) return;
+    _unsaved = unsaved;
+    try {
+      await _channel.invokeMethod<void>('setUnsaved', {'unsaved': unsaved, 'reason': reason});
     } on MissingPluginException {
       // no native window (tests), or a runner without it
     } on PlatformException {

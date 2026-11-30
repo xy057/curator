@@ -6584,3 +6584,7 @@ msgstr "放弃对“{name}”的更改？"
 #: lib/main.dart
 msgid "Couldn’t quit. {error}"
 msgstr "无法退出。{error}"
+
+#: lib/main.dart
+msgid "Curator has unsaved changes."
+msgstr "Curator 有未保存的更改。"

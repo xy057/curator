@@ -6568,3 +6568,7 @@ msgstr ""
 #: lib/main.dart
 msgid "Couldn’t quit. {error}"
 msgstr ""
+
+#: lib/main.dart
+msgid "Curator has unsaved changes."
+msgstr ""

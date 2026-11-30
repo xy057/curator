@@ -437,6 +437,7 @@ class _AppWindowState extends State<AppWindow> implements PluginWindow {
     FocusManager.instance.addListener(_focusChanged);
     settings.addListener(_settingsChanged);
     _lifecycle; // start listening for Quit
+    QuitGuards.count.addListener(_tellUnsaved);
     _listenForDaw();
     widget.dawLink?.addListener(_dawsChanged);
     updater.addListener(_launchCheckAnswered);
@@ -463,6 +464,7 @@ class _AppWindowState extends State<AppWindow> implements PluginWindow {
     widget.dawLink?.removeListener(_dawsChanged);
     updater.removeListener(_launchCheckAnswered);
     plugins.detach(this);
+    QuitGuards.count.removeListener(_tellUnsaved);
     _lifecycle.dispose();
     _homeKeys.dispose();
     _menus.dispose();
@@ -683,8 +685,17 @@ class _AppWindowState extends State<AppWindow> implements PluginWindow {
 
   _OpenProject _add(_OpenProject project) {
     setState(() => _projects.add(project));
+    project.label.addListener(_tellUnsaved);
+    _tellUnsaved();
     return project;
   }
+
+  /// Tells the window whether quitting would ask anything now (an edited project, an editor
+  /// open): Windows, shutting down, waits for the questions then ([WindowChrome.setUnsaved]).
+  void _tellUnsaved() => WindowChrome.setUnsaved(
+        QuitGuards.count.value > 0 || _projects.any((p) => !p.closing && p.label.value.edited),
+        reason: 'Curator has unsaved changes.'.tr,
+      );
 
   /// Open… (⌘O): a Curator project, or a MusicXML score to start a new one, in a new tab.
   Future<void> _open() async {
@@ -776,6 +787,7 @@ class _AppWindowState extends State<AppWindow> implements PluginWindow {
     await page?.document.close();
     if (!mounted) return;
     setState(() => _projects.remove(project));
+    _tellUnsaved();
     project.label.dispose();
     plugins.emit('project.closed', [Plugins.projectTable(closed)]);
   }
@@ -792,6 +804,8 @@ class _AppWindowState extends State<AppWindow> implements PluginWindow {
       // Don't Save would leave the save half written), and one saved as a copy (Save As…) still
       // embeds its recording from the scratch space quitting deletes.
       await _saves();
+      // Seen: in front, out of the Dock or the taskbar, when anything may be asked.
+      if (QuitGuards.count.value > 0 || _tabs.any((p) => p.page?.document.isDirty ?? false)) unawaited(WindowChrome.bringForward());
       // An editor over the window first ([QuitGuards]): its question is about what is on screen,
       // and Keep Editing there asks no project.
       if (!await QuitGuards.mayQuit()) return AppExitResponse.cancel;
