@@ -792,11 +792,15 @@ class PdfTempo {
   /// Quarters a minute.
   final double? bpm;
 
+  /// The speeds an import holds, however set: typed, read with AI or from its file.
+  static const slowest = 10, fastest = 1000;
+  static bool fits(num bpm) => bpm >= slowest && bpm <= fastest;
+
   List<Object> toJson() => [words, if (bpm case final bpm?) _round(bpm)];
 
   static PdfTempo fromJson(Object? json) => switch (json) {
         [final String words] => PdfTempo(words),
-        [final String words, final num bpm] when bpm >= 10 && bpm <= 1000 => PdfTempo(words, bpm.toDouble()),
+        [final String words, final num bpm] when fits(bpm) => PdfTempo(words, bpm.toDouble()),
         _ => throw _bad('tempos'),
       };
 
@@ -1314,7 +1318,7 @@ class PdfScoreLayout {
           _barOf(key, 'keys'): value is num && value.isFinite ? value.toInt().clamp(-7, 7) : throw _bad('keys'),
       },
       pickup: (_numberOrNull(json, 'pickup')?.toDouble() ?? 0).clamp(0, 64),
-      tempo: (_numberOrNull(json, 'tempo')?.toDouble() ?? 100).clamp(10, 1000),
+      tempo: (_numberOrNull(json, 'tempo')?.toDouble() ?? 100).clamp(PdfTempo.slowest, PdfTempo.fastest).toDouble(),
       tempos: {
         for (final MapEntry(:key, :value) in _map(json['tempos'] ?? const {}, 'tempos').entries)
           _barOf(key, 'tempos'): PdfTempo.fromJson(value),

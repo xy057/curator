@@ -6424,7 +6424,6 @@ msgstr "楽器 {n} に名前がありません。"
 msgid "Time: use a time signature, like 3/4."
 msgstr "拍子：3/4 のような拍子を入力してください。"
 
-#: lib/pdf_import.dart
 msgid "Tempo: use a number from 10 to 400."
 msgstr "テンポ：10 から 400 までの数を入力してください。"
 
@@ -6571,3 +6570,7 @@ msgstr "プロジェクトが大きすぎて保存できません：楽譜と編
 #: lib/project_modules.dart
 msgid "The LilyPond engraving is too big to save: {size} MB, at most {most} MB."
 msgstr "LilyPond の浄書が大きすぎて保存できません：{size} MB あり、上限は {most} MB です。"
+
+#: lib/pdf_import.dart
+msgid "Tempo: use a number from 10 to 1000."
+msgstr "テンポ：10 から 1000 までの数を入力してください。"

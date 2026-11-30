@@ -626,7 +626,7 @@ class _PdfImportState extends State<PdfImport> with DiscardGuard<PdfImport> {
       if (_drafts.containsKey('meter')) field('meter', _Step.review, 'Time: use a time signature, like 3/4.'.tr),
       if (_drafts.containsKey('pickup') || !layout.pickupFits)
         field('pickup', _Step.review, 'Upbeat: use a number under {n}.'.fill({'n': layout.meterAt(0).count})),
-      if (_drafts.containsKey('tempo')) field('tempo', _Step.review, 'Tempo: use a number from 10 to 400.'.tr),
+      if (_drafts.containsKey('tempo')) field('tempo', _Step.review, 'Tempo: use a number from 10 to 1000.'.tr),
     ];
   }
 
@@ -3078,7 +3078,7 @@ class _ScoreFieldsState extends State<_ScoreFields> {
             bad: widget.drafts.containsKey('tempo'),
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
             onChanged: (v) => _typed('tempo', v, switch (double.tryParse(v)) {
-              final n? when n >= 10 && n <= 400 => layout.copyWith(tempo: n),
+              final n? when PdfTempo.fits(n) => layout.copyWith(tempo: n),
               _ => null,
             }),
           ),

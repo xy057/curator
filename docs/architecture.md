@@ -1910,11 +1910,11 @@ numbered past what its instrument has (`staffPast`: its staves, or its divisi; i
 out); a lane two staves of one system are printed for (`laneTwice`: drawn over each other). A
 staff no instrument has is none (left out, as asked). Nor is the panel's text that can't be
 taken passed over: an instrument's name left empty, a time signature that isn't one, an upbeat
-not shorter than the first bar, a tempo not from 10 to 400 stays as typed, its field in red, until it is
+not shorter than the first bar, a tempo not from 10 to 1000 (`PdfTempo.fits`, as Read with AI and the file hold it) stays as typed, its field in red, until it is
 put right (`_drafts`, by field, so the panel built again or another step keeps it) or the value
 is set some other way (Undo, Read with AI: `_settle`; a dialog, Read Names or a tempo accepted
 claims its field even with the value it had) or its instrument removed, and
-keeps the import from importing too ("Tempo: use a number from 10 to 400."; its place the
+keeps the import from importing too ("Tempo: use a number from 10 to 1000."; its place the
 field, focused: the panel builds every field, however many instruments there are, and each
 step's from its top). The upbeat is typed in the first bar's time signature's notes, its lower
 number's (eighths in 6/8, halves in 2/2: `PdfScoreLayout.pickupNotes`, `withPickupNotes`; the

@@ -6408,7 +6408,6 @@ msgstr ""
 msgid "Time: use a time signature, like 3/4."
 msgstr ""
 
-#: lib/pdf_import.dart
 msgid "Tempo: use a number from 10 to 400."
 msgstr ""
 
@@ -6554,4 +6553,8 @@ msgstr ""
 
 #: lib/project_modules.dart
 msgid "The LilyPond engraving is too big to save: {size} MB, at most {most} MB."
+msgstr ""
+
+#: lib/pdf_import.dart
+msgid "Tempo: use a number from 10 to 1000."
 msgstr ""
