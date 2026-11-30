@@ -221,7 +221,8 @@ class ProjectDocument extends ChangeNotifier {
       _oneAtATime(() => controller.prepareReplacementWith(name, bytes, pdf: pdf, pages: pages, lilypond: lilypond, midi: midi));
 
   /// Puts [replacement] in place of the score: the project, its path and recording stay,
-  /// with unsaved changes. True once it is in ([EditorController.replaceScore]).
+  /// with unsaved changes. True once it is in, false let go ([EditorController.replaceScore]:
+  /// the score changed meanwhile throws).
   Future<bool> replaceScore(ScoreReplacement replacement, {Future<bool> Function()? gone}) =>
       _oneAtATime(() => controller.replaceScore(replacement, gone: gone));
 

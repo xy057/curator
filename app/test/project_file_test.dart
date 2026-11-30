@@ -723,6 +723,11 @@ void main() {
       // and it says so (its import's warnings not said).
       final letGo = await scoreDoc.replaceScore(await scoreDoc.prepareReplacementWith('duet.mid', duetMidi, midi: true), gone: () async => true);
       expect((letGo, score.isMidi, scoreDoc.isDirty), (false, false, false));
+      // The score engraved again before it goes in (an edit, Undo): said, nothing replaced.
+      final stale = await scoreDoc.prepareReplacementWith('duet.mid', duetMidi, midi: true);
+      await score.setDynamicsBetween(!score.dynamicsBetween);
+      await expectLater(scoreDoc.replaceScore(stale), throwsA(isA<StateError>()));
+      expect(score.isMidi, isFalse);
       final put = await scoreDoc.replaceScore(await scoreDoc.prepareReplacementWith('duet.mid', duetMidi, midi: true));
       expect((put, score.isMidi, score.score!.isRoll, score.score!.metadata.parts.length), (true, true, true, 2));
     }
