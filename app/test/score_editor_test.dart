@@ -29,7 +29,7 @@ const _flute = '''<?xml version="1.0" encoding="UTF-8"?>
 </score-partwise>''';
 
 void main() {
-  testWidgets('notes typed in the score editor come back as MusicXML on Done; Cancel with nothing edited gives nothing, and quitting asks only while something is; a PDF’s import whose score couldn’t be made keeps its work, and Done again makes it', (tester) async {
+  testWidgets('notes typed in the score editor come back as MusicXML on Done; Cancel with nothing edited gives nothing, and quitting asks only while something is; a PDF’s import whose score couldn’t be made keeps its work, and Done again makes it; Done waiting drops for a question put or Cancel', (tester) async {
     desktopWindow(tester);
     String? result;
     var closed = false;
@@ -298,6 +298,52 @@ void main() {
       expect((left, made.length, made.last.title, identical(made.last.systems.single.ink, made.first.systems.single.ink)), (true, 2, 'Exam 2', true));
       expect(made.first.systems.single.ink, isNotNull);
       expect(back, made.last);
+
+      // Done waits for the bars to be measured: Cancel's question put meanwhile decides, Keep
+      // Editing too (Done again makes it); Cancel leaving meanwhile (nothing changed) makes nothing.
+      Future<void> open() async {
+        (left, back) = (false, null);
+        await tester.tap(find.text('Open'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        await engraved();
+        await tester.tap(find.text('Review').first);
+        await tester.pump();
+      }
+
+      Future<void> measuring() async {
+        await tester.tap(find.widgetWithText(FilledButton, 'Done'));
+        await tester.pump();
+        expect(find.textContaining('Measuring system'), findsOneWidget);
+        await tester.tap(find.widgetWithText(OutlinedButton, 'Cancel'));
+        await tester.pump();
+      }
+
+      await open();
+      await tester.enterText(find.widgetWithText(TextField, 'Exam'), 'Exam 3');
+      await tester.pump();
+      await measuring();
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.tap(find.text('Keep Editing'));
+      await tester.pump();
+      for (var i = 0; find.textContaining('Measuring system').evaluate().isNotEmpty && i < 200; i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+        await tester.pump();
+      }
+      await tester.pump(const Duration(milliseconds: 400));
+      expect((made.length, left, find.text('Exam 3').evaluate().isNotEmpty), (2, false, true), reason: 'Done dropped');
+      await tester.tap(find.widgetWithText(FilledButton, 'Done'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect((made.length, made.last.title, left), (3, 'Exam 3', true));
+      await open();
+      await measuring(); // leaves at once, fading out as the bars come back
+      for (var i = 0; i < 20; i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+        await tester.pump(Duration.zero);
+      }
+      await tester.pump(const Duration(milliseconds: 400));
+      expect((made.length, left, back), (3, true, null), reason: 'nothing made once it left');
       pages.close();
     }
   });

@@ -1716,7 +1716,7 @@ class _PdfImportState extends State<PdfImport> with DiscardGuard<PdfImport> {
   /// bars are measured, nothing is made: what is answered decides.
   Future<void> _done() async {
     if (_layout == null || _busy) return;
-    final from = layout, systems = [...from.systems];
+    final from = layout, systems = [...from.systems], asked = questionsAsked;
     setState(() {
       _measured = 0;
       _notice = null; // an earlier try's
@@ -1731,11 +1731,11 @@ class _PdfImportState extends State<PdfImport> with DiscardGuard<PdfImport> {
           final ink = await pages.measure(s, masks.all, staffMasks: masks.staves);
           systems[i] = s.copyWith(ink: () => ink);
         }
-        if (!mounted) return;
+        if (!mounted || left) return; // its pages let go of
         setState(() => _measured = i + 1);
       }
     } on Object catch (e) {
-      if (mounted) {
+      if (mounted && !left) {
         final (:page, :number) = _whereIs(i);
         setState(() => _notice = (
               text: 'Couldn’t measure page {page}, system {system}. {error}'.fill({'page': page, 'system': number, 'error': describeError(e)}),
@@ -1755,9 +1755,10 @@ class _PdfImportState extends State<PdfImport> with DiscardGuard<PdfImport> {
     // The bars measured are the layout's (ink is no edit: no Undo step), so a try again doesn't
     // measure them again.
     if (kept) setState(() => _layout = done);
-    // Cancel's question up (or quitting's, the same): its answer decides. Another window over the
-    // import (Settings) decides nothing: the score is made under it.
-    if (asking) return;
+    // Cancel's question put meanwhile (or quitting's, the same), or Cancel left: its answer
+    // decides (Done again makes it). Another window over the import (Settings) decides nothing:
+    // the score is made under it.
+    if (!undisturbed(asked)) return;
     // Edit… left as it came: nothing to put in its place (the project's Undo stays as it is).
     if (done == widget.layout) return leave();
     if (widget.onImport case final make?) {

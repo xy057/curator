@@ -262,9 +262,11 @@ class _LilyPondEditorState extends State<LilyPondEditor> with DiscardGuard<LilyP
     if (left) return;
     if (!_edited && (widget.run?.engraved ?? false)) return leave();
     if (_stale) {
+      final asked = questionsAsked;
       await _engrave();
-      // Cancel's question up (or quitting's, the same): its answer decides (Done again takes it).
-      if (!mounted || asking) return;
+      // Cancel's question put meanwhile (or quitting's, the same), or left: its answer decides
+      // (Done again takes it).
+      if (!undisturbed(asked)) return;
       // Engraved just now: its errors are seen before it is taken (Done again takes it).
       if (_stale || (_run?.problems.any((p) => p.error) ?? false)) return;
     }

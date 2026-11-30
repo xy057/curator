@@ -1297,7 +1297,9 @@ window would lose (`QuitGuards`, joined by each editor's `DiscardGuard`: what it
 Discard Your Changes?, while leaving would lose anything: the score editor, the LilyPond editor,
 the plugin and extension editors, the player map editor, an extension's sheet, and the PDF import
 once it has read the pages or been changed; the newest first; one Cancel has up already is the one
-answered, and Done meanwhile waits for its answer; each leaves once, by its own route), then each
+answered; a Done waiting on its work (LilyPond engraving, the PDF's bars measured) is dropped by a
+question put meanwhile, whatever its answer, or by Cancel leaving, and Done again takes it; each
+leaves once, by its own route), then each
 project in turn, and Keep Editing or Cancel keeps them all, the editor as it was. Under a dialog
 the project asked about isn't shown (the dialog is its tab's): the question names it. One round of
 questions at a time: another request meanwhile waits for its answer (on Windows; on macOS a
@@ -1878,9 +1880,11 @@ can't be made ("Couldn’t import. …": an engraving that fails, another score 
 the import stays as it was (its Undo, step, fields, the words read) to be put right and
 imported again, the bars measured kept so they aren't measured again, and no tab closes. The
 layout made is the one as measuring left it (instruments named from the pages' words meanwhile
-kept); a naming due while the score is made waits for it to fail. With Cancel's question up when
-the bars are measured (or quitting's, the same), nothing is made: its answer decides; another
-window over the import (Settings) decides nothing, and the score is made under it. Edit… makes its replacement only of
+kept); a naming due while the score is made waits for it to fail. With Cancel's question put while
+the bars are measured (or quitting's, the same), nothing is made: its answer decides, Keep Editing
+too (Done again makes it, the bars measured kept); Cancel leaving meanwhile makes nothing either
+(`DiscardGuard.undisturbed`); another window over the import (Settings) decides nothing, and the
+score is made under it. Edit… makes its replacement only of
 the PDF it is open on. "Replace with …?" is asked after the import leaves, and declining it
 leaves the score as it was, the import's work with it (a choice, not a failure). Detect Page Again numbers a
 divided section's staves as the first read does (`PdfPages._assigned`, shared: a lone staff

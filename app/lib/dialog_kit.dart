@@ -556,12 +556,27 @@ mixin DiscardGuard<T extends StatefulWidget> on State<T> {
 
   Future<bool>? _asking;
 
-  /// Whether the question is up (Cancel's, or quitting's: the same): Done waits for its answer.
+  /// Questions put so far ([undisturbed]).
+  int _questions = 0;
+
+  /// Whether the question is up (Cancel's, or quitting's: the same).
   bool get asking => _asking != null;
 
   /// The question ([confirmDiscard]): asked again while it is up, the answer is that one's. True:
   /// discard.
-  Future<bool> askToDiscard() => _asking ??= confirmDiscard(context, content: discardContent).whenComplete(() => _asking = null);
+  Future<bool> askToDiscard() => _asking ??= _ask();
+
+  Future<bool> _ask() {
+    _questions++;
+    return confirmDiscard(context, content: discardContent).whenComplete(() => _asking = null);
+  }
+
+  /// What Done notes before it waits (an engraving, a measuring), to ask [undisturbed] after.
+  int get questionsAsked => _questions;
+
+  /// Whether Done may go on after waiting: still here and not left, and no question put since
+  /// [asked] ([questionsAsked] before it waited), whatever its answer was (Done again takes it).
+  bool undisturbed(int asked) => mounted && !_left && _questions == asked;
 
   bool _left = false;
 
