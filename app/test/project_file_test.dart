@@ -727,10 +727,13 @@ void main() {
       // and it says so (its import's warnings not said).
       final letGo = await scoreDoc.replaceScore(await scoreDoc.prepareReplacementWith('duet.mid', duetMidi, midi: true), gone: () async => true);
       expect((letGo, score.isMidi, scoreDoc.isDirty), (false, false, false));
-      // The score engraved again before it goes in (an edit, Undo): said, nothing replaced.
+      // The score engraved again before it goes in (an edit, Undo), or still being engraved so:
+      // said, nothing replaced.
       final stale = await scoreDoc.prepareReplacementWith('duet.mid', duetMidi, midi: true);
-      await score.setDynamicsBetween(!score.dynamicsBetween);
-      await expectLater(scoreDoc.replaceScore(stale), throwsA(isA<StateError>()));
+      final flag = score.setDynamicsBetween(!score.dynamicsBetween);
+      await expectLater(scoreDoc.replaceScore(stale), throwsA(isA<StateError>()), reason: 'under way');
+      await flag;
+      await expectLater(scoreDoc.replaceScore(stale), throwsA(isA<StateError>()), reason: 'done');
       expect(score.isMidi, isFalse);
       // Engraved again with nothing edited (the app's engraving defaults changed): it goes in,
       // an edit made as it was engraved carried.
