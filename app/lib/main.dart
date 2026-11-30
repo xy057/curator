@@ -1811,11 +1811,11 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
     final way = _OnItsWay(() async {
       if (!mounted || _letGo) return true;
       // Over its own tab, as a project's question is; under a dialog (whose tab that is), it says
-      // whose changes they are.
+      // whose changes they are: as the project's question names it, or its tab before it is read.
       final shown = ModalRoute.of(context)?.isCurrent ?? true;
       if (shown) widget.onShow();
       final discard = await confirmDiscard(context,
-          title: shown ? null : 'Discard Your Changes to “{name}”?'.fill({'name': document.title ?? 'Untitled'.tr}),
+          title: shown ? null : 'Discard Your Changes to “{name}”?'.fill({'name': document.title ?? widget.label.value.name}),
           content: made ? null : 'The score stays as it was.'.tr);
       // A project made of it goes now, before quitting (or closing) asks its own question.
       if (discard && made && mounted) {
