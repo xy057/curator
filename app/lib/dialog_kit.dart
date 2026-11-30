@@ -589,7 +589,7 @@ mixin DiscardGuard<T extends StatefulWidget> on State<T> {
   void discard() => leave();
 
   /// Asked before the app quits: what Cancel asks, Discard discarding there and then ([discard]),
-  /// whatever is asked next (as a document's Don't Save does). True: it may go.
+  /// whatever is asked next. True: it may go.
   Future<bool> _mayQuit() async {
     if (!mounted || _left || !losesWork) return true;
     if (!await askToDiscard()) return false;

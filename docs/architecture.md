@@ -1297,8 +1297,8 @@ window would lose (`QuitGuards`, joined by each editor's `DiscardGuard`: what it
 Discard Your Changes?, while leaving would lose anything: the score editor, the LilyPond editor,
 the plugin and extension editors, the player map editor, an extension's sheet, and the PDF import
 once it has read the pages or been changed; the newest first; one Cancel has up already is the one
-answered; Discard discards there and then, as Cancel's does, whatever is asked next, as a
-document's Don't Save does: what is over the editor goes first, answered with nothing (a dialog of
+answered; Discard discards there and then, as Cancel's does, whatever is asked next (a project's
+Don't Save only lets the app quit: the project stays as it is until then): what is over the editor goes first, answered with nothing (a dialog of
 its own, LilyPond's, Settings), then the editor leaves with nothing and whoever opened it puts back
 what it kept meanwhile, a plugin's or an extension's Run (`DiscardGuard.discard`; the PDF import's
 while the score is made, which can't be stopped, leaves with nothing once it is, and whoever opened
