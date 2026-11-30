@@ -215,7 +215,8 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.keyC);
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pump();
-    // A dialog of its own over it (a colour, a name) goes with it, answered with nothing.
+    // A dialog of its own over it (a colour, a name): it leaves once that has gone, and Discard
+    // said, quitting asks no more.
     String? own = 'unanswered';
     unawaited(showAppDialog<String>(context: tester.element(find.text('Edit Score')), builder: (_) => const AlertDialog(content: Text('Its own')))
         .then((answer) => own = answer));
@@ -228,8 +229,17 @@ void main() {
     await tester.tap(find.text('Discard'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
-    expect((quitDiscarding, closed, result), (true, true, null));
-    expect((find.text('Its own').evaluate().isEmpty, own), (true, null));
+    expect((quitDiscarding, closed, find.text('Its own').evaluate().isNotEmpty), (true, false, true), reason: 'under its dialog');
+    bool? quitAgain;
+    unawaited(QuitGuards.mayQuit().then((quit) => quitAgain = quit));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect((quitAgain, find.text('Discard Your Changes?').evaluate().isEmpty), (true, true), reason: 'asked no more');
+    Navigator.of(tester.element(find.text('Its own'))).pop('answered');
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect((closed, result, own), (true, null, 'answered'));
 
     // A PDF's Edit… (its import, on a layout) makes the score before it leaves: what goes wrong is
     // said there, the import kept as it was; Done again makes it, measuring nothing again.

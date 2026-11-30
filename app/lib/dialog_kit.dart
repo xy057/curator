@@ -568,7 +568,19 @@ mixin DiscardGuard<T extends StatefulWidget> on State<T> {
 
   Future<bool> _ask() {
     _questions++;
-    return confirmDiscard(context, content: discardContent).whenComplete(() => _asking = null);
+    return confirmDiscard(context, content: discardContent).then((discard) => _discarded |= discard).whenComplete(() => _asking = null);
+  }
+
+  bool _discarded = false;
+
+  /// Whether Discard was answered (Cancel's or quitting's): final, asked no more.
+  bool get discarded => _discarded;
+
+  /// Once a question up is answered, whether Discard was ([discarded]): what is made meanwhile
+  /// (the PDF import's score) waits for it.
+  Future<bool> settled() async {
+    await _asking;
+    return _discarded;
   }
 
   /// What Done notes before it waits (an engraving, a measuring), to ask [undisturbed] after.
@@ -584,22 +596,34 @@ mixin DiscardGuard<T extends StatefulWidget> on State<T> {
   bool get left => _left;
 
   /// What Discard does, Cancel's or quitting's alike: leaves with nothing, and whoever opened it
-  /// puts back what it kept meanwhile (what a plugin's Run kept). An editor with more to stop first
-  /// (an engraving), or that can't go yet (the PDF import making the score), says so here.
-  void discard() => leave();
+  /// puts back what it kept meanwhile (what a plugin's Run kept); with anything over it (a dialog
+  /// of its own, LilyPond's, Settings, another project's question), once nothing is, each answered
+  /// as its asker decides. An editor with more to stop first (an engraving), or that can't go yet
+  /// (the PDF import making the score), says so here.
+  void discard() {
+    if (_left) return;
+    if (ModalRoute.isCurrentOf(context) ?? true) return leave();
+    _leaveOnTop = true; // [didChangeDependencies]
+  }
+
+  bool _leaveOnTop = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_leaveOnTop || _left || !(ModalRoute.isCurrentOf(context) ?? true)) return;
+    _leaveOnTop = false;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) leave();
+    });
+  }
 
   /// Asked before the app quits: what Cancel asks, Discard discarding there and then ([discard]),
-  /// whatever is asked next. True: it may go.
+  /// whatever is asked next; once answered Discard, asked no more. True: it may go.
   Future<bool> _mayQuit() async {
-    if (!mounted || _left || !losesWork) return true;
+    if (!mounted || _left || _discarded || !losesWork) return true;
     if (!await askToDiscard()) return false;
-    if (mounted && !_left) {
-      // What is over it goes first, answered with nothing (a dialog of its own, LilyPond's,
-      // Settings): left over the window, it would act on an editor gone.
-      final own = ModalRoute.of(context)!;
-      if (own.isActive) own.navigator?.popUntil((route) => route == own);
-      discard();
-    }
+    if (mounted) discard();
     return true;
   }
 

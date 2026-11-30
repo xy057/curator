@@ -278,7 +278,7 @@ class _LilyPondEditorState extends State<LilyPondEditor> with DiscardGuard<LilyP
   @override
   void discard() {
     _engraving?.cancel();
-    leave();
+    super.discard();
   }
 
   Future<void> _cancel() async {

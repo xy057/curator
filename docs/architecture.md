@@ -1298,9 +1298,10 @@ Discard Your Changes?, while leaving would lose anything: the score editor, the 
 the plugin and extension editors, the player map editor, an extension's sheet, and the PDF import
 once it has read the pages or been changed; the newest first; one Cancel has up already is the one
 answered; Discard discards there and then, as Cancel's does, whatever is asked next (a project's
-Don't Save only lets the app quit: the project stays as it is until then): what is over the editor goes first, answered with nothing (a dialog of
-its own, LilyPond's, Settings), then the editor leaves with nothing and whoever opened it puts back
-what it kept meanwhile, a plugin's or an extension's Run (`DiscardGuard.discard`; the PDF import's
+Don't Save only lets the app quit: the project stays as it is until then), and once said is asked
+no more: the editor leaves with nothing (with anything over it, a dialog of its own, LilyPond's,
+Settings, another project's question, once nothing is, each answered as its asker decides) and
+whoever opened it puts back what it kept meanwhile, a plugin's or an extension's Run (`DiscardGuard.discard`; the PDF import's
 while the score is made, which can't be stopped, leaves with nothing once it is, and whoever opened
 it lets the score go: Edit…'s and Replace…'s replacement dropped, a new project's tab closed
 unasked, `ProjectPage.onDiscarded`); a Done waiting on its work (LilyPond engraving,
