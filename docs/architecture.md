@@ -1293,8 +1293,11 @@ fitting a new score's lanes to the frame (`curatedToFit`, a few hundred millisec
 **Closing asks before anything goes.** Close (⌘W, or a tab's ×), Quit and the window's close button offer
 to save unsaved changes first (`_ProjectPageState._confirmDiscard`), showing the project they are in; quitting
 (`AppLifecycleListener`'s `_AppWindowState._exitRequested`) first asks what an editor open over the
-window would lose (`QuitGuards`: the PDF import's Cancel question, Discard Your Changes?, once it
-has read the pages or been changed; one Cancel has up already is the one answered), then each
+window would lose (`QuitGuards`, joined by each editor's `DiscardGuard`: what its Cancel asks,
+Discard Your Changes?, while leaving would lose anything: the score editor, the LilyPond editor,
+the plugin and extension editors, the player map editor, an extension's sheet, and the PDF import
+once it has read the pages or been changed; the newest first; one Cancel has up already is the one
+answered, and Done meanwhile waits for its answer; each leaves once, by its own route), then each
 project in turn, and Keep Editing or Cancel keeps them all, the editor as it was. Under a dialog
 the project asked about isn't shown (the dialog is its tab's): the question names it. One round of
 questions at a time: another request meanwhile waits for its answer (on Windows; on macOS a

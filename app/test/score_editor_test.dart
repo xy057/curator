@@ -5,6 +5,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:curated_score/app_colors.dart';
+import 'package:curated_score/dialog_kit.dart';
 import 'package:curated_score/pdf_import.dart';
 import 'package:curated_score/score_editor.dart';
 import 'package:curated_score/ui_kit.dart';
@@ -28,7 +29,7 @@ const _flute = '''<?xml version="1.0" encoding="UTF-8"?>
 </score-partwise>''';
 
 void main() {
-  testWidgets('notes typed in the score editor come back as MusicXML on Done; Cancel with nothing edited gives nothing; a PDF’s import whose score couldn’t be made keeps its work, and Done again makes it', (tester) async {
+  testWidgets('notes typed in the score editor come back as MusicXML on Done; Cancel with nothing edited gives nothing, and quitting asks only while something is; a PDF’s import whose score couldn’t be made keeps its work, and Done again makes it', (tester) async {
     desktopWindow(tester);
     String? result;
     var closed = false;
@@ -146,6 +147,19 @@ void main() {
       await engraved();
     }
 
+    // Edited: quitting (⌘Q, the close button) asks what Cancel asks; Keep Editing keeps the app
+    // open and the editor as it was, its keys its own.
+    bool? mayQuit;
+    unawaited(QuitGuards.mayQuit().then((quit) => mayQuit = quit));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('Discard Your Changes?'), findsOneWidget);
+    expect(find.text('The score stays as it was.'), findsOneWidget);
+    await tester.tap(find.text('Keep Editing'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(mayQuit, isFalse);
+
     // ⌘Z takes the rest back; Done gives the score as edited.
     await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
     await tester.sendKeyEvent(LogicalKeyboardKey.keyZ);
@@ -166,6 +180,8 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
     await engraved();
+    expect(await QuitGuards.mayQuit(), isTrue, reason: 'nothing changed: nothing asked');
+    expect(find.text('Discard Your Changes?'), findsNothing);
     await tester.tap(find.text('Cancel'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));

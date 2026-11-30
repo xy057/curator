@@ -508,8 +508,8 @@ class _AppChipState extends State<AppChip> {
   }
 }
 
-/// Asks whether to throw away what was changed (an editor's Cancel or Esc; the PDF import's when
-/// quitting too: [QuitGuards]), [content] saying what stays as it was. True: discard.
+/// Asks whether to throw away what was changed (an editor's Cancel or Esc, and quitting while it
+/// is open: [DiscardGuard]), [content] saying what stays as it was. True: discard.
 Future<bool> confirmDiscard(BuildContext context, {String? content}) async =>
     await showAppDialog<bool>(
       context: context,
@@ -526,7 +526,7 @@ Future<bool> confirmDiscard(BuildContext context, {String? content}) async =>
     true;
 
 /// What quitting asks first: an editor open over the window that would lose what was done in it
-/// puts its question here while it is open (the PDF import's: what its Cancel asks), and the app
+/// puts its question here while it is open (what its Cancel asks: [DiscardGuard]), and the app
 /// asks them, the newest first, before its projects (main.dart's `_exitRequested`).
 abstract final class QuitGuards {
   static final _guards = <Future<bool> Function()>[];
@@ -541,6 +541,57 @@ abstract final class QuitGuards {
       if (!await guard()) return false;
     }
     return true;
+  }
+}
+
+/// An editor over the window whose Cancel asks before what was done in it goes ([confirmDiscard]):
+/// quitting while it is open asks the same ([QuitGuards]), one question at a time, and it leaves
+/// once, by its own route ([leave]).
+mixin DiscardGuard<T extends StatefulWidget> on State<T> {
+  /// Whether leaving now loses anything: Cancel and quitting ask first.
+  bool get losesWork;
+
+  /// What the question says stays as it was (none: nothing said).
+  String? get discardContent => null;
+
+  Future<bool>? _asking;
+
+  /// Whether the question is up (Cancel's, or quitting's: the same): Done waits for its answer.
+  bool get asking => _asking != null;
+
+  /// The question ([confirmDiscard]): asked again while it is up, the answer is that one's. True:
+  /// discard.
+  Future<bool> askToDiscard() => _asking ??= confirmDiscard(context, content: discardContent).whenComplete(() => _asking = null);
+
+  bool _left = false;
+
+  /// Whether it has left ([leave]).
+  bool get left => _left;
+
+  /// Asked before the app quits: what Cancel asks, the editor left open (another question may yet
+  /// keep the app). True: it may go.
+  Future<bool> _mayQuit() async => !mounted || _left || !losesWork || await askToDiscard();
+
+  @override
+  void initState() {
+    super.initState();
+    QuitGuards.add(_mayQuit);
+  }
+
+  @override
+  void dispose() {
+    QuitGuards.remove(_mayQuit);
+    super.dispose();
+  }
+
+  /// Leaves with [result] (none: cancelled), once, by its own route whatever is over it: from
+  /// then on quitting has nothing of its to ask (not even while it fades out).
+  void leave([Object? result]) {
+    if (_left) return;
+    _left = true;
+    QuitGuards.remove(_mayQuit);
+    final route = ModalRoute.of(context)!;
+    route.isCurrent ? Navigator.of(context).pop(result) : Navigator.of(context).removeRoute(route, result);
   }
 }
 

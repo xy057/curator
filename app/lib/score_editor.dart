@@ -70,7 +70,7 @@ class ScoreEditor extends StatefulWidget {
   State<ScoreEditor> createState() => _ScoreEditorState();
 }
 
-class _ScoreEditorState extends State<ScoreEditor> {
+class _ScoreEditorState extends State<ScoreEditor> with DiscardGuard<ScoreEditor> {
   /// The score being edited: another once its MusicXML is edited as text and read ([_applyXml]).
   late EditableScore score = widget.score;
 
@@ -1582,16 +1582,23 @@ class _ScoreEditorState extends State<ScoreEditor> {
 
   // MARK: Leaving
 
+  @override
+  bool get losesWork => _edited || _xmlEdited;
+
+  @override
+  String get discardContent => 'The score stays as it was.'.tr;
+
   void _done() {
+    if (left) return;
     if (_xmlShown && !_closeXml()) return; // what is wrong with it shown
-    Navigator.of(context).pop(_edited ? score.toMusicXML() : null);
+    leave(_edited ? score.toMusicXML() : null);
   }
 
   Future<void> _cancel() async {
-    if (!_edited && !_xmlEdited) return Navigator.of(context).pop();
-    final discard = await confirmDiscard(context, content: 'The score stays as it was.'.tr);
-    if (discard && mounted) Navigator.of(context).pop();
-    if (mounted) (_xmlShown ? _xmlFocus : _focus).requestFocus();
+    if (left) return;
+    if (!losesWork) return leave();
+    if (await askToDiscard() && mounted) leave();
+    if (mounted && !left) (_xmlShown ? _xmlFocus : _focus).requestFocus();
   }
 
   // MARK: Building

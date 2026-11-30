@@ -199,7 +199,7 @@ class PdfImport extends StatefulWidget {
   State<PdfImport> createState() => _PdfImportState();
 }
 
-class _PdfImportState extends State<PdfImport> {
+class _PdfImportState extends State<PdfImport> with DiscardGuard<PdfImport> {
   PdfPages get pages => widget.pages;
 
   PdfScoreLayout? _layout;
@@ -255,20 +255,10 @@ class _PdfImportState extends State<PdfImport> {
   String? _maskLane;
   bool _edited = false;
 
-  /// Whether leaving loses anything: Cancel and quitting ask first. Not while the pages are read
-  /// (reading again is all there is to lose), nor for Edit… left as it came.
-  bool get _losesWork => _edited && _layout != null;
-
-  /// Cancel's question while it is up: quitting meanwhile waits for its answer, not asking again.
-  Future<bool>? _asking;
-  Future<bool> _confirmDiscard() => _asking ??= confirmDiscard(context).whenComplete(() => _asking = null);
-
-  /// Asked before the app quits ([QuitGuards]): what Cancel asks, the import left open (another
-  /// question may yet keep the app). True: it may go.
-  Future<bool> _mayQuit() async => !mounted || _left || !_losesWork || await _confirmDiscard();
-
-  /// Whether the import has left ([_leave]).
-  bool _left = false;
+  /// Not while the pages are read (reading again is all there is to lose), nor for Edit… left as
+  /// it came.
+  @override
+  bool get losesWork => _edited && _layout != null;
   _Step _step = _Step.pages;
 
   /// Each page's words, read so far ([PdfOcr]): its own text, or recognised in a scan.
@@ -345,7 +335,6 @@ class _PdfImportState extends State<PdfImport> {
   @override
   void initState() {
     super.initState();
-    QuitGuards.add(_mayQuit);
     if (widget.layout case final layout?) {
       _layout = layout;
       _namedByText = true; // named already
@@ -357,7 +346,6 @@ class _PdfImportState extends State<PdfImport> {
 
   @override
   void dispose() {
-    QuitGuards.remove(_mayQuit);
     _ai?.stop();
     _focus.dispose();
     for (final f in _fields.values) {
@@ -1769,9 +1757,9 @@ class _PdfImportState extends State<PdfImport> {
     if (kept) setState(() => _layout = done);
     // Cancel's question up (or quitting's, the same): its answer decides. Another window over the
     // import (Settings) decides nothing: the score is made under it.
-    if (_asking != null) return;
+    if (asking) return;
     // Edit… left as it came: nothing to put in its place (the project's Undo stays as it is).
-    if (done == widget.layout) return _leave();
+    if (done == widget.layout) return leave();
     if (widget.onImport case final make?) {
       setState(() => _importing = true);
       try {
@@ -1786,27 +1774,17 @@ class _PdfImportState extends State<PdfImport> {
       }
       if (!mounted) return;
     }
-    _leave(done);
+    leave(done);
   }
 
   /// Leaves with nothing, once the user agrees to lose what was done; not while the score is made
   /// ([PdfImport.onImport]), which can't be stopped.
   Future<void> _cancel() async {
-    if (_importing || _left) return;
-    if (!_losesWork) return _leave();
-    final discard = await _confirmDiscard();
-    if (discard && mounted && !_importing) _leave();
-    if (mounted && !_left) _focus.requestFocus();
-  }
-
-  /// Leaves with [result] (none: cancelled), once, by its own route whatever is over it: from
-  /// then on quitting has nothing of the import's to ask (not even while it fades out).
-  void _leave([PdfScoreLayout? result]) {
-    if (_left) return;
-    _left = true;
-    QuitGuards.remove(_mayQuit);
-    final route = ModalRoute.of(context)!;
-    route.isCurrent ? Navigator.of(context).pop(result) : Navigator.of(context).removeRoute(route, result);
+    if (_importing || left) return;
+    if (!losesWork) return leave();
+    final discard = await askToDiscard();
+    if (discard && mounted && !_importing) leave();
+    if (mounted && !left) _focus.requestFocus();
   }
 
   // MARK: Building
