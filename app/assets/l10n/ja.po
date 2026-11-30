@@ -6593,3 +6593,11 @@ msgstr "Curator に保存されていない変更があります。"
 #: lib/media_converter.dart
 msgid "This file needs FFmpeg (free) to be read. Install it, then add the recording again:"
 msgstr "このファイルを読むには FFmpeg（無料）が必要です。インストールしてから、もう一度録音を追加してください："
+
+#: lib/project_archive.dart
+msgid "The project is too big to save: {size} MB of score and edits, at most {most} MB."
+msgstr "プロジェクトが大きすぎて保存できません：楽譜と編集が {size} MB あり、上限は {most} MB です。"
+
+#: lib/project_modules.dart
+msgid "The LilyPond engraving is too big to save: {size} MB, at most {most} MB."
+msgstr "LilyPond の浄書が大きすぎて保存できません：{size} MB あり、上限は {most} MB です。"

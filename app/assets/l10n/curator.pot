@@ -6568,3 +6568,11 @@ msgstr ""
 #: lib/media_converter.dart
 msgid "This file needs FFmpeg (free) to be read. Install it, then add the recording again:"
 msgstr ""
+
+#: lib/project_archive.dart
+msgid "The project is too big to save: {size} MB of score and edits, at most {most} MB."
+msgstr ""
+
+#: lib/project_modules.dart
+msgid "The LilyPond engraving is too big to save: {size} MB, at most {most} MB."
+msgstr ""

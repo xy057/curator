@@ -1004,8 +1004,15 @@ final class _LilyPond extends ProjectModule {
     for (final MapEntry(key: path, value: bytes) in lilypond.files.entries) {
       files('lilypond/files/$path', bytes);
     }
-    files(_svg, utf8.encode(lilypond.svg));
-    files(_data, utf8.encode(lilypond.data));
+    // No more than a project may unpack of it as it opens ([read]): one written bigger couldn't be opened again.
+    for (final (entry, text) in [(_svg, lilypond.svg), (_data, lilypond.data)]) {
+      final bytes = utf8.encode(text);
+      if (bytes.length > LilyPondProject.maxEngraving) {
+        throw WordsFormatException(Words('The LilyPond engraving is too big to save: {size} MB, at most {most} MB.',
+            {'size': '${(bytes.length / (1 << 20)).ceil()}', 'most': '${LilyPondProject.maxEngraving >> 20}'}));
+      }
+      files(entry, bytes);
+    }
     return {
       'version': lilypond.version,
       'settings': lilypond.settings,

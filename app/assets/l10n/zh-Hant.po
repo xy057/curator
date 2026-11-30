@@ -6593,3 +6593,11 @@ msgstr "Curator 有未儲存的更動。"
 #: lib/media_converter.dart
 msgid "This file needs FFmpeg (free) to be read. Install it, then add the recording again:"
 msgstr "讀取此檔案需要 FFmpeg（免費）。安裝後請重新加入錄音："
+
+#: lib/project_archive.dart
+msgid "The project is too big to save: {size} MB of score and edits, at most {most} MB."
+msgstr "專案太大，無法儲存：樂譜和編輯共 {size} MB，最多 {most} MB。"
+
+#: lib/project_modules.dart
+msgid "The LilyPond engraving is too big to save: {size} MB, at most {most} MB."
+msgstr "LilyPond 刻譜太大，無法儲存：{size} MB，最多 {most} MB。"
