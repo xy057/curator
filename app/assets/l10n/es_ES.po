@@ -1102,9 +1102,6 @@ msgstr "Calderones"
 msgid "File"
 msgstr "Archivo"
 
-msgid "Fill the window"
-msgstr "Llenar la ventana"
-
 #: lib/phrase_search_window.dart
 msgid "Find Phrase"
 msgstr "Buscar frase musical"
@@ -1481,9 +1478,6 @@ msgstr "Siguiente ({key})"
 msgid "No captions"
 msgstr "Sin subtítulos"
 
-msgid "No extensions yet."
-msgstr "Todavía no hay extensiones."
-
 #: lib/main.dart
 msgid "There’s no image to paste."
 msgstr "No hay ninguna imagen que pegar."
@@ -1717,12 +1711,6 @@ msgstr "Anterior ({key})"
 
 msgid "Project Info"
 msgstr "Información del proyecto"
-
-msgid "Project, MusicXML or PDF ({key})"
-msgstr "Proyecto, MusicXML o PDF ({key})"
-
-msgid "Project Settings ({key})"
-msgstr "Ajustes del proyecto ({key})"
 
 #: lib/app_menus.dart
 msgid "Project Settings…"
@@ -2086,9 +2074,6 @@ msgstr "Mostrar barra de pestañas ({key})"
 #: lib/app_menus.dart
 msgid "Show Timeline"
 msgstr "Mostrar línea de tiempo"
-
-msgid "Show the video's frame"
-msgstr "Mostrar el encuadre del vídeo"
 
 msgid "Show Throughout"
 msgstr "Mostrar en toda la partitura"
@@ -3094,9 +3079,6 @@ msgstr "Tipo"
 msgid "Mask"
 msgstr "Máscara"
 
-msgid "Mask (M)"
-msgstr "Máscara (M)"
-
 #: lib/pdf_import.dart
 msgid "Measuring system {n} of {count}…"
 msgstr "Midiendo el sistema {n} de {count}…"
@@ -3124,9 +3106,6 @@ msgstr "Leyendo la página {n} de {count}…"
 #: lib/pdf_import.dart
 msgid "Remove Barline"
 msgstr "Quitar barra de compás"
-
-msgid "Remove Instrument"
-msgstr "Quitar instrumento"
 
 #: lib/pdf_import.dart
 msgid "Remove Mask"
@@ -3514,9 +3493,6 @@ msgstr "No hay espacio para otro subtítulo"
 #: lib/home_screen.dart
 msgid "Project or MusicXML ({key})"
 msgstr "Proyecto o MusicXML ({key})"
-
-msgid "PDF score ({key})"
-msgstr "Partitura en PDF ({key})"
 
 msgid "Projects"
 msgstr "Proyectos"
@@ -5632,12 +5608,6 @@ msgstr ""
 
 #: lib/score_editor.dart
 msgid "Bars: {count}"
-msgstr ""
-
-msgid "Attacca Capturer captures in its place."
-msgstr ""
-
-msgid "Captured by Attacca Capturer as the DAW plays it."
 msgstr ""
 
 #: lib/daw_follow_dialog.dart

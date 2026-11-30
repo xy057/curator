@@ -1100,9 +1100,6 @@ msgstr ""
 msgid "File"
 msgstr ""
 
-msgid "Fill the window"
-msgstr ""
-
 #: lib/phrase_search_window.dart
 msgid "Find Phrase"
 msgstr ""
@@ -1479,9 +1476,6 @@ msgstr ""
 msgid "No captions"
 msgstr ""
 
-msgid "No extensions yet."
-msgstr ""
-
 #: lib/main.dart
 msgid "There’s no image to paste."
 msgstr ""
@@ -1714,12 +1708,6 @@ msgid "Previous ({key})"
 msgstr ""
 
 msgid "Project Info"
-msgstr ""
-
-msgid "Project, MusicXML or PDF ({key})"
-msgstr ""
-
-msgid "Project Settings ({key})"
 msgstr ""
 
 #: lib/app_menus.dart
@@ -2083,9 +2071,6 @@ msgstr ""
 
 #: lib/app_menus.dart
 msgid "Show Timeline"
-msgstr ""
-
-msgid "Show the video's frame"
 msgstr ""
 
 msgid "Show Throughout"
@@ -3092,9 +3077,6 @@ msgstr ""
 msgid "Mask"
 msgstr ""
 
-msgid "Mask (M)"
-msgstr ""
-
 #: lib/pdf_import.dart
 msgid "Measuring system {n} of {count}…"
 msgstr ""
@@ -3121,9 +3103,6 @@ msgstr ""
 
 #: lib/pdf_import.dart
 msgid "Remove Barline"
-msgstr ""
-
-msgid "Remove Instrument"
 msgstr ""
 
 #: lib/pdf_import.dart
@@ -3499,9 +3478,6 @@ msgstr ""
 
 #: lib/home_screen.dart
 msgid "Project or MusicXML ({key})"
-msgstr ""
-
-msgid "PDF score ({key})"
 msgstr ""
 
 msgid "Projects"
@@ -5618,12 +5594,6 @@ msgstr ""
 
 #: lib/score_editor.dart
 msgid "Bars: {count}"
-msgstr ""
-
-msgid "Attacca Capturer captures in its place."
-msgstr ""
-
-msgid "Captured by Attacca Capturer as the DAW plays it."
 msgstr ""
 
 #: lib/daw_follow_dialog.dart

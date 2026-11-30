@@ -1102,9 +1102,6 @@ msgstr "フェルマータ"
 msgid "File"
 msgstr "ファイル"
 
-msgid "Fill the window"
-msgstr "ウインドウいっぱいに"
-
 #: lib/phrase_search_window.dart
 msgid "Find Phrase"
 msgstr "フレーズを検索"
@@ -1481,9 +1478,6 @@ msgstr "次へ（{key}）"
 msgid "No captions"
 msgstr "字幕なし"
 
-msgid "No extensions yet."
-msgstr "拡張機能はまだありません。"
-
 #: lib/main.dart
 msgid "There’s no image to paste."
 msgstr "ペーストする画像がありません。"
@@ -1717,12 +1711,6 @@ msgstr "前へ（{key}）"
 
 msgid "Project Info"
 msgstr "プロジェクト情報"
-
-msgid "Project, MusicXML or PDF ({key})"
-msgstr "プロジェクト、MusicXML または PDF（{key}）"
-
-msgid "Project Settings ({key})"
-msgstr "プロジェクト設定（{key}）"
 
 #: lib/app_menus.dart
 msgid "Project Settings…"
@@ -2086,9 +2074,6 @@ msgstr "タブバーを表示（{key}）"
 #: lib/app_menus.dart
 msgid "Show Timeline"
 msgstr "タイムラインを表示"
-
-msgid "Show the video's frame"
-msgstr "ビデオのフレームを表示"
 
 msgid "Show Throughout"
 msgstr "全体を通して表示"
@@ -3094,9 +3079,6 @@ msgstr "種類"
 msgid "Mask"
 msgstr "マスク"
 
-msgid "Mask (M)"
-msgstr "マスク（M）"
-
 #: lib/pdf_import.dart
 msgid "Measuring system {n} of {count}…"
 msgstr "段 {n} / {count} を測定中…"
@@ -3124,9 +3106,6 @@ msgstr "ページ {n} / {count} を読み取り中…"
 #: lib/pdf_import.dart
 msgid "Remove Barline"
 msgstr "小節線を削除"
-
-msgid "Remove Instrument"
-msgstr "楽器を削除"
 
 #: lib/pdf_import.dart
 msgid "Remove Mask"
@@ -3514,9 +3493,6 @@ msgstr "字幕を追加する余地がありません"
 #: lib/home_screen.dart
 msgid "Project or MusicXML ({key})"
 msgstr "プロジェクトまたは MusicXML（{key}）"
-
-msgid "PDF score ({key})"
-msgstr "PDF 楽譜（{key}）"
 
 msgid "Projects"
 msgstr "プロジェクト"
@@ -5633,12 +5609,6 @@ msgstr "Attacca 録音はプロジェクトに 1 つです。"
 #: lib/score_editor.dart
 msgid "Bars: {count}"
 msgstr "小節：{count}"
-
-msgid "Attacca Capturer captures in its place."
-msgstr "Attacca Capturer が代わりにキャプチャします。"
-
-msgid "Captured by Attacca Capturer as the DAW plays it."
-msgstr "DAW の再生中に Attacca Capturer がキャプチャします。"
 
 #: lib/daw_follow_dialog.dart
 msgid "Capturing the Recording"
