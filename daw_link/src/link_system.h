@@ -26,11 +26,19 @@ bool processGone (long process);
 // file past 2 GiB couldn't be made.)
 bool setFileLength (const std::string& path, int64_t bytes);
 
-// [path] as the system names files: Windows in UTF-16.
+// [path] as the system names files: Windows in UTF-16, and none (so nothing is opened) when
+// [path] isn't UTF-8 there, which the conversion throws for.
 inline std::filesystem::path fileOf (const std::string& path)
 {
 #if defined(_WIN32)
-    return std::filesystem::path (std::u8string (path.begin (), path.end ()));
+    try
+    {
+        return std::filesystem::path (std::u8string (path.begin (), path.end ()));
+    }
+    catch (const std::exception&)
+    {
+        return {};
+    }
 #else
     return std::filesystem::path (path);
 #endif

@@ -1333,6 +1333,8 @@ int main (int argc, const char* argv[])
         const std::string named = attacca::safeName (strings);
         check (named.size () == 60 && named == strings.substr (0, 60), "a long name cut between characters");
         check (attacca::safeName ("../Take\xe5 1: \xe5\xbc\xa6/a") == "Take 1 \xe5\xbc\xa6" "a", "a name's marks and stray bytes left out");
+        check (attacca::safeName ("a\xed\xa0\xbd" "b\xe0\x80\x80" "c\xf4\x90\x80\x80" "d\xf0\x8f\xbf\xbf" "e\xf0\x9f\x8e\xbb") == "abcde\xf0\x9f\x8e\xbb",
+               "no surrogate, character written longer than it need be, or past U+10FFFF: Windows names no file so");
 #if defined(_WIN32)
         check (attacca::safeName ("con.txt") == "_con.txt" && attacca::safeName ("COM1") == "_COM1" && attacca::safeName ("com\xc2\xb9") == "_com\xc2\xb9" &&
                    attacca::safeName ("LPT\xc2\xb3.mix") == "_LPT\xc2\xb3.mix" && attacca::safeName ("COM10") == "COM10" && attacca::safeName ("CON2") == "CON2",
