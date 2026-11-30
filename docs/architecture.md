@@ -1310,7 +1310,8 @@ editor read as a new project, Discard letting it go, the score as it was; what i
 the question is up waits for its answer, and once the work is in, the project's own question
 asks instead), then each
 project in turn, and Keep Editing or Cancel keeps the app open, an editor kept as it was. Under a dialog
-the project asked about isn't shown (the dialog is its tab's): the question names it. One round of
+still up once the editors are asked (Settings, the PDF import making its score; not an editor its
+Discard took away) the project asked about isn't shown (the dialog is its tab's): the question names it. One round of
 questions at a time: another request meanwhile waits for its answer (on Windows; on macOS a
 second Quit while they are asked quits at once, as Flutter's termination handler has it). On macOS the close button quits as Quit does
 (`MainFlutterWindow.windowShouldClose` → `NSApp.terminate`), so the question is asked while the

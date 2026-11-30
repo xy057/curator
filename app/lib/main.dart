@@ -743,12 +743,13 @@ class _AppWindowState extends State<AppWindow> implements PluginWindow {
   Future<AppExitResponse> _exitRequested() => _quitting ??= _askToQuit().whenComplete(() => _quitting = null);
 
   Future<AppExitResponse> _askToQuit() async {
-    // Under a dialog (the PDF import, Settings) the tab stays: the dialog is the tab's showing, as
-    // with files the system opens ([_waiting]); each question names its project.
-    final free = _free;
     // An editor over the window first ([QuitGuards]): its question is about what is on screen,
     // and Keep Editing there asks no project.
     if (!await QuitGuards.mayQuit()) return AppExitResponse.cancel;
+    // Under a dialog still (Settings, the PDF import making its score) the tab stays: the dialog
+    // is the tab's showing, as with files the system opens ([_waiting]); each question names its
+    // project. An editor its Discard took away is no longer over it: asked after them.
+    final free = mounted && (ModalRoute.of(context)?.isCurrent ?? true);
     for (final project in _tabs) {
       final page = project.page;
       if (page == null || !page.document.isDirty) continue;
