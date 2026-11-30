@@ -21,8 +21,9 @@ long processId ();
 bool processGone (long process);
 
 // Makes the file at [path] [bytes] long, what it gains silence (zeros) that costs the disk nothing
-// yet; false when it can't. (Windows: not by std::filesystem's resize_file, which llvm-mingw's
-// libc++ gives a length cut to 32 bits, so a file past 2 GiB couldn't be made.)
+// yet (Windows: a sparse file, where the file system has them); false when it can't. (Windows: not
+// by std::filesystem's resize_file, which llvm-mingw's libc++ gives a length cut to 32 bits, so a
+// file past 2 GiB couldn't be made.)
 bool setFileLength (const std::string& path, int64_t bytes);
 
 // [path] as the system names files: Windows in UTF-16.

@@ -2,6 +2,7 @@
 
 #if defined(_WIN32)
 #include <windows.h>
+#include <winioctl.h>  // FSCTL_SET_SPARSE: windows.h leaves it out under WIN32_LEAN_AND_MEAN
 #else
 #include <unistd.h>
 
@@ -113,6 +114,12 @@ bool setFileLength (const std::string& path, int64_t bytes)
     const HANDLE file = ::CreateFileW (fileOf (path).c_str (), GENERIC_WRITE, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (file == INVALID_HANDLE_VALUE)
         return false;
+    // Sparse first: NTFS gives a file made longer clusters it zero-fills up to the first write
+    // past them, so a capture's first block, written where its span starts (an hour into the
+    // recording, say), would wait seconds for gigabytes of zeros while the DAW plays on and the
+    // capture's ring fills. (A file system without sparse files refuses it: made long as before.)
+    DWORD returned = 0;
+    ::DeviceIoControl (file, FSCTL_SET_SPARSE, nullptr, 0, nullptr, 0, &returned, nullptr);
     LARGE_INTEGER length;
     length.QuadPart = bytes;
     const bool set = ::SetFilePointerEx (file, length, nullptr, FILE_BEGIN) && ::SetEndOfFile (file);
