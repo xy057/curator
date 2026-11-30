@@ -583,9 +583,19 @@ mixin DiscardGuard<T extends StatefulWidget> on State<T> {
   /// Whether it has left ([leave]).
   bool get left => _left;
 
-  /// Asked before the app quits: what Cancel asks, the editor left open (another question may yet
-  /// keep the app). True: it may go.
-  Future<bool> _mayQuit() async => !mounted || _left || !losesWork || await askToDiscard();
+  /// What Discard does, Cancel's or quitting's alike: leaves with nothing, and whoever opened it
+  /// puts back what it kept meanwhile (what a plugin's Run kept). An editor with more to stop first
+  /// (an engraving), or that can't go yet (the PDF import making the score), says so here.
+  void discard() => leave();
+
+  /// Asked before the app quits: what Cancel asks, Discard discarding there and then ([discard]),
+  /// whatever is asked next (as a document's Don't Save does). True: it may go.
+  Future<bool> _mayQuit() async {
+    if (!mounted || _left || !losesWork) return true;
+    if (!await askToDiscard()) return false;
+    if (mounted) discard();
+    return true;
+  }
 
   @override
   void initState() {

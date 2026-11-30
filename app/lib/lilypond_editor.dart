@@ -275,16 +275,17 @@ class _LilyPondEditorState extends State<LilyPondEditor> with DiscardGuard<LilyP
     leave((source: _current(), run: run));
   }
 
+  @override
+  void discard() {
+    _engraving?.cancel();
+    leave();
+  }
+
   Future<void> _cancel() async {
     if (left) return;
-    if (!_edited) {
-      _engraving?.cancel();
-      return leave();
-    }
-    final discard = await askToDiscard();
-    if (discard && mounted) {
-      _engraving?.cancel();
-      leave();
+    if (!_edited) return discard();
+    if (await askToDiscard() && mounted) {
+      discard();
     } else if (mounted && !left) {
       _editorFocus.requestFocus();
     }

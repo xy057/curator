@@ -29,7 +29,7 @@ const _flute = '''<?xml version="1.0" encoding="UTF-8"?>
 </score-partwise>''';
 
 void main() {
-  testWidgets('notes typed in the score editor come back as MusicXML on Done; Cancel with nothing edited gives nothing, and quitting asks only while something is; a PDF’s import whose score couldn’t be made keeps its work, and Done again makes it; Done waiting drops for a question put or Cancel', (tester) async {
+  testWidgets('notes typed in the score editor come back as MusicXML on Done; Cancel with nothing edited gives nothing, and quitting asks only while something is, its Discard discarding; a PDF’s import whose score couldn’t be made keeps its work, and Done again makes it; Done waiting drops for a question put or Cancel', (tester) async {
     desktopWindow(tester);
     String? result;
     var closed = false;
@@ -197,6 +197,28 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
     expect(closed, isTrue);
     expect(result, isNull);
+
+    // Opened again and changed: quitting's Discard discards there and then, as Cancel's does (the
+    // editor gone, nothing given back), whatever is asked next.
+    (closed, result) = (false, 'kept');
+    await tester.tap(find.text('Open'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await engraved();
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyN);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyC);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pump();
+    bool? quitDiscarding;
+    unawaited(QuitGuards.mayQuit().then((quit) => quitDiscarding = quit));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.text('Discard'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect((quitDiscarding, closed, result), (true, true, null));
 
     // A PDF's Edit… (its import, on a layout) makes the score before it leaves: what goes wrong is
     // said there, the import kept as it was; Done again makes it, measuring nothing again.

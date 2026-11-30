@@ -198,7 +198,7 @@ abstract class ScriptEditorState<W extends ScriptEditor<P>, P extends PackageMan
   Future<void> _cancel() async {
     if (left) return;
     if (!losesWork) return leave();
-    if (await askToDiscard() && mounted) leave();
+    if (await askToDiscard() && mounted) discard();
   }
 
   void _done() => leave(_edited ? package : null);

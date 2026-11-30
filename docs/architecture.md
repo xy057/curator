@@ -1297,10 +1297,13 @@ window would lose (`QuitGuards`, joined by each editor's `DiscardGuard`: what it
 Discard Your Changes?, while leaving would lose anything: the score editor, the LilyPond editor,
 the plugin and extension editors, the player map editor, an extension's sheet, and the PDF import
 once it has read the pages or been changed; the newest first; one Cancel has up already is the one
-answered; a Done waiting on its work (LilyPond engraving, the PDF's bars measured) is dropped by a
-question put meanwhile, whatever its answer, or by Cancel leaving, and Done again takes it; each
-leaves once, by its own route), then each
-project in turn, and Keep Editing or Cancel keeps them all, the editor as it was. Under a dialog
+answered; Discard discards there and then, as Cancel's does, whatever is asked next, as a
+document's Don't Save does: the editor leaves with nothing and whoever opened it puts back what it
+kept meanwhile, a plugin's or an extension's Run (`DiscardGuard.discard`; not the PDF import's
+while the score is made, which can't be stopped); a Done waiting on its work (LilyPond engraving,
+the PDF's bars measured) is dropped by a question put meanwhile, whatever its answer, or by Cancel
+leaving, and Done again takes it; each leaves once, by its own route), then each
+project in turn, and Keep Editing or Cancel keeps the app open, an editor kept as it was. Under a dialog
 the project asked about isn't shown (the dialog is its tab's): the question names it. One round of
 questions at a time: another request meanwhile waits for its answer (on Windows; on macOS a
 second Quit while they are asked quits at once, as Flutter's termination handler has it). On macOS the close button quits as Quit does

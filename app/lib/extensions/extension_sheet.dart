@@ -230,7 +230,7 @@ class _ExtensionSheetState extends State<_ExtensionSheet> with DiscardGuard<_Ext
   Future<void> _cancel() async {
     if (left) return;
     if (!losesWork) return leave();
-    if (await askToDiscard() && mounted) leave();
+    if (await askToDiscard() && mounted) discard();
   }
 
   void _done() {

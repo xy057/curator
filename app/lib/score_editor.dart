@@ -1597,7 +1597,7 @@ class _ScoreEditorState extends State<ScoreEditor> with DiscardGuard<ScoreEditor
   Future<void> _cancel() async {
     if (left) return;
     if (!losesWork) return leave();
-    if (await askToDiscard() && mounted) leave();
+    if (await askToDiscard() && mounted) discard();
     if (mounted && !left) (_xmlShown ? _xmlFocus : _focus).requestFocus();
   }
 

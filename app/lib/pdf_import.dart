@@ -1783,9 +1783,14 @@ class _PdfImportState extends State<PdfImport> with DiscardGuard<PdfImport> {
   Future<void> _cancel() async {
     if (_importing || left) return;
     if (!losesWork) return leave();
-    final discard = await askToDiscard();
-    if (discard && mounted && !_importing) leave();
+    if (await askToDiscard() && mounted) discard();
     if (mounted && !left) _focus.requestFocus();
+  }
+
+  /// Not while the score is made, which can't be stopped.
+  @override
+  void discard() {
+    if (!_importing) leave();
   }
 
   // MARK: Building

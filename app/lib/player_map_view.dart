@@ -348,7 +348,7 @@ class _PlayerMapEditorState extends State<PlayerMapEditor> with DiscardGuard<Pla
   Future<void> _cancel() async {
     if (left) return;
     if (!losesWork) return leave();
-    if (await askToDiscard() && mounted) leave();
+    if (await askToDiscard() && mounted) discard();
   }
 
   void _done() => leave(_map == widget.map ? null : _map);
