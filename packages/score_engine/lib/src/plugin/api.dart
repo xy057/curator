@@ -110,6 +110,7 @@ abstract final class PluginApi {
     ApiCommand('exportVideo', 'Export Video…', 'File'),
     ApiCommand('exportWeb', 'Export to Web…', 'File'),
     ApiCommand('followDaw', 'Connect Attacca…', 'File'),
+    ApiCommand('recordFromDaw', 'Record from DAW…', 'File'),
     ApiCommand('captureStems', 'Capture Stems…', 'File'),
     ApiCommand('attaccaSettings', 'Attacca Settings…', 'File'),
     ApiCommand('undo', 'Undo', 'Edit', rebind: false),
@@ -120,6 +121,7 @@ abstract final class PluginApi {
     ApiCommand('delete', 'Delete', 'Edit', rebind: false),
     ApiCommand('selectAll', 'Select All', 'Edit', rebind: false),
     ApiCommand('findPhrase', 'Find Phrase…', 'Edit'),
+    ApiCommand('editMacros', 'Macros…', 'Edit'),
     ApiCommand('projectSettings', 'Project Settings…', 'Edit'),
     ApiCommand('showPreview', 'Hide / Show Preview', 'View'),
     ApiCommand('showTimeline', 'Hide / Show Timeline', 'View'),
@@ -129,6 +131,7 @@ abstract final class PluginApi {
     ApiCommand('showMidiView', 'Score / MIDI View', 'View'),
     ApiCommand('showTabBar', 'Hide / Show Tab Bar', 'View'),
     ApiCommand('showAllTabs', 'Show All Tabs', 'View'),
+    ApiCommand('customizeToolbar', 'Customize Toolbar…', 'View'),
     // A MIDI project's, and a score's in its MIDI view (the menu is in the menu bar while one shows).
     ApiCommand('midiVelocity', 'Shade Notes by Velocity', 'MIDI'),
     ApiCommand('midiSharedRange', 'Shared Pitch Range', 'MIDI'),

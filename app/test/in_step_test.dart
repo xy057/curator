@@ -136,6 +136,8 @@ void main() {
     final told = {for (final c in PluginApi.commands) c.id: c};
     final own = [for (final c in KeyCommand.values) if (c.place == KeyPlace.menus || c.place == KeyPlace.editor) c];
     expect(told.keys.toSet().difference({for (final c in own) c.name}), {'about'});
+    // And every menu command is told, but the system's own on macOS (hide, quit, the window's).
+    expect({for (final c in own) if (c.place == KeyPlace.menus && !c.macOnly && !told.containsKey(c.name)) c.name}, isEmpty);
     for (final c in own) {
       if (told[c.name] case final command?) {
         expect((command.title, command.rebind), (c.label, c.editable), reason: c.name);
