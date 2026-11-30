@@ -1528,7 +1528,8 @@ Edit… hands back (the score editor's MusicXML, or a PDF's import set again) is
 project's edits carried over to it (`EditorController.prepareReplacementWith`, `ScoreSwap`), and
 only then swaps it in, like opening, keeping the recording, the path and the view
 (`replaceScore`; the score engraved again since it was made, by an edit or Undo while it waited
-its turn, or another one opened, it says so, as making it does: put in, it would undo that). A score file makes the project a score's, a PDF a PDF's (`ProjectState.kind`,
+its turn, or another one opened, it says so, as making it does: put in, it would undo that; its
+tab closed meanwhile, it goes unsaid). A score file makes the project a score's, a PDF a PDF's (`ProjectState.kind`,
 `pdf`). A PDF's replacement holds the pages it is drawn from (`ScoreReplacement.pages`): the open
 PDF's when its import was set again, kept open; another's, which take their place once it is put
 in, and are closed with it when it is declined or another score was opened meanwhile

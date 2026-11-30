@@ -713,6 +713,10 @@ void main() {
       await opened.open(path);
       expect((again.isMidi, again.midiLook, again.score!.isRoll, again.followsFileTempo), (true, look, true, true));
       expect(again.score!.engraving.staves.first.height, c.score!.engraving.staves.first.height);
+      // Its tab closed while a replacement waits its turn: let go, nothing said.
+      final orphan = await opened.prepareReplacementWith('duet.mid', duetMidi, midi: true);
+      await opened.close();
+      expect(await opened.replaceScore(orphan), isFalse);
 
       // In place of a score (Replace…), the project becomes a MIDI one; a score has no look to keep.
       final (score, scoreDoc) = await demo();

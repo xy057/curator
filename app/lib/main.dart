@@ -1788,7 +1788,7 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
   /// editor's work on its [way] ([_onItsWay]: its question answered Discard, waited for while it
   /// is up), nothing changes.
   Future<void> _putInPlace(ScoreReplacement replacement, {_OnItsWay? way}) async {
-    Future<bool> gone() async => !mounted || (await way?.discarded() ?? false);
+    Future<bool> gone() async => !mounted || widget.closing || (await way?.discarded() ?? false);
     if (await gone() ||
         replacement.differences.isNotEmpty &&
             (!mounted || !await confirmReplaceScore(context, replacement.name, replacement.differences)) ||

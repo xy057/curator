@@ -648,16 +648,17 @@ class EditorController extends ChangeNotifier {
 
   /// Puts [replacement] in place of the score, keeping the recording; Undo starts again from
   /// here. True once it is in; false if [gone] says it was let go meanwhile (an editor's work
-  /// Discarded on quitting: asked last, nothing waited for after it). Another score opened since
-  /// it was made, or this one engraved again (an edit, Undo), throws, as making it does
-  /// ([prepareReplacementWith]): what is in it would undo what was done meanwhile.
+  /// Discarded on quitting: asked last, nothing waited for after it), or the score was closed
+  /// (its tab with it). Another score opened since it was made, or this one engraved again (an
+  /// edit, Undo), throws, as making it does ([prepareReplacementWith]): what is in it would undo
+  /// what was done meanwhile.
   Future<bool> replaceScore(ScoreReplacement replacement, {Future<bool> Function()? gone}) async {
     final arts = replacement.replacing == _score ? await ImageEditing._decodeAll(replacement.state.images) : null;
     final letGo = await gone?.call() ?? false;
     if (letGo || arts == null || replacement.replacing != _score) {
       discardReplacement(replacement);
       arts?.values.forEach(ImageEditing._dispose);
-      if (letGo) return false;
+      if (letGo || _score == null) return false;
       throw StateError('Another score was opened meanwhile.');
     }
     // A PDF read again is the same PDF: its pages stay open. Another PDF's take their place.
