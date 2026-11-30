@@ -1294,7 +1294,12 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
     final path = widget.path;
     if (widget.lilypond case (:final source, :final run)) {
       await _guard(() async {
-        await _onItsWay((_) => document.newLilyPond(source.name, utf8.encode(source.text), run.keep(source))); // the editor's work
+        // The editor's work: let go meanwhile, the tab goes, asking nothing.
+        await _onItsWay((way) async {
+          await document.newLilyPond(source.name, utf8.encode(source.text), run.keep(source));
+          _letGo = await way.discarded();
+        }, made: true);
+        if (_letGo) return;
         if (controller.fonts.music.isMissing && mounted) _fontMissing(controller.fonts.music.name); // the default's
         final left = [...lilyPondErrors(run), ...?controller.score?.warnings];
         if (left.isNotEmpty && mounted) await showImportWarnings(context, source.name, left);
@@ -1419,7 +1424,16 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
     // its way while it is read.
     final edited = !source.sameAs(read);
     Future<void> import() => document.importLilyPond(path, utf8.encode(source.text), run.keep(source), edited: edited);
-    edited ? await _onItsWay((_) => import()) : await import();
+    if (!edited) {
+      await import();
+    } else {
+      // Let go meanwhile: the tab goes, asking nothing.
+      await _onItsWay((way) async {
+        await import();
+        _letGo = await way.discarded();
+      }, made: true);
+      if (_letGo) return;
+    }
     if (controller.fonts.music.isMissing && mounted) _fontMissing(controller.fonts.music.name); // the default's
     final left = [...lilyPondErrors(run), ...?controller.score?.warnings];
     if (left.isNotEmpty && mounted) await showImportWarnings(context, source.name, left);
@@ -1769,14 +1783,15 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
 
   /// [job] bringing an editor's work into the project (the score made of it, "Replace with …?"
   /// asked, a new project read) once the editor has gone: quitting meanwhile asks first
-  /// ([QuitGuards]: Discard Your Changes?, the score staying as it was) rather than losing it
-  /// unasked, until it is in ([_OnItsWay.arrived]) or the job ends.
-  Future<void> _onItsWay(Future<void> Function(_OnItsWay way) job) async {
+  /// ([QuitGuards]: Discard Your Changes?, the score staying as it was, or nothing said of one
+  /// for a project [made] of it) rather than losing it unasked, until it is in
+  /// ([_OnItsWay.arrived]) or the job ends.
+  Future<void> _onItsWay(Future<void> Function(_OnItsWay way) job, {bool made = false}) async {
     final way = _OnItsWay(() async {
       if (!mounted) return true;
       // Over its own tab, as a project's question is (not under a dialog: that is its tab's).
       if (ModalRoute.of(context)?.isCurrent ?? true) widget.onShow();
-      return confirmDiscard(context, content: 'The score stays as it was.'.tr);
+      return confirmDiscard(context, content: made ? null : 'The score stays as it was.'.tr);
     });
     QuitGuards.add(way.ask);
     _ways.add(way);
