@@ -1300,8 +1300,10 @@ once it has read the pages or been changed; the newest first; one Cancel has up 
 answered; Discard discards there and then, as Cancel's does, whatever is asked next, as a
 document's Don't Save does: what is over the editor goes first, answered with nothing (a dialog of
 its own, LilyPond's, Settings), then the editor leaves with nothing and whoever opened it puts back
-what it kept meanwhile, a plugin's or an extension's Run (`DiscardGuard.discard`; not the PDF import's
-while the score is made, which can't be stopped); a Done waiting on its work (LilyPond engraving,
+what it kept meanwhile, a plugin's or an extension's Run (`DiscardGuard.discard`; the PDF import's
+while the score is made, which can't be stopped, leaves with nothing once it is, and whoever opened
+it lets the score go: Edit…'s and Replace…'s replacement dropped, a new project's tab closed
+unasked, `ProjectPage.onDiscarded`); a Done waiting on its work (LilyPond engraving,
 the PDF's bars measured) is dropped by a question put meanwhile, whatever its answer, or by Cancel
 leaving, and Done again takes it; each leaves once, by its own route; what an editor's Done gave is
 asked about the same way until it is in the project, `_ProjectPageState._onItsWay`: Edit…'s and

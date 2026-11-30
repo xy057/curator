@@ -29,7 +29,7 @@ const _flute = '''<?xml version="1.0" encoding="UTF-8"?>
 </score-partwise>''';
 
 void main() {
-  testWidgets('notes typed in the score editor come back as MusicXML on Done; Cancel with nothing edited gives nothing, and quitting asks only while something is, its Discard discarding; a PDF’s import whose score couldn’t be made keeps its work, and Done again makes it; Done waiting drops for a question put or Cancel', (tester) async {
+  testWidgets('notes typed in the score editor come back as MusicXML on Done; Cancel with nothing edited gives nothing, and quitting asks only while something is, its Discard discarding; a PDF’s import whose score couldn’t be made keeps its work, and Done again makes it; Done waiting drops for a question put or Cancel; quitting’s Discard as it is made lets it go', (tester) async {
     desktopWindow(tester);
     String? result;
     var closed = false;
@@ -241,6 +241,7 @@ void main() {
       ]);
       final made = <PdfScoreLayout>[];
       final first = Completer<void>();
+      final making = <int, Completer<void>>{1: first}; // the makes held, by count
       PdfScoreLayout? back;
       var left = false;
       await tester.pumpWidget(MaterialApp(
@@ -251,7 +252,7 @@ void main() {
               onPressed: () async {
                 back = await showPdfImport(context, pages, name: 'Exam.pdf', layout: layout, onImport: (next) {
                   made.add(next);
-                  return made.length == 1 ? first.future : Future.value();
+                  return making[made.length]?.future ?? Future.value();
                 });
                 left = true;
               },
@@ -377,6 +378,30 @@ void main() {
       }
       await tester.pump(const Duration(milliseconds: 400));
       expect((made.length, left, back), (3, true, null), reason: 'nothing made once it left');
+
+      // Quitting's Discard while the score is made (which can't be stopped): it leaves with
+      // nothing once it is, whoever opened it letting it go.
+      final fourth = making[4] = Completer<void>();
+      await open();
+      await tester.enterText(find.widgetWithText(TextField, 'Exam'), 'Exam 4');
+      await tester.pump();
+      await tester.tap(find.widgetWithText(FilledButton, 'Done'));
+      for (var i = 0; find.text('Importing…').evaluate().isEmpty && i < 200; i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+        await tester.pump();
+      }
+      bool? quitMaking;
+      unawaited(QuitGuards.mayQuit().then((quit) => quitMaking = quit));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.tap(find.text('Discard'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect((quitMaking, find.text('Importing…').evaluate().isNotEmpty, left), (true, true, false), reason: 'made still');
+      fourth.complete();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect((made.length, left, back), (4, true, null), reason: 'made, then let go');
       pages.close();
     }
   });

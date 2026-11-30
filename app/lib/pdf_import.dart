@@ -1775,7 +1775,7 @@ class _PdfImportState extends State<PdfImport> with DiscardGuard<PdfImport> {
       }
       if (!mounted) return;
     }
-    leave(done);
+    leave(_discardWhenMade ? null : done);
   }
 
   /// Leaves with nothing, once the user agrees to lose what was done; not while the score is made
@@ -1787,11 +1787,13 @@ class _PdfImportState extends State<PdfImport> with DiscardGuard<PdfImport> {
     if (mounted && !left) _focus.requestFocus();
   }
 
-  /// Not while the score is made, which can't be stopped.
+  /// While the score is made, which can't be stopped: it leaves with nothing once it is, and
+  /// whoever opened it lets it go ([PdfImport.onImport]).
   @override
-  void discard() {
-    if (!_importing) leave();
-  }
+  void discard() => _importing ? _discardWhenMade = true : leave();
+
+  /// Quitting's Discard answered while the score was made ([discard]).
+  bool _discardWhenMade = false;
 
   // MARK: Building
 

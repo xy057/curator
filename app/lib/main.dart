@@ -716,15 +716,16 @@ class _AppWindowState extends State<AppWindow> implements PluginWindow {
   void _downloadHub() => _settings(page: 'Download Hub');
 
   /// File ▸ Close (⌘W), a tab's ×: offers to save unsaved changes (showing the project they're
-  /// in), then the tab goes, the one after it showing (or before it, or Home).
-  Future<void> _close(_OpenProject project) async {
+  /// in), then the tab goes, the one after it showing (or before it, or Home). Not [asking]: what
+  /// it holds was let go already ([ProjectPage.onDiscarded]).
+  Future<void> _close(_OpenProject project, {bool asking = true}) async {
     if (project.closing) return;
     final page = project.page;
     // An editor's work on its way into it first, as quitting asks ([_ProjectPageState._onItsWay]).
-    for (final way in [...?page?._ways.reversed]) {
+    for (final way in [if (asking) ...?page?._ways.reversed]) {
       if (!await way.ask() || !mounted || project.closing) return;
     }
-    if (page != null && page.document.isDirty) {
+    if (asking && page != null && page.document.isDirty) {
       _show(project);
       if (!await page._confirmDiscard() || !mounted || project.closing) return;
     }
@@ -947,6 +948,7 @@ class _AppWindowState extends State<AppWindow> implements PluginWindow {
                     openElsewhere: (path) => _tabs.any((p) => p != project && p.file == path),
                     onDownloadHub: _downloadHub,
                     onFailed: () => _close(project),
+                    onDiscarded: () => _close(project, asking: false),
                     onShow: () => _show(project),
                   ),
                 ),
@@ -1025,6 +1027,7 @@ class ProjectPage extends StatefulWidget {
     required this.openElsewhere,
     required this.onDownloadHub,
     required this.onFailed,
+    required this.onDiscarded,
     required this.onShow,
   });
 
@@ -1071,6 +1074,10 @@ class ProjectPage extends StatefulWidget {
 
   /// It didn't open (said why already): its tab goes.
   final VoidCallback onFailed;
+
+  /// What it was opened with was let go as it was made (quitting's Discard on an editor's work):
+  /// its tab goes, asking nothing.
+  final VoidCallback onDiscarded;
 
   /// Shows its tab: what is asked of it (the work on its way into it, [_ProjectPageState._onItsWay])
   /// is asked over it.
@@ -1327,6 +1334,7 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
       });
     }
     if (!mounted) return;
+    if (_letGo) return widget.onDiscarded();
     if (controller.score == null) return widget.onFailed();
     widget.plugins?.emit('project.opened', [Plugins.projectTable(_asPlugins)]);
   }
@@ -1369,12 +1377,14 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
     var opened = false; // the pages are the project's then
     try {
       if (mounted) {
-        await showPdfImport(context, pages, name: fileNameOf(path), ai: _pdfAi, chooseAi: _choosePdfAi, aiSettings: _pdfAiSettings,
+        final kept = await showPdfImport(context, pages, name: fileNameOf(path), ai: _pdfAi, chooseAi: _choosePdfAi, aiSettings: _pdfAiSettings,
             onImport: (layout) async {
           if (!mounted) return; // the tab gone under it: nothing to open in
           await document.importPdf(path, bytes, pages, layout);
           opened = true;
         });
+        // Made, then let go (quitting's Discard as it was made): the tab goes, asking nothing.
+        if (opened && kept == null) _letGo = true;
       }
     } finally {
       if (!opened) pages.close();
@@ -1708,11 +1718,17 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
     ScoreReplacement? replacement;
     try {
       if (!mounted) return;
-      await showPdfImport(context, pages, name: name, ai: _pdfAi, chooseAi: _choosePdfAi, aiSettings: _pdfAiSettings,
+      final kept = await showPdfImport(context, pages, name: name, ai: _pdfAi, chooseAi: _choosePdfAi, aiSettings: _pdfAiSettings,
           onImport: (layout) async {
         if (!mounted) return;
         replacement = await document.prepareReplacementWith(name, bytes, pdf: layout, pages: pages);
       });
+      // Made, then let go (quitting's Discard as it was made): its pages with it.
+      if (kept == null && replacement != null) {
+        controller.discardReplacement(replacement!);
+        replacement = null;
+        return;
+      }
     } finally {
       if (replacement == null) pages.close(); // else the replacement's, let go with it
     }
@@ -1777,6 +1793,9 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
   /// closes too.
   final _ways = <_OnItsWay>[];
 
+  /// What the tab was opened with was made and then let go ([ProjectPage.onDiscarded]).
+  bool _letGo = false;
+
   /// Whether [_editScore] is reading the score for the editor.
   bool _readingScore = false;
 
@@ -1821,7 +1840,7 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
     final name = controller.fileName ?? 'Score.pdf';
     if (pages == null || bytes == null) return;
     ScoreReplacement? replacement;
-    await showPdfImport(context, pages, name: name, layout: layout, ai: _pdfAi, chooseAi: _choosePdfAi, aiSettings: _pdfAiSettings,
+    final kept = await showPdfImport(context, pages, name: name, layout: layout, ai: _pdfAi, chooseAi: _choosePdfAi, aiSettings: _pdfAiSettings,
         onImport: (next) async {
       if (!mounted) return;
       // The layout is the PDF's the import is open on: another score opened meanwhile isn't it.
@@ -1829,6 +1848,8 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
       replacement = await document.prepareReplacementWith(name, bytes, pdf: next);
     });
     if (replacement case final made?) {
+      // Made, then let go (quitting's Discard as it was made).
+      if (kept == null) return controller.discardReplacement(made);
       await _guard(() => _onItsWay((way) => _putInPlace(made, way: way)), title: 'Couldn’t Edit Score'.tr);
     }
   }
