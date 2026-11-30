@@ -255,6 +255,12 @@ class DawLink extends ChangeNotifier {
   void drive(DawSession session, String document, String command, {double? at}) =>
       session._send({'t': command, 'document': document, 'at': ?at});
 
+  /// Ends the [recording] of [source] asked of [session]: it fails as `cancelled` at once, the
+  /// plug-in told so it writes no more of it (an Attacca before 652 writes it on, its answer
+  /// then taken by the next ask for it, or by none).
+  void cancelRecording(DawSession session, String document, String source) =>
+      session._cancel((document, 'source', source), {'t': 'cancel', 'document': document, 'source': source});
+
   /// Ends [capture] of [capturer] under way: it fails as `cancelled`.
   void cancelCapture(String document, DawCapturer capturer) => capturer.session._send({'t': 'cancel', 'document': document, 'capturer': capturer.id});
 
@@ -387,6 +393,19 @@ class DawSession extends ChangeNotifier {
     return pending.completer.future;
   }
 
+  /// Files whose ask was cancelled here ([_cancel]), until the plug-in answers it: its
+  /// `cancelled` then is that ask's, not one asked since.
+  final _cancelled = <(String, String, String)>{};
+
+  /// The file [key] no longer waited for: failed as `cancelled` now, [message] telling the plug-in.
+  void _cancel((String, String, String) key, Map<String, Object?> message) {
+    final pending = _recordings.remove(key);
+    if (pending == null) return;
+    _cancelled.add(key);
+    _send(message);
+    pending.completer.completeError(const DawLinkException('cancelled'));
+  }
+
   /// The key of the file a `progress`, `exported`, `stemmed` or `captured` message is about.
   static (String, String, String)? _keyOf(Map<String, Object?> message) => switch (message) {
         {'document': final String d, 'capturer': final String c} => (d, 'capturer', c),
@@ -456,6 +475,8 @@ class DawSession extends ChangeNotifier {
         }
         return;
       case 'exported' || 'stemmed' || 'captured':
+        // The answer to an ask cancelled here: not one asked since.
+        if (_cancelled.remove(_keyOf(message)) && message['error'] == 'cancelled') return;
         final pending = _recordings.remove(_keyOf(message));
         if (pending == null) return;
         if (message['path'] case final String path) {

@@ -331,7 +331,7 @@ project, because everything it knows the DAW sends again.
 | `stop` | Curator | `document`: the DAW asked to stop (Curator's pause; a capture starting, before it is `ready`; a capture done, failed or cancelled) |
 | `seek` | Curator | `document`, `at`: the DAW asked to go there (Curator's playhead moved while following; at most one every 60 ms, the last where it ended) |
 | `linked` | Curator | `ids` (one a line): to a connection with Capturers, those linked to an Attacca with a document in the same DAW process |
-| `cancel` | Curator | `document`, `capturer`: the capture under way ends (`captured` with `error`: `cancelled`) |
+| `cancel` | Curator | `document`, `capturer`: the capture under way ends (`captured` with `error`: `cancelled`); or `document` and `source` or `track`: the file asked for is no longer waited for (Cancel as Load ARA Clip gets the recording), dropped while it waits its turn, else ended (`exported` or `stemmed` with `error`: `cancelled`); Curator fails it at once, so an Attacca before 652, which writes it on, keeps it no longer |
 | `ready` | plug-in | `document`, `capturer`: a capture asked for listens now, the DAW stopped and fallen quiet (what it heard before is dropped); Curator asks the DAW to play then |
 | `captured` | plug-in | `document`, `capturer`, then `path` (a 32-bit float WAV under `DAW Link/Captures/`, `name`.wav, its channels where the bus has them; RF64 past 4 GB) once every frame was heard, or `error` (`empty`, `too long`: more samples than a day of eight channels at 192 kHz, `out of memory`, `unwritable`, `cancelled`); `progress` with `capturer` before it says how much was heard |
 
