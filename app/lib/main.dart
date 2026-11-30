@@ -67,8 +67,13 @@ import 'web_export_dialog.dart';
 import 'window_chrome.dart';
 import 'extensions/bundled.dart';
 
-Future<void> main() async {
+/// The files the app was started with (Windows: Open with ▸ Curator, a file dropped on
+/// curator.exe, a command line; macOS hands them over as it opens them instead: [WindowChrome]).
+var _launchFiles = const <String>[];
+
+Future<void> main(List<String> arguments) async {
   WidgetsFlutterBinding.ensureInitialized();
+  if (!Platform.isMacOS) _launchFiles = [for (final a in arguments) if (!a.startsWith('-') && FileSystemEntity.isFileSync(a)) a];
   // Clear out what earlier runs left behind (a crash can't clean up after itself).
   final keep = ScratchSpace.session.path;
   unawaited(Isolate.run(() => ScratchSpace.sweep(keep: keep)).catchError((_) {}));
@@ -447,6 +452,10 @@ class _AppWindowState extends State<AppWindow> implements PluginWindow {
       (paths) => paths.forEach(_openFromSystem),
       onQuit: () async => await _exitRequested() == AppExitResponse.exit,
     );
+    // Those it was started with, once: as the system's are opened.
+    final launched = _launchFiles;
+    _launchFiles = const [];
+    launched.forEach(_openFromSystem);
     WindowChrome.showAppIcon(mascot: settings.mascotIcon);
     // Once, after the window's first frame, not when a video's background is first made
     // transparent. (Not an idle task: one waits while anything animates, re-arming a timer on

@@ -58,7 +58,8 @@ abstract final class WindowChrome {
 
   /// Calls [onOpen] with files the system asks the app to open (macOS: double-clicking a
   /// project in the Finder, Open With, dropping on the Dock icon), including the one that
-  /// launched it. Elsewhere (and in tests) there are none.
+  /// launched it. Elsewhere (and in tests) there are none here: Windows starts the app with them
+  /// (main.dart's `main` arguments).
   ///
   /// And [onQuit] when the app is asked to quit (macOS: ⌘Q, the close button, the Dock's Quit,
   /// logging out; Windows: the close button, Alt+F4, the taskbar's Close, shutting down): true

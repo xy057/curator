@@ -1495,7 +1495,9 @@ the window's size before a quick resize (Zoom, a drag), which crashes the app on
 under way), the tab after it showing (or before it, or Home). A project that doesn't open says
 why and its tab goes. A score opened again while its project isn't saved yet shows that project's
 tab (`_OpenProject.file`); a file the system asks to open while a dialog is up waits until it has
-gone (`_openFromSystem`); Save As onto a project open in another tab is refused. Two projects open on one recording file (a linked one) share SoLoud's one
+gone (`_openFromSystem`): on macOS those the Finder hands over (`openFiles`, `takePendingFiles`),
+elsewhere those the app is started with (Open with ▸ Curator, a file dropped on curator.exe: `main`'s
+arguments, `_launchFiles`); Save As onto a project open in another tab is refused. Two projects open on one recording file (a linked one) share SoLoud's one
 sound of it, which the last to let go disposes (`audio_track.dart`'s `_holders`).
 
 **The toolbars are the user's** (View ▸ Customize Toolbar…, or a right click on a bar; as Firefox's
