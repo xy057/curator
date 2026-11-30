@@ -1799,7 +1799,11 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
     way?.arrived(); // the project's own question asks from here
     if (!installed) return; // let go as it went in: nothing to say of it
     final warnings = replacement.score.warnings;
-    if (warnings.isNotEmpty && mounted) await showImportWarnings(context, replacement.name, warnings);
+    if (warnings.isEmpty) return;
+    // Its tab closed as it went in (closing's save question answered Save, the replacement
+    // queued behind that save): built by the next frame, and nothing said over another tab.
+    await WidgetsBinding.instance.endOfFrame;
+    if (mounted && !widget.closing) await showImportWarnings(context, replacement.name, warnings);
   }
 
   /// [job] bringing an editor's work into the project (the score made of it, "Replace with …?"

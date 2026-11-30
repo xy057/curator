@@ -1529,7 +1529,9 @@ project's edits carried over to it (`EditorController.prepareReplacementWith`, `
 only then swaps it in, like opening, keeping the recording, the path and the view
 (`replaceScore`; the score engraved again since it was made, by an edit or Undo while it waited
 its turn, or another one opened, it says so, as making it does: put in, it would undo that; its
-tab closed meanwhile, it goes unsaid). A score file makes the project a score's, a PDF a PDF's (`ProjectState.kind`,
+tab closed meanwhile, it goes unsaid, as do its import's warnings when the tab closes as it goes in
+(closing's save question answered Save, the replacement queued behind that save: a frame waited
+for first)). A score file makes the project a score's, a PDF a PDF's (`ProjectState.kind`,
 `pdf`). A PDF's replacement holds the pages it is drawn from (`ScoreReplacement.pages`): the open
 PDF's when its import was set again, kept open; another's, which take their place once it is put
 in, and are closed with it when it is declined or another score was opened meanwhile
