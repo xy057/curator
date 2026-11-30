@@ -647,20 +647,25 @@ class EditorController extends ChangeNotifier {
       });
 
   /// Puts [replacement] in place of the score, keeping the recording; Undo starts again from
-  /// here. Does nothing if another score was opened since it was made, or if [gone] says it was
-  /// let go meanwhile (an editor's work Discarded on quitting: asked last, nothing waited for after
-  /// it).
-  Future<void> replaceScore(ScoreReplacement replacement, {Future<bool> Function()? gone}) async {
-    if (replacement.replacing != _score) return discardReplacement(replacement);
+  /// here. True once it is in. Does nothing if another score was opened since it was made, or if
+  /// [gone] says it was let go meanwhile (an editor's work Discarded on quitting: asked last,
+  /// nothing waited for after it): false.
+  Future<bool> replaceScore(ScoreReplacement replacement, {Future<bool> Function()? gone}) async {
+    if (replacement.replacing != _score) {
+      discardReplacement(replacement);
+      return false;
+    }
     final arts = await ImageEditing._decodeAll(replacement.state.images);
     if (replacement.replacing != _score || (await gone?.call() ?? false) || replacement.replacing != _score) {
       discardReplacement(replacement);
-      return arts.values.forEach(ImageEditing._dispose);
+      arts.values.forEach(ImageEditing._dispose);
+      return false;
     }
     // A PDF read again is the same PDF: its pages stay open. Another PDF's take their place.
     await _install(replacement.name, replacement.bytes, replacement.score, replacement.state,
         arts: arts, keepRecording: true, pages: replacement.pages);
     _edited(); // unsaved
+    return true;
   }
 
   /// Lets go of a [replacement] not put in place (declined, or another score opened): its PDF's

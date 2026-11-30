@@ -1317,7 +1317,8 @@ to “…”?"), Discard letting it go: the score as it was, or a new project's 
 before any project is asked (its question saying nothing of a score; New LilyPond Score…'s asked from the window for the frame before its
 page reads it); what is made while
 the question is up waits for its answer (asked last as the replacement goes in, after any save
-before it in the project's queue: `EditorController.replaceScore`'s `gone`), and once the work is
+before it in the project's queue: `EditorController.replaceScore`'s `gone`, false then, its
+import's warnings not said), and once the work is
 in, the project's own question asks instead; closing its tab asks the same first), then each
 project in turn, and Keep Editing or Cancel keeps the app open, an editor kept as it was. Under a dialog
 still up once the editors are asked (Settings, the PDF import making its score; not an editor its
