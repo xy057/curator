@@ -210,6 +210,15 @@ void main() {
       expect([for (final p in violin.players) (p.id, p.name)], [('P1', 'Violin'), ('P1d2', 'Violin 2')]);
       expect(layout.playerOf('P1d2'), (violin, 2));
       expect(layout.bars, hasLength(4));
+      // Where a quarter is printed is where it is again once a barline is added (Edit… of the
+      // import): 3 quarters into the first bar (x 100) is half way through the bar the new barline
+      // at 80 begins; the score's end is its end.
+      final split = layout.copyWith(systems: [
+        layout.systems[0].copyWith(barlines: const [PdfBarline(80), PdfBarline(120), PdfBarline(200)]),
+        layout.systems[1],
+      ]);
+      expect([for (final q in [3.0, 6.0, 12.0, 16.0]) split.quarterLike(layout, q)], [6.0, 10.0, 16.0, 20.0]);
+      expect(layout.copyWith(systems: [layout.systems[1]]).quarterLike(layout, 3), isNull, reason: 'its system gone');
       expect(layout.played, {
         'P1': [true, true, true, true],
         'P1d2': [false, false, true, true],

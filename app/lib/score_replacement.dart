@@ -126,16 +126,19 @@ class ScoreSwap {
   /// [state] carried to the new file: everything kept by the new part ids and positions,
   /// [condensable] (the old file's pairs, which [ProjectState.condensed] names) included.
   /// An instrument only in the new file is curated as an imported score is, or with [curate]
-  /// off left empty (drawn by hand). Also returns what was lost past the new file's end.
+  /// off left empty (drawn by hand). Also returns what was lost past the new file's end, and the
+  /// anchors that, carried, no longer come in order. Positions go by [place] where given (a PDF's
+  /// import edited: by where they are printed, [PdfScoreLayout.quarterLike]), else [quarterAt].
   ({ProjectState state, Lost lost}) carry(
     ProjectState state, {
     required List<PlayerPair> condensable,
     required List<double> measuresBefore,
     required List<double> measuresAfter,
+    double? Function(double q)? place,
     bool curate = true,
   }) {
     final edits = state.edits;
-    double? at(double q) => quarterAt(q, measuresBefore, measuresAfter);
+    double? at(double q) => place != null ? place(q) : quarterAt(q, measuresBefore, measuresAfter);
 
     /// A stretch's new bounds: cut at the new end; null when nothing of it is left.
     (double, double)? span(double start, double end) {
@@ -182,7 +185,12 @@ class ScoreSwap {
       final anchors = <SyncAnchor>[];
       for (final a in before) {
         final q = at(a.quarter), jump = a.jumpTo == null ? null : at(a.jumpTo!);
-        if (q != null && (a.jumpTo == null) == (jump == null)) anchors.add(SyncAnchor(q, a.seconds, jumpTo: jump));
+        if (q == null || (a.jumpTo == null) != (jump == null)) continue;
+        // One that now comes no further on than the one before it went on from (two in a bar
+        // whose length shrank under them, put at its end) would be dropped as the sync loads,
+        // uncounted: counted here.
+        if (anchors.lastOrNull case final last? when q <= last.departure + 1e-6) continue;
+        anchors.add(SyncAnchor(q, a.seconds, jumpTo: jump));
       }
       lostAnchors += before.length - anchors.length;
       return anchors;

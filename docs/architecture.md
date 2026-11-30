@@ -1570,7 +1570,14 @@ condensing, order, sections, name groups, a lane's split and each one's room (a 
 by its lane's id) follow them, and an instrument only in the new file is curated as on
 import. `ScoreSwap.carry` copies the state it is given, so what has no part id or position (the
 project's kind, a PDF's layout, the view, modules kept unread) stays as it is. Positions (regions, anchors and warps, images, captions) keep their bar and their
-distance into it, no further than its end; a barline stays that barline. A MIDI tempo map's warp
+distance into it, no further than its end; a barline stays that barline. A PDF's import edited
+(Edit…: the same pages) carries them by where they are printed instead (`PdfScoreLayout.quarterLike`:
+the old layout's quarter to its system and x on the page, `placeOf`; the new layout's system there,
+`systemLike`, the one on that page its height overlaps most; that x's quarter there, `quarterAt`), so
+a barline added, taken away or moved, or a time signature changed, leaves each page anchor, region
+and extension's mark where it was on the page; one whose system is gone is lost and counted. An
+anchor that, carried, comes no further on than the one before it went on from (two in a bar that
+shrank under them) is left out and counted too, not dropped unsaid as the sync loads. A MIDI tempo map's warp
 jumps at the same moment of the file (as an anchor keeps its time) and goes on from the same bar;
 one with nowhere to go, and those after it, are left out and counted. A text edit follows
 its text: the same instrument, words and kind, by id, else in the same bar (ids the app gives
