@@ -6572,3 +6572,7 @@ msgstr ""
 #: lib/pdf_import.dart
 msgid "Tempo: use a number from 10 to 1000."
 msgstr ""
+
+#: lib/ai_providers.dart
+msgid "The answer was cut off at the model’s length limit ({limit})."
+msgstr ""

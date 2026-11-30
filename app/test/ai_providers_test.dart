@@ -95,6 +95,20 @@ void main() {
                 {'id': 'lm', 'type': 'vlm', 'context_window': 4096},
               ],
             },
+          '/o/chat/completions' when sent.contains('at length') => {
+              'choices': [
+                {
+                  'message': {'content': '{"bars": ['},
+                  'finish_reason': 'length',
+                },
+              ],
+            },
+          '/a/messages' when sent.contains('at length') => {
+              'content': [
+                {'type': 'text', 'text': '{"bars": ['},
+              ],
+              'stop_reason': 'max_tokens',
+            },
           '/o/chat/completions' when sent.contains('"image_url"') => {
               'choices': [
                 {
@@ -184,6 +198,11 @@ void main() {
       }
       expect(heard, contains('POST /g/models/gem:generateContent secret'));
       await expectLater(AiClient(at('o', AiFormat.openai)).ask('gpt-a', 'Hi'), throwsA(isA<AiError>())); // no words in it
+      // One cut off at the model's length limit says which, and that the model's body sets it.
+      for (final (path, format, limit) in [('o', AiFormat.openai, 'max_tokens'), ('a', AiFormat.anthropic, 'max_tokens')]) {
+        await expectLater(AiClient(at(path, format)).ask('gpt-a', 'Say it at length'),
+            throwsA(isA<AiError>().having((e) => e.message, 'message', contains('($limit)')).having((e) => e.setting, 'setting', AiSetting.modelBody)));
+      }
 
       // Each error says what of the settings it is about, where it is about one, and where that is.
       await expectLater(AiClient(at('bad', AiFormat.openai)).models(),

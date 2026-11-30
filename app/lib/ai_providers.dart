@@ -675,10 +675,25 @@ class AiClient {
           'generationConfig': {'responseMimeType': 'application/json'},
         },
     }));
+    // An answer the model stopped at its length limit: what it read is cut off mid-JSON, and
+    // only the model's custom body can let it say more.
+    if (_cutAt(json) case final limit?) {
+      throw AiError('The answer was cut off at the model’s length limit ({limit}).'.fill({'limit': limit}), setting: AiSetting.modelBody);
+    }
     final text = _answer(json);
     if (text == null || text.trim().isEmpty) throw AiError('The server’s answer has no text.'.tr);
     return text;
   }
+
+  /// Which setting in its body limited a chat answer the model stopped at its length limit
+  /// (OpenAI's `finish_reason`, Anthropic's `stop_reason`, Gemini's `finishReason`); null for
+  /// one it ended itself.
+  static String? _cutAt(Object? json) => switch (json) {
+        {'choices': [{'finish_reason': 'length'}, ...]} => 'max_tokens', // (OpenAI's own newer models take max_completion_tokens; their error says so)
+        {'stop_reason': 'max_tokens'} => 'max_tokens',
+        {'candidates': [{'finishReason': 'MAX_TOKENS'}, ...]} => 'generationConfig.maxOutputTokens',
+        _ => null,
+      };
 
   /// The words of a chat answer: OpenAI's first choice's message, Anthropic's text blocks,
   /// Gemini's first candidate's parts.
