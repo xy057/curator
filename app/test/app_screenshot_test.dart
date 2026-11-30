@@ -7,6 +7,7 @@ import 'dart:io';
 
 import 'package:curated_score/app_settings.dart';
 import 'package:curated_score/audio_track.dart';
+import 'package:curated_score/dialog_kit.dart';
 import 'package:curated_score/editor_controller.dart';
 import 'package:curated_score/editor_toolbar.dart';
 import 'package:curated_score/lane_script_view.dart';
@@ -600,6 +601,63 @@ void main() {
       await tester.pump(const Duration(milliseconds: 400));
       expect(find.byType(PdfImport), findsNothing);
       pdf.close();
+    }
+
+    // Project Info ▸ Score ▸ Edit…, a note typed, Done: until the score is replaced (the edit
+    // engraved, "Replace with …?" asked) quitting asks what the editor asked; Discard lets it go
+    // whatever is asked next (here a question that keeps the app), the score as it was.
+    {
+      final before = controller.score!.musicXML;
+      Future<bool> stay() async => false; // a later question, answered Cancel
+      QuitGuards.add(stay);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.comma);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.tap(find.widgetWithText(OutlinedButton, 'Edit…').first); // the score's
+      for (var i = 0; i < 40; i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+        await tester.pump();
+      }
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.text('Edit Score'), findsOneWidget);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyN);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyC);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pump();
+      await tester.tap(find.widgetWithText(FilledButton, 'Done'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.text('Edit Score'), findsNothing);
+      var made = false; // the edit engraved, once its turn comes
+      void loading() => made |= controller.loadStage.value != null;
+      controller.loadStage.addListener(loading);
+      ByteData? answer;
+      unawaited(tester.binding.defaultBinaryMessenger.handlePlatformMessage(SystemChannels.platform.name,
+          SystemChannels.platform.codec.encodeMethodCall(const MethodCall('System.requestAppExit')), (reply) => answer = reply));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.text('Discard Your Changes?'), findsOneWidget, reason: 'the edit on its way, asked about');
+      expect(find.text('The score stays as it was.'), findsOneWidget);
+      await tester.tap(find.text('Discard'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(SystemChannels.platform.codec.decodeEnvelope(answer!), {'response': 'cancel'});
+      for (var i = 0; !(made && !controller.isLoading) && i < 400; i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+        await tester.pump();
+      }
+      await tester.pump(const Duration(milliseconds: 400));
+      controller.loadStage.removeListener(loading);
+      expect((made, controller.isLoading), (true, false));
+      expect(find.textContaining('Replace with'), findsNothing);
+      expect(controller.score!.musicXML == before, isTrue, reason: 'discarded: the score as it was');
+      QuitGuards.remove(stay);
     }
 
     // Audio tab with the demo recording and its sync through the closing ritardando.

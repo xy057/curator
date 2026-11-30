@@ -1275,7 +1275,7 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
     final path = widget.path;
     if (widget.lilypond case (:final source, :final run)) {
       await _guard(() async {
-        await document.newLilyPond(source.name, utf8.encode(source.text), run.keep(source));
+        await _onItsWay((_) => document.newLilyPond(source.name, utf8.encode(source.text), run.keep(source))); // the editor's work
         if (controller.fonts.music.isMissing && mounted) _fontMissing(controller.fonts.music.name); // the default's
         final left = [...lilyPondErrors(run), ...?controller.score?.warnings];
         if (left.isNotEmpty && mounted) await showImportWarnings(context, source.name, left);
@@ -1393,8 +1393,11 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
     final engraved = await _engraveLilyPond(read, fonts);
     if (engraved == null || !mounted) return;
     final (:source, :run) = engraved;
-    // Put right in the LilyPond editor (changed there), it is in no file: unsaved.
-    await document.importLilyPond(path, utf8.encode(source.text), run.keep(source), edited: !source.sameAs(read));
+    // Put right in the LilyPond editor (changed there), it is in no file: unsaved, and its work on
+    // its way while it is read.
+    final edited = !source.sameAs(read);
+    Future<void> import() => document.importLilyPond(path, utf8.encode(source.text), run.keep(source), edited: edited);
+    edited ? await _onItsWay((_) => import()) : await import();
     if (controller.fonts.music.isMissing && mounted) _fontMissing(controller.fonts.music.name); // the default's
     final left = [...lilyPondErrors(run), ...?controller.score?.warnings];
     if (left.isNotEmpty && mounted) await showImportWarnings(context, source.name, left);
@@ -1701,7 +1704,7 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
     } finally {
       if (replacement == null) pages.close(); // else the replacement's, let go with it
     }
-    if (replacement case final made?) await _putInPlace(made);
+    if (replacement case final made?) await _onItsWay((discarded) => _putInPlace(made, discarded: discarded));
   }
 
   /// Replace… with the LilyPond score at [path]: engraved by LilyPond (asked for when it isn't
@@ -1712,20 +1715,43 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
     final engraved = await _engraveLilyPond(read, controller.fonts);
     if (engraved == null || !mounted) return;
     final (:source, :run) = engraved;
-    await _putInPlace(await document.prepareReplacementWith(source.name, utf8.encode(source.text), lilypond: run.keep(source)));
+    Future<void> put(bool Function() discarded) async => _putInPlace(
+        await document.prepareReplacementWith(source.name, utf8.encode(source.text), lilypond: run.keep(source)),
+        discarded: discarded);
+    // Put right in the LilyPond editor: its work on its way.
+    source.sameAs(read) ? await put(() => false) : await _onItsWay(put);
   }
 
   /// Puts [replacement] in place of the score once the user agrees to what differs (when
-  /// anything does), then says what the new file's import found odd. Declined, nothing changes.
-  Future<void> _putInPlace(ScoreReplacement replacement) async {
-    if (!mounted ||
+  /// anything does), then says what the new file's import found odd. Declined, or [discarded]
+  /// meanwhile ([_onItsWay]), nothing changes.
+  Future<void> _putInPlace(ScoreReplacement replacement, {bool Function()? discarded}) async {
+    bool gone() => !mounted || (discarded?.call() ?? false);
+    if (gone() ||
         replacement.differences.isNotEmpty &&
-            !await confirmReplaceScore(context, replacement.name, replacement.differences)) {
+            !await confirmReplaceScore(context, replacement.name, replacement.differences) ||
+        gone()) {
       return controller.discardReplacement(replacement);
     }
     await document.replaceScore(replacement);
     final warnings = replacement.score.warnings;
     if (warnings.isNotEmpty && mounted) await showImportWarnings(context, replacement.name, warnings);
+  }
+
+  /// [job] bringing an editor's work into the project (the score made of it, "Replace with …?"
+  /// asked, a new project read) once the editor has gone: quitting meanwhile asks first
+  /// ([QuitGuards]: Discard Your Changes?, the score staying as it was) rather than losing it
+  /// unasked; Discard lets it go whatever is asked next, as the editor's own does ([discarded]
+  /// true from then on, nothing asked again).
+  Future<void> _onItsWay(Future<void> Function(bool Function() discarded) job) async {
+    var discarded = false;
+    Future<bool> ask() async => discarded = discarded || !mounted || await confirmDiscard(context, content: 'The score stays as it was.'.tr);
+    QuitGuards.add(ask);
+    try {
+      await job(() => discarded);
+    } finally {
+      QuitGuards.remove(ask);
+    }
   }
 
   /// Whether [_editScore] is reading the score for the editor.
@@ -1759,7 +1785,8 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
     if (controller.firstBar case final first?) score.barNumberShift = first - loaded.metadata.firstBarNumber;
     final xml = await showScoreEditor(context, score, name: name);
     if (xml == null || !mounted) return;
-    await _guard(() async => _putInPlace(await document.prepareReplacementWith(name, utf8.encode(xml))),
+    await _guard(
+        () => _onItsWay((discarded) async => _putInPlace(await document.prepareReplacementWith(name, utf8.encode(xml)), discarded: discarded)),
         title: 'Couldn’t Edit Score'.tr);
   }
 
@@ -1778,7 +1805,9 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
       if (controller.pdfPages != pages) throw StateError('Another score was opened meanwhile.');
       replacement = await document.prepareReplacementWith(name, bytes, pdf: next);
     });
-    if (replacement case final made?) await _guard(() => _putInPlace(made), title: 'Couldn’t Edit Score'.tr);
+    if (replacement case final made?) {
+      await _guard(() => _onItsWay((discarded) => _putInPlace(made, discarded: discarded)), title: 'Couldn’t Edit Score'.tr);
+    }
   }
 
   /// Project Info ▸ Score ▸ Edit… for a LilyPond score: its source in the LilyPond editor, as
@@ -1793,8 +1822,9 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
         run: LilyPondRun(svg: lilypond.svg, data: lilypond.data), textFont: textFont, downloadHub: widget.onDownloadHub);
     if (edit == null || !mounted) return;
     await _guard(
-        () async =>
-            _putInPlace(await document.prepareReplacementWith(name, utf8.encode(edit.source.text), lilypond: edit.run.keep(edit.source))),
+        () => _onItsWay((discarded) async => _putInPlace(
+            await document.prepareReplacementWith(name, utf8.encode(edit.source.text), lilypond: edit.run.keep(edit.source)),
+            discarded: discarded)),
         title: 'Couldn’t Edit Score'.tr);
   }
 

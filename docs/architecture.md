@@ -1302,7 +1302,10 @@ document's Don't Save does: the editor leaves with nothing and whoever opened it
 kept meanwhile, a plugin's or an extension's Run (`DiscardGuard.discard`; not the PDF import's
 while the score is made, which can't be stopped); a Done waiting on its work (LilyPond engraving,
 the PDF's bars measured) is dropped by a question put meanwhile, whatever its answer, or by Cancel
-leaving, and Done again takes it; each leaves once, by its own route), then each
+leaving, and Done again takes it; each leaves once, by its own route; what an editor's Done gave is
+asked about the same way until it is in the project, `_ProjectPageState._onItsWay`: Edit…'s and
+Replace…'s replacement engraved and "Replace with …?" asked, a LilyPond score put right in its
+editor read as a new project, Discard letting it go, the score as it was), then each
 project in turn, and Keep Editing or Cancel keeps the app open, an editor kept as it was. Under a dialog
 the project asked about isn't shown (the dialog is its tab's): the question names it. One round of
 questions at a time: another request meanwhile waits for its answer (on Windows; on macOS a
