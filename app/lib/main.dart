@@ -708,7 +708,20 @@ class _AppWindowState extends State<AppWindow> implements PluginWindow {
     if (!mounted) return;
     final edit = await showLilyPondEditor(context, LilySource.blank('${'Untitled'.tr}.ly', part: 'Melody'.tr),
         textFont: textFont, downloadHub: _downloadHub);
-    if (edit != null && mounted) _show(_add(_OpenProject.lilypond(edit)));
+    if (edit == null || !mounted) return;
+    final project = _add(_OpenProject.lilypond(edit));
+    // A frame before its page is built and reads it (asking then itself: its _onItsWay): quitting
+    // meanwhile asks here, Discard letting it go.
+    Future<bool> ask() async {
+      if (project.page != null || !mounted) return true;
+      final discard = await confirmDiscard(context);
+      if (discard && mounted) unawaited(_close(project, asking: false));
+      return discard;
+    }
+
+    QuitGuards.add(ask);
+    _show(project);
+    WidgetsBinding.instance.addPostFrameCallback((_) => QuitGuards.remove(ask));
   }
 
   /// Settings ▸ Download Hub, where LilyPond is downloaded: what a LilyPond score asks for

@@ -1310,7 +1310,8 @@ asked about the same way until it is in the project, `_ProjectPageState._onItsWa
 Replace…'s replacement engraved and "Replace with …?" asked, a LilyPond score put right in its
 editor read as a new project, asked over its own tab (shown first, as a project asked about is),
 Discard letting it go: the score as it was, or a new project's tab closed unasked (its question
-saying nothing of a score); what is made while
+saying nothing of a score; New LilyPond Score…'s asked from the window for the frame before its
+page reads it); what is made while
 the question is up waits for its answer, and once the work is in, the project's own question
 asks instead; closing its tab asks the same first), then each
 project in turn, and Keep Editing or Cancel keeps the app open, an editor kept as it was. Under a dialog
