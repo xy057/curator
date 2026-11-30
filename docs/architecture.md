@@ -272,7 +272,11 @@ own, the GPL every copy must carry (`app/assets/LICENSE.txt`, the repository's L
 in_step_test keeps the same), the bundled fonts' licences and those of the libraries shipped
 compiled, Verovio and PDFium, each with the libraries built into it (`bundledLicenses` in
 main.dart; `packages/score_engine/assets/licenses/`, written by Tools/make_licenses.py, to run
-again when either is updated), and Basic Pitch's, Align's model
+again when either is updated), what flutter_soloud builds in beside its own licence, which pub
+lists (`app/assets/licenses/flutter_soloud.txt`, shown under its name: SoLoud, libogg, libvorbis,
+libopus and libFLAC, whose BSD licences ask for their notice with the program, PFFFT, Signalsmith
+Stretch and Linear; their texts as the pinned version and the Xiph.Org repositories have them, to
+write again when SOLOUD_VERSION changes), and Basic Pitch's, Align's model
 (`app/assets/basic_pitch/LICENSE.txt`, its NOTICE and licence as the release has them). A page has
 none of them, so the player is packed without them.
 

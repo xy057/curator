@@ -99,7 +99,8 @@ Locale _materialLocale(Locale locale) =>
 
 /// The licences of what is bundled and pub doesn't list, which go with it: Curator's own (the
 /// GPL), the fonts', those of the libraries shipped compiled (Verovio and PDFium, each with what
-/// is built into it), and Basic Pitch's (Align's model). Read only when asked for (Settings ▸
+/// is built into it; what flutter_soloud builds in beside its own: SoLoud, the Xiph.Org codecs,
+/// PFFFT, Signalsmith), and Basic Pitch's (Align's model). Read only when asked for (Settings ▸
 /// About ▸ Licenses).
 Stream<LicenseEntry> bundledLicenses() async* {
   for (final (package, file) in [
@@ -110,6 +111,7 @@ Stream<LicenseEntry> bundledLicenses() async* {
     for (final font in ['Bravura', 'Leland', 'Petaluma', 'Leipzig', 'Gootville', 'Academico'])
       (font, 'packages/score_engine/assets/fonts/$font-OFL.txt'),
     for (final library in ['Verovio', 'PDFium']) (library, 'packages/score_engine/assets/licenses/$library.txt'),
+    ('flutter_soloud', 'assets/licenses/flutter_soloud.txt'), // beside its own, under its name
     ('Basic Pitch', 'assets/basic_pitch/LICENSE.txt'),
     ('Attacca', 'assets/daw_link/LICENSES.txt'), // the SDKs the DAW plug-in is built on
   ]) {

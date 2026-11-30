@@ -146,5 +146,10 @@ void main() {
 
     // The licence the app carries (Settings ▸ About ▸ Licenses) is the repository's.
     expect(File('assets/LICENSE.txt').readAsStringSync(), File('../LICENSE').readAsStringSync());
+    // And what flutter_soloud builds in, beside its own: each library's notice.
+    final soloud = File('assets/licenses/flutter_soloud.txt').readAsStringSync();
+    for (final library in ['SoLoud', 'libogg', 'libvorbis', 'libopus', 'libFLAC', 'PFFFT', 'Signalsmith Stretch', 'Signalsmith Linear']) {
+      expect(soloud, contains('\n$library'), reason: library);
+    }
   });
 }
