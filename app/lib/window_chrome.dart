@@ -59,9 +59,20 @@ abstract final class WindowChrome {
   /// Calls [onOpen] with files the system asks the app to open (macOS: double-clicking a
   /// project in the Finder, Open With, dropping on the Dock icon), including the one that
   /// launched it. Elsewhere (and in tests) there are none.
-  static Future<void> listenForOpenedFiles(void Function(List<String> paths) onOpen) async {
+  ///
+  /// And on macOS [onQuit] when the app is asked to quit (⌘Q, the close button, the Dock's Quit,
+  /// logging out): true lets it quit. The runner asks it so, not through Flutter's own exit
+  /// request, which takes a second quit while the first is asked as granted
+  /// (AppDelegate.swift); Windows and Linux ask through Flutter's ([AppLifecycleListener]).
+  static Future<void> listenForOpenedFiles(void Function(List<String> paths) onOpen, {Future<bool> Function()? onQuit}) async {
     _channel.setMethodCallHandler((call) async {
-      if (call.method == 'openFiles') onOpen([...(call.arguments as List).cast<String>()]);
+      switch (call.method) {
+        case 'openFiles':
+          onOpen([...(call.arguments as List).cast<String>()]);
+        case 'quitRequested':
+          return onQuit == null ? true : await onQuit();
+      }
+      return null;
     });
     try {
       final pending = await _channel.invokeListMethod<String>('takePendingFiles');

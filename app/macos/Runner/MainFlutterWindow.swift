@@ -162,6 +162,7 @@ class MainFlutterWindow: NSWindow, NSWindowDelegate {
       result(nil)
     }
     windowChannel = channel
+    (NSApp.delegate as? AppDelegate)?.askToQuit = { [weak self] in self?.askToQuit() }
 
     let fonts = FlutterMethodChannel(
       name: "curated_score/fonts", binaryMessenger: flutterViewController.engine.binaryMessenger)
@@ -200,6 +201,24 @@ class MainFlutterWindow: NSWindow, NSWindowDelegate {
   func windowShouldClose(_ sender: NSWindow) -> Bool {
     NSApp.terminate(nil)
     return false
+  }
+
+  /// Whether Dart is asking whether the app may quit: a quit asked meanwhile waits for that answer.
+  private var quitAsked = false
+
+  /// A quit asked (AppDelegate.applicationShouldTerminate): Dart asks what quitting would lose
+  /// (`_exitRequested` in main.dart) and answers true to quit. Quits too when Dart isn't
+  /// listening yet (nothing is open), not when asking failed (Dart keeps the app open then).
+  func askToQuit() {
+    guard !quitAsked, let channel = windowChannel else { return }
+    quitAsked = true
+    channel.invokeMethod("quitRequested", arguments: nil) { [weak self] answer in
+      self?.quitAsked = false
+      if answer is FlutterError { return }
+      if let quit = answer as? Bool, !quit { return }
+      (NSApp.delegate as? AppDelegate)?.quitGranted = true
+      NSApp.terminate(nil)
+    }
   }
 }
 

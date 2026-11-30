@@ -1323,8 +1323,12 @@ in, the project's own question asks instead; closing its tab asks the same first
 project in turn, and Keep Editing or Cancel keeps the app open, an editor kept as it was. Under a dialog
 still up once the editors are asked (Settings, the PDF import making its score; not an editor its
 Discard took away) the project asked about isn't shown (the dialog is its tab's): the question names it. One round of
-questions at a time: another request meanwhile waits for its answer (on Windows; on macOS a
-second Quit while they are asked quits at once, as Flutter's termination handler has it). On macOS the close button quits as Quit does
+questions at a time: another request meanwhile waits for its answer. On macOS every quit is asked of
+Dart over the window channel (`AppDelegate.applicationShouldTerminate` → `MainFlutterWindow.askToQuit` →
+`quitRequested`, answered by `_exitRequested`), not through FlutterAppDelegate's termination handler,
+which takes a quit as granted from the moment it asks it, so a second ⌘Q while the questions were up
+quit at once; a quit asked before Dart listens quits (nothing is open), one whose asking failed
+doesn't. On macOS the close button quits as Quit does
 (`MainFlutterWindow.windowShouldClose` → `NSApp.terminate`), so the question is asked while the
 window is still there. A dialog that goes when its work ends (`withProgress`'s, LilyPond's) closes
 its own route (`closeRoute`), not the one on top, so a question put over it meanwhile stays up for

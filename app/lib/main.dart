@@ -440,7 +440,10 @@ class _AppWindowState extends State<AppWindow> implements PluginWindow {
     _listenForDaw();
     widget.dawLink?.addListener(_dawsChanged);
     updater.addListener(_launchCheckAnswered);
-    WindowChrome.listenForOpenedFiles((paths) => paths.forEach(_openFromSystem));
+    WindowChrome.listenForOpenedFiles(
+      (paths) => paths.forEach(_openFromSystem),
+      onQuit: () async => await _exitRequested() == AppExitResponse.exit,
+    );
     WindowChrome.showAppIcon(mascot: settings.mascotIcon);
     // Once, after the window's first frame, not when a video's background is first made
     // transparent. (Not an idle task: one waits while anything animates, re-arming a timer on
