@@ -484,6 +484,7 @@ class _ProviderPaneState extends State<_ProviderPane> {
           controller: _base,
           label: 'API base URL'.tr,
           hint: 'https://',
+          helper: p.unencrypted ? 'Not encrypted: the key can be read on the way.'.tr : null,
           keyboardType: TextInputType.url,
           onChanged: (v) => _set(_p.copyWith(baseUrl: v.trim())),
         ),

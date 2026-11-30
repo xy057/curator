@@ -150,6 +150,23 @@ class AiProvider {
   final String baseUrl;
   final String path;
 
+  /// Whether [baseUrl] sends the key and what is asked unencrypted across networks: http:// to
+  /// a host that is neither this computer nor on a private network (a name without a dot,
+  /// .local, a private or link-local address).
+  bool get unencrypted {
+    final uri = Uri.tryParse(baseUrl.trim());
+    if (uri == null || uri.scheme != 'http') return false;
+    final host = uri.host.toLowerCase();
+    if (host == 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') || !host.contains(RegExp('[.:]'))) return false;
+    final ip = InternetAddress.tryParse(host);
+    if (ip == null) return true;
+    if (ip.isLoopback || ip.isLinkLocal) return false;
+    final b = ip.rawAddress;
+    return ip.type == InternetAddressType.IPv4
+        ? !(b[0] == 10 || (b[0] == 172 && b[1] >= 16 && b[1] < 32) || (b[0] == 192 && b[1] == 168) || (b[0] == 100 && b[1] >= 64 && b[1] < 128))
+        : (b[0] & 0xfe) != 0xfc; // unique local fc00::/7
+  }
+
   /// Model IDs, in the order shown.
   final List<String> models;
 

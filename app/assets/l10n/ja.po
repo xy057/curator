@@ -6578,3 +6578,7 @@ msgstr "テンポ：10 から 1000 までの数を入力してください。"
 #: lib/ai_providers.dart
 msgid "The answer was cut off at the model’s length limit ({limit})."
 msgstr "回答はモデルの長さの上限（{limit}）で途切れました。"
+
+#: lib/ai_settings.dart
+msgid "Not encrypted: the key can be read on the way."
+msgstr "暗号化されていません：キーが途中で読み取られるおそれがあります。"

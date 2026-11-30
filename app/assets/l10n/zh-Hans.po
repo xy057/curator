@@ -6578,3 +6578,7 @@ msgstr "速度：请填写 10 到 1000 之间的数。"
 #: lib/ai_providers.dart
 msgid "The answer was cut off at the model’s length limit ({limit})."
 msgstr "回答在模型的长度上限（{limit}）处被截断。"
+
+#: lib/ai_settings.dart
+msgid "Not encrypted: the key can be read on the way."
+msgstr "未加密：密钥可能在传输途中被读取。"
