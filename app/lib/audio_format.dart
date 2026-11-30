@@ -34,7 +34,8 @@ abstract final class AudioFormat {
         start = 10 + size + ((head[5] & 0x10) != 0 ? 10 : 0);
       }
       final bytes = read(start, 1 << 16);
-      if (_ascii(bytes, 0, 'RIFF') || _ascii(bytes, 0, 'RF64') || _ascii(bytes, 0, 'BW64')) {
+      // (Not BW64, which nothing Curator plays from opens.)
+      if (_ascii(bytes, 0, 'RIFF') || _ascii(bytes, 0, 'RF64')) {
         return _wav(read, start);
       }
       return fromHeader(bytes);
