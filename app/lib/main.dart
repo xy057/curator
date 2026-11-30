@@ -1403,14 +1403,18 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
           if (!mounted) return; // the tab gone under it: nothing to open in
           await document.importPdf(path, bytes, pages, layout);
           opened = true;
+        }, onLetGo: () {
+          // Quitting's Discard as it is made: the tab goes now, asking nothing, before quitting
+          // asks about the project it makes.
+          _letGo = true;
+          widget.onDiscarded();
         });
-        // Made, then let go (quitting's Discard as it was made): the tab goes, asking nothing.
-        if (opened && kept == null) _letGo = true;
+        if (opened && kept == null) _letGo = true; // made, then let go
       }
     } finally {
       if (!opened) pages.close();
     }
-    if (opened && controller.fonts.music.isMissing && mounted) _fontMissing(controller.fonts.music.name); // the default's
+    if (opened && !_letGo && controller.fonts.music.isMissing && mounted) _fontMissing(controller.fonts.music.name); // the default's
   }
 
   /// [source] engraved by LilyPond (asked for from Settings ▸ Download Hub when it isn't here),

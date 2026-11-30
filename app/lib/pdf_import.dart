@@ -38,13 +38,14 @@ Future<PdfScoreLayout?> showPdfImport(BuildContext context, PdfPages pages,
         AiModel? Function()? ai,
         Future<AiModel?> Function()? chooseAi,
         void Function(AiModel model)? aiSettings,
-        Future<void> Function(PdfScoreLayout layout)? onImport}) =>
+        Future<void> Function(PdfScoreLayout layout)? onImport,
+        void Function()? onLetGo}) =>
     Navigator.of(context, rootNavigator: true).push<PdfScoreLayout>(PageRouteBuilder(
       opaque: true,
       transitionDuration: motion(context, 200),
       reverseTransitionDuration: motion(context, 160),
       pageBuilder: (_, _, _) =>
-          PdfImport(pages: pages, name: name, layout: layout, ai: ai, chooseAi: chooseAi, aiSettings: aiSettings, onImport: onImport),
+          PdfImport(pages: pages, name: name, layout: layout, ai: ai, chooseAi: chooseAi, aiSettings: aiSettings, onImport: onImport, onLetGo: onLetGo),
       transitionsBuilder: (_, animation, _, child) =>
           FadeTransition(opacity: CurvedAnimation(parent: animation, curve: Curves.easeOutCubic), child: child),
     ));
@@ -169,7 +170,8 @@ class _BarlineDrag extends _Drag {
 }
 
 class PdfImport extends StatefulWidget {
-  const PdfImport({super.key, required this.pages, required this.name, this.layout, this.ai, this.chooseAi, this.aiSettings, this.onImport});
+  const PdfImport(
+      {super.key, required this.pages, required this.name, this.layout, this.ai, this.chooseAi, this.aiSettings, this.onImport, this.onLetGo});
   final PdfPages pages;
   final String name;
   final PdfScoreLayout? layout;
@@ -191,6 +193,11 @@ class PdfImport extends StatefulWidget {
   /// put right and imported again; it leaves once the score is made. None: it leaves with the
   /// layout.
   final Future<void> Function(PdfScoreLayout layout)? onImport;
+
+  /// Quitting's Discard answered while the score is made ([onImport]): called there and then,
+  /// before quitting asks about any project, so a project made of it can go at once (the import
+  /// leaving with nothing once the score is made).
+  final void Function()? onLetGo;
 
   /// Whether there is Read with AI: a model, or a way to choose one (neither while AI is hidden).
   bool get offersAi => ai != null || chooseAi != null;
@@ -1792,10 +1799,11 @@ class _PdfImportState extends State<PdfImport> with DiscardGuard<PdfImport> {
   }
 
   /// While the score is made, which can't be stopped: it leaves with nothing once it is
-  /// ([settled]), and whoever opened it lets it go ([PdfImport.onImport]).
+  /// ([settled]), whoever opened it told now ([PdfImport.onLetGo]) and letting it go.
   @override
   void discard() {
-    if (!_importing) super.discard();
+    if (_importing) return widget.onLetGo?.call();
+    super.discard();
   }
 
   // MARK: Building

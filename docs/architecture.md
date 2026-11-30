@@ -1305,7 +1305,8 @@ whoever opened it puts back what it kept meanwhile, a plugin's or an extension's
 while the score is made, which can't be stopped, leaves with nothing once it is (made under the
 question, it waits for the answer: `DiscardGuard.settled`; failing, it goes too), and whoever opened
 it lets the score go: Edit…'s and Replace…'s replacement dropped, a new project's tab closed
-unasked, `ProjectPage.onDiscarded`); a Done waiting on its work (LilyPond engraving,
+unasked, told as Discard is answered so quitting asks nothing of it, `PdfImport.onLetGo`,
+`ProjectPage.onDiscarded`); a Done waiting on its work (LilyPond engraving,
 the PDF's bars measured) is dropped by a question put meanwhile, whatever its answer, or by Cancel
 leaving, and Done again takes it; each leaves once, by its own route; what an editor's Done gave is
 asked about the same way until it is in the project, `_ProjectPageState._onItsWay`: Edit…'s and

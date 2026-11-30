@@ -253,7 +253,7 @@ void main() {
       final first = Completer<void>();
       final making = <int, Completer<void>>{1: first}; // the makes held, by count
       PdfScoreLayout? back;
-      var left = false;
+      var left = false, letGo = 0; // quitting's Discard as it is made, told
       await tester.pumpWidget(MaterialApp(
         theme: AppColors.theme(),
         home: Scaffold(
@@ -263,7 +263,7 @@ void main() {
                 back = await showPdfImport(context, pages, name: 'Exam.pdf', layout: layout, onImport: (next) {
                   made.add(next);
                   return making[made.length]?.future ?? Future.value();
-                });
+                }, onLetGo: () => letGo++);
                 left = true;
               },
               child: const Text('Open'),
@@ -390,7 +390,7 @@ void main() {
       expect((made.length, left, back), (3, true, null), reason: 'nothing made once it left');
 
       // Quitting's Discard while the score is made (which can't be stopped): it leaves with
-      // nothing once it is, whoever opened it letting it go.
+      // nothing once it is, whoever opened it told before quitting goes on, letting it go.
       final fourth = making[4] = Completer<void>();
       await open();
       await tester.enterText(find.widgetWithText(TextField, 'Exam'), 'Exam 4');
@@ -400,14 +400,14 @@ void main() {
         await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
         await tester.pump();
       }
-      bool? quitMaking;
-      unawaited(QuitGuards.mayQuit().then((quit) => quitMaking = quit));
+      (bool, int)? quitMaking;
+      unawaited(QuitGuards.mayQuit().then((quit) => quitMaking = (quit, letGo)));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
       await tester.tap(find.text('Discard'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
-      expect((quitMaking, find.text('Importing…').evaluate().isNotEmpty, left), (true, true, false), reason: 'made still');
+      expect((quitMaking, find.text('Importing…').evaluate().isNotEmpty, left), ((true, 1), true, false), reason: 'made still, told');
       fourth.complete();
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
@@ -423,8 +423,8 @@ void main() {
           await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
           await tester.pump();
         }
-        bool? quit;
-        unawaited(QuitGuards.mayQuit().then((answer) => quit = answer));
+        (bool, int)? quit;
+        unawaited(QuitGuards.mayQuit().then((answer) => quit = (answer, letGo)));
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 400));
         if (!fails) {
@@ -439,7 +439,7 @@ void main() {
         if (fails) held.completeError(StateError('Another score was opened meanwhile.'));
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 400));
-        expect((quit, left, back), (true, true, null), reason: fails ? 'failed once Discard was said' : 'made under the question');
+        expect((quit, left, back), ((true, fails ? 3 : 2), true, null), reason: fails ? 'failed once Discard was said' : 'made under the question');
       }
       pages.close();
     }
