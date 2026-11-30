@@ -379,7 +379,8 @@ class _ExportMenu extends StatelessWidget {
         style: toolbarMenuStyle(context),
         onSelected: (export) => export(),
         itemBuilder: (context) => [
-          menuItem(context, value: onVideo, child: item('Export Video…', '⌘E')),
+          // Its key as Settings ▸ Shortcuts has it, which may be another.
+          menuItem(context, value: onVideo, child: item('Export Video…', KeyMap.of(context)[KeyCommand.exportVideo]?.label)),
           menuItem(context, value: onWeb, child: item('Export to Web…')),
         ],
         child: Row(mainAxisSize: MainAxisSize.min, children: [

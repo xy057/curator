@@ -2585,12 +2585,14 @@ msgstr "Mapa de tempo"
 msgid "Anchor nudge"
 msgstr "Desplazamiento fino del punto de sincronización"
 
+#: lib/settings_dialog.dart
 msgid "←/→ · ⇧ 1 ms"
 msgstr "/→ ······ 1 ms"
 
 msgid "Fine seek"
 msgstr "Avance y retroceso de precisión"
 
+#: lib/settings_dialog.dart
 msgid "⌥←/→"
 msgstr "⌥←/→"
 

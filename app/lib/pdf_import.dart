@@ -1937,7 +1937,7 @@ class _PdfImportState extends State<PdfImport> with DiscardGuard<PdfImport> {
   /// Edit's tools and the lane masked; a change inserted at the bar selected.
   List<Widget> _stepTools(BuildContext context, bool ready) {
     Widget button(AppIcon icon, String tip, VoidCallback? onPressed) =>
-        ToolbarButton(icon: icon.of(context), tooltip: tip.tr, onPressed: ready ? onPressed : null);
+        ToolbarButton(icon: icon.of(context), tooltip: shortcut(tip.tr), onPressed: ready ? onPressed : null);
     final instruments = layout.instruments, i = _instrument;
     final picked = i < instruments.length ? instruments[i] : null;
     switch (_step) {
@@ -1988,7 +1988,7 @@ class _PdfImportState extends State<PdfImport> with DiscardGuard<PdfImport> {
                 onPressed: ready ? () => setState(() => _tool = _Tool.mask) : null),
             ToolbarButton(
                 icon: AppIcon.maskAll.of(context),
-                tooltip: 'Mask All Lanes (⇧M)'.tr,
+                tooltip: shortcut('Mask All Lanes (⇧M)'.tr),
                 selected: _tool == _Tool.maskAll,
                 onPressed: ready ? () => setState(() => _tool = _Tool.maskAll) : null),
           ]),

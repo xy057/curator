@@ -2585,12 +2585,14 @@ msgstr "テンポマップ"
 msgid "Anchor nudge"
 msgstr "アンカーの微調整"
 
+#: lib/settings_dialog.dart
 msgid "←/→ · ⇧ 1 ms"
 msgstr ""
 
 msgid "Fine seek"
 msgstr "細かいシーク"
 
+#: lib/settings_dialog.dart
 msgid "⌥←/→"
 msgstr ""
 

@@ -2574,12 +2574,14 @@ msgstr ""
 msgid "Anchor nudge"
 msgstr ""
 
+#: lib/settings_dialog.dart
 msgid "←/→ · ⇧ 1 ms"
 msgstr ""
 
 msgid "Fine seek"
 msgstr ""
 
+#: lib/settings_dialog.dart
 msgid "⌥←/→"
 msgstr ""
 

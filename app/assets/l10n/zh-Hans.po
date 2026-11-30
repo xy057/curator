@@ -2585,12 +2585,14 @@ msgstr "速度图"
 msgid "Anchor nudge"
 msgstr "锚点微移"
 
+#: lib/settings_dialog.dart
 msgid "←/→ · ⇧ 1 ms"
 msgstr "←/→ · ⇧ 1 毫秒"
 
 msgid "Fine seek"
 msgstr "精细定位"
 
+#: lib/settings_dialog.dart
 msgid "⌥←/→"
 msgstr ""
 

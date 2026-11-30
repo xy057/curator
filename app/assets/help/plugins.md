@@ -64,7 +64,7 @@ app.command{
 - `menu`: `"File"`, `"Edit"`, `"View"`, `"Window"` or `"Help"`, or a name of your own, which
   makes a menu before Window. `"View/Zoom"` is a menu inside View. Without one the command
   is in no menu: it has its key, or its button.
-- `key`: what is held, then the key, joined by `+`. `cmd` is ⌘ on a Mac and Ctrl elsewhere.
+- `key`: what is held, then the key, joined by `+`. `cmd` is Command on a Mac and Ctrl elsewhere.
   A key one of the app's commands has stays the app's; the editor says so under the code.
 - `toolbar`, `home`, `preview`: a button on the editor's toolbar, a button on Home, an item
   of the menu a right-click on the score opens (`run` is then given the place clicked, in

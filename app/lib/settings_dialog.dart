@@ -343,7 +343,7 @@ final _categories = <_Category>[
     ),
     _Item(
       'Fine seek',
-      (_) => '⌥←/→',
+      (_) => keysText('⌥←/→'.tr),
       (c) => _Dropdown<double>(
         value: c.settings.fineSeek,
         values: AppSettings.fineSeekChoices,
@@ -355,7 +355,7 @@ final _categories = <_Category>[
     ),
     _Item(
       'Anchor nudge',
-      (_) => '←/→ · ⇧ 1 ms',
+      (_) => keysText('←/→ · ⇧ 1 ms'.tr),
       (c) => _Dropdown<double>(
         value: c.settings.anchorNudge,
         values: AppSettings.anchorNudgeChoices,
