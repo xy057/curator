@@ -6580,3 +6580,7 @@ msgstr "PDF を読み取れませんでした（PDFium エラー {code}）。"
 #: lib/main.dart
 msgid "Discard Your Changes to “{name}”?"
 msgstr "「{name}」への変更を破棄しますか？"
+
+#: lib/main.dart
+msgid "Couldn’t quit. {error}"
+msgstr "終了できませんでした。{error}"

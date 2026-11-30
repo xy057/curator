@@ -6580,3 +6580,7 @@ msgstr "無法讀取 PDF（PDFium 錯誤 {code}）。"
 #: lib/main.dart
 msgid "Discard Your Changes to “{name}”?"
 msgstr "放棄對「{name}」的變更？"
+
+#: lib/main.dart
+msgid "Couldn’t quit. {error}"
+msgstr "無法結束。{error}"

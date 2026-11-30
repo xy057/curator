@@ -6578,3 +6578,7 @@ msgstr ""
 #: lib/main.dart
 msgid "Discard Your Changes to “{name}”?"
 msgstr "¿Descartar los cambios en «{name}»?"
+
+#: lib/main.dart
+msgid "Couldn’t quit. {error}"
+msgstr ""

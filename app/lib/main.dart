@@ -787,29 +787,56 @@ class _AppWindowState extends State<AppWindow> implements PluginWindow {
   Future<AppExitResponse> _exitRequested() => _quitting ??= _askToQuit().whenComplete(() => _quitting = null);
 
   Future<AppExitResponse> _askToQuit() async {
-    // An editor over the window first ([QuitGuards]): its question is about what is on screen,
-    // and Keep Editing there asks no project.
-    if (!await QuitGuards.mayQuit()) return AppExitResponse.cancel;
-    // Under a dialog still (Settings, the PDF import making its score) the tab stays: the dialog
-    // is the tab's showing, as with files the system opens ([_waiting]); each question names its
-    // project. An editor its Discard took away is no longer over it: asked after them.
-    final free = mounted && (ModalRoute.of(context)?.isCurrent ?? true);
-    for (final project in _tabs) {
-      final page = project.page;
-      if (page == null || !page.document.isDirty) continue;
-      if (free) _show(project);
-      if (!await page._confirmDiscard()) return AppExitResponse.cancel;
+    try {
+      // A save under way first: a project still being written is still unsaved (asked about, its
+      // Don't Save would leave the save half written), and one saved as a copy (Save As…) still
+      // embeds its recording from the scratch space quitting deletes.
+      await _saves();
+      // An editor over the window first ([QuitGuards]): its question is about what is on screen,
+      // and Keep Editing there asks no project.
+      if (!await QuitGuards.mayQuit()) return AppExitResponse.cancel;
+      // Under a dialog still (Settings, the PDF import making its score) the tab stays: the dialog
+      // is the tab's showing, as with files the system opens ([_waiting]); each question names its
+      // project. An editor its Discard took away is no longer over it: asked after them.
+      final free = mounted && (ModalRoute.of(context)?.isCurrent ?? true);
+      for (final project in _tabs) {
+        final page = project.page;
+        if (page == null || !page.document.isDirty) continue;
+        if (free) _show(project);
+        if (!await page._confirmDiscard()) return AppExitResponse.cancel;
+      }
+      await _saves(); // one a question's Save started
+    } catch (error) {
+      // A question that failed keeps the app open, saying why: quitting would lose what it asked
+      // about (and on macOS an error answered would quit; on Windows the close would go unsaid).
+      _snack('Couldn’t quit. {error}'.fill({'error': describeError(error)}));
+      return AppExitResponse.cancel;
     }
+    // What is let go of on the way out, each whatever the others do: none keeps the app open.
+    Future<void> step(Future<void> Function() job) async {
+      try {
+        await job();
+      } catch (_) {}
+    }
+
     // A copy: a tab can close meanwhile (an import's, its editor's Discard answered).
     for (final project in [..._projects]) {
-      await project.page?.controller.audio.unload(); // lets go of its files, so they can be deleted
+      await step(() async => project.page?.controller.audio.unload()); // lets go of its files, so they can be deleted
     }
-    ScratchSpace.close();
-    await widget.dawLink?.stop(); // its discovery file goes: no plug-in knocks at a port no longer ours
-    final frame = await WindowChrome.currentFrame(previous: settings.windowFrame);
-    if (frame != null) await settings.saveWindowFrame(frame);
+    await step(() async => ScratchSpace.close());
+    await step(() async => widget.dawLink?.stop()); // its discovery file goes: no plug-in knocks at a port no longer ours
+    await step(() async {
+      final frame = await WindowChrome.currentFrame(previous: settings.windowFrame);
+      if (frame != null) await settings.saveWindowFrame(frame);
+    });
     return AppExitResponse.exit;
   }
+
+  /// Every project's save under way, if any ([ProjectDocument.saved]).
+  Future<void> _saves() => Future.wait([
+        for (final project in [..._projects])
+          if (project.page case final page?) page.document.saved,
+      ]);
 
   /// With no project showing, or the demo, there is nothing to save: says so instead.
   void _nothingToSave() => _snack('Nothing to save yet! Open a project or score first.');

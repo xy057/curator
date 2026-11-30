@@ -1328,7 +1328,11 @@ Dart over the window channel (`AppDelegate.applicationShouldTerminate` → `Main
 `quitRequested`, answered by `_exitRequested`), not through FlutterAppDelegate's termination handler,
 which takes a quit as granted from the moment it asks it, so a second ⌘Q while the questions were up
 quit at once; a quit asked before Dart listens quits (nothing is open), one whose asking failed
-doesn't. On macOS the close button quits as Quit does
+doesn't. Quitting waits for a save under way before it asks (`ProjectDocument.saved`): a project being
+written is still unsaved, and a copy being saved still embeds its recording from the scratch space
+quitting deletes. A question that fails keeps the app open and says so ("Couldn’t quit."); what is let
+go of on the way out (recordings, the scratch space, DAW Link, the window's frame) goes each whatever
+the others do. On macOS the close button quits as Quit does
 (`MainFlutterWindow.windowShouldClose` → `NSApp.terminate`), so the question is asked while the
 window is still there. A dialog that goes when its work ends (`withProgress`'s, LilyPond's) closes
 its own route (`closeRoute`), not the one on top, so a question put over it meanwhile stays up for
