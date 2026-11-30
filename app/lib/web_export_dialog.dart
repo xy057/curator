@@ -275,7 +275,8 @@ class _WebExportDialogState extends State<_WebExportDialog> {
       if (_takes.length > 1) ...[
         gap,
         const ExportHeading('Recordings'),
-        AppCheckRow(value: true, onChanged: (_) {}, label: 'Performance'),
+        // Always written (the page plays it): shown, greyed out, beside those that may be.
+        const AppCheckRow(value: true, onChanged: null, label: 'Performance'),
         for (final t in _takes)
           AppCheckRow(
             value: _whole.contains(t.id),
