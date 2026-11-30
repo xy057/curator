@@ -1303,7 +1303,9 @@ the project asked about isn't shown (the dialog is its tab's): the question name
 questions at a time: another request meanwhile waits for its answer (on Windows; on macOS a
 second Quit while they are asked quits at once, as Flutter's termination handler has it). On macOS the close button quits as Quit does
 (`MainFlutterWindow.windowShouldClose` → `NSApp.terminate`), so the question is asked while the
-window is still there. A new project whose work is in no file starts unsaved
+window is still there. A dialog that goes when its work ends (`withProgress`'s, LilyPond's) closes
+its own route (`closeRoute`), not the one on top, so a question put over it meanwhile stays up for
+its answer. A new project whose work is in no file starts unsaved
 (`ProjectDocument._imported`'s `unsaved`), so closing it asks: File ▸ New Project's, New
 LilyPond Score…'s, a PDF's (its layout is the import's work) and a LilyPond score's put right in
 the LilyPond editor as it was imported. One imported from a score file as it is (MusicXML, MIDI,

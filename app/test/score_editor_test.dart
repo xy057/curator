@@ -148,13 +148,23 @@ void main() {
     }
 
     // Edited: quitting (⌘Q, the close button) asks what Cancel asks; Keep Editing keeps the app
-    // open and the editor as it was, its keys its own.
+    // open and the editor as it was, its keys its own. A dialog under the question that goes when
+    // its work ends (a progress dialog's, LilyPond's) goes from under it, the question staying up.
+    final job = Completer<void>();
+    unawaited(withProgress(tester.element(find.text('Edit Score')), 'Working', (_) => job.future));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
     bool? mayQuit;
     unawaited(QuitGuards.mayQuit().then((quit) => mayQuit = quit));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
     expect(find.text('Discard Your Changes?'), findsOneWidget);
     expect(find.text('The score stays as it was.'), findsOneWidget);
+    job.complete();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('Working'), findsNothing);
+    expect(find.text('Discard Your Changes?'), findsOneWidget, reason: 'the question, still up');
     await tester.tap(find.text('Keep Editing'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));

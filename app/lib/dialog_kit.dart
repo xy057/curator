@@ -584,15 +584,23 @@ mixin DiscardGuard<T extends StatefulWidget> on State<T> {
     super.dispose();
   }
 
-  /// Leaves with [result] (none: cancelled), once, by its own route whatever is over it: from
-  /// then on quitting has nothing of its to ask (not even while it fades out).
+  /// Leaves with [result] (none: cancelled), once, by its own route whatever is over it
+  /// ([closeRoute]): from then on quitting has nothing of its to ask (not even while it fades out).
   void leave([Object? result]) {
     if (_left) return;
     _left = true;
     QuitGuards.remove(_mayQuit);
-    final route = ModalRoute.of(context)!;
-    route.isCurrent ? Navigator.of(context).pop(result) : Navigator.of(context).removeRoute(route, result);
+    closeRoute(ModalRoute.of(context)!, result);
   }
+}
+
+/// Closes [route] with [result], whatever is over it: popped when it is on top, else taken from
+/// under what is (a question put meanwhile, quitting's, stays up for its answer); nothing once it
+/// has gone. A dialog that closes itself when its work ends closes so, not by popping the top.
+void closeRoute<T>(Route<T> route, [T? result]) {
+  final navigator = route.navigator;
+  if (navigator == null || !route.isActive) return;
+  route.isCurrent ? navigator.pop(result) : navigator.removeRoute(route, result);
 }
 
 /// [job] run while a dialog titled [title] shows how far it has got (the 0–1 it is told; at 0
@@ -601,15 +609,24 @@ mixin DiscardGuard<T extends StatefulWidget> on State<T> {
 Future<T> withProgress<T>(BuildContext context, String title, Future<T> Function(void Function(double done) progress) job,
     {String? note, VoidCallback? onCancel}) async {
   final done = ValueNotifier<double>(0);
+  Route<void>? route; // the dialog's, once built
   final dialog = showAppDialog<void>(
     context: context,
     barrierDismissible: false,
-    builder: (_) => _Progress(title: title, done: done, note: note, onCancel: onCancel),
+    builder: (context) {
+      route ??= ModalRoute.of(context);
+      return _Progress(title: title, done: done, note: note, onCancel: onCancel);
+    },
   );
   try {
     return await job((d) => done.value = d);
   } finally {
-    if (context.mounted) Navigator.of(context, rootNavigator: true).pop();
+    // Its own route, not what is on top: quitting's question may have been put over it.
+    if (route case final route?) {
+      closeRoute(route);
+    } else if (context.mounted) {
+      Navigator.of(context, rootNavigator: true).pop(); // not built yet: on top still
+    }
     await dialog;
     done.dispose();
   }
