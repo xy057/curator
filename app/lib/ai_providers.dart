@@ -333,13 +333,59 @@ extension AiModels on List<AiProvider> {
   static String keyOf(AiModel model) => '${model.provider.id}/${model.model}';
 }
 
+/// What of a provider's settings (Settings ▸ Remote AI Provider) an [AiError] is about.
+enum AiSetting {
+  /// The API key: not one a header holds, or refused (HTTP 401, 403).
+  apiKey,
+
+  /// The API base URL: not a web address, no server at one typed, or one sending elsewhere
+  /// (HTTP 3xx).
+  baseUrl,
+
+  /// The API base URL and path a model is asked at: nothing there (HTTP 404 not naming the model,
+  /// at an address typed).
+  path,
+
+  /// The provider's custom headers (Advanced), or its custom body.
+  headers,
+  body,
+
+  /// The model's own custom headers (Edit Model ▸ Advanced), or its custom body.
+  modelHeaders,
+  modelBody,
+
+  /// The model: none of that ID there, or none that can be asked so (HTTP 404 naming it, or any
+  /// 404 asking it at a provider's own address).
+  model,
+}
+
 /// What a provider's server answered when it refused, or why it couldn't be reached.
 class AiError implements Exception {
-  const AiError(this.message, {this.status});
+  const AiError(this.message, {this.status, this.setting});
   final String message;
 
   /// The HTTP status, when the server answered.
   final int? status;
+
+  /// The setting it is about, where one is: what to put right.
+  final AiSetting? setting;
+
+  /// Where [setting] is, as said for [model]'s: "Check OpenAI's API key in Settings ▸ Remote AI
+  /// Provider."; null with no setting.
+  String? whereFor(AiModel model) {
+    final names = {'provider': model.provider.name, 'model': model.model};
+    return switch (setting) {
+      AiSetting.apiKey => 'Check {provider}’s API key in Settings ▸ Remote AI Provider.'.fill(names),
+      AiSetting.baseUrl => 'Check {provider}’s API base URL in Settings ▸ Remote AI Provider.'.fill(names),
+      AiSetting.path => 'Check {provider}’s API base URL and path in Settings ▸ Remote AI Provider.'.fill(names),
+      AiSetting.headers => 'Check {provider}’s custom headers in Settings ▸ Remote AI Provider.'.fill(names),
+      AiSetting.body => 'Check {provider}’s custom body in Settings ▸ Remote AI Provider.'.fill(names),
+      AiSetting.modelHeaders => 'Check {model}’s custom headers in Settings ▸ Remote AI Provider ▸ {provider}.'.fill(names),
+      AiSetting.modelBody => 'Check {model}’s custom body in Settings ▸ Remote AI Provider ▸ {provider}.'.fill(names),
+      AiSetting.model => 'Check the model {model} in Settings ▸ Remote AI Provider ▸ {provider}.'.fill(names),
+      null => null,
+    };
+  }
 
   @override
   String toString() => status == null ? message : 'HTTP $status: $message';
@@ -365,13 +411,15 @@ class AiClient {
 
   /// The base URL as typed, without a trailing slash; an error when it isn't an http(s) URL.
   Uri _base() {
-    final text = provider.baseUrl.trim().replaceFirst(RegExp(r'/+$'), '');
-    final uri = Uri.tryParse(text);
+    final uri = Uri.tryParse(_bare(provider.baseUrl));
     if (uri == null || !(uri.isScheme('https') || uri.isScheme('http')) || uri.host.isEmpty) {
-      throw AiError('The base URL isn’t a web address.'.tr);
+      throw AiError('The base URL isn’t a web address.'.tr, setting: AiSetting.baseUrl);
     }
     return uri;
   }
+
+  /// [url] as it is asked at: without spaces or a trailing slash.
+  static String _bare(String url) => url.trim().replaceFirst(RegExp(r'/+$'), '');
 
   /// [path] (and [query]) after the base URL.
   Uri _at(String path, [Map<String, String>? query]) {
@@ -386,16 +434,25 @@ class AiClient {
   /// the key, as dart:io's do; or when the custom ones aren't headers ([headersIn]).
   Map<String, String> _headersFor(String? model) {
     final key = provider.apiKey.trim();
-    if (key.codeUnits.any((c) => c < 0x20 || c > 0x7e)) throw AiError('The API key has invalid characters.'.tr);
+    if (key.codeUnits.any((c) => c < 0x20 || c > 0x7e)) throw AiError('The API key has invalid characters.'.tr, setting: AiSetting.apiKey);
     return {
       ...switch (provider.format) {
         AiFormat.openai => {if (key.isNotEmpty) 'authorization': 'Bearer $key'},
         AiFormat.anthropic => {if (key.isNotEmpty) 'x-api-key': key, 'anthropic-version': '2023-06-01'},
         AiFormat.gemini => {if (key.isNotEmpty) 'x-goog-api-key': key},
       },
-      ...headersIn(provider.headers),
-      if (model != null) ...headersIn(provider.infoOf(model).headers),
+      ..._said(() => headersIn(provider.headers), AiSetting.headers),
+      if (model != null) ..._said(() => headersIn(provider.infoOf(model).headers), AiSetting.modelHeaders),
     };
+  }
+
+  /// What [read] reads, an error in it said to be about [setting].
+  static T _said<T>(T Function() read, AiSetting setting) {
+    try {
+      return read();
+    } on AiError catch (e) {
+      throw AiError(e.message, status: e.status, setting: setting);
+    }
   }
 
   /// The headers [text] holds, one "Name: value" a line (blank lines passed over), by name in
@@ -433,7 +490,7 @@ class AiClient {
   /// model's: an object in both merged the same way, a null taking its name out, anything else
   /// in place of what was there.
   Map<String, Object?> _bodyFor(String model, Map<String, Object?> body) =>
-      _merged(_merged(body, bodyIn(provider.body)), bodyIn(provider.infoOf(model).body));
+      _merged(_merged(body, _said(() => bodyIn(provider.body), AiSetting.body)), _said(() => bodyIn(provider.infoOf(model).body), AiSetting.modelBody));
 
   static Map<String, Object?> _merged(Map base, Map extra) {
     final merged = <String, Object?>{for (final MapEntry(:key, :value) in base.entries) '$key': value};
@@ -537,8 +594,7 @@ class AiClient {
       return;
     }
     const prompt = 'Hi';
-    final path = (provider.path.trim().isEmpty ? provider.format.path : provider.path.trim())
-        .replaceAll('{model}', Uri.encodeComponent(model));
+    final path = _chatPath.replaceAll('{model}', Uri.encodeComponent(model));
     await _send(model, 'POST', _at(path), _bodyFor(model, switch (provider.format) {
       AiFormat.openai => {
           'model': model,
@@ -568,8 +624,7 @@ class AiClient {
   /// Asks [model] [prompt] about [images] (PNG pictures, put before the words), through the
   /// provider's API path; the text it answers. Throws an [AiError] when it doesn't answer.
   Future<String> ask(String model, String prompt, {List<Uint8List> images = const []}) async {
-    final path = (provider.path.trim().isEmpty ? provider.format.path : provider.path.trim())
-        .replaceAll('{model}', Uri.encodeComponent(model));
+    final path = _chatPath.replaceAll('{model}', Uri.encodeComponent(model));
     final pictures = [for (final i in images) base64Encode(i)];
     final json = await _send(model, 'POST', _at(path), _bodyFor(model, switch (provider.format) {
       AiFormat.openai => {
@@ -660,12 +715,14 @@ class AiClient {
   Future<Object?> _send(String? model, String method, Uri uri, [Object? body]) async {
     if (_closed) throw StateError('closed');
     final headers = _headersFor(model); // before anything is opened: a key that can't be sent
+    var connected = false;
     final client = HttpClient()
       ..connectionTimeout = timeout < _connecting ? timeout : _connecting
       ..userAgent = 'Curator/$appVersion';
     _open.add(client);
     try {
       final request = await client.openUrl(method, uri).timeout(timeout);
+      connected = true;
       if (_closed) {
         // Closed while its connection was being made, which closing the HttpClient doesn't end:
         // ended now it is made, before anything is sent.
@@ -693,7 +750,19 @@ class AiClient {
       }
       if (response.statusCode < 200 || response.statusCode >= 300) {
         throw AiError(_message(json) ?? (response.reasonPhrase.isEmpty ? 'No answer.'.tr : response.reasonPhrase),
-            status: response.statusCode);
+            status: response.statusCode,
+            setting: switch (response.statusCode) {
+              401 || 403 => _credentialOf(model),
+              // Gemini's answer to a key it doesn't know.
+              400 when _reasonOf(json) == 'API_KEY_INVALID' => _credentialOf(model),
+              // At a provider's own address, a 404 asking a model is about the model ("No endpoints
+              // found that support image input", "This is not a chat model"); elsewhere, where the
+              // answer names it.
+              404 when model != null && (_ownAddress || (_message(json)?.contains(model) ?? false)) => AiSetting.model,
+              404 when model != null => AiSetting.path,
+              >= 300 && < 400 || 404 => AiSetting.baseUrl,
+              _ => null,
+            });
       }
       if (json == null && text.isNotEmpty) throw AiError('The server’s answer isn’t JSON.'.tr);
       return json;
@@ -702,16 +771,72 @@ class AiClient {
     } on TimeoutException {
       throw AiError('The server didn’t answer in time.'.tr);
     } on SocketException catch (e) {
-      throw AiError(e.osError?.message.isNotEmpty == true ? e.osError!.message : e.message);
+      throw AiError(e.osError?.message.isNotEmpty == true ? e.osError!.message : e.message, setting: _addressOf(connected));
     } on TlsException catch (e) {
       // A handshake refused, or a certificate that isn't the server's.
-      throw AiError(e.message.isNotEmpty ? e.message : '$e');
+      throw AiError(e.message.isNotEmpty ? e.message : '$e', setting: _addressOf(connected));
     } on HttpException catch (e) {
       throw AiError(e.message);
     } finally {
       _open.remove(client);
       client.close(force: true);
     }
+  }
+
+  /// What a server that can't be reached (connecting: not [connected]) is said to be about: the
+  /// base URL where one was typed, not the provider's own (a computer offline, a connection
+  /// dropped, a proxy's certificate are none of the settings').
+  AiSetting? _addressOf(bool connected) {
+    final own = _own;
+    return connected || own != null && _bare(own.baseUrl) == _bare(provider.baseUrl) ? null : AiSetting.baseUrl;
+  }
+
+  /// The built-in provider this one is ([AiProvider.builtIns]); null: one of the user's.
+  AiProvider? get _own => AiProvider.builtIns.where((p) => p.id == provider.id).firstOrNull;
+
+  /// The path a chat request takes: the provider's, or its format's while it has none.
+  String get _chatPath => provider.path.trim().isEmpty ? provider.format.path : provider.path.trim();
+
+  /// Whether it is asked where it was as it came: in its own format, at its own base URL and API
+  /// path (as they are asked at: "https://api.openai.com/v1/" is OpenAI's).
+  bool get _ownAddress {
+    final own = _own;
+    String at(String base, String path) => '${_bare(base)}${path.startsWith('/') ? path : '/$path'}';
+    return own != null && own.format == provider.format && at(own.baseUrl, own.path) == at(provider.baseUrl, _chatPath);
+  }
+
+  /// Where the credential a refusal is about was set: the model's custom headers, or the
+  /// provider's, where they name the header the key goes in (theirs then goes in its place),
+  /// else the API key.
+  AiSetting _credentialOf(String? model) {
+    final name = switch (provider.format) {
+      AiFormat.openai => 'authorization',
+      AiFormat.anthropic => 'x-api-key',
+      AiFormat.gemini => 'x-goog-api-key',
+    };
+    bool names(String text) {
+      try {
+        return headersIn(text).containsKey(name);
+      } on AiError {
+        return false; // (refused before sending)
+      }
+    }
+
+    if (model != null && names(provider.infoOf(model).headers)) return AiSetting.modelHeaders;
+    if (names(provider.headers)) return AiSetting.headers;
+    return AiSetting.apiKey;
+  }
+
+  /// Why an API's error answer says it refused, where it says: Gemini's
+  /// `{"error": {"details": [{"reason": "API_KEY_INVALID"}]}}`.
+  static String? _reasonOf(Object? json) {
+    if (json is List && json.isNotEmpty) return _reasonOf(json.first);
+    if (json case {'error': {'details': final List details}}) {
+      for (final d in details) {
+        if (d case {'reason': final String reason}) return reason;
+      }
+    }
+    return null;
   }
 
   /// The message in an API's error answer: `{"error": {"message": …}}` (OpenAI, Anthropic,

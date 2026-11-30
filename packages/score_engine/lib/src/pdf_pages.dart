@@ -27,11 +27,13 @@ class PdfPages {
 
   final int _id;
 
-  /// Each page's size, points.
+  /// Each page's size, points: to the last PDFium loads; one that doesn't at the first that
+  /// does ([PdfiumDocument.open]).
   final List<ui.Size> sizes;
   bool _closed = false;
 
-  /// Opens [bytes]; throws a [FormatException] saying why it can't.
+  /// Opens [bytes]; throws a [WordsFormatException] saying why it can't (not a PDF, damaged, a
+  /// password, encryption it can't read, no page to read: [PdfiumDocument.open]).
   static Future<PdfPages> open(Uint8List bytes) async {
     final id = ++_lastId;
     final sizes = await _Worker.run((docs) {
@@ -175,24 +177,32 @@ class PdfPages {
   }
 
   /// Page [page] found again ([detect]), its staves given to [instruments] by the names beside
-  /// them where they all read as theirs, else no one's.
+  /// them where they all read as theirs, else no one's; a divided section's numbered as [read]
+  /// numbers them ([_assigned]: its instrument's divisi may need raising to hold them).
   Future<List<PdfSystem>> detectAgain(int page, List<PdfInstrument> instruments) async {
     final found = await detect(page);
     return [
       for (final f in found)
-        () {
-          final matched = _byName(f.slots, instruments, [for (final _ in instruments) const <List<double>>[]]);
-          final staves = [...f.system.staves];
-          for (final (k, slot) in f.slots.indexed) {
-            final m = matched?[k];
-            for (var j = 0; j < slot.count; j++) {
-              staves[slot.first + j] =
-                  staves[slot.first + j].copyWith(part: () => m == null ? null : instruments[m.$1].id, staff: (m?.$2 ?? 0) + j + 1);
-            }
-          }
-          return f.system.copyWith(staves: staves);
-        }(),
+        f.system.copyWith(
+            staves: _assigned(f.system, f.slots, _byName(f.slots, instruments, [for (final _ in instruments) const <List<double>>[]]), instruments)),
     ];
+  }
+
+  /// [system]'s staves given to [instruments] as [matched] says, slot by slot ([slots]; null, or
+  /// a slot's null: no one's): a lone staff whose instrument the staff above is too is its next
+  /// divisi (2, 3, 4; past 4 no one's), else its instrument's staff.
+  static List<PdfStaff> _assigned(PdfSystem system, List<PdfSlot> slots, List<(int, int)?>? matched, List<PdfInstrument> instruments) {
+    final staves = [...system.staves];
+    var division = 1;
+    for (final (k, slot) in slots.indexed) {
+      final m = matched?[k];
+      division = m != null && k > 0 && matched![k - 1] == m && slot.count == 1 && instruments[m.$1].staves == 1 ? division + 1 : 1;
+      for (var j = 0; j < slot.count; j++) {
+        staves[slot.first + j] = staves[slot.first + j].copyWith(
+            part: () => m == null || division > 4 ? null : instruments[m.$1].id, staff: division > 1 ? division : (m?.$2 ?? 0) + j + 1);
+      }
+    }
+    return staves;
   }
 
   /// Page [page]'s [systems] as an AI model's [answer] about them sets them ([PdfAi.refine]): their
@@ -277,17 +287,15 @@ class PdfPages {
       final matched = identical(f, reference)
           ? [for (final k in reference.slots.indexed) (k.$1, 0)]
           : _byName(f.slots, instruments, looks) ?? PdfDetect.match([for (final slot in f.slots) slot.looks], looks);
-      final staves = [...f.system.staves];
-      var division = 1;
+      // A lone staff whose instrument the staff above is too: its next divisi.
+      final staves = _assigned(f.system, f.slots, matched, instruments);
+      for (final t in staves) {
+        if (instruments.where((i) => i.id == t.part).firstOrNull case final i? when i.staves == 1 && t.staff > 1) {
+          divisi.update(i.id, (d) => math.max(d, t.staff), ifAbsent: () => t.staff);
+        }
+      }
       for (final (k, slot) in f.slots.indexed) {
         final m = matched[k];
-        // A lone staff whose instrument the staff above is too: its next divisi.
-        division = m != null && k > 0 && matched[k - 1] == m && slot.count == 1 && instruments[m.$1].staves == 1 ? division + 1 : 1;
-        if (division > 1 && division <= 4) divisi.update(instruments[m!.$1].id, (d) => math.max(d, division), ifAbsent: () => division);
-        for (var j = 0; j < slot.count; j++) {
-          staves[slot.first + j] = staves[slot.first + j].copyWith(
-              part: () => m == null || division > 4 ? null : instruments[m.$1].id, staff: division > 1 ? division : (m?.$2 ?? 0) + j + 1);
-        }
         // Above a system's first staff, its first bar's number may be read with the name.
         final name = slot.first == 0 ? slot.name.replaceFirst(RegExp(r'^\d+\s+(?=\D)'), '') : slot.name;
         if (m != null && name.isNotEmpty && !identical(f, reference)) abbreviations.putIfAbsent(instruments[m.$1].id, () => name);

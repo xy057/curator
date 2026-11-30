@@ -508,13 +508,14 @@ class _AppChipState extends State<AppChip> {
   }
 }
 
-/// Asks whether to throw away what was changed (an editor's Cancel or Esc), [content] saying
-/// what stays as it was. True: discard.
-Future<bool> confirmDiscard(BuildContext context, {String? content}) async =>
+/// Asks whether to throw away what was changed (an editor's Cancel or Esc, and quitting while it
+/// is open: [DiscardGuard]), [content] saying what stays as it was, [title] in place of the
+/// question's own (naming whose changes). True: discard.
+Future<bool> confirmDiscard(BuildContext context, {String? title, String? content}) async =>
     await showAppDialog<bool>(
       context: context,
       builder: (context) => AppDialog(
-        title: Text('Discard Your Changes?'.tr),
+        title: Text(title ?? 'Discard Your Changes?'.tr),
         content: content == null ? null : Text(content),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context), child: Text('Keep Editing'.tr)),
@@ -525,21 +526,163 @@ Future<bool> confirmDiscard(BuildContext context, {String? content}) async =>
     ) ==
     true;
 
+/// What quitting asks first: an editor open over the window that would lose what was done in it
+/// puts its question here while it is open (what its Cancel asks: [DiscardGuard]), and the app
+/// asks them, the newest first, before its projects (main.dart's `_exitRequested`).
+abstract final class QuitGuards {
+  static final _guards = <Future<bool> Function()>[];
+
+  /// [guard] asked before quitting until [remove]d: true lets the app quit.
+  static void add(Future<bool> Function() guard) => _guards.add(guard);
+  static void remove(Future<bool> Function() guard) => _guards.remove(guard);
+
+  /// Asks each, the newest first: false as soon as one keeps the app open.
+  static Future<bool> mayQuit() async {
+    for (final guard in _guards.reversed.toList()) {
+      if (!await guard()) return false;
+    }
+    return true;
+  }
+}
+
+/// An editor over the window whose Cancel asks before what was done in it goes ([confirmDiscard]):
+/// quitting while it is open asks the same ([QuitGuards]), one question at a time, and it leaves
+/// once, by its own route ([leave]).
+mixin DiscardGuard<T extends StatefulWidget> on State<T> {
+  /// Whether leaving now loses anything: Cancel and quitting ask first.
+  bool get losesWork;
+
+  /// What the question says stays as it was (none: nothing said).
+  String? get discardContent => null;
+
+  Future<bool>? _asking;
+
+  /// Questions put so far ([undisturbed]).
+  int _questions = 0;
+
+  /// Whether the question is up (Cancel's, or quitting's: the same).
+  bool get asking => _asking != null;
+
+  /// The question ([confirmDiscard]): asked again while it is up, the answer is that one's. True:
+  /// discard.
+  Future<bool> askToDiscard() => _asking ??= _ask();
+
+  Future<bool> _ask() {
+    _questions++;
+    return confirmDiscard(context, content: discardContent).then((discard) => _discarded |= discard).whenComplete(() => _asking = null);
+  }
+
+  bool _discarded = false;
+
+  /// Whether Discard was answered (Cancel's or quitting's): final, asked no more.
+  bool get discarded => _discarded;
+
+  /// Once a question up is answered, whether Discard was ([discarded]): what is made meanwhile
+  /// (the PDF import's score) waits for it.
+  Future<bool> settled() async {
+    await _asking;
+    return _discarded;
+  }
+
+  /// What Done notes before it waits (an engraving, a measuring), to ask [undisturbed] after.
+  int get questionsAsked => _questions;
+
+  /// Whether Done may go on after waiting: still here and not left, and no question put since
+  /// [asked] ([questionsAsked] before it waited), whatever its answer was (Done again takes it).
+  bool undisturbed(int asked) => mounted && !_left && _questions == asked;
+
+  bool _left = false;
+
+  /// Whether it has left ([leave]).
+  bool get left => _left;
+
+  /// What Discard does, Cancel's or quitting's alike: leaves with nothing, and whoever opened it
+  /// puts back what it kept meanwhile (what a plugin's Run kept); with anything over it (a dialog
+  /// of its own, LilyPond's, Settings, another project's question), once nothing is, each answered
+  /// as its asker decides. An editor with more to stop first (an engraving), or that can't go yet
+  /// (the PDF import making the score), says so here.
+  void discard() {
+    if (_left) return;
+    if (ModalRoute.isCurrentOf(context) ?? true) return leave();
+    _leaveOnTop = true; // [didChangeDependencies]
+  }
+
+  bool _leaveOnTop = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_leaveOnTop || _left || !(ModalRoute.isCurrentOf(context) ?? true)) return;
+    _leaveOnTop = false;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) leave();
+    });
+  }
+
+  /// Asked before the app quits: what Cancel asks, Discard discarding there and then ([discard]),
+  /// whatever is asked next; once answered Discard, asked no more. True: it may go.
+  Future<bool> _mayQuit() async {
+    if (!mounted || _left || _discarded || !losesWork) return true;
+    if (!await askToDiscard()) return false;
+    if (mounted) discard();
+    return true;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    QuitGuards.add(_mayQuit);
+  }
+
+  @override
+  void dispose() {
+    QuitGuards.remove(_mayQuit);
+    super.dispose();
+  }
+
+  /// Leaves with [result] (none: cancelled), once, by its own route whatever is over it
+  /// ([closeRoute]): from then on quitting has nothing of its to ask (not even while it fades out).
+  void leave([Object? result]) {
+    if (_left) return;
+    _left = true;
+    QuitGuards.remove(_mayQuit);
+    closeRoute(ModalRoute.of(context)!, result);
+  }
+}
+
+/// Closes [route] with [result], whatever is over it: popped when it is on top, else taken from
+/// under what is (a question put meanwhile, quitting's, stays up for its answer); nothing once it
+/// has gone. A dialog that closes itself when its work ends closes so, not by popping the top.
+void closeRoute<T>(Route<T> route, [T? result]) {
+  final navigator = route.navigator;
+  if (navigator == null || !route.isActive) return;
+  route.isCurrent ? navigator.pop(result) : navigator.removeRoute(route, result);
+}
+
 /// [job] run while a dialog titled [title] shows how far it has got (the 0–1 it is told; at 0
 /// the bar runs unmeasured), [note] under the bar, Cancel calling [onCancel] when given. Nothing
 /// else closes it; it goes when the job ends, however it ends.
 Future<T> withProgress<T>(BuildContext context, String title, Future<T> Function(void Function(double done) progress) job,
     {String? note, VoidCallback? onCancel}) async {
   final done = ValueNotifier<double>(0);
+  Route<void>? route; // the dialog's, once built
   final dialog = showAppDialog<void>(
     context: context,
     barrierDismissible: false,
-    builder: (_) => _Progress(title: title, done: done, note: note, onCancel: onCancel),
+    builder: (context) {
+      route ??= ModalRoute.of(context);
+      return _Progress(title: title, done: done, note: note, onCancel: onCancel);
+    },
   );
   try {
     return await job((d) => done.value = d);
   } finally {
-    if (context.mounted) Navigator.of(context, rootNavigator: true).pop();
+    // Its own route, not what is on top: quitting's question may have been put over it.
+    if (route case final route?) {
+      closeRoute(route);
+    } else if (context.mounted) {
+      Navigator.of(context, rootNavigator: true).pop(); // not built yet: on top still
+    }
     await dialog;
     done.dispose();
   }

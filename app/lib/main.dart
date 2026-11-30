@@ -15,6 +15,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:score_engine/score_engine.dart';
 
 import 'ai_providers.dart' show AiModel;
+import 'ai_settings.dart' show AiSettingsPage;
 import 'app_colors.dart';
 import 'app_icons.dart';
 import 'app_menus.dart';
@@ -707,7 +708,23 @@ class _AppWindowState extends State<AppWindow> implements PluginWindow {
     if (!mounted) return;
     final edit = await showLilyPondEditor(context, LilySource.blank('${'Untitled'.tr}.ly', part: 'Melody'.tr),
         textFont: textFont, downloadHub: _downloadHub);
-    if (edit != null && mounted) _show(_add(_OpenProject.lilypond(edit)));
+    if (edit == null || !mounted) return;
+    final project = _add(_OpenProject.lilypond(edit));
+    // A frame before its page is built and reads it (asking then itself: its _onItsWay): quitting
+    // meanwhile asks here, Discard letting it go.
+    Future<bool> ask() async {
+      if (project.page != null || !mounted) return true;
+      final discard = await confirmDiscard(context);
+      if (discard && mounted) {
+        project.page?._letGo = true; // built meanwhile, reading it: told
+        unawaited(_close(project, asking: false));
+      }
+      return discard;
+    }
+
+    QuitGuards.add(ask);
+    _show(project);
+    WidgetsBinding.instance.addPostFrameCallback((_) => QuitGuards.remove(ask));
   }
 
   /// Settings ▸ Download Hub, where LilyPond is downloaded: what a LilyPond score asks for
@@ -715,17 +732,42 @@ class _AppWindowState extends State<AppWindow> implements PluginWindow {
   void _downloadHub() => _settings(page: 'Download Hub');
 
   /// File ▸ Close (⌘W), a tab's ×: offers to save unsaved changes (showing the project they're
-  /// in), then the tab goes, the one after it showing (or before it, or Home).
-  Future<void> _close(_OpenProject project) async {
+  /// in), then the tab goes, the one after it showing (or before it, or Home). Not [asking]: what
+  /// it holds was let go already ([ProjectPage.onDiscarded]).
+  Future<void> _close(_OpenProject project, {bool asking = true}) async {
     if (project.closing) return;
     final page = project.page;
-    if (page != null && page.document.isDirty) {
-      _show(project);
-      if (!await page._confirmDiscard() || !mounted || project.closing) return;
+    Future<bool> asks() async {
+      // An editor's work on its way into it first, as quitting asks ([_ProjectPageState._onItsWay]).
+      for (final way in [if (asking) ...?page?._ways.reversed]) {
+        if (!await way.ask() || !mounted || project.closing) return false;
+      }
+      if (asking && page != null && page.document.isDirty) {
+        _show(project);
+        if (!await page._confirmDiscard() || !mounted || project.closing) return false;
+      }
+      return true;
     }
+
+    // What an editor's work puts up meanwhile waits for the answer ([_ProjectPageState._closeAsked]).
+    final asked = Completer<bool>();
+    page?._closeAsked = asked.future;
+    var goes = false;
+    try {
+      // Not asking (let go already: [ProjectPage.onDiscarded]), it goes there and then, before
+      // whoever let it go (quitting, another close) goes on; asked, unless another close took it.
+      goes = !asking || (await asks() && !project.closing);
+    } finally {
+      if (!goes) {
+        asked.complete(project.closing); // kept, or taken by another close meanwhile
+        if (!project.closing && identical(page?._closeAsked, asked.future)) page?._closeAsked = null;
+      }
+    }
+    if (!goes) return;
     final tabs = _tabs, at = tabs.indexOf(project), closed = _asPlugins(project);
     tabs.remove(project);
     setState(() => project.closing = true); // its page drops the editor now
+    asked.complete(true);
     if (_showing == project) _show(tabs.isEmpty ? null : tabs[math.min(at, tabs.length - 1)]);
     // After a save under way, if any; then the page goes, its controller with it.
     await page?.document.close();
@@ -735,14 +777,28 @@ class _AppWindowState extends State<AppWindow> implements PluginWindow {
     plugins.emit('project.closed', [Plugins.projectTable(closed)]);
   }
 
-  Future<AppExitResponse> _exitRequested() async {
+  /// Quitting's questions while they are asked: another request meanwhile (the close button on
+  /// Windows) waits for their answer, asking nothing twice (nor letting go of everything twice).
+  Future<AppExitResponse>? _quitting;
+
+  Future<AppExitResponse> _exitRequested() => _quitting ??= _askToQuit().whenComplete(() => _quitting = null);
+
+  Future<AppExitResponse> _askToQuit() async {
+    // An editor over the window first ([QuitGuards]): its question is about what is on screen,
+    // and Keep Editing there asks no project.
+    if (!await QuitGuards.mayQuit()) return AppExitResponse.cancel;
+    // Under a dialog still (Settings, the PDF import making its score) the tab stays: the dialog
+    // is the tab's showing, as with files the system opens ([_waiting]); each question names its
+    // project. An editor its Discard took away is no longer over it: asked after them.
+    final free = mounted && (ModalRoute.of(context)?.isCurrent ?? true);
     for (final project in _tabs) {
       final page = project.page;
       if (page == null || !page.document.isDirty) continue;
-      _show(project);
+      if (free) _show(project);
       if (!await page._confirmDiscard()) return AppExitResponse.cancel;
     }
-    for (final project in _projects) {
+    // A copy: a tab can close meanwhile (an import's, its editor's Discard answered).
+    for (final project in [..._projects]) {
       await project.page?.controller.audio.unload(); // lets go of its files, so they can be deleted
     }
     ScratchSpace.close();
@@ -928,6 +984,8 @@ class _AppWindowState extends State<AppWindow> implements PluginWindow {
                     openElsewhere: (path) => _tabs.any((p) => p != project && p.file == path),
                     onDownloadHub: _downloadHub,
                     onFailed: () => _close(project),
+                    onDiscarded: () => _close(project, asking: false),
+                    onShow: () => _show(project),
                   ),
                 ),
             ]),
@@ -1005,6 +1063,8 @@ class ProjectPage extends StatefulWidget {
     required this.openElsewhere,
     required this.onDownloadHub,
     required this.onFailed,
+    required this.onDiscarded,
+    required this.onShow,
   });
 
   final AppSettings settings;
@@ -1050,6 +1110,14 @@ class ProjectPage extends StatefulWidget {
 
   /// It didn't open (said why already): its tab goes.
   final VoidCallback onFailed;
+
+  /// What it was opened with was let go as it was made (quitting's Discard on an editor's work):
+  /// its tab goes, asking nothing.
+  final VoidCallback onDiscarded;
+
+  /// Shows its tab: what is asked of it (the work on its way into it, [_ProjectPageState._onItsWay])
+  /// is asked over it.
+  final VoidCallback onShow;
 
   @override
   State<ProjectPage> createState() => _ProjectPageState();
@@ -1262,7 +1330,12 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
     final path = widget.path;
     if (widget.lilypond case (:final source, :final run)) {
       await _guard(() async {
-        await document.newLilyPond(source.name, utf8.encode(source.text), run.keep(source));
+        // The editor's work: let go meanwhile, the tab goes, asking nothing.
+        await _onItsWay((way) async {
+          await document.newLilyPond(source.name, utf8.encode(source.text), run.keep(source));
+          _letGo |= await way.discarded();
+        }, made: true);
+        if (_letGo) return;
         if (controller.fonts.music.isMissing && mounted) _fontMissing(controller.fonts.music.name); // the default's
         final left = [...lilyPondErrors(run), ...?controller.score?.warnings];
         if (left.isNotEmpty && mounted) await showImportWarnings(context, source.name, left);
@@ -1302,6 +1375,7 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
       });
     }
     if (!mounted) return;
+    if (_letGo) return widget.onDiscarded();
     if (controller.score == null) return widget.onFailed();
     widget.plugins?.emit('project.opened', [Plugins.projectTable(_asPlugins)]);
   }
@@ -1319,22 +1393,48 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
   AiModel? Function()? get _pdfAi => settings.aiHidden ? null : () => settings.pdfAi;
   Future<AiModel?> Function()? get _choosePdfAi => settings.aiHidden ? null : () => showPdfAiModelDialog(context, settings);
 
-  /// A PDF score: read and set out in the PDF import ([showPdfImport]), then a new project of
-  /// it. Cancelled, nothing opens.
+  /// Settings ▸ Remote AI Provider at a model's provider, over the import: where what Read with
+  /// AI says of its settings is put right.
+  void Function(AiModel model)? get _pdfAiSettings => settings.aiHidden
+      ? null
+      : (model) {
+          AiSettingsPage.reopenOn(model.provider.id);
+          showSettingsDialog(context, settings, controller: controller, page: 'Remote AI Provider');
+        };
+
+  /// The PDF at [path]'s bytes, refused before it is read when it is bigger than a project reads
+  /// back as its score ([ScoreFile.maxBytes]: a project of it couldn't be opened again), as a
+  /// score file is ([EditorController.openFile]).
+  static Future<Uint8List> _readPdf(String path) async {
+    if (await File(path).length() > ScoreFile.maxBytes) throw const FormatException('That score is too big. Use one under 256 MB.');
+    return File(path).readAsBytes();
+  }
+
+  /// A PDF score: read and set out in the PDF import ([showPdfImport]), which makes a new project
+  /// of it before it leaves (what goes wrong said there, its work kept). Cancelled, nothing opens.
   Future<void> _importPdf(String path) async {
-    final bytes = await File(path).readAsBytes();
+    final bytes = await _readPdf(path);
     final pages = await PdfPages.open(bytes);
-    PdfScoreLayout? layout;
+    var opened = false; // the pages are the project's then
     try {
       if (mounted) {
-        layout = await showPdfImport(context, pages, name: fileNameOf(path), ai: _pdfAi, chooseAi: _choosePdfAi);
+        final kept = await showPdfImport(context, pages, name: fileNameOf(path), ai: _pdfAi, chooseAi: _choosePdfAi, aiSettings: _pdfAiSettings,
+            onImport: (layout) async {
+          if (!mounted) return; // the tab gone under it: nothing to open in
+          await document.importPdf(path, bytes, pages, layout);
+          opened = true;
+        }, onLetGo: () {
+          // Quitting's Discard as it is made: the tab goes now, asking nothing, before quitting
+          // asks about the project it makes.
+          _letGo = true;
+          widget.onDiscarded();
+        });
+        if (opened && kept == null) _letGo = true; // made, then let go
       }
     } finally {
-      if (layout == null || !mounted) pages.close();
+      if (!opened) pages.close();
     }
-    if (layout == null || !mounted) return;
-    await document.importPdf(path, bytes, pages, layout);
-    if (controller.fonts.music.isMissing && mounted) _fontMissing(controller.fonts.music.name); // the default's
+    if (opened && !_letGo && controller.fonts.music.isMissing && mounted) _fontMissing(controller.fonts.music.name); // the default's
   }
 
   /// [source] engraved by LilyPond (asked for from Settings ▸ Download Hub when it isn't here),
@@ -1360,7 +1460,20 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
     final engraved = await _engraveLilyPond(read, fonts);
     if (engraved == null || !mounted) return;
     final (:source, :run) = engraved;
-    await document.importLilyPond(path, utf8.encode(source.text), run.keep(source));
+    // Put right in the LilyPond editor (changed there), it is in no file: unsaved, and its work on
+    // its way while it is read.
+    final edited = !source.sameAs(read);
+    Future<void> import() => document.importLilyPond(path, utf8.encode(source.text), run.keep(source), edited: edited);
+    if (!edited) {
+      await import();
+    } else {
+      // Let go meanwhile: the tab goes, asking nothing.
+      await _onItsWay((way) async {
+        await import();
+        _letGo |= await way.discarded();
+      }, made: true);
+      if (_letGo) return;
+    }
     if (controller.fonts.music.isMissing && mounted) _fontMissing(controller.fonts.music.name); // the default's
     final left = [...lilyPondErrors(run), ...?controller.score?.warnings];
     if (left.isNotEmpty && mounted) await showImportWarnings(context, source.name, left);
@@ -1651,20 +1764,29 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
   }
 
   /// Replace… with the PDF at [path]: set out in its import as one opened is (nothing detected
-  /// carried from the open score), then put in place of the score. Cancelled, nothing changes.
+  /// carried from the open score), which makes the replacement before it leaves (what goes wrong
+  /// said there, its work kept), then put in place of the score. Cancelled, nothing changes.
   Future<void> _replaceWithPdf(String path) async {
-    final name = fileNameOf(path), bytes = await File(path).readAsBytes();
+    final name = fileNameOf(path), bytes = await _readPdf(path);
     final pages = await PdfPages.open(bytes);
     ScoreReplacement? replacement;
     try {
       if (!mounted) return;
-      final layout = await showPdfImport(context, pages, name: name, ai: _pdfAi, chooseAi: _choosePdfAi);
-      if (layout == null || !mounted) return;
-      replacement = await document.prepareReplacementWith(name, bytes, pdf: layout, pages: pages);
+      final kept = await showPdfImport(context, pages, name: name, ai: _pdfAi, chooseAi: _choosePdfAi, aiSettings: _pdfAiSettings,
+          onImport: (layout) async {
+        if (!mounted) return;
+        replacement = await document.prepareReplacementWith(name, bytes, pdf: layout, pages: pages);
+      });
+      // Made, then let go (quitting's Discard as it was made): its pages with it.
+      if (kept == null && replacement != null) {
+        controller.discardReplacement(replacement!);
+        replacement = null;
+        return;
+      }
     } finally {
       if (replacement == null) pages.close(); // else the replacement's, let go with it
     }
-    await _putInPlace(replacement);
+    if (replacement case final made?) await _onItsWay((way) => _putInPlace(made, way: way));
   }
 
   /// Replace… with the LilyPond score at [path]: engraved by LilyPond (asked for when it isn't
@@ -1675,21 +1797,84 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
     final engraved = await _engraveLilyPond(read, controller.fonts);
     if (engraved == null || !mounted) return;
     final (:source, :run) = engraved;
-    await _putInPlace(await document.prepareReplacementWith(source.name, utf8.encode(source.text), lilypond: run.keep(source)));
+    Future<void> put([_OnItsWay? way]) async =>
+        _putInPlace(await document.prepareReplacementWith(source.name, utf8.encode(source.text), lilypond: run.keep(source)), way: way);
+    // Put right in the LilyPond editor: its work on its way.
+    source.sameAs(read) ? await put() : await _onItsWay(put);
   }
 
   /// Puts [replacement] in place of the score once the user agrees to what differs (when
-  /// anything does), then says what the new file's import found odd. Declined, nothing changes.
-  Future<void> _putInPlace(ScoreReplacement replacement) async {
-    if (!mounted ||
+  /// anything does), then says what the new file's import found odd. Declined, or let go as an
+  /// editor's work on its [way] ([_onItsWay]: its question answered Discard, waited for while it
+  /// is up), nothing changes.
+  Future<void> _putInPlace(ScoreReplacement replacement, {_OnItsWay? way}) async {
+    Future<bool> gone() async => !mounted || widget.closing || (await way?.discarded() ?? false);
+    // Closing's questions for its tab answered first (not in its turn below: closing's save is
+    // queued behind that).
+    Future<bool> closes() async => !mounted || (await _closeAsked ?? false);
+    if (await gone() ||
+        await closes() ||
         replacement.differences.isNotEmpty &&
-            !await confirmReplaceScore(context, replacement.name, replacement.differences)) {
+            (!mounted || !await confirmReplaceScore(context, replacement.name, replacement.differences)) ||
+        await gone()) {
       return controller.discardReplacement(replacement);
     }
-    await document.replaceScore(replacement);
+    final installed = await document.replaceScore(replacement, gone: gone); // asked again as it goes in
+    way?.arrived(); // the project's own question asks from here
+    if (!installed) return; // let go as it went in: nothing to say of it
     final warnings = replacement.score.warnings;
-    if (warnings.isNotEmpty && mounted) await showImportWarnings(context, replacement.name, warnings);
+    if (warnings.isEmpty) return;
+    // Its tab closed as it went in (closing's save question answered Save, the replacement
+    // queued behind that save): built by the next frame, and nothing said over another tab.
+    await WidgetsBinding.instance.endOfFrame;
+    if (await closes() || !mounted || widget.closing) return;
+    await showImportWarnings(context, replacement.name, warnings);
   }
+
+  /// [job] bringing an editor's work into the project (the score made of it, "Replace with …?"
+  /// asked, a new project read) once the editor has gone: quitting meanwhile asks first
+  /// ([QuitGuards]: Discard Your Changes?, the score staying as it was, or nothing said of one
+  /// for a project [made] of it) rather than losing it unasked, until it is in
+  /// ([_OnItsWay.arrived]) or the job ends.
+  Future<void> _onItsWay(Future<void> Function(_OnItsWay way) job, {bool made = false}) async {
+    final way = _OnItsWay(() async {
+      if (!mounted || _letGo) return true;
+      // Over its own tab, as a project's question is; under a dialog (whose tab that is), it says
+      // whose changes they are: as the project's question names it, or its tab before it is read.
+      final shown = ModalRoute.of(context)?.isCurrent ?? true;
+      if (shown) widget.onShow();
+      final discard = await confirmDiscard(context,
+          title: shown ? null : 'Discard Your Changes to “{name}”?'.fill({'name': document.title ?? widget.label.value.name}),
+          content: made ? null : 'The score stays as it was.'.tr);
+      // A project made of it goes now, before quitting (or closing) asks its own question.
+      if (discard && made && mounted) {
+        _letGo = true;
+        widget.onDiscarded();
+      }
+      return discard;
+    });
+    QuitGuards.add(way.ask);
+    _ways.add(way);
+    try {
+      await job(way);
+    } finally {
+      way.arrived();
+      QuitGuards.remove(way.ask);
+      _ways.remove(way);
+    }
+  }
+
+  /// The editors' work on its way into the project ([_onItsWay]): asked about before its tab
+  /// closes too.
+  final _ways = <_OnItsWay>[];
+
+  /// Closing's questions for this tab while they are asked (its save question, a Save panel), then
+  /// whether it went ([_AppWindowState._close]): "Replace with …?" and an import's warnings wait
+  /// for the answer ([_putInPlace]), and aren't put over another tab once it has gone.
+  Future<bool>? _closeAsked;
+
+  /// What the tab was opened with was made and then let go ([ProjectPage.onDiscarded]).
+  bool _letGo = false;
 
   /// Whether [_editScore] is reading the score for the editor.
   bool _readingScore = false;
@@ -1722,20 +1907,31 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
     if (controller.firstBar case final first?) score.barNumberShift = first - loaded.metadata.firstBarNumber;
     final xml = await showScoreEditor(context, score, name: name);
     if (xml == null || !mounted) return;
-    await _guard(() async => _putInPlace(await document.prepareReplacementWith(name, utf8.encode(xml))),
+    await _guard(
+        () => _onItsWay((way) async => _putInPlace(await document.prepareReplacementWith(name, utf8.encode(xml)), way: way)),
         title: 'Couldn’t Edit Score'.tr);
   }
 
-  /// Project Info ▸ Score ▸ Edit… for a PDF score: its import again; what is set there replaces
-  /// the score, as the score editor's does.
+  /// Project Info ▸ Score ▸ Edit… for a PDF score: its import again, which makes the replacement
+  /// before it leaves (what goes wrong said there, its work kept); what is set there replaces the
+  /// score, as the score editor's does.
   Future<void> _editPdf(PdfScoreLayout layout) async {
-    final pages = controller.pdfPages;
+    final pages = controller.pdfPages, bytes = controller.source?.bytes;
     final name = controller.fileName ?? 'Score.pdf';
-    if (pages == null) return;
-    final next = await showPdfImport(context, pages, name: name, layout: layout, ai: _pdfAi, chooseAi: _choosePdfAi);
-    if (next == null || !mounted) return;
-    await _guard(() async => _putInPlace(await document.prepareReplacementWith(name, controller.source!.bytes, pdf: next)),
-        title: 'Couldn’t Edit Score'.tr);
+    if (pages == null || bytes == null) return;
+    ScoreReplacement? replacement;
+    final kept = await showPdfImport(context, pages, name: name, layout: layout, ai: _pdfAi, chooseAi: _choosePdfAi, aiSettings: _pdfAiSettings,
+        onImport: (next) async {
+      if (!mounted) return;
+      // The layout is the PDF's the import is open on: another score opened meanwhile isn't it.
+      if (controller.pdfPages != pages) throw StateError('Another score was opened meanwhile.');
+      replacement = await document.prepareReplacementWith(name, bytes, pdf: next);
+    });
+    if (replacement case final made?) {
+      // Made, then let go (quitting's Discard as it was made).
+      if (kept == null) return controller.discardReplacement(made);
+      await _guard(() => _onItsWay((way) => _putInPlace(made, way: way)), title: 'Couldn’t Edit Score'.tr);
+    }
   }
 
   /// Project Info ▸ Score ▸ Edit… for a LilyPond score: its source in the LilyPond editor, as
@@ -1750,8 +1946,9 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
         run: LilyPondRun(svg: lilypond.svg, data: lilypond.data), textFont: textFont, downloadHub: widget.onDownloadHub);
     if (edit == null || !mounted) return;
     await _guard(
-        () async =>
-            _putInPlace(await document.prepareReplacementWith(name, utf8.encode(edit.source.text), lilypond: edit.run.keep(edit.source))),
+        () => _onItsWay((way) async => _putInPlace(
+            await document.prepareReplacementWith(name, utf8.encode(edit.source.text), lilypond: edit.run.keep(edit.source)),
+            way: way)),
         title: 'Couldn’t Edit Score'.tr);
   }
 
@@ -2290,4 +2487,32 @@ class _DropHint extends StatelessWidget {
     final r = rect;
     return r == null ? Positioned.fill(child: hint) : Positioned.fromRect(rect: r, child: hint);
   }
+}
+
+/// An editor's work on its way into the project, once the editor has gone
+/// ([_ProjectPageState._onItsWay]): asked about before quitting until it is in.
+class _OnItsWay {
+  _OnItsWay(this._confirm);
+
+  /// Discard Your Changes?: true lets it go.
+  final Future<bool> Function() _confirm;
+
+  bool _arrived = false, _discarded = false;
+  Future<bool>? _asking;
+
+  /// Quitting's question ([QuitGuards]): asked again while it is up, the answer is that one's;
+  /// nothing asked once it is in the project or let go. True: the app may quit.
+  Future<bool> ask() => _arrived || _discarded
+      ? Future.value(true)
+      : _asking ??= _confirm().then((discard) => _discarded = discard).whenComplete(() => _asking = null);
+
+  /// Whether it was let go: with the question up, once it is answered (what is made meanwhile
+  /// waits for it, as an editor's Done does).
+  Future<bool> discarded() async {
+    await _asking;
+    return _discarded;
+  }
+
+  /// In the project (or no longer coming): its project's own question asks from here.
+  void arrived() => _arrived = true;
 }

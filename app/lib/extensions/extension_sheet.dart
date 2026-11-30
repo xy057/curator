@@ -96,7 +96,7 @@ class _ExtensionSheet extends StatefulWidget {
   State<_ExtensionSheet> createState() => _ExtensionSheetState();
 }
 
-class _ExtensionSheetState extends State<_ExtensionSheet> {
+class _ExtensionSheetState extends State<_ExtensionSheet> with DiscardGuard<_ExtensionSheet> {
   ScriptRuntime get _runtime => widget.runtime;
   LuaTable get _spec => widget.spec;
   String _tr(Object? text) => text is String ? _runtime.translate(text) : '';
@@ -223,16 +223,19 @@ class _ExtensionSheetState extends State<_ExtensionSheet> {
         _rows.removeAt(i).dispose();
       });
 
+  @override
+  bool get losesWork => _edited;
+
   /// Cancel, or Esc: with something changed, asks before the sheet goes.
   Future<void> _cancel() async {
-    if (!_edited) return Navigator.pop(context);
-    final discard = await confirmDiscard(context);
-    if (discard && mounted) Navigator.pop(context);
+    if (left) return;
+    if (!losesWork) return leave();
+    if (await askToDiscard() && mounted) discard();
   }
 
   void _done() {
-    if (_check().any((p) => p != null)) return;
-    Navigator.pop(context, _rowsNow());
+    if (left || _check().any((p) => p != null)) return;
+    leave(_rowsNow());
   }
 
   @override

@@ -35,6 +35,23 @@ PdfRaster _page({bool crossing = false}) {
 /// Staff [k]'s region's top and bottom.
 (double, double) _band(PdfSystem s, int k) => (s.regionOf(k).top, s.regionOf(k).bottom);
 
+/// A PDF whose page tree holds [pages] (its entries), its objects from 3 on [objects] (1 the
+/// catalogue, 2 the tree), with an exact cross-reference table (PDFium refuses one without).
+Uint8List _pdf(String pages, [List<String> objects = const []]) {
+  final out = StringBuffer('%PDF-1.4\n'), at = <int>[];
+  for (final (i, o) in ['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages $pages >>', ...objects].indexed) {
+    at.add(out.length);
+    out.write('${i + 1} 0 obj\n$o\nendobj\n');
+  }
+  final xref = out.length;
+  out.write('xref\n0 ${at.length + 1}\n0000000000 65535 f \n');
+  for (final a in at) {
+    out.write('${'$a'.padLeft(10, '0')} 00000 n \n');
+  }
+  out.write('trailer\n<< /Size ${at.length + 1} /Root 1 0 R >>\nstartxref\n$xref\n%%EOF\n');
+  return Uint8List.fromList(out.toString().codeUnits);
+}
+
 /// [s] with staff [k]'s region's [top] or [bottom] moved, its sides as they were.
 PdfSystem _resized(PdfSystem s, int k, {double? top, double? bottom}) {
   final r = s.regionOf(k), t = s.staves[k];
@@ -43,7 +60,7 @@ PdfSystem _resized(PdfSystem s, int k, {double? top, double? bottom}) {
 }
 
 void main() {
-  test('PDF import: a page’s systems, staves and bars found (ties told from lines, a staff leaning), an AI model’s answer put on the ink, the layout round-tripping', () {
+  test('PDF import: a page’s systems, staves and bars found (ties told from lines, a staff leaning), an AI model’s answer put on the ink, the layout round-tripping, an upbeat in its time signature’s notes, a PDF with no page to read refused, what PDFium can’t open said why', () async {
     {
       final systems = PdfDetect.page(_page(), 0);
       expect(systems, hasLength(1));
@@ -217,11 +234,36 @@ void main() {
       expect([_band(layout.systems[1], 0), _band(layout.systems[1], 1)], [(20.0, 40.0), (48.0, 76.0)]);
       expect([layout.systems[0].top, layout.systems[1].top, layout.systems[1].bottom], [20.0, 20.0, 76.0]);
       expect(PdfScoreLayout.fromJson(layout.toJson()).toJson(), layout.toJson());
+      // An upbeat typed in its time signature's notes: an eighth in 6/8 (then bars of two dotted
+      // beats), a quarter in 2/2 half a half; none from a bar on, nor one too short to write; a
+      // time signature set after keeps its length, counted anew, and one it makes a bar or longer
+      // doesn't fit.
+      final eighth = layout.copyWith(meter: const PdfMeter('6', 8)).withPickupNotes(1)!;
+      var at = 0.0;
+      final starts = [0.0, for (var b = 0; b < 4; b++) at += eighth.quartersOf(b)];
+      final upbeat = ScoreMetadata.read(eighth.musicXML());
+      final grid = BeatGrid(starts, meters: upbeat.meters, pickups: upbeat.pickups);
+      expect([starts, upbeat.pickups, grid.beatsIn(0), grid.beatsIn(1)], [[0, 0.5, 3.5, 6.5, 9.5], {0}, [0], [0.5, 2]]);
+      expect(eighth.musicXML(), contains('<measure number="0" implicit="yes">'));
+      expect(RegExp(r'<duration>(\d+)</duration>').firstMatch(eighth.musicXML())![1], '12');
+      expect(PdfScoreLayout.fromJson(eighth.toJson()).pickup, 0.5); // kept in quarters, as before
+      expect([eighth.withPickupNotes(6), eighth.withPickupNotes(-1), eighth.withPickupNotes(0.01), eighth.withPickupNotes(double.nan)],
+          [null, null, null, null]);
+      expect(layout.copyWith(meter: const PdfMeter('2', 2)).withPickupNotes(0.5)?.pickup, 1);
+      final quarter = layout.withPickupNotes(1)!;
+      expect([quarter.copyWith(meter: const PdfMeter('6', 8)).pickupNotes, quarter.copyWith(meter: const PdfMeter('2', 2)).pickupNotes], [2, 0.5]);
+      expect([quarter.pickupFits, layout.withPickupNotes(3)!.copyWith(meter: const PdfMeter('2', 4)).pickupFits], [true, false]);
       // A change at a bar before the first is damage, said as such.
       for (final (field, value) in [('meters', '3/4'), ('keys', 2), ('tempos', {'words': 'rit.'})]) {
         expect(() => PdfScoreLayout.fromJson({...layout.toJson(), field: {'-1': value}}),
             throwsA(isA<FormatException>().having((e) => e.message, 'message', '$field is damaged.')), reason: field);
       }
+      // A page an earlier Curator saved with a side of 0 (one PDFium couldn't load, or under
+      // 0.005 pt) is the first page with a size's; none with one is damage.
+      expect(PdfScoreLayout.fromJson({...layout.toJson(), 'pages': [[0.0, 0.0], [240.0, 120.0]]}).pages, layout.pages);
+      expect(PdfScoreLayout.fromJson({...layout.toJson(), 'pages': [[240.0, 120.0], [0.0, 800.0]]}).pages, layout.pages);
+      expect(() => PdfScoreLayout.fromJson({...layout.toJson(), 'pages': [[0.0, 0.0], [0.0, 0.0]]}),
+          throwsA(isA<FormatException>().having((e) => e.message, 'message', 'pages is damaged.')));
       // As the pdf module's version 1 kept it: a system's top, bottom, cuts and gaps.
       final v1 = {
         ...layout.toJson(),
@@ -237,6 +279,55 @@ void main() {
         ],
       };
       expect(PdfScoreLayout.fromJson(PdfScoreLayout.upgradeJson(v1)).systems.single, layout.systems[1]);
+      // What keeps a layout from importing, and where: none here; no system; a system with no
+      // bar (its music starting within a space of its end, no barline between); no staff an
+      // instrument's (said at the first); a staff past its instrument's divisi; one lane twice.
+      expect(layout.faults, isEmpty);
+      expect(PdfScoreLayout(title: 'Blank', pages: const [ui.Size(240, 120)]).faults, [const PdfFault(PdfFaultKind.noSystems)]);
+      final [one, two] = layout.systems;
+      PdfSystem staves(PdfSystem s, List<(String?, int)> parts) =>
+          s.copyWith(staves: [for (final (k, (part, n)) in parts.indexed) s.staves[k].copyWith(part: () => part, staff: n)]);
+      List<PdfFault> faults(List<PdfSystem> systems) => layout.copyWith(systems: systems).faults;
+      expect(faults([one.copyWith(left: 197, barlines: const [PdfBarline(197)]), two]), [const PdfFault(PdfFaultKind.noBars, system: 0)]);
+      expect(faults([staves(one, [(null, 1)]), staves(two, [(null, 1), (null, 1)])]),
+          [const PdfFault(PdfFaultKind.noInstrument, system: 0, staff: 0)]);
+      expect(faults([one, staves(two, [('P1', 1), ('P1', 3)])]), [const PdfFault(PdfFaultKind.staffPast, system: 1, staff: 1)]);
+      expect(faults([one, staves(two, [('P1', 2), ('P1', 2)])]), [const PdfFault(PdfFaultKind.laneTwice, system: 1, staff: 1)]);
+    }
+
+    // A PDF with no page PDFium loads is refused, in words the app says; one that doesn't load
+    // before the last that does keeps its place at the first readable one's size, and one counted
+    // past them is none: a layout of it saved reads again.
+    {
+      for (final tree in ['/Kids [] /Count 0', '/Kids [9 0 R] /Count 1']) {
+        await expectLater(PdfPages.open(_pdf(tree)),
+            throwsA(isA<WordsFormatException>().having((e) => e.words.text, 'words', 'This PDF has no pages Curator can read.')), reason: tree);
+      }
+      final pages = await PdfPages.open(_pdf('/Kids [9 0 R 3 0 R] /Count 3', ['<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] >>']));
+      try {
+        expect(pages.sizes, const [ui.Size(200, 100), ui.Size(200, 100)]);
+        final read = await pages.read();
+        expect(PdfScoreLayout.fromJson(read.toJson()).pages, pages.sizes);
+      } finally {
+        pages.close();
+      }
+      // What PDFium can't open is said why, in words the app says: no %PDF where PDFium looks for
+      // it, a PDF damaged, one locked with a password, one encrypted another way.
+      String locked(String filter) => '%PDF-1.4\n1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n'
+          '2 0 obj << /Type /Pages /Kids [] /Count 0 >> endobj\n'
+          '3 0 obj << /Filter /$filter /V 1 /R 2 /O <${'00' * 32}> /U <${'00' * 32}> /P -4 >> endobj\n'
+          'trailer << /Root 1 0 R /Encrypt 3 0 R /ID [<00> <00>] >>\n%%EOF\n';
+      Future<String?> refusal(String text) async {
+        try {
+          (await PdfPages.open(Uint8List.fromList(text.codeUnits))).close();
+          return null;
+        } on WordsFormatException catch (e) {
+          return e.words.text;
+        }
+      }
+
+      expect([for (final text in ['Not a PDF.', '%PDF-1.7\n${'x' * 64}', locked('Standard'), locked('Adobe.PubSec')]) await refusal(text)],
+          ['This isn’t a PDF.', 'This PDF is damaged.', 'This PDF has a password.', 'This PDF uses encryption Curator can’t read.']);
     }
   });
 }

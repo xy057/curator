@@ -214,7 +214,7 @@ class PlayerMapEditor extends StatefulWidget {
   State<PlayerMapEditor> createState() => _PlayerMapEditorState();
 }
 
-class _PlayerMapEditorState extends State<PlayerMapEditor> {
+class _PlayerMapEditorState extends State<PlayerMapEditor> with DiscardGuard<PlayerMapEditor> {
   late PlayerMap _map = widget.map;
   final _undo = <PlayerMap>[], _redo = <PlayerMap>[];
   int? _section, _seat;
@@ -342,13 +342,16 @@ class _PlayerMapEditorState extends State<PlayerMapEditor> {
     _setSection(k, (s) => s.dragged(dx, dy, seat: seat, aspect: _map.aspect), run: (#nudge, k, seat));
   }
 
+  @override
+  bool get losesWork => _map != widget.map;
+
   Future<void> _cancel() async {
-    if (_map == widget.map) return Navigator.of(context).pop();
-    final discard = await confirmDiscard(context);
-    if (discard && mounted) Navigator.of(context).pop();
+    if (left) return;
+    if (!losesWork) return leave();
+    if (await askToDiscard() && mounted) discard();
   }
 
-  void _done() => Navigator.of(context).pop(_map == widget.map ? null : _map);
+  void _done() => leave(_map == widget.map ? null : _map);
 
   // MARK: Pointer
 

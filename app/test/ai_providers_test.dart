@@ -121,6 +121,19 @@ void main() {
               ],
             },
           '/away/models' || '/raw/models' => null,
+          // A model not there, named; an address with nothing there; Gemini's key it doesn't know.
+          '/gone/chat/completions' => {'error': {'message': 'The model `gpt-z` does not exist.'}},
+          '/void/chat/completions' => {'error': {'message': 'Not Found'}},
+          '/v1/chat/completions' => {'error': {'message': 'No endpoints found that support image input'}}, // OpenAI's own
+          '/gkey/models/gem:generateContent' => [
+              {
+                'error': {
+                  'code': 400,
+                  'message': 'API key not valid. Please pass a valid API key.',
+                  'details': [{'reason': 'API_KEY_INVALID'}],
+                },
+              },
+            ],
           _ => {'error': {'message': 'Incorrect API key provided.'}},
         };
         if (request.uri.path == '/away/models') {
@@ -128,6 +141,10 @@ void main() {
           r.headers.set('location', 'http://example.com/steal');
         } else if (request.uri.path.startsWith('/bad')) {
           r.statusCode = 401;
+        } else if (request.uri.path.startsWith('/gone') || request.uri.path.startsWith('/void') || request.uri.path.startsWith('/v1/')) {
+          r.statusCode = 404;
+        } else if (request.uri.path.startsWith('/gkey')) {
+          r.statusCode = 400;
         }
         if (request.uri.path == '/raw/models') r.add([0x7b, 0xff, 0xfe, 0x7d]); // no UTF-8
         if (body != null) r.write(jsonEncode(body));
@@ -168,12 +185,49 @@ void main() {
       expect(heard, contains('POST /g/models/gem:generateContent secret'));
       await expectLater(AiClient(at('o', AiFormat.openai)).ask('gpt-a', 'Hi'), throwsA(isA<AiError>())); // no words in it
 
+      // Each error says what of the settings it is about, where it is about one, and where that is.
       await expectLater(AiClient(at('bad', AiFormat.openai)).models(),
-          throwsA(isA<AiError>().having((e) => '$e', 'text', 'HTTP 401: Incorrect API key provided.')));
+          throwsA(isA<AiError>().having((e) => '$e', 'text', 'HTTP 401: Incorrect API key provided.').having((e) => e.setting, 'setting', AiSetting.apiKey)));
+      expect(const AiError('', setting: AiSetting.modelBody).whereFor((provider: at('o', AiFormat.openai), model: 'gpt-a')),
+          'Check gpt-a’s custom body in Settings ▸ Remote AI Provider ▸ x.');
+      expect(const AiError('').whereFor((provider: at('o', AiFormat.openai), model: 'gpt-a')), isNull);
+      Future<AiSetting?> settingOf(Future<Object?> asked) async {
+        try {
+          await asked;
+        } on AiError catch (e) {
+          return e.setting;
+        }
+        return null;
+      }
+
+      // The model when the answer names it, else the address it was asked at; Gemini's key;
+      // a refusal of a credential a custom header put in the key's place, that header's.
+      expect(await settingOf(AiClient(at('gone', AiFormat.openai)).ask('gpt-z', 'Hi')), AiSetting.model);
+      expect(await settingOf(AiClient(at('void', AiFormat.openai)).ask('gpt-z', 'Hi')), AiSetting.path);
+      // At a provider's own address (OpenAI's, its connection made here), a 404 asking a model is the model's.
+      final openAi = AiProvider.builtIns.firstWhere((p) => p.id == 'openai').copyWith(apiKey: 'secret');
+      for (final own in [openAi, openAi.copyWith(baseUrl: 'https://api.openai.com/v1/', path: 'chat/completions')]) {
+        expect(await HttpOverrides.runWithHttpOverrides(() => settingOf(AiClient(own).ask('gpt-z', 'Hi')), _Here(server.port)), AiSetting.model);
+      }
+      expect(heard, contains('POST /v1/chat/completions Bearer secret'));
+      expect(await settingOf(AiClient(at('gkey', AiFormat.gemini)).ask('gem', 'Hi')), AiSetting.apiKey);
+      expect(await settingOf(AiClient(at('bad', AiFormat.openai).copyWith(headers: 'Authorization: Bearer gateway')).models()), AiSetting.headers);
+      expect(
+          await settingOf(AiClient(at('bad', AiFormat.openai).copyWith(models: ['m'], details: {'m': const AiModelInfo(headers: 'Authorization: Bearer m')})).ask('m', 'Hi')),
+          AiSetting.modelHeaders);
+      // No server at a base URL typed: it is said to be the matter (at the provider's own, a
+      // computer offline, none of the settings is).
+      final closed = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+      final nowhere = 'http://127.0.0.1:${closed.port}';
+      await closed.close();
+      expect(await settingOf(AiClient(at('o', AiFormat.openai).copyWith(baseUrl: nowhere)).models()), AiSetting.baseUrl);
+
       // A redirect is refused, not followed: the key never leaves for another server.
-      await expectLater(AiClient(at('away', AiFormat.openai)).models(), throwsA(isA<AiError>().having((e) => e.status, 'status', 302)));
+      await expectLater(AiClient(at('away', AiFormat.openai)).models(),
+          throwsA(isA<AiError>().having((e) => e.status, 'status', 302).having((e) => e.setting, 'setting', AiSetting.baseUrl)));
       expect(heard.where((h) => h.contains('steal')), isEmpty);
-      await expectLater(AiClient(at('o', AiFormat.openai).copyWith(baseUrl: 'api.openai.com')).models(), throwsA(isA<AiError>()));
+      await expectLater(AiClient(at('o', AiFormat.openai).copyWith(baseUrl: 'api.openai.com')).models(),
+          throwsA(isA<AiError>().having((e) => e.setting, 'setting', AiSetting.baseUrl)));
       // An answer that is no text at all isn't JSON, said as every such answer is.
       await expectLater(AiClient(at('raw', AiFormat.openai)).models(), throwsA(isA<AiError>()));
       // An answer past the most one may be is ended there.
@@ -184,7 +238,9 @@ void main() {
       for (final key in ['sk-密钥', 'sk-a\nb', 'sk-“quoted”']) {
         await expectLater(
             AiClient(at('o', AiFormat.openai).copyWith(apiKey: key)).models(),
-            throwsA(isA<AiError>().having((e) => '$e', 'text', allOf(contains('API key'), isNot(contains('sk-'))))));
+            throwsA(isA<AiError>()
+                .having((e) => '$e', 'text', allOf(contains('API key'), isNot(contains('sk-'))))
+                .having((e) => e.setting, 'setting', AiSetting.apiKey)));
       }
       expect(heard.length, asked);
     }
@@ -256,8 +312,14 @@ void main() {
       expect((heard.last.body! as Map)['generationConfig'], {'responseMimeType': 'application/json', 'temperature': 0});
       // A custom header that isn't one: said, and nothing is asked.
       final asked = heard.length;
-      await expectLater(AiClient(provider.copyWith(headers: 'X-Key: 秘密')).models(), throwsA(isA<AiError>()));
-      await expectLater(AiClient(provider.copyWith(body: '[]')).ask('n', 'Hi'), throwsA(isA<AiError>()));
+      AiSetting? settingOf(Object? e) => (e! as AiError).setting;
+      await expectLater(AiClient(provider.copyWith(headers: 'X-Key: 秘密')).models(), throwsA(predicate((e) => settingOf(e) == AiSetting.headers)));
+      await expectLater(AiClient(provider.copyWith(body: '[]')).ask('n', 'Hi'), throwsA(predicate((e) => settingOf(e) == AiSetting.body)));
+      // The model's own, said to be its.
+      await expectLater(AiClient(provider.copyWith(details: {'n': const AiModelInfo(headers: 'no colon')})).ask('n', 'Hi'),
+          throwsA(predicate((e) => settingOf(e) == AiSetting.modelHeaders)));
+      await expectLater(AiClient(provider.copyWith(details: {'n': const AiModelInfo(body: '7')})).ask('n', 'Hi'),
+          throwsA(predicate((e) => settingOf(e) == AiSetting.modelBody)));
       expect(heard.length, asked);
     }
 
@@ -300,4 +362,17 @@ void main() {
       expect(heard, ['held', 'last']);
     }
   });
+}
+
+/// Every connection made to this computer's [port], whatever the address asked (its scheme's
+/// security left out, and the shell's proxy, if any): a provider's own address reached in a test.
+class _Here extends HttpOverrides {
+  _Here(this.port);
+  final int port;
+
+  @override
+  HttpClient createHttpClient(SecurityContext? context) =>
+      super.createHttpClient(context)
+        ..findProxy = ((_) => 'DIRECT')
+        ..connectionFactory = (uri, proxyHost, proxyPort) => Socket.startConnect(InternetAddress.loopbackIPv4, port);
 }

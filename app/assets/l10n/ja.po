@@ -2997,7 +2997,7 @@ msgstr "スタッカート（]）"
 msgid "Tenuto (⇧])"
 msgstr "テヌート（⇧]）"
 
-#: lib/lilypond_editor.dart lib/score_editor.dart
+#: lib/lilypond_editor.dart lib/main.dart lib/score_editor.dart
 msgid "The score stays as it was."
 msgstr "楽譜はそのままです。"
 
@@ -3052,10 +3052,6 @@ msgstr "小節線"
 #: lib/main.dart
 msgid "Couldn’t Import PDF"
 msgstr "PDF を読み込めませんでした"
-
-#: lib/pdf_import.dart
-msgid "Couldn’t measure the bars. {error}"
-msgstr "小節を測定できませんでした。{error}"
 
 #: lib/pdf_import.dart
 msgid "Couldn’t read the PDF. {error}"
@@ -3208,9 +3204,6 @@ msgstr "反復の始まり"
 
 msgid "Time"
 msgstr "拍子"
-
-msgid "Upbeat (beats)"
-msgstr "アウフタクト（拍）"
 
 #: lib/pdf_import.dart lib/pdf_import_changes.dart
 msgid "in {key}"
@@ -6430,3 +6423,160 @@ msgstr "このプロジェクトは新しい Curator のものです！一部は
 #: lib/score_view.dart
 msgid "Anchor Here"
 msgstr "ここにアンカー"
+
+#: lib/pdf_import.dart
+msgid "No systems yet. Draw a staff with Draw Region (R)."
+msgstr "段がまだありません。領域を描く（R）で譜表を描いてください。"
+
+#: lib/pdf_import.dart
+msgid "Page {page}, system {system} has no bars."
+msgstr "{page} ページ目の段 {system} に小節がありません。"
+
+#: lib/pdf_import.dart
+msgid "Page {page}, system {system}: {instrument} has no staff {n}."
+msgstr "{page} ページ目の段 {system}：{instrument} に譜表 {n} はありません。"
+
+#: lib/pdf_import.dart
+msgid "Page {page}, system {system} has {staff} twice."
+msgstr "{page} ページ目の段 {system} に {staff} が 2 つあります。"
+
+#: lib/pdf_import.dart
+msgctxt "place"
+msgid "Show"
+msgstr "表示"
+
+#: lib/pdf_import.dart
+msgid "Instrument {n} has no name."
+msgstr "楽器 {n} に名前がありません。"
+
+#: lib/pdf_import.dart
+msgid "Time: use a time signature, like 3/4."
+msgstr "拍子：3/4 のような拍子を入力してください。"
+
+#: lib/pdf_import.dart
+msgid "Tempo: use a number from 10 to 400."
+msgstr "テンポ：10 から 400 までの数を入力してください。"
+
+#: lib/ai_providers.dart
+msgid "Check {provider}’s API key in Settings ▸ Remote AI Provider."
+msgstr "「設定 ▸ リモート AI プロバイダー」で {provider} の API キーを確認してください。"
+
+#: lib/ai_providers.dart
+msgid "Check {provider}’s API base URL in Settings ▸ Remote AI Provider."
+msgstr "「設定 ▸ リモート AI プロバイダー」で {provider} の API ベース URL を確認してください。"
+
+#: lib/ai_providers.dart
+msgid "Check {provider}’s custom headers in Settings ▸ Remote AI Provider."
+msgstr "「設定 ▸ リモート AI プロバイダー」で {provider} のカスタムヘッダーを確認してください。"
+
+#: lib/ai_providers.dart
+msgid "Check {provider}’s custom body in Settings ▸ Remote AI Provider."
+msgstr "「設定 ▸ リモート AI プロバイダー」で {provider} のカスタムボディを確認してください。"
+
+#: lib/ai_providers.dart
+msgid "Check {model}’s custom headers in Settings ▸ Remote AI Provider ▸ {provider}."
+msgstr "「設定 ▸ リモート AI プロバイダー ▸ {provider}」で {model} のカスタムヘッダーを確認してください。"
+
+#: lib/ai_providers.dart
+msgid "Check {model}’s custom body in Settings ▸ Remote AI Provider ▸ {provider}."
+msgstr "「設定 ▸ リモート AI プロバイダー ▸ {provider}」で {model} のカスタムボディを確認してください。"
+
+#: lib/ai_providers.dart
+msgid "Check the model {model} in Settings ▸ Remote AI Provider ▸ {provider}."
+msgstr "「設定 ▸ リモート AI プロバイダー ▸ {provider}」でモデル {model} を確認してください。"
+
+#: lib/pdf_import.dart
+msgid "Couldn’t detect page {page} again. {error}"
+msgstr "{page} ページ目を再検出できませんでした。{error}"
+
+#: lib/pdf_import.dart
+msgid "Couldn’t find a staff on page {page}."
+msgstr "{page} ページ目に譜表が見つかりませんでした。"
+
+#: lib/pdf_import.dart
+msgid "Couldn’t measure page {page}, system {system}. {error}"
+msgstr "{page} ページ目の段 {system} を測定できませんでした。{error}"
+
+#: lib/pdf_import.dart
+msgid "Open Settings"
+msgstr "設定を開く"
+
+#: lib/ai_providers.dart
+msgid "Check {provider}’s API base URL and path in Settings ▸ Remote AI Provider."
+msgstr "「設定 ▸ リモート AI プロバイダー」で {provider} の API ベース URL とパスを確認してください。"
+
+#: lib/pdf_import.dart
+msgid "Couldn’t read with AI. {error} {where}"
+msgstr "AI で読み取れませんでした。{error} {where}"
+
+#: lib/pdf_import.dart
+msgid "AI couldn’t read 1 page. {error} {where}"
+msgstr "AI が 1 ページを読み取れませんでした。{error} {where}"
+
+#: lib/pdf_import.dart
+msgid "AI couldn’t read {n} pages. {error} {where}"
+msgstr "AI が {n} ページを読み取れませんでした。{error} {where}"
+
+#: lib/pdf_import.dart
+msgid "Couldn’t import. {error}"
+msgstr "読み込めませんでした。{error}"
+
+#: lib/pdf_import.dart
+msgid "Importing…"
+msgstr "読み込み中…"
+
+#: lib/pdf_import.dart
+msgid "Upbeat: use a number under {n}."
+msgstr "弱起：{n} 未満の数を入力してください。"
+
+#: lib/pdf_import.dart
+msgid "Upbeat (wholes)"
+msgstr "弱起（全音符）"
+
+#: lib/pdf_import.dart
+msgid "Upbeat (halves)"
+msgstr "弱起（2 分音符）"
+
+#: lib/pdf_import.dart
+msgid "Upbeat (eighths)"
+msgstr "弱起（8 分音符）"
+
+#: lib/pdf_import.dart
+msgid "Upbeat (16ths)"
+msgstr "弱起（16 分音符）"
+
+#: lib/pdf_import.dart
+msgid "Upbeat (32nds)"
+msgstr "弱起（32 分音符）"
+
+#: lib/pdf_import.dart
+msgid "Upbeat (quarters)"
+msgstr "弱起（4 分音符）"
+
+#: ../packages/score_engine/lib/src/native/pdfium.dart
+msgid "This PDF has no pages Curator can read."
+msgstr "この PDF には Curator が読めるページがありません。"
+
+#: ../packages/score_engine/lib/src/native/pdfium.dart
+msgid "This isn’t a PDF."
+msgstr "これは PDF ではありません。"
+
+#: ../packages/score_engine/lib/src/native/pdfium.dart
+msgid "This PDF is damaged."
+msgstr "この PDF は壊れています。"
+
+#: ../packages/score_engine/lib/src/native/pdfium.dart
+msgid "This PDF has a password."
+msgstr "この PDF にはパスワードがかかっています。"
+
+#: ../packages/score_engine/lib/src/native/pdfium.dart
+msgid "This PDF uses encryption Curator can’t read."
+msgstr "この PDF は Curator が読めない暗号化方式を使っています。"
+
+#: ../packages/score_engine/lib/src/native/pdfium.dart
+msgid "Couldn’t read the PDF (PDFium error {code})."
+msgstr "PDF を読み取れませんでした（PDFium エラー {code}）。"
+
+#: lib/main.dart
+msgid "Discard Your Changes to “{name}”?"
+msgstr "「{name}」への変更を破棄しますか？"

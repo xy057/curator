@@ -2997,7 +2997,7 @@ msgstr "断奏（]）"
 msgid "Tenuto (⇧])"
 msgstr "保持音（⇧]）"
 
-#: lib/lilypond_editor.dart lib/score_editor.dart
+#: lib/lilypond_editor.dart lib/main.dart lib/score_editor.dart
 msgid "The score stays as it was."
 msgstr "乐谱保持原样。"
 
@@ -3052,10 +3052,6 @@ msgstr "小节线"
 #: lib/main.dart
 msgid "Couldn’t Import PDF"
 msgstr "无法导入 PDF"
-
-#: lib/pdf_import.dart
-msgid "Couldn’t measure the bars. {error}"
-msgstr "无法测量小节。{error}"
 
 #: lib/pdf_import.dart
 msgid "Couldn’t read the PDF. {error}"
@@ -3208,9 +3204,6 @@ msgstr "反复开始"
 
 msgid "Time"
 msgstr "拍号"
-
-msgid "Upbeat (beats)"
-msgstr "弱起（拍）"
 
 #: lib/pdf_import.dart lib/pdf_import_changes.dart
 msgid "in {key}"
@@ -6430,3 +6423,160 @@ msgstr "这个项目来自较新的 Curator！其中有些部分在这里显示�
 #: lib/score_view.dart
 msgid "Anchor Here"
 msgstr "在此设锚点"
+
+#: lib/pdf_import.dart
+msgid "No systems yet. Draw a staff with Draw Region (R)."
+msgstr "还没有系统。用绘制区域（R）画出一个谱表。"
+
+#: lib/pdf_import.dart
+msgid "Page {page}, system {system} has no bars."
+msgstr "第 {page} 页第 {system} 个系统没有小节。"
+
+#: lib/pdf_import.dart
+msgid "Page {page}, system {system}: {instrument} has no staff {n}."
+msgstr "第 {page} 页第 {system} 个系统：{instrument} 没有第 {n} 个谱表。"
+
+#: lib/pdf_import.dart
+msgid "Page {page}, system {system} has {staff} twice."
+msgstr "第 {page} 页第 {system} 个系统有两个 {staff}。"
+
+#: lib/pdf_import.dart
+msgctxt "place"
+msgid "Show"
+msgstr "定位"
+
+#: lib/pdf_import.dart
+msgid "Instrument {n} has no name."
+msgstr "第 {n} 个乐器没有名称。"
+
+#: lib/pdf_import.dart
+msgid "Time: use a time signature, like 3/4."
+msgstr "拍号：请填写拍号，如 3/4。"
+
+#: lib/pdf_import.dart
+msgid "Tempo: use a number from 10 to 400."
+msgstr "速度：请填写 10 到 400 之间的数。"
+
+#: lib/ai_providers.dart
+msgid "Check {provider}’s API key in Settings ▸ Remote AI Provider."
+msgstr "请在“设置 ▸ 远程 AI 供应商”中检查 {provider} 的 API 密钥。"
+
+#: lib/ai_providers.dart
+msgid "Check {provider}’s API base URL in Settings ▸ Remote AI Provider."
+msgstr "请在“设置 ▸ 远程 AI 供应商”中检查 {provider} 的 API 基础 URL。"
+
+#: lib/ai_providers.dart
+msgid "Check {provider}’s custom headers in Settings ▸ Remote AI Provider."
+msgstr "请在“设置 ▸ 远程 AI 供应商”中检查 {provider} 的自定义请求头。"
+
+#: lib/ai_providers.dart
+msgid "Check {provider}’s custom body in Settings ▸ Remote AI Provider."
+msgstr "请在“设置 ▸ 远程 AI 供应商”中检查 {provider} 的自定义请求体。"
+
+#: lib/ai_providers.dart
+msgid "Check {model}’s custom headers in Settings ▸ Remote AI Provider ▸ {provider}."
+msgstr "请在“设置 ▸ 远程 AI 供应商 ▸ {provider}”中检查 {model} 的自定义请求头。"
+
+#: lib/ai_providers.dart
+msgid "Check {model}’s custom body in Settings ▸ Remote AI Provider ▸ {provider}."
+msgstr "请在“设置 ▸ 远程 AI 供应商 ▸ {provider}”中检查 {model} 的自定义请求体。"
+
+#: lib/ai_providers.dart
+msgid "Check the model {model} in Settings ▸ Remote AI Provider ▸ {provider}."
+msgstr "请在“设置 ▸ 远程 AI 供应商 ▸ {provider}”中检查模型 {model}。"
+
+#: lib/pdf_import.dart
+msgid "Couldn’t detect page {page} again. {error}"
+msgstr "无法重新识别第 {page} 页。{error}"
+
+#: lib/pdf_import.dart
+msgid "Couldn’t find a staff on page {page}."
+msgstr "在第 {page} 页上找不到谱表。"
+
+#: lib/pdf_import.dart
+msgid "Couldn’t measure page {page}, system {system}. {error}"
+msgstr "无法测量第 {page} 页第 {system} 个系统。{error}"
+
+#: lib/pdf_import.dart
+msgid "Open Settings"
+msgstr "打开设置"
+
+#: lib/ai_providers.dart
+msgid "Check {provider}’s API base URL and path in Settings ▸ Remote AI Provider."
+msgstr "请在“设置 ▸ 远程 AI 供应商”中检查 {provider} 的 API 基础 URL 和路径。"
+
+#: lib/pdf_import.dart
+msgid "Couldn’t read with AI. {error} {where}"
+msgstr "无法用 AI 读取。{error} {where}"
+
+#: lib/pdf_import.dart
+msgid "AI couldn’t read 1 page. {error} {where}"
+msgstr "AI 无法读取 1 页。{error} {where}"
+
+#: lib/pdf_import.dart
+msgid "AI couldn’t read {n} pages. {error} {where}"
+msgstr "AI 无法读取 {n} 页。{error} {where}"
+
+#: lib/pdf_import.dart
+msgid "Couldn’t import. {error}"
+msgstr "无法导入。{error}"
+
+#: lib/pdf_import.dart
+msgid "Importing…"
+msgstr "正在导入…"
+
+#: lib/pdf_import.dart
+msgid "Upbeat: use a number under {n}."
+msgstr "弱起：请填写小于 {n} 的数。"
+
+#: lib/pdf_import.dart
+msgid "Upbeat (wholes)"
+msgstr "弱起（全音符）"
+
+#: lib/pdf_import.dart
+msgid "Upbeat (halves)"
+msgstr "弱起（二分音符）"
+
+#: lib/pdf_import.dart
+msgid "Upbeat (eighths)"
+msgstr "弱起（八分音符）"
+
+#: lib/pdf_import.dart
+msgid "Upbeat (16ths)"
+msgstr "弱起（十六分音符）"
+
+#: lib/pdf_import.dart
+msgid "Upbeat (32nds)"
+msgstr "弱起（三十二分音符）"
+
+#: lib/pdf_import.dart
+msgid "Upbeat (quarters)"
+msgstr "弱起（四分音符）"
+
+#: ../packages/score_engine/lib/src/native/pdfium.dart
+msgid "This PDF has no pages Curator can read."
+msgstr "这个 PDF 里没有 Curator 能读取的页面。"
+
+#: ../packages/score_engine/lib/src/native/pdfium.dart
+msgid "This isn’t a PDF."
+msgstr "这不是 PDF。"
+
+#: ../packages/score_engine/lib/src/native/pdfium.dart
+msgid "This PDF is damaged."
+msgstr "这个 PDF 已损坏。"
+
+#: ../packages/score_engine/lib/src/native/pdfium.dart
+msgid "This PDF has a password."
+msgstr "这个 PDF 设有密码。"
+
+#: ../packages/score_engine/lib/src/native/pdfium.dart
+msgid "This PDF uses encryption Curator can’t read."
+msgstr "这个 PDF 使用了 Curator 无法读取的加密方式。"
+
+#: ../packages/score_engine/lib/src/native/pdfium.dart
+msgid "Couldn’t read the PDF (PDFium error {code})."
+msgstr "无法读取 PDF（PDFium 错误 {code}）。"
+
+#: lib/main.dart
+msgid "Discard Your Changes to “{name}”?"
+msgstr "放弃对“{name}”的更改？"

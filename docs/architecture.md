@@ -106,7 +106,7 @@ changing how a score is engraved, what a project stores, or how edits are made.
 | `sections_editor.dart` | Project Settings ▸ Sections: the instruments as staves, their brackets dragged, drawn or set on a selection |
 | `motion_settings.dart` | Project Settings ▸ Animation: the motion's rows (`MotionSetting.all`), a slider or a curve each, and the Custom Curve dialog; `SettingSlider`, a setting's slider set when let go, its number typed over in a `SliderValueField` (also Scroll follow's and Export's Score size) |
 | `typography_settings.dart` | Project Settings ▸ Engraving ▸ Typography: a row per property of each kind of text (`TypographySetting.all`), a slider or a style each |
-| `ai_providers.dart`, `ai_settings.dart` | Settings ▸ Remote AI Provider: AI services reached over the internet and their credentials (`AiProvider`, kept as JSON in `AppSettings.aiProviders`; five built in: OpenAI, Anthropic, OpenRouter, Gemini, DeepSeek), `AiClient` (model lists and a one-word Test in the OpenAI, Anthropic and Gemini formats; redirects not followed, so a key stays with its server; what goes wrong is an `AiError` that never repeats the key; a server is reached within half a minute and its answer ended past 32 MB), and the page: providers at the left (by name, each On or Off), the chosen one's key, base URL, path and models at the right. What is known of a model (`AiModelInfo`: whether it reads images, whether it reasons, its context size, each null while nothing says) is kept with it (`AiProvider.details`, only for models it has) and shown by its ID (icons, 128K); Fetch fills it in from what the provider's list says (`AiClient.infoIn`: Anthropic's capabilities and max_input_tokens, Gemini's inputTokenLimit and thinking, OpenRouter's architecture, reasoning and context_length, and the context fields of other servers of OpenAI's format; OpenAI's and DeepSeek's lists say nothing but IDs, Gemini's nothing of images), and Edit Model (the model's gear, or a click on it) sets it by hand (`byHand`, which a later Fetch leaves) or fetches it for that model alone. Nothing yet asks what a model can do: it is kept for what comes. Advanced (under the path, and in Edit Model) holds custom headers ("Name: value" lines, `AiClient.headersIn`) and a custom body (a JSON object, `AiClient.bodyIn`), kept as typed and each saying under it what of it isn't right: a provider's go with every request to it (the model list and Test too: a gateway's own key), a model's with the requests asking it, after the provider's; a header named again replaces the one before (a custom Authorization, the key's), and a body is merged into the one the app makes (an object in both merged, a null taking its name out, anything else in place of what was there), so `max_tokens`, `temperature` or a provider's routing can be set. A model of one turned on is asked about pictures (`AiClient.ask`, ended by `close`) by the PDF import's Read with AI, the one picked in Settings ▸ General ▸ AI for PDF import (`AppSettings.pdfAiModel`, `AiModels`). Settings ▸ General ▸ Hide AI features (`AppSettings.hideAi`) is read once, at launch (`aiHidden`): hidden, the import is opened with no model and no way to choose one (no Read with AI), General drops AI for PDF import, and this page lies dimmed and out of reach under a cover holding the same switch; a change says Restart to apply (`aiRestartPending`). It hides remote AI only: AI run on this computer (local AI: Align's Basic Pitch, bundled, and what Settings ▸ Download Hub downloads, local AI having no page of its own) is never hidden |
+| `ai_providers.dart`, `ai_settings.dart` | Settings ▸ Remote AI Provider: AI services reached over the internet and their credentials (`AiProvider`, kept as JSON in `AppSettings.aiProviders`; five built in: OpenAI, Anthropic, OpenRouter, Gemini, DeepSeek), `AiClient` (model lists and a one-word Test in the OpenAI, Anthropic and Gemini formats; redirects not followed, so a key stays with its server; what goes wrong is an `AiError` that never repeats the key, and says what of the settings it is about where it is about one (`AiError.setting`: the key, unsendable or refused (401, 403, Gemini's 400 API_KEY_INVALID), or the custom header, the model's or the provider's, that put another in its place; the base URL, no web address, a redirect, or no server at one typed (at a provider's own, a computer offline or a connection dropped is none of the settings); the base URL and path, a 404 not naming the model at an address typed; the model, a 404 naming it, or any asking it at a provider's own format, base URL and path (a trailing slash no matter); the provider's or the model's custom headers or body) and where that is (`whereFor`: "Check OpenAI’s API key in Settings ▸ Remote AI Provider."), which Read with AI and the exam say; a server is reached within half a minute and its answer ended past 32 MB), and the page: providers at the left (by name, each On or Off), the chosen one's key, base URL, path and models at the right. What is known of a model (`AiModelInfo`: whether it reads images, whether it reasons, its context size, each null while nothing says) is kept with it (`AiProvider.details`, only for models it has) and shown by its ID (icons, 128K); Fetch fills it in from what the provider's list says (`AiClient.infoIn`: Anthropic's capabilities and max_input_tokens, Gemini's inputTokenLimit and thinking, OpenRouter's architecture, reasoning and context_length, and the context fields of other servers of OpenAI's format; OpenAI's and DeepSeek's lists say nothing but IDs, Gemini's nothing of images), and Edit Model (the model's gear, or a click on it) sets it by hand (`byHand`, which a later Fetch leaves) or fetches it for that model alone. Nothing yet asks what a model can do: it is kept for what comes. Advanced (under the path, and in Edit Model) holds custom headers ("Name: value" lines, `AiClient.headersIn`) and a custom body (a JSON object, `AiClient.bodyIn`), kept as typed and each saying under it what of it isn't right: a provider's go with every request to it (the model list and Test too: a gateway's own key), a model's with the requests asking it, after the provider's; a header named again replaces the one before (a custom Authorization, the key's), and a body is merged into the one the app makes (an object in both merged, a null taking its name out, anything else in place of what was there), so `max_tokens`, `temperature` or a provider's routing can be set. A model of one turned on is asked about pictures (`AiClient.ask`, ended by `close`) by the PDF import's Read with AI, the one picked in Settings ▸ General ▸ AI for PDF import (`AppSettings.pdfAiModel`, `AiModels`). Settings ▸ General ▸ Hide AI features (`AppSettings.hideAi`) is read once, at launch (`aiHidden`): hidden, the import is opened with no model and no way to choose one (no Read with AI), General drops AI for PDF import, and this page lies dimmed and out of reach under a cover holding the same switch; a change says Restart to apply (`aiRestartPending`). It hides remote AI only: AI run on this computer (local AI: Align's Basic Pitch, bundled, and what Settings ▸ Download Hub downloads, local AI having no page of its own) is never hidden |
 | `condensing_editor.dart` | Project Settings ▸ Condensing ▸ Add a pair (the page itself, a switch per pair, is in `settings_dialog.dart`) |
 | `score_replacement.dart` | Project Settings ▸ Project Info ▸ Score ▸ Replace… (another score file or PDF), or Edit… done (the score editor's, a PDF's import again): a project carried over to the new score file (`ScoreSwap`), and what differs between them |
 | `score_editor.dart` | Project Settings ▸ Project Info ▸ Score ▸ Edit…: the score editor (`showScoreEditor`), laid out and keyed as Dorico's Write mode in galley view, and its MusicXML view (the toolbar's MusicXML toggle: the score as text in a `CodeView`) |
@@ -560,8 +560,10 @@ switch is off the images stay in the project (read by running the package over i
 (`ImageEditing.enabled`: `ExtensionEditing.hasImages`). A video draws the scene's patches, a
 page asks the extension as it loads (`ExtensionReaders.pictures`), and one made without
 images leaves out what the extension keeps. A file is read through `PatchImage.readFile` (Add Image…, a drop, a copied file pasted), which
-refuses one over 64 MB before reading any of it; a score file over 256 MB (`ScoreFile.maxBytes`)
-and a MIDI file over 64 MB are refused the same way (`EditorController.openFile`, `loadMidiTempo`).
+refuses one over 64 MB before reading any of it; a score file over 256 MB (`ScoreFile.maxBytes`),
+a PDF too (what a project reads back as its score: a bigger one would import and never open
+again), and a MIDI file over 64 MB are refused the same way (`EditorController.openFile`,
+`_ProjectPageState._readPdf`, `loadMidiTempo`).
 One render of a PDF makes 64 megapixels at most (`PdfPages.fittedScale`: a poster-size page is
 drawn whole at a coarser grain, the raster saying its scale).
 Decoding is bounded (`PatchImage.decode`), so a small file can't
@@ -1290,10 +1292,47 @@ fitting a new score's lanes to the frame (`curatedToFit`, a few hundred millisec
 
 **Closing asks before anything goes.** Close (⌘W, or a tab's ×), Quit and the window's close button offer
 to save unsaved changes first (`_ProjectPageState._confirmDiscard`), showing the project they are in; quitting
-(`AppLifecycleListener`'s `_AppWindowState._exitRequested`) asks of each project in turn, and Cancel
-keeps them all. On macOS the close button quits as Quit does
+(`AppLifecycleListener`'s `_AppWindowState._exitRequested`) first asks what an editor open over the
+window would lose (`QuitGuards`, joined by each editor's `DiscardGuard`: what its Cancel asks,
+Discard Your Changes?, while leaving would lose anything: the score editor, the LilyPond editor,
+the plugin and extension editors, the player map editor, an extension's sheet, and the PDF import
+once it has read the pages or been changed; the newest first; one Cancel has up already is the one
+answered; Discard discards there and then, as Cancel's does, whatever is asked next (a project's
+Don't Save only lets the app quit: the project stays as it is until then), and once said is asked
+no more: the editor leaves with nothing (with anything over it, a dialog of its own, LilyPond's,
+Settings, another project's question, once nothing is, each answered as its asker decides) and
+whoever opened it puts back what it kept meanwhile, a plugin's or an extension's Run (`DiscardGuard.discard`; the PDF import's
+while the score is made, which can't be stopped, leaves with nothing once it is (made under the
+question, it waits for the answer: `DiscardGuard.settled`; failing, it goes too), and whoever opened
+it lets the score go: Edit…'s and Replace…'s replacement dropped, a new project's tab closed
+unasked, told as Discard is answered so quitting asks nothing of it, `PdfImport.onLetGo`,
+`ProjectPage.onDiscarded`); a Done waiting on its work (LilyPond engraving,
+the PDF's bars measured) is dropped by a question put meanwhile, whatever its answer, or by Cancel
+leaving, and Done again takes it; each leaves once, by its own route; what an editor's Done gave is
+asked about the same way until it is in the project, `_ProjectPageState._onItsWay`: Edit…'s and
+Replace…'s replacement engraved and "Replace with …?" asked, a LilyPond score put right in its
+editor read as a new project, asked over its own tab (shown first, as a project asked about is;
+under a dialog, whose tab that is, the question names its project instead: "Discard Your Changes
+to “…”?", as its save question does, or as its tab does before it is read), Discard letting it go: the score as it was, or a new project's tab closed unasked there and then,
+before any project is asked (its question saying nothing of a score; New LilyPond Score…'s asked from the window for the frame before its
+page reads it); what is made while
+the question is up waits for its answer (asked last as the replacement goes in, after any save
+before it in the project's queue: `EditorController.replaceScore`'s `gone`, false then, its
+import's warnings not said), and once the work is
+in, the project's own question asks instead; closing its tab asks the same first), then each
+project in turn, and Keep Editing or Cancel keeps the app open, an editor kept as it was. Under a dialog
+still up once the editors are asked (Settings, the PDF import making its score; not an editor its
+Discard took away) the project asked about isn't shown (the dialog is its tab's): the question names it. One round of
+questions at a time: another request meanwhile waits for its answer (on Windows; on macOS a
+second Quit while they are asked quits at once, as Flutter's termination handler has it). On macOS the close button quits as Quit does
 (`MainFlutterWindow.windowShouldClose` → `NSApp.terminate`), so the question is asked while the
-window is still there.
+window is still there. A dialog that goes when its work ends (`withProgress`'s, LilyPond's) closes
+its own route (`closeRoute`), not the one on top, so a question put over it meanwhile stays up for
+its answer. A new project whose work is in no file starts unsaved
+(`ProjectDocument._imported`'s `unsaved`), so closing it asks: File ▸ New Project's, New
+LilyPond Score…'s, a PDF's (its layout is the import's work) and a LilyPond score's put right in
+the LilyPond editor as it was imported. One imported from a score file as it is (MusicXML, MIDI,
+LilyPond as LilyPond engraved it) is that file, and starts saved, as a project opened does.
 
 **A player map shows who plays** (the toolbar's Score / Player Map switch, View ▸ Show Player Map /
 Show Score, ⇧⌘M; `AppSettings.playerMap`, not an edit). In the score's place (the score kept offstage,
@@ -1488,11 +1527,22 @@ own import first, which takes the window, nothing carried into it from the open 
 Edit… hands back (the score editor's MusicXML, or a PDF's import set again) is engraved with the
 project's edits carried over to it (`EditorController.prepareReplacementWith`, `ScoreSwap`), and
 only then swaps it in, like opening, keeping the recording, the path and the view
-(`replaceScore`). A score file makes the project a score's, a PDF a PDF's (`ProjectState.kind`,
+(`replaceScore`; the score engraved again since it was made, by an edit or Undo while it waited
+its turn (or still being engraved so), or another one opened, it says so, as making it does: put
+in, it would undo that; engraved
+again with nothing edited (the app's engraving defaults changed) it goes in, engraved anew as they
+are: `EditorController._stillFor`, by the editor's count of scores put in and its edit revision,
+taken with the project's state it carries, so edits made as it is engraved go with it; its
+tab closed meanwhile, it goes unsaid; its "Replace with …?" and its import's warnings wait for
+closing's questions for its tab (its save question, a Save panel: `_ProjectPageState._closeAsked`,
+never in its turn, closing's save queued behind it), asked or said only if the tab stays, a frame
+waited for first so a close decided as it goes in is seen; a close asking nothing, its work let
+go, goes there and then, before whoever let it go goes on). A score file makes the project a score's, a PDF a PDF's (`ProjectState.kind`,
 `pdf`). A PDF's replacement holds the pages it is drawn from (`ScoreReplacement.pages`): the open
 PDF's when its import was set again, kept open; another's, which take their place once it is put
 in, and are closed with it when it is declined or another score was opened meanwhile
-(`discardReplacement`); if it can't be made, the caller still holds them. Instruments are matched by id and name, then by name (an
+(`discardReplacement`); if it can't be made, the caller still holds them (the import, open on
+them to try again), as it does a new project's pages that `openPdf` couldn't open. Instruments are matched by id and name, then by name (an
 instrument added above renumbers the rest), then by id (renamed); lanes, names, pairs,
 condensing, order, sections, name groups, a lane's split and each one's room (a staff's too,
 by its lane's id) follow them, and an instrument only in the new file is curated as on
@@ -1645,7 +1695,8 @@ are matched to them by the PDF's text (names, abbreviations) or, with none, by h
 ink is (`PdfDetect.match`, a monotone alignment: a staff left out is a hidden instrument, a lone
 staff of a piano one of its two, a staff again a divisi). The user fixes what is wrong; that is the
 only place anything is worked out of the pixels. What it decided is a `PdfScoreLayout`, the
-project's `pdf` module (the PDF itself is the source score file, byte for byte), and a skeleton
+project's `pdf` module (the PDF itself is the source score file, byte for byte, so Import makes
+a new project with unsaved changes: the layout is in no file until it is saved), and a skeleton
 MusicXML written from it (`musicXML`: a part per player, a whole note where a bar is played, the
 meters, keys, upbeat and tempo the user gave) is the score the rest of Curator reads, so
 curation, sync, captions, export and the web page work as for any score. The project is a PDF's
@@ -1747,6 +1798,24 @@ staves' middle one has it. Still wrong, on the scores this was worked out on: a 
 accidentals touch is cut through, a staff of faint broken lines is not found, and a time signature
 a strip's move put a step in is read as no time signature.
 
+**A PDF's pages are those PDFium loads.** A PDF PDFium can't open is said why, in words the app
+says (`PdfiumDocument.open`, a `WordsFormatException`): not a PDF (no "%PDF" in its first
+kilobyte, where PDFium looks), damaged, locked (a password, or Standard encryption PDFium can't
+read), encrypted another way, else PDFium's error number; PDFium is given its whole size
+(`FPDF_LoadMemDocument64`: the 32-bit call took 2 GiB and more wrongly, refused with an error
+left from before). `PdfiumDocument.open` loads each page once for its
+size. A PDF none of whose pages loads (none at all, or an empty or broken page tree, which PDFium
+opens all the same) is refused there, in words the app says (a `WordsFormatException`: "This PDF
+has no pages Curator can read."), so neither the import nor a project opens on nothing (a page
+under a point either way is none). Its pages run to the last that loads at a point or more:
+PDFium trusts a page count up to about a million, and the pages past those its tree holds are
+none, not a million blank ones read in turn. One before it that doesn't load keeps its place and
+number, drawn as nothing and found empty, at the size of the first that does; one that loads but
+is under a point takes that size too. So every page a layout
+saves has a size, and `PdfScoreLayout.fromJson` reads a side of 0 an earlier Curator saved for one
+as that size, and its projects open again. (An earlier Curator opens a project of this one's, but
+its import can't go to pages it counts past the last that loads.)
+
 **A PDF's page stays loaded while it is asked of.** PDFium keeps what it worked out of a page
 (a scan's picture decoded, some 105 of the 135 ms a render of a 600 dpi page takes; its text)
 only while the page is loaded, and a page is asked of many times in a row: each staff's name as
@@ -1801,6 +1870,58 @@ the end goes with it, and it stops at the barline before); a drag's Undo
 step is made at its first move, so a click on a barline only selects it; opened again
 (Edit…) and left as it came, Done hands nothing back, and nothing is replaced.
 
+**What keeps the import from importing is said, and where.** `PdfScoreLayout.faults`, in the
+steps' order: no system (`noSystems`); a system with no bar (`noBars`: its music starts within a
+space of its end, no barline between; it would be left out, and with no bar at all the score
+couldn't be built); no staff an instrument's (`noInstrument`, said at the first staff); a staff
+numbered past what its instrument has (`staffPast`: its staves, or its divisi; it would be left
+out); a lane two staves of one system are printed for (`laneTwice`: drawn over each other). A
+staff no instrument has is none (left out, as asked). Nor is the panel's text that can't be
+taken passed over: an instrument's name left empty, a time signature that isn't one, an upbeat
+not shorter than the first bar, a tempo not from 10 to 400 stays as typed, its field in red, until it is
+put right (`_drafts`, by field, so the panel built again or another step keeps it) or the value
+is set some other way (Undo, Read with AI: `_settle`; a dialog, Read Names or a tempo accepted
+claims its field even with the value it had) or its instrument removed, and
+keeps the import from importing too ("Tempo: use a number from 10 to 400."; its place the
+field, focused: the panel builds every field, however many instruments there are, and each
+step's from its top). The upbeat is typed in the first bar's time signature's notes, its lower
+number's (eighths in 6/8, halves in 2/2: `PdfScoreLayout.pickupNotes`, `withPickupNotes`; the
+field's label names them), and kept in quarters as before; a time signature set after keeps its
+length, counted anew, and one typed and not taken too (`_carryPickup`: read in the time signature
+it was typed in, taken where the new one makes it an upbeat, else counted anew; by Undo and Redo
+the same, and 6/1 on the way to 6/16 changes no length), and one that makes
+it a bar or longer is said the same way, the field red, as is one saved so by an earlier Curator
+(`pickupFits`: Edit… won't import it till it is put right). Undo and Redo let go of what went wrong (`_notice`), as an edit does. The import says each (`_problems`) with
+where it is (a `_Place`: its step, its system and staff, its instrument): the status line the
+first, in red with Show by it; Review all of them, each a click; a red dot by the name of each
+step holding one. Import (Done) is never greyed for them: pressed, it shows the first (`_show`:
+its step, the page turned and scrolled to it, its staff's region, or its system, outlined in red
+and its chip too, `_shown`, until the next click, edit, page or step; on Pages its region
+selected; its instrument picked; Draw Region taken where there is no system). Show Next Staff
+without an Instrument goes the same way, staff by staff, the page showing among them. What goes
+wrong is said where it is too, in red before what keeps the import from importing (`_notice`,
+until the next edit or try; how far a reading or measuring is comes first): measuring a system
+("Couldn’t measure page 3, system 2. …", Show selecting it), Detect Page Again ("Couldn’t
+detect page 4 again. …", and where it finds nothing, the page left as it was: "Couldn’t find a
+staff on page 4."; Show turning to it), Read with AI (below), and making the score. Import (Done)
+makes the score of the layout before the import leaves (`PdfImport.onImport`: a new project,
+`ProjectDocument.importPdf`, or Replace…'s and Edit…'s replacement, `prepareReplacementWith`),
+"Importing…" said meanwhile, nothing edited and Cancel greyed (it can't be stopped); where it
+can't be made ("Couldn’t import. …": an engraving that fails, another score opened meanwhile),
+the import stays as it was (its Undo, step, fields, the words read) to be put right and
+imported again, the bars measured kept so they aren't measured again, and no tab closes. The
+layout made is the one as measuring left it (instruments named from the pages' words meanwhile
+kept); a naming due while the score is made waits for it to fail. With Cancel's question put while
+the bars are measured (or quitting's, the same), nothing is made: its answer decides, Keep Editing
+too (Done again makes it, the bars measured kept); Cancel leaving meanwhile makes nothing either
+(`DiscardGuard.undisturbed`); another window over the import (Settings) decides nothing, and the
+score is made under it. Edit… makes its replacement only of
+the PDF it is open on. "Replace with …?" is asked after the import leaves, and declining it
+leaves the score as it was, the import's work with it (a choice, not a failure). Detect Page Again numbers a
+divided section's staves as the first read does (`PdfPages._assigned`, shared: a lone staff
+whose instrument the staff above is too is its next divisi), and raises its instrument's divisi
+to hold them in the same step, so a page found again is no lane twice.
+
 **Read with AI asks a model, then checks it against the page.** The import's toolbar button (by
 Undo and Redo, on every step) reads every page with systems with the model picked in Settings ▸
 General ▸ AI for PDF import (`AppSettings.pdfAi`, asked at each reading through `PdfImport.ai`:
@@ -1840,7 +1961,12 @@ tempo marks put in at their bars where they differ from those in force; nothing 
 staff found is never removed). It
 is all one Undo step, made when the reading ends (stopped: the pages read until then); meanwhile
 nothing is edited (`_busy`) but the pages are turned. A page that fails is passed over and said in
-the status line; the first failing ends it all.
+the status line; the first failing ends it all. Where what went wrong is about the model's
+settings (`AiError.setting`), the status line says where they are put right ("Couldn’t read
+with AI. HTTP 401: … Check OpenAI’s API key in Settings ▸ Remote AI Provider.") and Open
+Settings by it opens that page over the import at the model's provider
+(`PdfImport.aiSettings`, `AiSettingsPage.reopenOn`), where a key put right is the one the next
+reading sends.
 
 **A model is examined before it reads.** Settings ▸ General ▸ AI for PDF import (and Read with AI
 with none chosen) opens a dialog (`showPdfAiModelDialog`) where a model chosen takes the exam
@@ -2336,7 +2462,9 @@ as the default (Project Settings ▸ Engraving ▸ Save as default:
 `AppSettings.musicFont`/`textFont`/`embedFont`, by name, as the app keeps no font file;
 `EditorController.newProjectFonts`); a music font not installed where a score is imported is
 kept by name, as a project naming one is (Bravura standing in, the snack bar), a text font
-Academico. Settings rows are keyed by item, so a control keeps its state when a `shown` row
+Academico; one installed but unreadable (a FormatException preparing it) makes the new project's
+fonts the standard ones, a score's (`openMusicXml`) and a PDF's (`openPdf`) alike, so a setting
+never loses an import's work. Settings rows are keyed by item, so a control keeps its state when a `shown` row
 above it comes or goes.
 Text: Academico (metrics written under Verovio's `Times*` names by
 `Tools/make_text_metrics.swift`) or any installed family. The app finds installed fonts itself,
@@ -2389,7 +2517,7 @@ video frame), curation (regions, auto-curate, the script language, macros as scr
 LilyPond's engraving, Lua, extensions. The app's: save and open (safe save, recordings), older formats, Undo, the
 updater's URLs, the app's folders and downloads, web export (with a page's plugins and what the player answers them), the app's screens, the accessibility tree, what is
 kept in step (the translations, docs/extension-api.md, docs/plugin-api.md, docs/lane-script.md and docs/web-plugin-api.md, what is built from TypeScript, the commands plugins are told of, the licence), extensions in a project and plugins in the app, the ported
-extensions' digests, remote AI's client, the score editor, a LilyPond project, the shortcuts' keys. A new check
+extensions' digests, remote AI's client, the score editor (and a PDF's import, its Edit…), a LilyPond project, the shortcuts' keys. A new check
 goes into its area's test; a new test only for an area none covers, within the 25. `Samples/` is for trying things by hand only. A test's tap that something
 else would catch fails (`flutter_test_config.dart`). `make smoke` runs the app as built
 (opening a window): what only a bundle has, its native library and resources, is checked there.

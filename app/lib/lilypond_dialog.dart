@@ -75,6 +75,7 @@ class _LilyPondDialogState extends State<LilyPondDialog> {
 
   @override
   void dispose() {
+    _engraving?.cancel(); // closed from outside (quitting's Discard on the editor under it)
     _installer.removeListener(_installed);
     super.dispose();
   }
@@ -82,7 +83,7 @@ class _LilyPondDialogState extends State<LilyPondDialog> {
   void _installed() {
     if (!mounted) return;
     if (_engraving == null && !_installer.busy && LilyPond.installed) {
-      if (widget.source == null) return Navigator.pop(context, const _Outcome(ready: true));
+      if (widget.source == null) return _close(const _Outcome(ready: true));
       _engrave();
     } else {
       setState(() {});
@@ -98,13 +99,17 @@ class _LilyPondDialogState extends State<LilyPondDialog> {
     } catch (e, stack) {
       outcome = _Outcome(error: e, stack: stack);
     }
-    if (mounted && !cancel.cancelled) Navigator.pop(context, outcome);
+    if (mounted && !cancel.cancelled) _close(outcome);
   }
 
   void _cancel() {
     _engraving?.cancel();
-    Navigator.pop(context);
+    _close();
   }
+
+  /// Closes its own route, whatever is over it ([closeRoute]): LilyPond can come, or finish,
+  /// while quitting's question is up, which stays up for its answer.
+  void _close([_Outcome? outcome]) => closeRoute(ModalRoute.of(context)!, outcome);
 
   @override
   Widget build(BuildContext context) {

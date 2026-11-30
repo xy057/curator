@@ -46,7 +46,7 @@ abstract class ScriptEditor<P extends PackageManifest> extends StatefulWidget {
 /// (About), and its README; beside them the API's reference (a click puts a function in the
 /// code) and a guide; under them what is wrong with it as it is written ([check], as it is
 /// typed) and, once run, what it printed and what went wrong. Each editor gives what is its own.
-abstract class ScriptEditorState<W extends ScriptEditor<P>, P extends PackageManifest> extends State<W> {
+abstract class ScriptEditorState<W extends ScriptEditor<P>, P extends PackageManifest> extends State<W> with DiscardGuard<W> {
   // MARK: What the editor is given ([ScriptEditor])
 
   P get original => widget.package;
@@ -189,13 +189,19 @@ abstract class ScriptEditorState<W extends ScriptEditor<P>, P extends PackageMan
 
   // MARK: Leaving
 
+  @override
+  bool get losesWork => !readOnly && _edited;
+
+  @override
+  String get discardContent => discardText;
+
   Future<void> _cancel() async {
-    if (readOnly || !_edited) return Navigator.of(context).pop();
-    final discard = await confirmDiscard(context, content: discardText);
-    if (discard && mounted) Navigator.of(context).pop();
+    if (left) return;
+    if (!losesWork) return leave();
+    if (await askToDiscard() && mounted) discard();
   }
 
-  void _done() => Navigator.of(context).pop(_edited ? package : null);
+  void _done() => leave(_edited ? package : null);
 
   void _run() {
     if (readOnly) return;

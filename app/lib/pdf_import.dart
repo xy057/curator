@@ -12,6 +12,7 @@ import 'ai_providers.dart' show AiError, AiModel;
 import 'app_colors.dart';
 import 'app_icons.dart';
 import 'dialog_kit.dart';
+import 'error_text.dart';
 import 'l10n/l10n.dart';
 import 'lanes_common.dart';
 import 'menu_kit.dart';
@@ -28,14 +29,23 @@ import 'ui_kit.dart';
 /// [layout] is the one to edit; none: the PDF is read first ([PdfPages.read]). Returns the
 /// layout, each system's bars measured ([PdfPages.measure]); null when cancelled. With [ai] (Settings
 /// ▸ General ▸ AI for PDF import, as it is when asked), Read with AI reads the pages with that
-/// model ([PdfAiReader]).
+/// model ([PdfAiReader]); [aiSettings] opens Settings where what it says of a model's settings is
+/// put right. With [onImport], the import makes the score of the layout before it leaves
+/// ([PdfImport.onImport]).
 Future<PdfScoreLayout?> showPdfImport(BuildContext context, PdfPages pages,
-        {required String name, PdfScoreLayout? layout, AiModel? Function()? ai, Future<AiModel?> Function()? chooseAi}) =>
+        {required String name,
+        PdfScoreLayout? layout,
+        AiModel? Function()? ai,
+        Future<AiModel?> Function()? chooseAi,
+        void Function(AiModel model)? aiSettings,
+        Future<void> Function(PdfScoreLayout layout)? onImport,
+        void Function()? onLetGo}) =>
     Navigator.of(context, rootNavigator: true).push<PdfScoreLayout>(PageRouteBuilder(
       opaque: true,
       transitionDuration: motion(context, 200),
       reverseTransitionDuration: motion(context, 160),
-      pageBuilder: (_, _, _) => PdfImport(pages: pages, name: name, layout: layout, ai: ai, chooseAi: chooseAi),
+      pageBuilder: (_, _, _) =>
+          PdfImport(pages: pages, name: name, layout: layout, ai: ai, chooseAi: chooseAi, aiSettings: aiSettings, onImport: onImport, onLetGo: onLetGo),
       transitionsBuilder: (_, animation, _, child) =>
           FadeTransition(opacity: CurvedAnimation(parent: animation, curve: Curves.easeOutCubic), child: child),
     ));
@@ -58,6 +68,21 @@ enum _Step {
   const _Step(this.label);
   final String label;
 }
+
+/// A place in the import, where something keeps it from importing ([_PdfImportState._show]):
+/// [step], and on it system [system] (an index into the layout's), its staff [staff], or page
+/// [page]; the instrument [instrument] (an id) picked in the panel; the field [field] focused;
+/// the tool [tool] taken.
+class _Place {
+  const _Place(this.step, {this.system, this.staff, this.page, this.instrument, this.field, this.tool});
+  final _Step step;
+  final int? system, staff, page;
+  final String? instrument, field;
+  final _Tool? tool;
+}
+
+/// What keeps the import from importing, as said, and where it is.
+typedef _Problem = ({String text, _Place place});
 
 /// What is selected on the page.
 sealed class _Selection {
@@ -145,7 +170,8 @@ class _BarlineDrag extends _Drag {
 }
 
 class PdfImport extends StatefulWidget {
-  const PdfImport({super.key, required this.pages, required this.name, this.layout, this.ai, this.chooseAi});
+  const PdfImport(
+      {super.key, required this.pages, required this.name, this.layout, this.ai, this.chooseAi, this.aiSettings, this.onImport, this.onLetGo});
   final PdfPages pages;
   final String name;
   final PdfScoreLayout? layout;
@@ -158,6 +184,21 @@ class PdfImport extends StatefulWidget {
   /// Asks for a model to read with ([showPdfAiModelDialog]): the one chosen, or null.
   final Future<AiModel?> Function()? chooseAi;
 
+  /// Opens Settings ▸ Remote AI Provider at [AiModel.provider]: where what Read with AI says of
+  /// a model's settings ([AiError.setting]) is put right, over the import.
+  final void Function(AiModel model)? aiSettings;
+
+  /// Makes the score of the layout Import gives (a new project, or the score's replacement), the
+  /// import waiting: what goes wrong is said in its status line, the import kept as it is, to be
+  /// put right and imported again; it leaves once the score is made. None: it leaves with the
+  /// layout.
+  final Future<void> Function(PdfScoreLayout layout)? onImport;
+
+  /// Quitting's Discard answered while the score is made ([onImport]): called there and then,
+  /// before quitting asks about any project, so a project made of it can go at once (the import
+  /// leaving with nothing once the score is made).
+  final void Function()? onLetGo;
+
   /// Whether there is Read with AI: a model, or a way to choose one (neither while AI is hidden).
   bool get offersAi => ai != null || chooseAi != null;
 
@@ -165,7 +206,7 @@ class PdfImport extends StatefulWidget {
   State<PdfImport> createState() => _PdfImportState();
 }
 
-class _PdfImportState extends State<PdfImport> {
+class _PdfImportState extends State<PdfImport> with DiscardGuard<PdfImport> {
   PdfPages get pages => widget.pages;
 
   PdfScoreLayout? _layout;
@@ -183,6 +224,11 @@ class _PdfImportState extends State<PdfImport> {
 
   /// Systems measured so far, while Done measures them.
   int? _measured;
+
+  /// Whether [PdfImport.onImport] is making the score: nothing is edited, nor cancelled, meanwhile.
+  bool _importing = false;
+
+  /// Why the PDF couldn't be read, in place of its pages.
   String? _error;
 
   /// Reading the pages with AI ([_readWithAi]): nothing is edited meanwhile.
@@ -197,11 +243,14 @@ class _PdfImportState extends State<PdfImport> {
   /// Pages read with AI so far, and of how many.
   int _aiDone = 0, _aiOf = 0;
 
-  /// What went wrong reading with AI or finding a page's staves again, until the next edit.
-  String? _aiError;
+  /// What went wrong reading with AI, finding a page's staves again, measuring the bars or making
+  /// the score, until the next edit or try, and where it is put right: a place in the import ([_show]), or the
+  /// settings of the model asked ([PdfImport.aiSettings]).
+  ({String text, _Place? place, AiModel? settings})? _notice;
 
-  /// Whether the import is measuring or reading with AI: nothing is edited meanwhile.
-  bool get _busy => _measured != null || _ai != null;
+  /// Whether the import is measuring, making the score or reading with AI: nothing is edited
+  /// meanwhile.
+  bool get _busy => _measured != null || _ai != null || _importing;
 
   int _page = 0;
   double _zoom = 1.4; // view points a page point
@@ -212,6 +261,11 @@ class _PdfImportState extends State<PdfImport> {
   /// The lane Mask Lane leaves what it draws out of (Edit); null: the one it is drawn on.
   String? _maskLane;
   bool _edited = false;
+
+  /// Not while the pages are read (reading again is all there is to lose), nor for Edit… left as
+  /// it came.
+  @override
+  bool get losesWork => _edited && _layout != null;
   _Step _step = _Step.pages;
 
   /// Each page's words, read so far ([PdfOcr]): its own text, or recognised in a scan.
@@ -235,6 +289,42 @@ class _PdfImportState extends State<PdfImport> {
 
   /// The region under the pointer, outlined (Pages); null: none.
   (int, int)? _hovered;
+
+  /// What [_show] went to, outlined in red until the next click, edit, page or step: a system
+  /// (an index into the layout's), its staff (null: the whole system).
+  (int, int?)? _shown;
+
+  /// What is typed in a field of the panel that can't be taken (a time signature that isn't
+  /// one, a tempo out of range, a name left empty), by field: kept as typed, the field in red,
+  /// and the import kept from importing ([_problems]) until it is put right. Fields: "meter",
+  /// "pickup", "tempo", an instrument's id and ".name".
+  final _drafts = <String, String>{};
+
+  /// The panel's fields' focus, by field (as [_drafts]): [_show] focuses one.
+  final _fields = <String, FocusNode>{};
+  FocusNode _fieldFocus(String field) => _fields.putIfAbsent(field, () => FocusNode(debugLabel: field));
+
+  /// The drafts the layout's going from [from] to [to] settles: a field's value set some other
+  /// way (Undo, Read with AI) is what it shows, and an instrument gone has no name to type. What
+  /// is typed while a draft is kept elsewhere leaves it. (A dialog setting a field, or Read
+  /// Names, claims it even with the value it had: each drops that field's draft itself.)
+  void _settle(PdfScoreLayout from, PdfScoreLayout to) {
+    if (to.meter != from.meter) _drafts.remove('meter');
+    if (to.pickup != from.pickup) _drafts.remove('pickup');
+    if (to.tempo != from.tempo) _drafts.remove('tempo');
+    _drafts.removeWhere((field, _) {
+      if (!field.endsWith('.name')) return false;
+      final id = field.substring(0, field.length - '.name'.length);
+      final now = to.instrument(id);
+      return now == null || now.name != from.instrument(id)?.name;
+    });
+  }
+
+  /// [text] typed in [field] can't be taken (null: it was).
+  void _draft(String field, String? text) {
+    if (_drafts[field] == text) return;
+    setState(() => text == null ? _drafts.remove(field) : _drafts[field] = text);
+  }
 
   /// The lines a region dragged has snapped to, page points: drawn while it is held.
   List<(Offset, Offset)> _guides = const [];
@@ -265,6 +355,9 @@ class _PdfImportState extends State<PdfImport> {
   void dispose() {
     _ai?.stop();
     _focus.dispose();
+    for (final f in _fields.values) {
+      f.dispose();
+    }
     _horizontal.dispose();
     _vertical.dispose();
     for (final i in _images.values) {
@@ -289,7 +382,7 @@ class _PdfImportState extends State<PdfImport> {
       });
       unawaited(_readText());
     } on Object catch (e) {
-      if (mounted) setState(() => _error = '$e');
+      if (mounted) setState(() => _error = describeError(e));
     }
   }
 
@@ -317,12 +410,18 @@ class _PdfImportState extends State<PdfImport> {
       }
       if (!mounted) return;
       setState(() => _text[p] = runs);
-      if (!_namedByText && _text.containsKey(first) && (first + 1 >= pages.length || _text.containsKey(first + 1))) {
-        _namedByText = true;
-        _nameFromText(onlyUnnamed: true);
-      }
+      _nameWhenRead();
     }
     if (mounted) setState(() => _readingText = null);
+  }
+
+  /// Names a new import's instruments from the pages' words once the page they are named on and
+  /// the next are read; not while the score is made of the layout (named after, if it can't be).
+  void _nameWhenRead() {
+    final first = _namesPage;
+    if (_namedByText || _importing || !_text.containsKey(first) || first + 1 < pages.length && !_text.containsKey(first + 1)) return;
+    _namedByText = true;
+    _nameFromText(onlyUnnamed: true);
   }
 
   /// "Staff 3": an instrument the PDF didn't name.
@@ -343,7 +442,15 @@ class _PdfImportState extends State<PdfImport> {
           _ => i,
         },
     ];
-    if (listEquals(next, layout.instruments)) return false;
+    // The names read are the Name fields' too: what was typed there gives way, read the same or not.
+    var claimed = false;
+    for (final i in layout.instruments) {
+      if (found[i.id] != null && (!onlyUnnamed || _unnamed.hasMatch(i.name))) claimed = _drafts.remove('${i.id}.name') != null || claimed;
+    }
+    if (listEquals(next, layout.instruments)) {
+      if (claimed) setState(() => _rev++);
+      return false;
+    }
     _changed(layout.copyWith(instruments: next));
     return true;
   }
@@ -382,6 +489,7 @@ class _PdfImportState extends State<PdfImport> {
       tempos[bar] = bar == 0 ? PdfTempo(mark.words) : mark;
       if (bar == 0) first = mark.bpm;
     }
+    if (first != null) _drafts.remove('tempo'); // the Tempo field's, set the same or not
     _changed(layout.copyWith(tempos: tempos, tempo: first));
   }
 
@@ -415,7 +523,7 @@ class _PdfImportState extends State<PdfImport> {
       _ai = reader;
       _aiDone = 0;
       _aiOf = PdfAiReader.pagesOf(layout).length;
-      _aiError = null;
+      _notice = null;
       _tool = _Tool.select;
       _drag = null;
       _drawFrom = null;
@@ -436,17 +544,28 @@ class _PdfImportState extends State<PdfImport> {
         _changed(PdfAi.apply(layout, result.read));
         setState(() => _selection = null);
       }
-      if (result.errors case [final error, ...]) {
-        final n = result.errors.length;
-        setState(() => _aiError = n == 1
-            ? 'AI couldn’t read 1 page. {error}'.fill({'error': _aiText(error)})
-            : 'AI couldn’t read {n} pages. {error}'.fill({'n': n, 'error': _aiText(error)}));
-      }
+      if (result.errors case [final error, ...]) _aiFailed(error, model, pages: result.errors.length);
     } on Object catch (e) {
-      if (mounted && !reader.stopped) setState(() => _aiError = 'Couldn’t read with AI. {error}'.fill({'error': _aiText(e)}));
+      if (mounted && !reader.stopped) _aiFailed(e, model);
     } finally {
       if (mounted) setState(() => _ai = null);
     }
+  }
+
+  /// Read with AI's [error] said (ending it all, or the first of [pages] pages passed over), and
+  /// where it is put right when it is about [model]'s settings ([AiError.setting]): Settings,
+  /// opened from the status line.
+  void _aiFailed(Object error, AiModel model, {int? pages}) {
+    final values = {'error': _aiText(error), 'n': pages, 'where': error is AiError ? error.whereFor(model) : null};
+    final text = switch ((pages, values['where'] != null)) {
+      (null, false) => 'Couldn’t read with AI. {error}'.fill(values),
+      (null, true) => 'Couldn’t read with AI. {error} {where}'.fill(values),
+      (1, false) => 'AI couldn’t read 1 page. {error}'.fill(values),
+      (1, true) => 'AI couldn’t read 1 page. {error} {where}'.fill(values),
+      (_, false) => 'AI couldn’t read {n} pages. {error}'.fill(values),
+      (_, true) => 'AI couldn’t read {n} pages. {error} {where}'.fill(values),
+    };
+    setState(() => _notice = (text: text, place: null, settings: values['where'] != null && widget.aiSettings != null ? model : null));
   }
 
   /// What went wrong asking the model, as said to the user.
@@ -463,6 +582,7 @@ class _PdfImportState extends State<PdfImport> {
     setState(() {
       _step = step;
       _selection = null;
+      _shown = null;
       _tool = _Tool.select;
       if (step == _Step.edit && _maskLane == null && _instrument < layout.instruments.length && !layout.instruments[_instrument].blank) {
         _maskLane = layout.instruments[_instrument].id;
@@ -474,19 +594,140 @@ class _PdfImportState extends State<PdfImport> {
     _focus.requestFocus();
   }
 
-  /// Whether any staff is an instrument's: with none the score would have no instrument, and
-  /// nothing to show, so it isn't imported.
-  bool get _anyAssigned => layout.systems.any((s) => s.staves.any((t) => t.part != null));
-
   /// Staves no instrument has.
   int get _unassigned => layout.systems.fold(0, (n, s) => n + s.staves.where((t) => t.part == null).length);
 
-  /// The next page, from the one showing on, with a staff no instrument has.
+  /// The next staff no instrument has, shown ([_show]): after the one shown, else the first on
+  /// the page showing or after it, round to the first.
   void _showUnassigned() {
-    for (var k = 1; k <= pages.length; k++) {
-      final p = (_page + k) % pages.length;
-      if (layout.systems.any((s) => s.page == p && s.staves.any((t) => t.part == null))) return _goTo(p);
+    final all = [
+      for (final (i, s) in layout.systems.indexed)
+        for (final (k, t) in s.staves.indexed)
+          if (t.part == null) (i, k),
+    ];
+    if (all.isEmpty) return;
+    final at = switch (_shown) { (final i, final k?) => all.indexOf((i, k)), _ => -1 };
+    final (system, staff) =
+        at >= 0 ? all[(at + 1) % all.length] : all.firstWhere((p) => layout.systems[p.$1].page >= _page, orElse: () => all.first);
+    _show(_Place(_step, system: system, staff: staff));
+  }
+
+  /// What keeps the import from importing, each where it is, in the steps' order: none, and
+  /// Import imports.
+  List<_Problem> get _problems {
+    if (_layout == null) return const [];
+    _Problem field(String field, _Step step, String text, {String? instrument}) =>
+        (text: text, place: _Place(step, field: field, instrument: instrument));
+    return [
+      for (final f in layout.faults) _problemOf(f),
+      for (final (n, i) in layout.instruments.indexed)
+        if (_drafts.containsKey('${i.id}.name'))
+          field('${i.id}.name', _Step.instruments, 'Instrument {n} has no name.'.fill({'n': n + 1}), instrument: i.id),
+      if (_drafts.containsKey('meter')) field('meter', _Step.review, 'Time: use a time signature, like 3/4.'.tr),
+      if (_drafts.containsKey('pickup') || !layout.pickupFits)
+        field('pickup', _Step.review, 'Upbeat: use a number under {n}.'.fill({'n': layout.meterAt(0).count})),
+      if (_drafts.containsKey('tempo')) field('tempo', _Step.review, 'Tempo: use a number from 10 to 400.'.tr),
+    ];
+  }
+
+  _Problem _problemOf(PdfFault fault) {
+    final system = fault.system, staff = fault.staff;
+    switch (fault.kind) {
+      case PdfFaultKind.noSystems:
+        return (text: 'No systems yet. Draw a staff with Draw Region (R).'.tr, place: const _Place(_Step.pages, tool: _Tool.drawRegion));
+      case PdfFaultKind.noBars:
+        final (:page, :number) = _whereIs(system!);
+        return (
+          text: 'Page {page}, system {system} has no bars.'.fill({'page': page, 'system': number}),
+          place: _Place(_Step.pages, system: system),
+        );
+      case PdfFaultKind.noInstrument:
+        return (text: 'No staff has an instrument yet.'.tr, place: _Place(_Step.instruments, system: system, staff: staff));
+      case PdfFaultKind.staffPast || PdfFaultKind.laneTwice:
+        final (:page, :number) = _whereIs(system!);
+        final t = layout.systems[system].staves[staff!], i = layout.instrument(t.part)!;
+        return (
+          text: fault.kind == PdfFaultKind.staffPast
+              ? 'Page {page}, system {system}: {instrument} has no staff {n}.'.fill({'page': page, 'system': number, 'instrument': i.name, 'n': t.staff})
+              : 'Page {page}, system {system} has {staff} twice.'.fill({
+                  'page': page,
+                  'system': number,
+                  'staff': i.staves > 1 || i.divisi > 1 ? '${i.name} ${t.staff}' : i.name,
+                }),
+          place: _Place(_Step.instruments, system: system, staff: staff, instrument: i.id),
+        );
     }
+  }
+
+  /// System [system]'s page, and which of the page's systems it is, each from 1.
+  ({int page, int number}) _whereIs(int system) {
+    final s = layout.systems[system];
+    return (page: s.page + 1, number: layout.systems.take(system).where((o) => o.page == s.page).length + 1);
+  }
+
+  /// Import (Done): what keeps it from importing shown (the first), what went wrong before let
+  /// go; else the bars measured and the import left.
+  void _import() {
+    if (_layout == null || _busy) return;
+    final problems = _problems;
+    if (problems.isEmpty) {
+      unawaited(_done());
+      return;
+    }
+    setState(() => _notice = null);
+    _show(problems.first.place);
+  }
+
+  /// [place] shown: its step, its page turned to and scrolled to, what is there outlined in red
+  /// ([_shown]; on Pages, its region selected), its instrument picked, its tool taken, its field
+  /// focused.
+  void _show(_Place place) {
+    if (_layout == null || _busy) return;
+    if (place.step != _step) _goToStep(place.step);
+    if (place.system case final system? when system < layout.systems.length) {
+      final s = layout.systems[system];
+      final staff = place.staff != null && place.staff! < s.staves.length ? place.staff : null;
+      _goTo(s.page);
+      setState(() {
+        _shown = (system, staff);
+        if (_step == _Step.pages) _selection = _RegionSelection(system, staff ?? 0);
+      });
+      _reveal(staff == null ? Rect.fromLTRB(s.left, s.top, s.right, s.bottom) : s.regionOf(staff));
+    } else if (place.page case final page?) {
+      _goTo(page);
+    }
+    if (place.instrument case final id?) {
+      final i = layout.instruments.indexWhere((i) => i.id == id);
+      if (i >= 0) setState(() => _instrument = i);
+    }
+    if (place.tool case final tool?) setState(() => _tool = tool);
+    _focus.requestFocus();
+    if (place.field case final field?) {
+      // Once the step's panel holds it.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _fieldFocus(field).requestFocus();
+      });
+    }
+  }
+
+  /// The page scrolled, once it is laid out, so [area] (page points) is in view: as it is when it
+  /// is, else in the middle (from its top, when it is taller). Beyond Pages, from the page's
+  /// left, where the staves' chips are.
+  void _reveal(Rect area) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final duration = motion(context, 240);
+      void into(ScrollController c, double from, double to) {
+        if (!c.hasClients) return;
+        final p = c.position, view = p.viewportDimension;
+        if (from >= p.pixels && to <= p.pixels + view) return;
+        final target = (to - from > view - 48 ? from - 24 : (from + to - view) / 2).clamp(p.minScrollExtent, p.maxScrollExtent);
+        duration == Duration.zero ? c.jumpTo(target) : c.animateTo(target, duration: duration, curve: Curves.easeOutCubic);
+      }
+
+      into(_vertical, _margin + area.top * _zoom, _margin + area.bottom * _zoom);
+      into(_horizontal, _step == _Step.pages ? _gutter + area.left * _zoom : 0, _gutter + area.right * _zoom);
+    });
   }
 
   // MARK: Editing
@@ -496,16 +737,18 @@ class _PdfImportState extends State<PdfImport> {
   /// [next] in place of the layout, one Undo step (or, typing in field [typing], one with the
   /// step before while it is the same field).
   void _edit(PdfScoreLayout next, {String? typing}) {
+    next = _carryPickup(layout, next);
     if (typing == null || typing != _typing) {
       _undo.add(layout);
       _redo.clear();
     }
     _typing = typing;
+    _settle(layout, next);
     setState(() {
       _layout = next;
       _edited = true;
-      _error = null; // what couldn't be measured may have changed
-      _aiError = null;
+      _shown = null;
+      _notice = null; // what went wrong may be put right
     });
   }
 
@@ -519,8 +762,11 @@ class _PdfImportState extends State<PdfImport> {
     _typing = null;
     setState(() {
       _redo.add(layout);
-      _layout = _undo.removeLast();
+      _layout = _carryPickup(layout, _undo.removeLast());
+      _settle(_redo.last, layout);
       _selection = null;
+      _shown = null;
+      _notice = null;
       _rev++;
     });
   }
@@ -530,10 +776,32 @@ class _PdfImportState extends State<PdfImport> {
     _typing = null;
     setState(() {
       _undo.add(layout);
-      _layout = _redo.removeLast();
+      _layout = _carryPickup(layout, _redo.removeLast());
+      _settle(_undo.last, layout);
       _selection = null;
+      _shown = null;
+      _notice = null;
       _rev++;
     });
+  }
+
+  /// [next] with the upbeat typed in the Upbeat field and not taken ([_drafts]) carried from
+  /// [from]: another first time signature keeps its length, as it keeps an upbeat set's (typed in
+  /// [from]'s notes, counted in [next]'s), taking it where [next] makes it an upbeat, else leaving
+  /// it typed, counted anew. (A time signature half typed, 6/1 on the way to 6/16, so changes no
+  /// upbeat's length.)
+  PdfScoreLayout _carryPickup(PdfScoreLayout from, PdfScoreLayout next) {
+    final text = _drafts['pickup'], was = from.meterAt(0), now = next.meterAt(0);
+    if (text == null || was == now) return next;
+    final n = double.tryParse(text.trim());
+    if (n == null || !n.isFinite) return next; // no number: as typed
+    final notes = n * now.unit / was.unit;
+    if (next.withPickupNotes(notes) case final taken?) {
+      _drafts.remove('pickup');
+      return taken;
+    }
+    if (now.unit != was.unit) _drafts['pickup'] = plainNumber(notes);
+    return next;
   }
 
   void _setSystem(int index, PdfSystem system, {String? typing}) =>
@@ -622,20 +890,37 @@ class _PdfImportState extends State<PdfImport> {
 
   /// The page showing found again, as when the PDF was first read, in place of what it had. The
   /// page asked for, though another is turned to meanwhile; not once measuring or reading with AI
-  /// has begun (they work on the systems as they were).
+  /// has begun (they work on the systems as they were). Found nothing, or not read, it stays as
+  /// it is, and the status line says so, Show turning to it.
   Future<void> _detectAgain() async {
     final page = _page;
     final List<PdfSystem> found;
+    final here = _Place(_Step.pages, page: page);
     try {
       found = await pages.detectAgain(page, [for (final i in layout.instruments) if (!i.blank) i]);
     } on Object catch (e) {
-      // The page couldn't be read again: it stays as it is, and the status line says why.
-      if (mounted) setState(() => _aiError = '$e');
+      if (mounted) {
+        setState(() => _notice =
+            (text: 'Couldn’t detect page {page} again. {error}'.fill({'page': page + 1, 'error': describeError(e)}), place: here, settings: null));
+      }
       return;
     }
     if (!mounted || _busy) return;
+    if (found.isEmpty) {
+      setState(() => _notice = (text: 'Couldn’t find a staff on page {page}.'.fill({'page': page + 1}), place: here, settings: null));
+      return;
+    }
     final systems = [...layout.systems.where((s) => s.page < page), ...found, ...layout.systems.where((s) => s.page > page)];
-    _edit(layout.copyWith(systems: systems));
+    // A divided section found: its instrument as divided as its staves are numbered.
+    final most = <String, int>{};
+    for (final t in found.expand((s) => s.staves)) {
+      if (t.part case final id?) most.update(id, (n) => math.max(n, t.staff), ifAbsent: () => t.staff);
+    }
+    final instruments = [
+      for (final i in layout.instruments)
+        switch (most[i.id]) { final n? when i.staves == 1 && n > i.divisi => i.copyWith(divisi: math.min(n, 4)), _ => i },
+    ];
+    _edit(layout.copyWith(systems: systems, instruments: instruments));
     setState(() => _selection = null);
   }
 
@@ -647,6 +932,7 @@ class _PdfImportState extends State<PdfImport> {
     setState(() {
       _page = p;
       _selection = null;
+      _shown = null;
     });
     if (_vertical.hasClients) _vertical.jumpTo(0);
   }
@@ -834,6 +1120,7 @@ class _PdfImportState extends State<PdfImport> {
   void _down(Offset local) {
     _focus.requestFocus();
     if (_busy) return;
+    if (_shown != null) setState(() => _shown = null);
     final p = _toPage(local);
     if ((_step == _Step.edit && _tool != _Tool.select) || (_step == _Step.pages && _tool == _Tool.drawRegion)) {
       _drawFrom = p;
@@ -1173,6 +1460,7 @@ class _PdfImportState extends State<PdfImport> {
     if (index < 0) return;
     final next = await showPdfInstrumentDialog(context, layout.instruments[index]);
     if (next == null || !mounted) return;
+    _drafts.remove('${next.id}.name'); // the Name field's, set the same or not
     _changedInstrument(next);
     setState(() => _instrument = index);
   }
@@ -1215,6 +1503,7 @@ class _PdfImportState extends State<PdfImport> {
   Future<void> _editTempo(int bar) async {
     final change = await showPdfTempoDialog(context, bar: bar, mark: layout.tempos[bar], tempo: layout.tempo);
     if (change == null || !mounted) return;
+    if (bar == 0 && change.value?.bpm != null) _drafts.remove('tempo'); // the Tempo field's, set the same or not
     final tempos = {...layout.tempos}..remove(bar);
     if (change.value case final mark? when bar > 0 || mark.words.isNotEmpty) tempos[bar] = bar == 0 ? PdfTempo(mark.words) : mark;
     _changed(layout.copyWith(tempos: tempos, tempo: bar == 0 ? change.value?.bpm : null));
@@ -1247,7 +1536,10 @@ class _PdfImportState extends State<PdfImport> {
         removable: bar > 0 && layout.meters.containsKey(bar));
     if (change == null || !mounted) return;
     if (bar == 0) {
-      if (change.value case final m?) _changed(layout.copyWith(meter: m));
+      if (change.value case final m?) {
+        _drafts.remove('meter'); // the Time field's, set the same or not
+        _changed(layout.copyWith(meter: m));
+      }
       return;
     }
     final meters = {...layout.meters}..remove(bar);
@@ -1425,16 +1717,20 @@ class _PdfImportState extends State<PdfImport> {
 
   // MARK: Leaving
 
-  /// Measures every system's bars (what plays where), then leaves with the layout.
+  /// Measures every system's bars (what plays where), then makes the score of the layout
+  /// ([PdfImport.onImport]) and leaves with it. Where the score can't be made, the import stays as
+  /// it is, its bars measured: Import again measures nothing again. Cancel's question up when the
+  /// bars are measured, nothing is made: what is answered decides.
   Future<void> _done() async {
     if (_layout == null || _busy) return;
-    final from = layout, systems = [...from.systems];
+    final from = layout, systems = [...from.systems], asked = questionsAsked;
     setState(() {
       _measured = 0;
-      _error = null; // an earlier try's
+      _notice = null; // an earlier try's
     });
+    var i = 0;
     try {
-      for (var i = 0; i < systems.length; i++) {
+      for (; i < systems.length; i++) {
         final s = systems[i];
         if (s.ink == null) {
           final masks = from.masksOf(s);
@@ -1442,26 +1738,72 @@ class _PdfImportState extends State<PdfImport> {
           final ink = await pages.measure(s, masks.all, staffMasks: masks.staves);
           systems[i] = s.copyWith(ink: () => ink);
         }
-        if (!mounted) return;
+        if (!mounted || left) return; // its pages let go of
         setState(() => _measured = i + 1);
       }
     } on Object catch (e) {
-      if (mounted) setState(() => _error = '$e');
+      if (mounted && !left) {
+        final (:page, :number) = _whereIs(i);
+        setState(() => _notice = (
+              text: 'Couldn’t measure page {page}, system {system}. {error}'.fill({'page': page, 'system': number, 'error': describeError(e)}),
+              place: _Place(_Step.pages, system: i),
+              settings: null,
+            ));
+      }
       return;
     } finally {
       if (mounted) setState(() => _measured = null);
     }
     if (!mounted) return;
+    // What else changed meanwhile (the instruments named from the pages' words) is kept: only the
+    // systems are measured, and nothing else can change them while measuring.
+    final now = layout, kept = identical(now.systems, from.systems);
+    final done = (kept ? now : from).copyWith(systems: systems);
+    // The bars measured are the layout's (ink is no edit: no Undo step), so a try again doesn't
+    // measure them again.
+    if (kept) setState(() => _layout = done);
+    // Cancel's question put meanwhile (or quitting's, the same), or Cancel left: its answer
+    // decides (Done again makes it). Another window over the import (Settings) decides nothing:
+    // the score is made under it.
+    if (!undisturbed(asked)) return;
     // Edit… left as it came: nothing to put in its place (the project's Undo stays as it is).
-    final done = from.copyWith(systems: systems);
-    Navigator.of(context).pop(done == widget.layout ? null : done);
+    if (done == widget.layout) return leave();
+    if (widget.onImport case final make?) {
+      setState(() => _importing = true);
+      try {
+        await make(done);
+      } on Object catch (e) {
+        if (mounted) {
+          setState(() => _importing = false);
+          // Discard said as it was made (quitting's): nothing to put right, it goes.
+          if (await settled()) return mounted ? discard() : null;
+          _nameWhenRead(); // what was read meanwhile, before what went wrong is said
+          setState(() => _notice = (text: 'Couldn’t import. {error}'.fill({'error': describeError(e)}), place: null, settings: null));
+        }
+        return;
+      }
+      if (!mounted) return;
+    }
+    // Discard said as it was made, or by a question up now (quitting's): it leaves with nothing,
+    // whoever opened it letting the score go.
+    leave(await settled() ? null : done);
   }
 
+  /// Leaves with nothing, once the user agrees to lose what was done; not while the score is made
+  /// ([PdfImport.onImport]), which can't be stopped.
   Future<void> _cancel() async {
-    if (!_edited || widget.layout == null && _layout == null) return Navigator.of(context).pop();
-    final discard = await confirmDiscard(context);
-    if (discard && mounted) Navigator.of(context).pop();
-    if (mounted) _focus.requestFocus();
+    if (_importing || left) return;
+    if (!losesWork) return leave();
+    if (await askToDiscard() && mounted) discard();
+    if (mounted && !left) _focus.requestFocus();
+  }
+
+  /// While the score is made, which can't be stopped: it leaves with nothing once it is
+  /// ([settled]), whoever opened it told now ([PdfImport.onLetGo]) and letting it go.
+  @override
+  void discard() {
+    if (_importing) return widget.onLetGo?.call();
+    super.discard();
   }
 
   // MARK: Building
@@ -1535,9 +1877,9 @@ class _PdfImportState extends State<PdfImport> {
             Flexible(child: Text(widget.name, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: colors.textMuted))),
           ]),
         ),
-        _StepBar(step: _step, enabled: _layout != null && !_busy, onPick: _goToStep),
+        _StepBar(step: _step, enabled: _layout != null && !_busy, faulty: {for (final p in _problems) p.place.step}, onPick: _goToStep),
         Expanded(
-          child: Align(alignment: Alignment.centerRight, child: OutlinedButton(onPressed: _cancel, child: Text('Cancel'.tr))),
+          child: Align(alignment: Alignment.centerRight, child: OutlinedButton(onPressed: _importing ? null : _cancel, child: Text('Cancel'.tr))),
         ),
       ]),
     );
@@ -1704,43 +2046,73 @@ class _PdfImportState extends State<PdfImport> {
     }
   }
 
-  /// How far the import is, Back and Next (on the last step, Import).
+  /// How far the import is, or what keeps it from importing and a link there; Back and Next (on
+  /// the last step, Import: with something keeping it from importing, that is shown).
   Widget _footer(BuildContext context) {
     final colors = context.colors, style = AppStyle.of(context);
     final ready = _layout != null && !_busy;
     final last = _step == _Step.review;
+    final status = _status;
     return Container(
       height: style.control + 20,
       color: colors.chrome,
       padding: const EdgeInsets.symmetric(horizontal: 16),
       child: Row(children: [
-        Expanded(child: Text(_status, style: TextStyle(fontSize: 12, color: colors.textMuted), overflow: TextOverflow.ellipsis)),
+        Expanded(
+          child: Row(children: [
+            if (status.alert) ...[
+              Icon(AppIcon.warning.of(context), size: 15, color: colors.erase),
+              const SizedBox(width: 6),
+            ],
+            Flexible(
+              child: Tooltip(
+                message: status.alert ? status.text : '',
+                waitDuration: const Duration(milliseconds: 600),
+                child: Text(status.text,
+                    style: TextStyle(fontSize: 12, color: status.alert ? colors.text : colors.textMuted), overflow: TextOverflow.ellipsis),
+              ),
+            ),
+            if (status.link case (final label, final onTap)) ...[
+              const SizedBox(width: 4),
+              TextButton(onPressed: onTap, child: Text(label)),
+            ],
+            const SizedBox(width: 12),
+          ]),
+        ),
         if (_step.index > 0) ...[
           OutlinedButton(onPressed: ready ? () => _goToStep(_Step.values[_step.index - 1]) : null, child: Text('Back'.tr)),
           const SizedBox(width: 8),
         ],
         FilledButton(
-          onPressed: !ready
-              ? null
-              : last
-                  ? (layout.systems.isNotEmpty && _anyAssigned ? _done : null)
-                  : () => _goToStep(_Step.values[_step.index + 1]),
+          onPressed: !ready ? null : (last ? _import : () => _goToStep(_Step.values[_step.index + 1])),
           child: Text((last ? (widget.layout == null ? 'Import' : 'Done') : 'Next').tr),
         ),
       ]),
     );
   }
 
-  String get _status {
-    if (_error case final error? when _layout != null) return 'Couldn’t measure the bars. {error}'.fill({'error': error});
-    if (_ai != null) return 'Reading with AI… {n} of {count}'.fill({'n': math.min(_aiDone + 1, _aiOf), 'count': _aiOf});
-    if (_aiError case final error?) return error;
+  /// What the status line says: how far the import is; what went wrong; what keeps it from
+  /// importing ([alert]: in red, and said whole under the pointer), with a [link] there.
+  ({String text, bool alert, (String, VoidCallback)? link}) get _status {
+    ({String text, bool alert, (String, VoidCallback)? link}) said(String text, {bool alert = false, (String, VoidCallback)? link}) =>
+        (text: text, alert: alert, link: link);
+    if (_ai != null) return said('Reading with AI… {n} of {count}'.fill({'n': math.min(_aiDone + 1, _aiOf), 'count': _aiOf}));
     if (_measured case final n?) {
-      return 'Measuring system {n} of {count}…'.fill({'n': math.min(n + 1, layout.systems.length), 'count': layout.systems.length});
+      return said('Measuring system {n} of {count}…'.fill({'n': math.min(n + 1, layout.systems.length), 'count': layout.systems.length}));
     }
-    if (_layout == null) return '';
-    if (layout.systems.isNotEmpty && !_anyAssigned) return 'No staff has an instrument yet.'.tr;
-    return '{bars} bars · {systems} systems'.fill({'bars': layout.bars.length, 'systems': layout.systems.length});
+    if (_importing) return said('Importing…'.tr);
+    if (_layout == null) return said('');
+    if (_notice case (:final text, :final place, :final settings)?) {
+      return said(text, alert: true, link: switch ((place, settings, widget.aiSettings)) {
+        (final place?, _, _) => ('Show'.trIn('place'), () => _show(place)),
+        (_, final model?, final open?) => ('Open Settings'.tr, () => open(model)),
+        _ => null,
+      });
+    }
+    if (_problems.firstOrNull case final problem?) {
+      return said(problem.text, alert: true, link: ('Show'.trIn('place'), () => _show(problem.place)));
+    }
+    return said('{bars} bars · {systems} systems'.fill({'bars': layout.bars.length, 'systems': layout.systems.length}));
   }
 
   Widget _reading(BuildContext context) {
@@ -1778,6 +2150,7 @@ class _PdfImportState extends State<PdfImport> {
             child: _StaffChip(
               layout: layout,
               staff: staff,
+              marked: _shown == (i, k),
               onChanged: (part, number) {
                 final staves = [...s.staves];
                 staves[k] = staff.copyWith(part: () => part, staff: number);
@@ -1865,6 +2238,7 @@ class _PdfImportState extends State<PdfImport> {
                             drawing: _drawing,
                             drawingRegion: _step == _Step.pages,
                             hovered: _drag == null ? _hovered : null,
+                            shown: _shown,
                             guides: _guides,
                             colors: context.colors,
                             colorOf: (id) => _colorOf(layout.instruments.indexWhere((i) => i.id == id)),
@@ -1897,7 +2271,12 @@ class _PdfImportState extends State<PdfImport> {
     return Container(
       width: 300,
       color: colors.chrome,
-      child: ListView(padding: const EdgeInsets.all(16), children: switch (_step) {
+      // Every field built, however far down (an orchestra's instruments): Show focuses one, which
+      // then scrolls into view. Each step's from its top.
+      child: SingleChildScrollView(
+        key: ValueKey(_step),
+        padding: const EdgeInsets.all(16),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: switch (_step) {
         _Step.pages => _selectionFields(context),
         _Step.instruments => [
             _heading(context, 'Instruments'),
@@ -1921,6 +2300,9 @@ class _PdfImportState extends State<PdfImport> {
               _InstrumentFields(
                 key: ValueKey((picked.id, _rev)),
                 instrument: picked,
+                drafts: _drafts,
+                onDraft: _draft,
+                focusOf: _fieldFocus,
                 onChanged: (next, field) =>
                     _edit(layout.copyWith(instruments: [...layout.instruments]..[_instrument] = next), typing: '${next.id}.$field'),
               ),
@@ -1929,13 +2311,23 @@ class _PdfImportState extends State<PdfImport> {
         _Step.edit => _selection is _MaskSelection ? _selectionFields(context) : _maskList(context),
         _Step.changes => [..._selectionFields(context), ..._suggestionFields(context)],
         _Step.review => [
+            for (final p in _problems) _ProblemRow(text: p.text, onTap: () => _show(p.place)),
+            if (_problems.isNotEmpty) const SizedBox(height: 18),
             _heading(context, 'Score'),
-            _ScoreFields(key: ValueKey(_rev), layout: layout, onChanged: (next, field) => _edit(next, typing: field)),
+            _ScoreFields(
+              key: ValueKey(_rev),
+              layout: layout,
+              drafts: _drafts,
+              onDraft: _draft,
+              focusOf: _fieldFocus,
+              onChanged: (next, field) => _edit(next, typing: field),
+            ),
             const SizedBox(height: 24),
             _heading(context, 'Summary'),
             ..._summary(context),
           ],
-      }),
+        }),
+      ),
     );
   }
 
@@ -2258,9 +2650,17 @@ class _InstrumentRowState extends State<_InstrumentRow> {
 /// instrument (no one's: makes it a new one).
 class _StaffChip extends StatelessWidget {
   const _StaffChip(
-      {required this.layout, required this.staff, required this.onChanged, required this.onRename, required this.onNew});
+      {required this.layout,
+      required this.staff,
+      this.marked = false,
+      required this.onChanged,
+      required this.onRename,
+      required this.onNew});
   final PdfScoreLayout layout;
   final PdfStaff staff;
+
+  /// Whether it is where something keeps the import from importing, shown: outlined in red.
+  final bool marked;
   final void Function(String? part, int staff) onChanged;
 
   /// Its instrument renamed, or a new one made for it.
@@ -2324,7 +2724,7 @@ class _StaffChip extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 8),
             decoration: BoxDecoration(
               color: color.withValues(alpha: 0.14),
-              border: Border.all(color: color.withValues(alpha: 0.7)),
+              border: marked ? Border.all(color: colors.erase, width: 2) : Border.all(color: color.withValues(alpha: 0.7)),
               borderRadius: AppStyle.of(context).radius(6),
             ),
             child: Text(label, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: colors.text)),
@@ -2338,9 +2738,12 @@ class _StaffChip extends StatelessWidget {
 /// The import's steps across the top: each numbered (a tick once passed), the one showing
 /// filled; a click goes to any.
 class _StepBar extends StatelessWidget {
-  const _StepBar({required this.step, required this.enabled, required this.onPick});
+  const _StepBar({required this.step, required this.enabled, required this.faulty, required this.onPick});
   final _Step step;
   final bool enabled;
+
+  /// The steps where something keeps the import from importing: a red dot on each.
+  final Set<_Step> faulty;
   final ValueChanged<_Step> onPick;
 
   @override
@@ -2380,12 +2783,48 @@ class _StepBar extends StatelessWidget {
               const SizedBox(width: 6),
               Text(s.label.tr,
                   style: TextStyle(fontSize: 13, fontWeight: current ? FontWeight.w600 : FontWeight.w400, color: tone)),
+              if (faulty.contains(s)) ...[
+                const SizedBox(width: 5),
+                Container(width: 6, height: 6, decoration: BoxDecoration(color: colors.erase, shape: BoxShape.circle)),
+              ],
             ]),
           ),
         ),
       ));
     }
     return Row(mainAxisSize: MainAxisSize.min, children: children);
+  }
+}
+
+/// Something keeping the import from importing, in Review: a click shows where it is.
+class _ProblemRow extends StatelessWidget {
+  const _ProblemRow({required this.text, required this.onTap});
+  final String text;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: AppStyle.of(context).radius(6),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          decoration: BoxDecoration(
+            color: colors.erase.withValues(alpha: 0.08),
+            border: Border.all(color: colors.erase.withValues(alpha: 0.5)),
+            borderRadius: AppStyle.of(context).radius(6),
+          ),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Padding(padding: const EdgeInsets.only(top: 1), child: Icon(AppIcon.warning.of(context), size: 14, color: colors.erase)),
+            const SizedBox(width: 8),
+            Expanded(child: Text(text, style: TextStyle(fontSize: 13, color: colors.text))),
+          ]),
+        ),
+      ),
+    );
   }
 }
 
@@ -2544,10 +2983,16 @@ class _SuggestionRow extends StatelessWidget {
   }
 }
 
-/// The score's title, meter, key, upbeat and tempo.
+/// The score's title, meter, key, upbeat (in the first bar's time signature's notes) and tempo.
+/// What is typed and can't be taken stays as typed, in red ([drafts], told by [onDraft]: null,
+/// taken).
 class _ScoreFields extends StatefulWidget {
-  const _ScoreFields({super.key, required this.layout, required this.onChanged});
+  const _ScoreFields(
+      {super.key, required this.layout, required this.drafts, required this.onDraft, required this.focusOf, required this.onChanged});
   final PdfScoreLayout layout;
+  final Map<String, String> drafts;
+  final void Function(String field, String? text) onDraft;
+  final FocusNode Function(String field) focusOf;
   final void Function(PdfScoreLayout next, String field) onChanged;
 
   @override
@@ -2556,11 +3001,9 @@ class _ScoreFields extends StatefulWidget {
 
 class _ScoreFieldsState extends State<_ScoreFields> {
   late final _title = TextEditingController(text: widget.layout.title);
-  late final _meter = TextEditingController(text: widget.layout.meter.toString());
-  late final _pickup = TextEditingController(text: plainNumber(widget.layout.pickup));
-  late final _tempo = TextEditingController(text: plainNumber(widget.layout.tempo));
-  bool _badMeter = false;
-
+  late final _meter = TextEditingController(text: widget.drafts['meter'] ?? widget.layout.meter.toString());
+  late final _pickup = TextEditingController(text: widget.drafts['pickup'] ?? plainNumber(widget.layout.pickupNotes));
+  late final _tempo = TextEditingController(text: widget.drafts['tempo'] ?? plainNumber(widget.layout.tempo));
 
   @override
   void dispose() {
@@ -2569,6 +3012,22 @@ class _ScoreFieldsState extends State<_ScoreFields> {
     _pickup.dispose();
     _tempo.dispose();
     super.dispose();
+  }
+
+  // Another time signature counts the upbeat in its own notes, its length kept (a quarter: 2 in
+  // 6/8). (Typed in Time, the fields stay: the one typed in isn't made again.)
+  @override
+  void didUpdateWidget(_ScoreFields old) {
+    super.didUpdateWidget(old);
+    if (old.layout.meterAt(0).unit != widget.layout.meterAt(0).unit) {
+      _pickup.text = widget.drafts['pickup'] ?? plainNumber(widget.layout.pickupNotes);
+    }
+  }
+
+  /// [text] typed in [field]: [next] taken from it (null: it can't be, and stays a draft).
+  void _typed(String field, String text, PdfScoreLayout? next) {
+    widget.onDraft(field, next == null ? text : null);
+    if (next != null) widget.onChanged(next, field);
   }
 
   @override
@@ -2581,13 +3040,10 @@ class _ScoreFieldsState extends State<_ScoreFields> {
         Expanded(
           child: AppTextField(
             controller: _meter,
+            focusNode: widget.focusOf('meter'),
             label: 'Time',
-            bad: _badMeter,
-            onChanged: (v) {
-              final meter = PdfMeter.parse(v);
-              setState(() => _badMeter = meter == null);
-              if (meter != null) widget.onChanged(layout.copyWith(meter: meter), 'meter');
-            },
+            bad: widget.drafts.containsKey('meter'),
+            onChanged: (v) => _typed('meter', v, switch (PdfMeter.parse(v)) { final m? => layout.copyWith(meter: m), null => null }),
           ),
         ),
         const SizedBox(width: 12),
@@ -2598,30 +3054,44 @@ class _ScoreFieldsState extends State<_ScoreFields> {
         Expanded(
           child: AppTextField(
             controller: _pickup,
-            label: 'Upbeat (beats)',
-            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            onChanged: (v) {
-              final n = double.tryParse(v.trim().isEmpty ? '0' : v);
-              if (n != null && n >= 0 && n < 64) widget.onChanged(layout.copyWith(pickup: n), 'pickup');
+            focusNode: widget.focusOf('pickup'),
+            // In the first bar's time signature's notes, the lower number's.
+            label: switch (layout.meterAt(0).unit) {
+              1 => 'Upbeat (wholes)'.tr,
+              2 => 'Upbeat (halves)'.tr,
+              8 => 'Upbeat (eighths)'.tr,
+              16 => 'Upbeat (16ths)'.tr,
+              32 => 'Upbeat (32nds)'.tr,
+              _ => 'Upbeat (quarters)'.tr,
             },
+            bad: widget.drafts.containsKey('pickup') || !layout.pickupFits,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            onChanged: (v) => _typed('pickup', v, _pickupOf(layout, v)),
           ),
         ),
         const SizedBox(width: 12),
         Expanded(
           child: AppTextField(
             controller: _tempo,
+            focusNode: widget.focusOf('tempo'),
             label: 'Tempo',
+            bad: widget.drafts.containsKey('tempo'),
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            onChanged: (v) {
-              final n = double.tryParse(v);
-              if (n != null && n >= 10 && n <= 400) widget.onChanged(layout.copyWith(tempo: n), 'tempo');
-            },
+            onChanged: (v) => _typed('tempo', v, switch (double.tryParse(v)) {
+              final n? when n >= 10 && n <= 400 => layout.copyWith(tempo: n),
+              _ => null,
+            }),
           ),
         ),
       ]),
     ]);
   }
 }
+
+/// [layout] with the upbeat [text] says, in the first bar's time signature's notes (empty: none);
+/// null where it says none that can be.
+PdfScoreLayout? _pickupOf(PdfScoreLayout layout, String text) =>
+    switch (double.tryParse(text.trim().isEmpty ? '0' : text.trim())) { final n? => layout.withPickupNotes(n), null => null };
 
 /// A key signature, by its major key (a concert key).
 class _KeyField extends StatelessWidget {
@@ -2703,10 +3173,15 @@ class _ChangeTag extends StatelessWidget {
       );
 }
 
-/// An instrument's name, abbreviation, clef, staves and transposition.
+/// An instrument's name, abbreviation, clef, staves and transposition. A name left empty stays
+/// so, in red ([drafts], told by [onDraft]: null, taken).
 class _InstrumentFields extends StatefulWidget {
-  const _InstrumentFields({super.key, required this.instrument, required this.onChanged});
+  const _InstrumentFields(
+      {super.key, required this.instrument, required this.drafts, required this.onDraft, required this.focusOf, required this.onChanged});
   final PdfInstrument instrument;
+  final Map<String, String> drafts;
+  final void Function(String field, String? text) onDraft;
+  final FocusNode Function(String field) focusOf;
   final void Function(PdfInstrument next, String field) onChanged;
 
   @override
@@ -2714,7 +3189,7 @@ class _InstrumentFields extends StatefulWidget {
 }
 
 class _InstrumentFieldsState extends State<_InstrumentFields> {
-  late final _name = TextEditingController(text: widget.instrument.name);
+  late final _name = TextEditingController(text: widget.drafts['${widget.instrument.id}.name'] ?? widget.instrument.name);
   late final _abbreviation = TextEditingController(text: widget.instrument.abbreviation);
 
   @override
@@ -2726,12 +3201,16 @@ class _InstrumentFieldsState extends State<_InstrumentFields> {
 
   @override
   Widget build(BuildContext context) {
-    final i = widget.instrument;
+    final i = widget.instrument, field = '${i.id}.name';
     final name = AppTextField(
         controller: _name,
+        focusNode: widget.focusOf(field),
         label: 'Name',
+        bad: widget.drafts.containsKey(field),
         onChanged: (v) {
-          if (v.trim().isNotEmpty) widget.onChanged(i.blank ? i.copyWith(name: v) : i.renamed(v), 'name');
+          final blank = v.trim().isEmpty;
+          widget.onDraft(field, blank ? v : null);
+          if (!blank) widget.onChanged(i.blank ? i.copyWith(name: v) : i.renamed(v), 'name');
         });
     if (i.blank) return name; // a blank lane is only named
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -2802,6 +3281,7 @@ class _PagePainter extends CustomPainter {
     required this.drawing,
     required this.drawingRegion,
     required this.hovered,
+    required this.shown,
     required this.guides,
     required this.colors,
     required this.colorOf,
@@ -2818,6 +3298,10 @@ class _PagePainter extends CustomPainter {
 
   /// The region under the pointer (its system and staff), outlined.
   final (int, int)? hovered;
+
+  /// What keeps the import from importing, shown: a staff's region (its system and staff), or
+  /// a system's (no staff), outlined in red.
+  final (int, int?)? shown;
 
   /// The lines a region dragged has snapped to.
   final List<(Offset, Offset)> guides;
@@ -2850,6 +3334,16 @@ class _PagePainter extends CustomPainter {
     for (final (i, s) in layout.systems.indexed) {
       if (s.page != page) continue;
       _system(canvas, i, s, px);
+    }
+    if (shown case (final system, final staff) when system < layout.systems.length && layout.systems[system].page == page) {
+      final s = layout.systems[system];
+      final area = staff != null && staff < s.staves.length ? s.regionOf(staff) : Rect.fromLTRB(s.left, s.top, s.right, s.bottom);
+      canvas.drawRect(
+          area.inflate(2 * px),
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 2 * px
+            ..color = colors.erase);
     }
     for (final (i, m) in layout.masks.indexed) {
       if (m.page != page) continue;
@@ -3047,6 +3541,7 @@ class _PagePainter extends CustomPainter {
       old.drawing != drawing ||
       old.drawingRegion != drawingRegion ||
       old.hovered != hovered ||
+      old.shown != shown ||
       !listEquals(old.guides, guides) ||
       old.colors != colors ||
       old.editing != editing ||

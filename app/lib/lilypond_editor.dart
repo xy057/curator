@@ -55,7 +55,7 @@ class LilyPondEditor extends StatefulWidget {
   State<LilyPondEditor> createState() => _LilyPondEditorState();
 }
 
-class _LilyPondEditorState extends State<LilyPondEditor> {
+class _LilyPondEditorState extends State<LilyPondEditor> with DiscardGuard<LilyPondEditor> {
   LilySource get _source => widget.source;
 
   /// The score's files by their path under its root, the main one first.
@@ -125,6 +125,12 @@ class _LilyPondEditorState extends State<LilyPondEditor> {
   Map<String, String> _texts() => {for (final MapEntry(:key, :value) in _code.entries) key: value.text};
 
   bool get _edited => !mapEquals(_texts(), _opened);
+
+  @override
+  bool get losesWork => _edited;
+
+  @override
+  String get discardContent => 'The score stays as it was.'.tr;
 
   /// Whether the source changed since it was last engraved (or never was).
   bool get _stale => _runTexts == null || !mapEquals(_texts(), _runTexts);
@@ -253,28 +259,34 @@ class _LilyPondEditorState extends State<LilyPondEditor> {
   // MARK: Leaving
 
   Future<void> _done() async {
-    if (!_edited && (widget.run?.engraved ?? false)) return Navigator.of(context).pop();
+    if (left) return;
+    if (!_edited && (widget.run?.engraved ?? false)) return leave();
     if (_stale) {
+      final asked = questionsAsked;
       await _engrave();
-      if (!mounted) return;
+      // Cancel's question put meanwhile (or quitting's, the same), or left: its answer decides
+      // (Done again takes it).
+      if (!undisturbed(asked)) return;
       // Engraved just now: its errors are seen before it is taken (Done again takes it).
       if (_stale || (_run?.problems.any((p) => p.error) ?? false)) return;
     }
     final run = _run;
     if (run == null || !run.engraved) return; // LilyPond's errors say why
-    Navigator.of(context).pop((source: _current(), run: run));
+    leave((source: _current(), run: run));
+  }
+
+  @override
+  void discard() {
+    _engraving?.cancel();
+    super.discard();
   }
 
   Future<void> _cancel() async {
-    if (!_edited) {
-      _engraving?.cancel();
-      return Navigator.of(context).pop();
-    }
-    final discard = await confirmDiscard(context, content: 'The score stays as it was.'.tr);
-    if (discard && mounted) {
-      _engraving?.cancel();
-      Navigator.of(context).pop();
-    } else if (mounted) {
+    if (left) return;
+    if (!_edited) return discard();
+    if (await askToDiscard() && mounted) {
+      discard();
+    } else if (mounted && !left) {
       _editorFocus.requestFocus();
     }
   }

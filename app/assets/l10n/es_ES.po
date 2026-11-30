@@ -2997,7 +2997,7 @@ msgstr "Staccato (])"
 msgid "Tenuto (⇧])"
 msgstr "Tenuto (⇧])"
 
-#: lib/lilypond_editor.dart lib/score_editor.dart
+#: lib/lilypond_editor.dart lib/main.dart lib/score_editor.dart
 msgid "The score stays as it was."
 msgstr "La partitura se conserva tal como estaba."
 
@@ -3052,10 +3052,6 @@ msgstr "Barra de compás"
 #: lib/main.dart
 msgid "Couldn’t Import PDF"
 msgstr "No se ha podido importar el PDF"
-
-#: lib/pdf_import.dart
-msgid "Couldn’t measure the bars. {error}"
-msgstr "No se han podido medir los compases. {error}"
 
 #: lib/pdf_import.dart
 msgid "Couldn’t read the PDF. {error}"
@@ -3208,9 +3204,6 @@ msgstr "Inicio de repetición"
 
 msgid "Time"
 msgstr "Compás"
-
-msgid "Upbeat (beats)"
-msgstr "Anacrusa (en pulsos)"
 
 #: lib/pdf_import.dart lib/pdf_import_changes.dart
 msgid "in {key}"
@@ -6428,3 +6421,160 @@ msgstr ""
 #: lib/score_view.dart
 msgid "Anchor Here"
 msgstr ""
+
+#: lib/pdf_import.dart
+msgid "No systems yet. Draw a staff with Draw Region (R)."
+msgstr ""
+
+#: lib/pdf_import.dart
+msgid "Page {page}, system {system} has no bars."
+msgstr ""
+
+#: lib/pdf_import.dart
+msgid "Page {page}, system {system}: {instrument} has no staff {n}."
+msgstr ""
+
+#: lib/pdf_import.dart
+msgid "Page {page}, system {system} has {staff} twice."
+msgstr ""
+
+#: lib/pdf_import.dart
+msgctxt "place"
+msgid "Show"
+msgstr ""
+
+#: lib/pdf_import.dart
+msgid "Instrument {n} has no name."
+msgstr ""
+
+#: lib/pdf_import.dart
+msgid "Time: use a time signature, like 3/4."
+msgstr ""
+
+#: lib/pdf_import.dart
+msgid "Tempo: use a number from 10 to 400."
+msgstr ""
+
+#: lib/ai_providers.dart
+msgid "Check {provider}’s API key in Settings ▸ Remote AI Provider."
+msgstr ""
+
+#: lib/ai_providers.dart
+msgid "Check {provider}’s API base URL in Settings ▸ Remote AI Provider."
+msgstr ""
+
+#: lib/ai_providers.dart
+msgid "Check {provider}’s custom headers in Settings ▸ Remote AI Provider."
+msgstr ""
+
+#: lib/ai_providers.dart
+msgid "Check {provider}’s custom body in Settings ▸ Remote AI Provider."
+msgstr ""
+
+#: lib/ai_providers.dart
+msgid "Check {model}’s custom headers in Settings ▸ Remote AI Provider ▸ {provider}."
+msgstr ""
+
+#: lib/ai_providers.dart
+msgid "Check {model}’s custom body in Settings ▸ Remote AI Provider ▸ {provider}."
+msgstr ""
+
+#: lib/ai_providers.dart
+msgid "Check the model {model} in Settings ▸ Remote AI Provider ▸ {provider}."
+msgstr ""
+
+#: lib/pdf_import.dart
+msgid "Couldn’t detect page {page} again. {error}"
+msgstr ""
+
+#: lib/pdf_import.dart
+msgid "Couldn’t find a staff on page {page}."
+msgstr ""
+
+#: lib/pdf_import.dart
+msgid "Couldn’t measure page {page}, system {system}. {error}"
+msgstr ""
+
+#: lib/pdf_import.dart
+msgid "Open Settings"
+msgstr ""
+
+#: lib/ai_providers.dart
+msgid "Check {provider}’s API base URL and path in Settings ▸ Remote AI Provider."
+msgstr ""
+
+#: lib/pdf_import.dart
+msgid "Couldn’t read with AI. {error} {where}"
+msgstr ""
+
+#: lib/pdf_import.dart
+msgid "AI couldn’t read 1 page. {error} {where}"
+msgstr ""
+
+#: lib/pdf_import.dart
+msgid "AI couldn’t read {n} pages. {error} {where}"
+msgstr ""
+
+#: lib/pdf_import.dart
+msgid "Couldn’t import. {error}"
+msgstr ""
+
+#: lib/pdf_import.dart
+msgid "Importing…"
+msgstr ""
+
+#: lib/pdf_import.dart
+msgid "Upbeat: use a number under {n}."
+msgstr ""
+
+#: lib/pdf_import.dart
+msgid "Upbeat (wholes)"
+msgstr ""
+
+#: lib/pdf_import.dart
+msgid "Upbeat (halves)"
+msgstr ""
+
+#: lib/pdf_import.dart
+msgid "Upbeat (eighths)"
+msgstr ""
+
+#: lib/pdf_import.dart
+msgid "Upbeat (16ths)"
+msgstr ""
+
+#: lib/pdf_import.dart
+msgid "Upbeat (32nds)"
+msgstr ""
+
+#: lib/pdf_import.dart
+msgid "Upbeat (quarters)"
+msgstr ""
+
+#: ../packages/score_engine/lib/src/native/pdfium.dart
+msgid "This PDF has no pages Curator can read."
+msgstr ""
+
+#: ../packages/score_engine/lib/src/native/pdfium.dart
+msgid "This isn’t a PDF."
+msgstr ""
+
+#: ../packages/score_engine/lib/src/native/pdfium.dart
+msgid "This PDF is damaged."
+msgstr ""
+
+#: ../packages/score_engine/lib/src/native/pdfium.dart
+msgid "This PDF has a password."
+msgstr ""
+
+#: ../packages/score_engine/lib/src/native/pdfium.dart
+msgid "This PDF uses encryption Curator can’t read."
+msgstr ""
+
+#: ../packages/score_engine/lib/src/native/pdfium.dart
+msgid "Couldn’t read the PDF (PDFium error {code})."
+msgstr ""
+
+#: lib/main.dart
+msgid "Discard Your Changes to “{name}”?"
+msgstr "¿Descartar los cambios en «{name}»?"

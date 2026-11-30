@@ -64,6 +64,14 @@ class LilySource {
   final Map<String, Uint8List> files;
   final String? origin;
 
+  /// Whether [other] is the same score: its main file's name and text, its folder and files.
+  bool sameAs(LilySource other) =>
+      name == other.name &&
+      text == other.text &&
+      folder == other.folder &&
+      files.length == other.files.length &&
+      files.entries.every((e) => listEquals(other.files[e.key], e.value));
+
   /// A project's score: its main file, [name] and [text], with what it keeps ([project]).
   factory LilySource.of(String name, String text, LilyPondProject project) =>
       LilySource(name: name, text: text, folder: project.folder, files: project.files);

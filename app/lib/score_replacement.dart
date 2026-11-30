@@ -338,6 +338,8 @@ class ScoreReplacement {
     required this.state,
     required this.differences,
     required this.replacing,
+    required this.opened,
+    required this.revision,
     this.pages,
   });
 
@@ -354,8 +356,11 @@ class ScoreReplacement {
   /// What differs ([ScoreSwap.differences]); empty: nothing to warn about.
   final List<String> differences;
 
-  /// The score it was made to replace: if another is open by then, it isn't used.
+  /// The score it was made to replace, as engraved then; which one it was (the editor's count of
+  /// scores put in or closed), and the project's edits as they were (its edit revision): if
+  /// another score is open by then, or this one engraved again for an edit, it isn't used.
   final LoadedScore replacing;
+  final int opened, revision;
 
   /// The PDF a PDF [score] is drawn from (the open one's, or another's: Replace… with a PDF);
   /// null for an engraved score.

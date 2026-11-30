@@ -349,7 +349,7 @@ void main() {
     }
   });
 
-  test('older formats and modules: a project in CuraScript, Curator 0.1 to 0.11.0-beta1 ask for an update, every format kept in test/formats opens as the same project and the newest is written again as it was, a project or settings file saved before modules or in JSON opens, a module unknown here kept or refused, a kind, a MIDI project, damage said where', () async {
+  test('older formats and modules: a project in CuraScript, Curator 0.1 to 0.11.0-beta1 ask for an update, every format kept in test/formats opens as the same project and the newest is written again as it was, a project or settings file saved before modules or in JSON opens, a module unknown here kept or refused, a kind, a MIDI project, a PDF’s new project unsaved, damage said where', () async {
     // A project is in CuraScript: its fields, then every module. Curator 0.1 to 0.6.1 know a
     // project in modules, and 0.7 to 0.11.0-beta1 one in a later layout, and ask for an update.
     {
@@ -671,7 +671,7 @@ void main() {
         c.dispose();
       });
       await doc.importMidi(file.path);
-      expect((c.isMidi, c.projectState.kind, c.score!.isRoll, c.fileName), (true, ProjectKind.midi, true, 'duet.mid'));
+      expect((c.isMidi, c.projectState.kind, c.score!.isRoll, c.fileName, doc.isDirty), (true, ProjectKind.midi, true, 'duet.mid', false));
       expect([for (final p in c.score!.metadata.parts) (p.name, p.family)],
           [('Flute', InstrumentFamily.woodwinds), ('Cello', InstrumentFamily.strings)]);
       expect(c.score!.timeline.measureStarts, [0, 3, 6]);
@@ -713,14 +713,55 @@ void main() {
       await opened.open(path);
       expect((again.isMidi, again.midiLook, again.score!.isRoll, again.followsFileTempo), (true, look, true, true));
       expect(again.score!.engraving.staves.first.height, c.score!.engraving.staves.first.height);
+      // Its tab closed while a replacement waits its turn: let go, nothing said.
+      final orphan = await opened.prepareReplacementWith('duet.mid', duetMidi, midi: true);
+      await opened.close();
+      expect(await opened.replaceScore(orphan), isFalse);
 
       // In place of a score (Replace…), the project becomes a MIDI one; a score has no look to keep.
       final (score, scoreDoc) = await demo();
       final scorePath = '${dir.path}/score.ccs';
       await scoreDoc.save(scorePath);
       expect(module(scorePath, 'midi'), isEmpty);
-      await scoreDoc.replaceScore(await scoreDoc.prepareReplacementWith('duet.mid', duetMidi, midi: true));
-      expect((score.isMidi, score.score!.isRoll, score.score!.metadata.parts.length), (true, true, 2));
+      // Let go as it goes in (an editor's work Discarded on quitting meanwhile): nothing changes,
+      // and it says so (its import's warnings not said).
+      final letGo = await scoreDoc.replaceScore(await scoreDoc.prepareReplacementWith('duet.mid', duetMidi, midi: true), gone: () async => true);
+      expect((letGo, score.isMidi, scoreDoc.isDirty), (false, false, false));
+      // The score engraved again before it goes in (an edit, Undo), or still being engraved so:
+      // said, nothing replaced.
+      final stale = await scoreDoc.prepareReplacementWith('duet.mid', duetMidi, midi: true);
+      final flag = score.setDynamicsBetween(!score.dynamicsBetween);
+      await expectLater(scoreDoc.replaceScore(stale), throwsA(isA<StateError>()), reason: 'under way');
+      await flag;
+      await expectLater(scoreDoc.replaceScore(stale), throwsA(isA<StateError>()), reason: 'done');
+      expect(score.isMidi, isFalse);
+      // Engraved again with nothing edited (the app's engraving defaults changed): it goes in,
+      // an edit made as it was engraved carried.
+      var edited = false;
+      void edit() {
+        if (score.loadStage.value != LoadStage.engraving || edited) return;
+        edited = true;
+        score.setScrollFollow(0.3);
+      }
+      score.loadStage.addListener(edit);
+      final fresh = await scoreDoc.prepareReplacementWith('again.musicxml', utf8.encode(score.score!.musicXML));
+      score.loadStage.removeListener(edit);
+      expect(edited, isTrue, reason: 'edited as it was engraved');
+      final engraved = score.score;
+      score.engravingOptions = score.engravingOptions.withValue(EngraveOption.all.first, 0.7);
+      for (var i = 0; identical(score.score, engraved) && i < 400; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 25));
+      }
+      expect(identical(score.score, engraved), isFalse, reason: 'engraved again');
+      expect((await scoreDoc.replaceScore(fresh), score.scrollFollow), (true, 0.3));
+      final put = await scoreDoc.replaceScore(await scoreDoc.prepareReplacementWith('duet.mid', duetMidi, midi: true));
+      expect((put, score.isMidi, score.score!.isRoll, score.score!.metadata.parts.length), (true, true, true, 2));
+      // A drawn score is engraved with none of its text edits: one made, a replacement still goes
+      // in after an edit that engraves nothing.
+      await score.editText('title', 'Duet 2'); // held by the project, not by its drawing
+      final drawn = await scoreDoc.prepareReplacementWith('duet.mid', duetMidi, midi: true);
+      score.setScrollFollow(0.4);
+      expect(await scoreDoc.replaceScore(drawn), isTrue);
     }
 
     // File ▸ New Project: a blank score, one staff of empty bars, unsaved from the start; saved, a score project.
@@ -737,6 +778,36 @@ void main() {
       final path = '${dir.path}/Untitled.ccs';
       await doc.save(path);
       expect((doc.isDirty, cura(path).fields['kind']), (false, 'score'));
+    }
+
+    // A PDF imported: what its import set out is in no file, so the new project is unsaved from
+    // the start; saved, it isn't, nor opened again (Open Recent).
+    {
+      final file = File('assets/exam/pdf-ai-exam.pdf'), bytes = file.readAsBytesSync();
+      final pages = await PdfPages.open(bytes);
+      final layout = PdfScoreLayout(title: 'Exam', pages: pages.sizes, instruments: const [PdfInstrument(id: 'P1', name: 'Violin')], systems: [
+        PdfSystem.cut(page: 0, top: 100, bottom: 140, left: 60, right: 500,
+            staves: const [PdfStaff(top: 110, space: 5, part: 'P1')], barlines: const [PdfBarline(280), PdfBarline(500)]),
+      ]);
+      final c = EditorController(vsync: const TestVSync());
+      final doc = ProjectDocument(c, AppSettings.memory()..autosave = Duration.zero);
+      addTearDown(() {
+        doc.dispose();
+        c.dispose();
+      });
+      await doc.importPdf(file.path, bytes, pages, layout);
+      expect((c.isPdf, doc.isDirty, doc.title), (true, true, 'pdf-ai-exam.pdf'));
+      final path = '${dir.path}/exam.ccs';
+      await doc.save(path);
+      expect((doc.isDirty, cura(path).fields['kind']), (false, 'pdf'));
+      final again = EditorController(vsync: const TestVSync());
+      final opened = ProjectDocument(again, AppSettings.memory()..autosave = Duration.zero);
+      addTearDown(() {
+        opened.dispose();
+        again.dispose();
+      });
+      await opened.open(path);
+      expect((again.isPdf, opened.isDirty), (true, false));
     }
 
     // A damaged module says where; CuraScript that doesn't read, its line. As a hand edit may

@@ -711,6 +711,43 @@ class PdfMask {
 /// A piece of one bar: a stretch of one system (a bar may run on from one system into the next).
 typedef PdfPiece = ({int system, double left, double right});
 
+/// What keeps a layout from being the score its import shows ([PdfScoreLayout.faults]).
+enum PdfFaultKind {
+  /// No system on any page: nothing to import.
+  noSystems,
+
+  /// A system with no bar (its music starts within a staff space of its end, no barline
+  /// between): left out of the score.
+  noBars,
+
+  /// No staff is an instrument's: the score would show nothing. Said at the first staff.
+  noInstrument,
+
+  /// A staff numbered past what its instrument has (its staves, or its divisi): left out.
+  staffPast,
+
+  /// A staff printed for the lane one before it in its system is: the two drawn over each other.
+  laneTwice,
+}
+
+/// A [PdfFaultKind], and where: system [system] (an index into [PdfScoreLayout.systems]), its
+/// staff [staff].
+@immutable
+class PdfFault {
+  const PdfFault(this.kind, {this.system, this.staff});
+  final PdfFaultKind kind;
+  final int? system, staff;
+
+  @override
+  bool operator ==(Object other) => other is PdfFault && other.kind == kind && other.system == system && other.staff == staff;
+
+  @override
+  int get hashCode => Object.hash(kind, system, staff);
+
+  @override
+  String toString() => 'PdfFault(${kind.name}, system: $system, staff: $staff)';
+}
+
 /// A time signature: "3/4", "6/8", "2+3/8".
 @immutable
 class PdfMeter {
@@ -722,8 +759,11 @@ class PdfMeter {
 
   static const common = PdfMeter('4', 4);
 
+  /// Notes of [unit] in a bar: the numerator, its groups summed (2+3/8: 5).
+  int get count => beats.split('+').map((b) => int.tryParse(b.trim()) ?? 0).fold(0, (a, b) => a + b);
+
   /// Quarters in a bar.
-  double get quarters => beats.split('+').map((b) => int.tryParse(b.trim()) ?? 0).fold(0, (a, b) => a + b) * 4 / unit;
+  double get quarters => count * 4 / unit;
 
   @override
   String toString() => '$beats/$unit';
@@ -803,7 +843,8 @@ class PdfScoreLayout {
   final Map<int, PdfMeter> meters;
   final Map<int, int> keys;
 
-  /// The first bar's length in quarters when it is an upbeat; 0 when it is whole.
+  /// The first bar's length in quarters when it is an upbeat; 0 when it is whole. Typed in its
+  /// time signature's notes ([pickupNotes]).
   final double pickup;
 
   /// Quarters a minute, before a recording sets the tempo.
@@ -911,6 +952,34 @@ class PdfScoreLayout {
     return out;
   }();
 
+  /// What keeps this layout from being the score its import shows, in the import's steps' order
+  /// (the systems', then the staves'): none, and it can be imported. A staff no instrument has
+  /// is no fault (it is left out, as asked), unless none has one.
+  late final List<PdfFault> faults = () {
+    if (systems.isEmpty) return const [PdfFault(PdfFaultKind.noSystems)];
+    final out = [
+      for (final (i, s) in systems.indexed)
+        if (s.segments.isEmpty) PdfFault(PdfFaultKind.noBars, system: i),
+    ];
+    if (!systems.any((s) => s.staves.any((t) => t.part != null))) {
+      out.add(PdfFault(PdfFaultKind.noInstrument, system: 0, staff: systems.first.staves.isEmpty ? null : 0));
+    }
+    for (final (i, s) in systems.indexed) {
+      final lanes = <(String, int)>{};
+      for (final (k, staff) in s.staves.indexed) {
+        final whose = instrument(staff.part);
+        if (whose == null) continue;
+        final part = partOf(staff), n = staffInPart(staff);
+        if (part == null || n > whose.staves) {
+          out.add(PdfFault(PdfFaultKind.staffPast, system: i, staff: k));
+        } else if (!lanes.add((part, n))) {
+          out.add(PdfFault(PdfFaultKind.laneTwice, system: i, staff: k));
+        }
+      }
+    }
+    return out;
+  }();
+
   /// The meter in force in bar [bar].
   PdfMeter meterAt(int bar) {
     var at = -1;
@@ -944,6 +1013,23 @@ class PdfScoreLayout {
 
   /// Bar [bar]'s length in quarters.
   double quartersOf(int bar) => bar == 0 && pickup > 0 ? pickup : meterAt(bar).quarters;
+
+  /// [pickup] counted in the first bar's time signature's notes, its lower number's (eighths in
+  /// 6/8, halves in 2/2): what the import's Upbeat field shows. A time signature set after keeps
+  /// the upbeat as long as it is, counted anew (a quarter is 2 in 6/8).
+  double get pickupNotes => pickup * meterAt(0).unit / 4;
+
+  /// This layout with an upbeat of [notes] of the first bar's time signature's notes
+  /// ([pickupNotes]; 0: none); null where that isn't from 0 to under a bar, or is too short for
+  /// the MusicXML to hold (it counts in 24ths of a quarter).
+  PdfScoreLayout? withPickupNotes(double notes) {
+    final m = meterAt(0), quarters = notes * 4 / m.unit;
+    return notes >= 0 && notes < m.count && (quarters == 0 || (quarters * 24).round() > 0) ? copyWith(pickup: quarters) : null;
+  }
+
+  /// Whether [pickup] is shorter than a bar of the first bar's time signature (or none): one a
+  /// time signature set after made a bar or longer isn't an upbeat.
+  bool get pickupFits => pickup < meterAt(0).quarters;
 
   /// Staves each instrument is printed on in the score written for it, numbered through the score
   /// as MusicXML numbers them (from 1): instrument id → its first staff's number.
@@ -1120,10 +1206,19 @@ class PdfScoreLayout {
 
   /// Reads what [toJson] wrote; throws a [FormatException] naming the damaged field.
   static PdfScoreLayout fromJson(Map<String, Object?> json) {
-    final pages = [
+    final sizes = [
       for (final p in _list(json, 'pages'))
-        if (p case [final num w, final num h] when w > 0 && h > 0) ui.Size(w.toDouble(), h.toDouble()) else throw _bad('pages'),
+        switch (p) {
+          [final num w, final num h] when w > 0 && h > 0 => ui.Size(w.toDouble(), h.toDouble()),
+          // A page PDFium couldn't load, or under 0.005 pt, as an earlier Curator saved it.
+          [final num w, final num h] when w >= 0 && h >= 0 => null,
+          _ => throw _bad('pages'),
+        },
     ];
+    // Such a page at the first with a size's, as [PdfPages.sizes] gives it now; none with one is damage.
+    final readable = sizes.nonNulls.firstOrNull;
+    if (readable == null && sizes.isNotEmpty) throw _bad('pages');
+    final pages = [for (final s in sizes) s ?? readable!];
     final systems = [for (final s in _list(json, 'systems')) PdfSystem.fromJson(_map(s, 'systems'))];
     if (systems.any((s) => s.page < 0 || s.page >= pages.length)) throw _bad('systems');
     final instruments = [for (final i in _list(json, 'instruments')) PdfInstrument.fromJson(_map(i, 'instruments'))];
