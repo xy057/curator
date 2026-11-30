@@ -190,8 +190,12 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
     await engraved();
-    expect(await QuitGuards.mayQuit(), isTrue, reason: 'nothing changed: nothing asked');
+    bool? quitUnchanged; // asked, it would wait for an answer: seen, not waited for
+    unawaited(QuitGuards.mayQuit().then((quit) => quitUnchanged = quit));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
     expect(find.text('Discard Your Changes?'), findsNothing);
+    expect(quitUnchanged, isTrue, reason: 'nothing changed: nothing asked');
     await tester.tap(find.text('Cancel'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
