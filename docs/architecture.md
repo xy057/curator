@@ -1309,7 +1309,7 @@ Replace…'s replacement engraved and "Replace with …?" asked, a LilyPond scor
 editor read as a new project, asked over its own tab (shown first, as a project asked about is),
 Discard letting it go, the score as it was; what is made while
 the question is up waits for its answer, and once the work is in, the project's own question
-asks instead), then each
+asks instead; closing its tab asks the same first), then each
 project in turn, and Keep Editing or Cancel keeps the app open, an editor kept as it was. Under a dialog
 still up once the editors are asked (Settings, the PDF import making its score; not an editor its
 Discard took away) the project asked about isn't shown (the dialog is its tab's): the question names it. One round of

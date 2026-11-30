@@ -720,6 +720,10 @@ class _AppWindowState extends State<AppWindow> implements PluginWindow {
   Future<void> _close(_OpenProject project) async {
     if (project.closing) return;
     final page = project.page;
+    // An editor's work on its way into it first, as quitting asks ([_ProjectPageState._onItsWay]).
+    for (final way in [...?page?._ways.reversed]) {
+      if (!await way.ask() || !mounted || project.closing) return;
+    }
     if (page != null && page.document.isDirty) {
       _show(project);
       if (!await page._confirmDiscard() || !mounted || project.closing) return;
@@ -1759,13 +1763,19 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
       return confirmDiscard(context, content: 'The score stays as it was.'.tr);
     });
     QuitGuards.add(way.ask);
+    _ways.add(way);
     try {
       await job(way);
     } finally {
       way.arrived();
       QuitGuards.remove(way.ask);
+      _ways.remove(way);
     }
   }
+
+  /// The editors' work on its way into the project ([_onItsWay]): asked about before its tab
+  /// closes too.
+  final _ways = <_OnItsWay>[];
 
   /// Whether [_editScore] is reading the score for the editor.
   bool _readingScore = false;

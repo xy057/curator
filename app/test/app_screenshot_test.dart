@@ -604,7 +604,7 @@ void main() {
     }
 
     // Project Info ▸ Score ▸ Edit…, a note typed, Done: until the score is replaced (the edit
-    // engraved, "Replace with …?" asked) quitting asks what the editor asked, the edit made
+    // engraved, "Replace with …?" asked) quitting (or closing its tab) asks what the editor asked, the edit made
     // meanwhile waiting for its answer; Discard lets it go whatever is asked next (here a question
     // that keeps the app), the score as it was.
     {
@@ -638,6 +638,17 @@ void main() {
       var made = false; // the edit engraved, once its turn comes
       void loading() => made |= controller.loadStage.value != null;
       controller.loadStage.addListener(loading);
+      // Closing its tab (⌘W) asks the same; Keep Editing keeps it.
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyW);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.text('Discard Your Changes?'), findsOneWidget, reason: 'closing asks too');
+      await tester.tap(find.text('Keep Editing'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.byType(ProjectPage), findsOneWidget);
       ByteData? answer;
       unawaited(tester.binding.defaultBinaryMessenger.handlePlatformMessage(SystemChannels.platform.name,
           SystemChannels.platform.codec.encodeMethodCall(const MethodCall('System.requestAppExit')), (reply) => answer = reply));
