@@ -6582,3 +6582,15 @@ msgstr "回答在模型的长度上限（{limit}）处被截断。"
 #: lib/ai_settings.dart
 msgid "Not encrypted: the key can be read on the way."
 msgstr "未加密：密钥可能在传输途中被读取。"
+
+#: lib/dialog_kit.dart
+msgid "Stop Exporting and Quit?"
+msgstr "停止导出并退出？"
+
+#: lib/dialog_kit.dart
+msgid "Keep Exporting"
+msgstr "继续导出"
+
+#: lib/dialog_kit.dart
+msgid "Stop and Quit"
+msgstr "停止并退出"

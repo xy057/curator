@@ -526,6 +526,21 @@ Future<bool> confirmDiscard(BuildContext context, {String? title, String? conten
     ) ==
     true;
 
+/// Asks whether to quit while an export is written ([QuitGuards]): the export stops. True: quit.
+Future<bool> confirmStopExport(BuildContext context) async =>
+    await showAppDialog<bool>(
+      context: context,
+      builder: (context) => AppDialog(
+        title: Text('Stop Exporting and Quit?'.tr),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: Text('Keep Exporting'.tr)),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: Text('Stop and Quit'.tr)),
+        ],
+        confirmsOnReturn: false,
+      ),
+    ) ==
+    true;
+
 /// What quitting asks first: an editor open over the window that would lose what was done in it
 /// puts its question here while it is open (what its Cancel asks: [DiscardGuard]), and the app
 /// asks them, the newest first, before its projects (main.dart's `_exitRequested`).

@@ -132,6 +132,10 @@ class _WebExportDialogState extends State<_WebExportDialog> {
     });
     final recordings = _recordings.length;
     final plugins = _plugins?.chosen ?? const [];
+    // Quitting meanwhile asks first (what is written so far, a .part folder, goes as the next
+    // export there starts).
+    Future<bool> ask() async => !mounted || await confirmStopExport(context);
+    QuitGuards.add(ask);
     try {
       _output = await WebExport.write(
         _c,
@@ -167,6 +171,8 @@ class _WebExportDialogState extends State<_WebExportDialog> {
           _error = e is VideoExportException ? e.message : describeError(e);
         });
       }
+    } finally {
+      QuitGuards.remove(ask);
     }
   }
 

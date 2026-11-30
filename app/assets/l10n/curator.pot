@@ -6557,3 +6557,15 @@ msgstr ""
 #: lib/ai_settings.dart
 msgid "Not encrypted: the key can be read on the way."
 msgstr ""
+
+#: lib/dialog_kit.dart
+msgid "Stop Exporting and Quit?"
+msgstr ""
+
+#: lib/dialog_kit.dart
+msgid "Keep Exporting"
+msgstr ""
+
+#: lib/dialog_kit.dart
+msgid "Stop and Quit"
+msgstr ""

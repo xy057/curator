@@ -183,6 +183,18 @@ class _ExportDialogState extends State<_ExportDialog> {
       _output = path;
       _progress = null;
     });
+    // Quitting meanwhile asks first; stopping lets the export end (FFmpeg stopped, what it wrote
+    // gone) before the app does.
+    final ended = Completer<void>();
+    Future<bool> ask() async {
+      if (!mounted || ended.isCompleted) return true;
+      if (!await confirmStopExport(context)) return false;
+      _export.cancel();
+      await ended.future.timeout(const Duration(seconds: 5), onTimeout: () {});
+      return true;
+    }
+
+    QuitGuards.add(ask);
     try {
       final subtitles = _subtitles, chapters = _chapters && _export.chapters.isNotEmpty;
       final written = await _export.write(path,
@@ -207,6 +219,8 @@ class _ExportDialogState extends State<_ExportDialog> {
         });
       }
     } finally {
+      ended.complete();
+      QuitGuards.remove(ask);
       if (mounted) setState(() => _showWritten(null));
     }
   }
