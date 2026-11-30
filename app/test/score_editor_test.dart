@@ -412,6 +412,35 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
       expect((made.length, left, back), (4, true, null), reason: 'made, then let go');
+      // Made while the question is up, it waits for the answer, Discard letting it go all the
+      // same; failing once Discard is said, it goes too, nothing to put right.
+      for (final (held, fails) in [(making[5] = Completer<void>(), false), (making[6] = Completer<void>(), true)]) {
+        await open();
+        await tester.enterText(find.widgetWithText(TextField, 'Exam'), 'Exam 5');
+        await tester.pump();
+        await tester.tap(find.widgetWithText(FilledButton, 'Done'));
+        for (var i = 0; find.text('Importing…').evaluate().isEmpty && i < 200; i++) {
+          await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+          await tester.pump();
+        }
+        bool? quit;
+        unawaited(QuitGuards.mayQuit().then((answer) => quit = answer));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        if (!fails) {
+          held.complete();
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 400));
+          expect(left, isFalse, reason: 'made: waiting for the answer');
+        }
+        await tester.tap(find.text('Discard'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        if (fails) held.completeError(StateError('Another score was opened meanwhile.'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        expect((quit, left, back), (true, true, null), reason: fails ? 'failed once Discard was said' : 'made under the question');
+      }
       pages.close();
     }
   });

@@ -1768,6 +1768,8 @@ class _PdfImportState extends State<PdfImport> with DiscardGuard<PdfImport> {
       } on Object catch (e) {
         if (mounted) {
           setState(() => _importing = false);
+          // Discard said as it was made (quitting's): nothing to put right, it goes.
+          if (await settled()) return mounted ? discard() : null;
           _nameWhenRead(); // what was read meanwhile, before what went wrong is said
           setState(() => _notice = (text: 'Couldn’t import. {error}'.fill({'error': describeError(e)}), place: null, settings: null));
         }
@@ -1775,7 +1777,9 @@ class _PdfImportState extends State<PdfImport> with DiscardGuard<PdfImport> {
       }
       if (!mounted) return;
     }
-    leave(_discardWhenMade ? null : done);
+    // Discard said as it was made, or by a question up now (quitting's): it leaves with nothing,
+    // whoever opened it letting the score go.
+    leave(await settled() ? null : done);
   }
 
   /// Leaves with nothing, once the user agrees to lose what was done; not while the score is made
@@ -1787,13 +1791,12 @@ class _PdfImportState extends State<PdfImport> with DiscardGuard<PdfImport> {
     if (mounted && !left) _focus.requestFocus();
   }
 
-  /// While the score is made, which can't be stopped: it leaves with nothing once it is, and
-  /// whoever opened it lets it go ([PdfImport.onImport]).
+  /// While the score is made, which can't be stopped: it leaves with nothing once it is
+  /// ([settled]), and whoever opened it lets it go ([PdfImport.onImport]).
   @override
-  void discard() => _importing ? _discardWhenMade = true : super.discard();
-
-  /// Quitting's Discard answered while the score was made ([discard]).
-  bool _discardWhenMade = false;
+  void discard() {
+    if (!_importing) super.discard();
+  }
 
   // MARK: Building
 

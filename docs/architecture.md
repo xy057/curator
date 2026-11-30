@@ -1302,7 +1302,8 @@ Don't Save only lets the app quit: the project stays as it is until then), and o
 no more: the editor leaves with nothing (with anything over it, a dialog of its own, LilyPond's,
 Settings, another project's question, once nothing is, each answered as its asker decides) and
 whoever opened it puts back what it kept meanwhile, a plugin's or an extension's Run (`DiscardGuard.discard`; the PDF import's
-while the score is made, which can't be stopped, leaves with nothing once it is, and whoever opened
+while the score is made, which can't be stopped, leaves with nothing once it is (made under the
+question, it waits for the answer: `DiscardGuard.settled`; failing, it goes too), and whoever opened
 it lets the score go: Edit…'s and Replace…'s replacement dropped, a new project's tab closed
 unasked, `ProjectPage.onDiscarded`); a Done waiting on its work (LilyPond engraving,
 the PDF's bars measured) is dropped by a question put meanwhile, whatever its answer, or by Cancel
