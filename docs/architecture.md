@@ -1298,8 +1298,9 @@ Discard Your Changes?, while leaving would lose anything: the score editor, the 
 the plugin and extension editors, the player map editor, an extension's sheet, and the PDF import
 once it has read the pages or been changed; the newest first; one Cancel has up already is the one
 answered; Discard discards there and then, as Cancel's does, whatever is asked next, as a
-document's Don't Save does: the editor leaves with nothing and whoever opened it puts back what it
-kept meanwhile, a plugin's or an extension's Run (`DiscardGuard.discard`; not the PDF import's
+document's Don't Save does: what is over the editor goes first, answered with nothing (a dialog of
+its own, LilyPond's, Settings), then the editor leaves with nothing and whoever opened it puts back
+what it kept meanwhile, a plugin's or an extension's Run (`DiscardGuard.discard`; not the PDF import's
 while the score is made, which can't be stopped); a Done waiting on its work (LilyPond engraving,
 the PDF's bars measured) is dropped by a question put meanwhile, whatever its answer, or by Cancel
 leaving, and Done again takes it; each leaves once, by its own route; what an editor's Done gave is

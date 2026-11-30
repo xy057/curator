@@ -215,6 +215,12 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.keyC);
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pump();
+    // A dialog of its own over it (a colour, a name) goes with it, answered with nothing.
+    String? own = 'unanswered';
+    unawaited(showAppDialog<String>(context: tester.element(find.text('Edit Score')), builder: (_) => const AlertDialog(content: Text('Its own')))
+        .then((answer) => own = answer));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
     bool? quitDiscarding;
     unawaited(QuitGuards.mayQuit().then((quit) => quitDiscarding = quit));
     await tester.pump();
@@ -223,6 +229,7 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
     expect((quitDiscarding, closed, result), (true, true, null));
+    expect((find.text('Its own').evaluate().isEmpty, own), (true, null));
 
     // A PDF's Edit… (its import, on a layout) makes the score before it leaves: what goes wrong is
     // said there, the import kept as it was; Done again makes it, measuring nothing again.

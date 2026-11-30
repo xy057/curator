@@ -75,6 +75,7 @@ class _LilyPondDialogState extends State<LilyPondDialog> {
 
   @override
   void dispose() {
+    _engraving?.cancel(); // closed from outside (quitting's Discard on the editor under it)
     _installer.removeListener(_installed);
     super.dispose();
   }

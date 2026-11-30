@@ -593,7 +593,13 @@ mixin DiscardGuard<T extends StatefulWidget> on State<T> {
   Future<bool> _mayQuit() async {
     if (!mounted || _left || !losesWork) return true;
     if (!await askToDiscard()) return false;
-    if (mounted) discard();
+    if (mounted && !_left) {
+      // What is over it goes first, answered with nothing (a dialog of its own, LilyPond's,
+      // Settings): left over the window, it would act on an editor gone.
+      final own = ModalRoute.of(context)!;
+      if (own.isActive) own.navigator?.popUntil((route) => route == own);
+      discard();
+    }
     return true;
   }
 
