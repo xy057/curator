@@ -1716,7 +1716,8 @@ a new project with unsaved changes: the layout is in no file until it is saved),
 MusicXML written from it (`musicXML`: a part per player, a whole note where a bar is played, the
 meters, keys, upbeat and tempo the user gave) is the score the rest of Curator reads, so
 curation, sync, captions, export and the web page work as for any score. The project is a PDF's
-(`ProjectKind.pdf`, `EditorController.isPdf`): no Find Phrase, Align or condensing, and no
+(`ProjectKind.pdf`, `EditorController.isPdf`): no Find Phrase, Align (nor when a recording is
+added: `alignAdded`, `SyncEditing.align` asking `hasNotes`) or condensing, and no
 auto-curation (Auto-curate and Auto-Curate Lane gone, lanes on import and a re-import's new
 instruments empty, drawn by hand) unless Settings ▸ General ▸ Auto-curate PDF scores
 (`autoCuratePdf`, off) is on (`canAutoCurate`); turned on or off, the open project follows at once. Replace… with a
