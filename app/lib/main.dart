@@ -755,7 +755,8 @@ class _AppWindowState extends State<AppWindow> implements PluginWindow {
       if (free) _show(project);
       if (!await page._confirmDiscard()) return AppExitResponse.cancel;
     }
-    for (final project in _projects) {
+    // A copy: a tab can close meanwhile (an import's, its editor's Discard answered).
+    for (final project in [..._projects]) {
       await project.page?.controller.audio.unload(); // lets go of its files, so they can be deleted
     }
     ScratchSpace.close();
