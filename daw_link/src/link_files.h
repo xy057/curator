@@ -96,6 +96,9 @@ inline std::string putInPlace (const std::string& from, const std::string& to)
     std::filesystem::rename (file, wanted, error);
     if (!error)
         return to;
+    // Nothing to put in place (another writer's took it): no folders beside [to]'s are made for it.
+    if (!std::filesystem::exists (file, error))
+        return {};
     for (int i = 2; i <= 50 && std::filesystem::exists (wanted, error); ++i)
     {
         std::filesystem::path folder = wanted.parent_path ();

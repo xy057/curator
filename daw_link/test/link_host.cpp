@@ -1000,6 +1000,24 @@ void checkCapturer (const char* path, Curator& curator, const std::string& docum
         check (contains (again, "\"id\":\"cap-saved\""), "given back, that one again");
     }
     const std::string savedCapturer = "cap-saved";
+    // A copy (a DAW copies an insert by its state, the ID with it) keeps an ID of its own: two by
+    // one ID would both take each capture, writing their buses into one file.
+    {
+        Vst::IComponent* copy = nullptr;
+        check (factory->createInstance (capturerID, Vst::IComponent::iid, reinterpret_cast<void**> (&copy)) == kResultOk && copy &&
+                   copy->initialize (nullptr) == kResultOk,
+               "a copy made");
+        const std::string kept = attacca::stateOf (savedCapturer);
+        auto* given = new MemoryStream (const_cast<char*> (kept.data ()), static_cast<TSize> (kept.size ()));
+        copy->setState (given);
+        given->release ();
+        auto* saved = new MemoryStream ();
+        check (copy->getState (saved) == kResultOk && std::string (saved->getData (), static_cast<size_t> (saved->getSize ())) != kept,
+               "a copy keeps an ID of its own");
+        saved->release ();
+        copy->terminate ();
+        copy->release ();
+    }
 
     curator.say ("{\"t\":\"export\",\"document\":\"" + document + "\",\"source\":\"take-1\"}");
     auto beside = curator.next ("exported", 10, idle);

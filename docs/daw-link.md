@@ -215,7 +215,9 @@ it in **Attacca's** window: its **Capturer** menu lists the Capturers in the DAW
 channel each is on, "Stereo Out", where the DAW says) and None. The one chosen is linked; the
 Capturer stays an ordinary insert, never an ARA instance. The link is kept in the DAW's project
 (Attacca's instances keep the Capturer's ID in their state, the Capturer keeps its ID in its
-own), so it holds when the project opens again. The Capturer's window says **Linked to Attacca**,
+own), so it holds when the project opens again. A copy of the Capturer (a DAW copies an insert
+by its state, the ID with it) keeps an ID of its own: one already in the DAW is never taken twice,
+so a capture is taken by one Capturer only. The Capturer's window says **Linked to Attacca**,
 or **Not linked: choose it in Attacca's window**.
 
 Its VST3 has a connection of its own to Curator, so Curator does the linking: it matches the two

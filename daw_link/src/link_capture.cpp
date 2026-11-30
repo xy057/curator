@@ -174,6 +174,12 @@ void Capturer::setId (const std::string& id)
         std::lock_guard<std::mutex> lock (registryMutex);
         if (id == id_)
             return;
+        // Another Capturer has it already: this one is a copy (a DAW copies an insert by its
+        // state, the ID with it), and keeps the one it was made with. Both by the one ID, both
+        // would take each capture asked of it, writing their buses into one file.
+        for (const auto* c : registry)
+            if (c != this && c->id_ == id)
+                return;
         id_ = id;
     }
     publishAll ();
