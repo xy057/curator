@@ -20,9 +20,11 @@ can then:
   Nuendo, Studio One, REAPER), Curator's own drives the DAW's too: play and pause (Space), going
   to a place (a click, the wheel, a drag once let go, Home, Go To) start, stop and move the DAW,
   which plays while Curator stays silent;
-- **keep the DAW's tracks as stems**. Each track is written out as the song plays it, over the
-  length of the recording followed, and kept apart in the project. Each stem lines up sample for
-  sample with the recording, ready for hearing one instrument alone or bringing it forward.
+- **record the DAW's mix** as it plays (Record from DAW…, with **Attacca Capturer** on the DAW's
+  output), lined up sample for sample with the recording followed.
+
+(Keeping the DAW's tracks as stems, File ▸ Attacca ▸ Capture Stems…, is set aside for now: greyed
+out. A project that has stems keeps them, and Project Info lists them.)
 
 ## Installing
 
@@ -33,8 +35,9 @@ the system ("OS not supported"), Listen for Attacca stays off, Curator opens no 
 File ▸ Attacca reads OS not supported, its Connect Attacca… greyed out. A project's stems are kept
 and can be edited there.
 
-Everything Attacca does in Curator is under **File ▸ Attacca**: how it stands, Follow
-DAW…, Capture Stems…, and Settings… (Listen for Attacca, Install, Update, Uninstall).
+Everything Attacca does in Curator is under **File ▸ Attacca**: how it stands, Connect
+Attacca…, Record from DAW…, Capture Stems… (set aside: greyed out), and Settings… (Listen for
+Attacca, Install, Update, Uninstall).
 
 1. **Quit your DAW.** A DAW reads its plug-ins when it starts. (On Windows it must be quit:
    Windows lets nothing replace a plug-in a DAW has loaded, and Curator says **Quit your DAW

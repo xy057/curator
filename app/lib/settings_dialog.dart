@@ -627,6 +627,9 @@ final _projectCategories = <_Category>[
         ),
       ),
       keywords: 'stems stem tracks track daw solo spotlight instrument separate isolate parts attacca capture',
+      // Only for a project that has some (one made before Capture Stems… was set aside): none can
+      // be captured now, so "None." with its Edit… greyed out would offer nothing.
+      shown: (c) => c.controller?.stems.list.isNotEmpty ?? false,
     ),
   ]),
   // How the score shows as it plays; how each of those moves is Animation's.
