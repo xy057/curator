@@ -177,8 +177,9 @@ class SyncEditing {
   /// 50 ms. Returns how many anchors it set: 0 when it heard no music, null when it couldn't
   /// run (no recording, a MIDI tempo map followed, already running) or the document changed
   /// meanwhile. Throws when the recording can't be read. It is three steps, which a script does
-  /// one at a time (`hear`, `match`, `snap anchors`: [_hear], [_match], [_snapped]).
-  Future<int?> align() => _whileAligning((report) async {
+  /// one at a time (`hear`, `match`, `snap anchors`: [_hear], [_match], [_snapped]). Null too for
+  /// a score with no notes to hear ([EditorController.hasNotes]: a PDF's).
+  Future<int?> align() async => !_editor.hasNotes ? null : _whileAligning((report) async {
         final sync = _sync, track = _editor.track;
         final heard = await _hear(report);
         if (heard == null) return null;

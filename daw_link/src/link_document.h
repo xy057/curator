@@ -153,6 +153,9 @@ private:
     std::vector<const LinkAudioSource*> using_;
     std::atomic<bool> busy_ { false };
     std::atomic<bool> cancelExport_ { false };
+    // The file being written, or last ("source:<id>", "track:<id>"): what Curator's `cancel` of
+    // a file ends. Under [exportMutex_].
+    std::string exporting_;
     // Which of Curator's connections this is (raised as one ends): a file asked on one gone
     // meanwhile is no one's to write, though it was taken up before word came. Under [exportMutex_].
     uint64_t connection_ { 0 };

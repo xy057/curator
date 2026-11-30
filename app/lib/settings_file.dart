@@ -1,6 +1,7 @@
 import 'dart:isolate';
 
 import 'package:archive/archive_io.dart';
+import 'package:score_engine/score_engine.dart' show WordsFormatException;
 
 import 'legacy_project.dart';
 import 'project_archive.dart';
@@ -71,6 +72,8 @@ abstract final class SettingsFile {
         final (fields: _, :state, :layout) = ProjectArchive.load(archive,
             mimeType: mimeType, stub: _stub, modules: ProjectModules.settings, notOurs: _notOurs, newer: _newer, keepForeign: false);
         return (settings: of(state.edits), olderFormat: layout < ProjectArchive.layout);
+      } on WordsFormatException {
+        rethrow; // said in the app's language ("{file} is too big."), and of no project
       } on FormatException catch (e) {
         throw FormatException(e.message.replaceFirst('The project is damaged', 'The settings are damaged'));
       }

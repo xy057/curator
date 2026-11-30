@@ -923,9 +923,10 @@ Future<void> pickMidi(BuildContext context, EditorController c) async {
 }
 
 /// After a recording is added: Align, when Settings say so ([SyncEditing.alignAdded]) and no
-/// anchors are set yet (those tapped are never replaced unasked).
+/// anchors are set yet (those tapped are never replaced unasked). Never for a score with no notes
+/// to hear (a PDF's: its bars hold a stand-in note each, which Align would match the recording to).
 Future<void> alignAdded(BuildContext context, EditorController c) async {
-  if (c.anchors.alignAdded && !c.usesMidiTempo && (c.sync?.anchors.isEmpty ?? false)) await align(context, c);
+  if (c.anchors.alignAdded && c.hasNotes && !c.usesMidiTempo && (c.sync?.anchors.isEmpty ?? false)) await align(context, c);
 }
 
 /// Align: the anchors set by ear ([SyncEditing.align]), saying how many.

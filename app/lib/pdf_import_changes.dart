@@ -71,7 +71,7 @@ class _TempoDialogState extends State<_TempoDialog> {
     final t = _bpm.text.trim();
     if (t.isEmpty) return _start ? double.nan : null;
     final v = double.tryParse(t);
-    return v != null && v >= 10 && v <= 400 ? v : double.nan;
+    return v != null && PdfTempo.fits(v) ? v : double.nan;
   }
 
   bool get _ok => !(_speed?.isNaN ?? false) && (_start || _words.text.trim().isNotEmpty || _speed != null);

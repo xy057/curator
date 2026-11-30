@@ -3,7 +3,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:archive/archive_io.dart';
-import 'package:score_engine/score_engine.dart' show CuraData, CuraDocument, CuraModule, ZipEntries;
+import 'package:score_engine/score_engine.dart' show CuraData, CuraDocument, CuraModule, Words, WordsFormatException, ZipEntries;
 
 import 'legacy_project.dart';
 import 'project_modules.dart';
@@ -83,6 +83,11 @@ abstract final class ProjectArchive {
       for (final s in opened) {
         s.closeSync();
       }
+      // On the disk before it takes the project's place: a power cut or a crash after the rename
+      // could otherwise leave the name on an empty or partly written file, the old one gone.
+      File(temp).openSync(mode: FileMode.append)
+        ..flushSync()
+        ..closeSync();
       File(temp).renameSync(path);
     } catch (_) {
       // Each let go on its own: closing a file that couldn't be written fails again (the bytes it
@@ -138,7 +143,13 @@ abstract final class ProjectArchive {
     zip.add(ArchiveFile.noCompress('mimetype', mimeType.length, ascii.encode(mimeType)));
     zip.add(ArchiveFile.string(stub, jsonEncode({'format': mimeType, 'version': stubVersion})));
     zip.add(ArchiveFile.string(_manifest, jsonEncode({'format': mimeType, 'layout': layout})));
-    zip.add(ArchiveFile.bytes(documentOf(stub), utf8.encode(document)));
+    // No more than a project may unpack to as it opens: one written bigger couldn't be opened again.
+    final documentBytes = utf8.encode(document);
+    if (documentBytes.length > _maxDocumentBytes) {
+      throw WordsFormatException(Words('The project is too big to save: {size} MB of score and edits, at most {most} MB.',
+          {'size': '${(documentBytes.length / (1 << 20)).ceil()}', 'most': '${_maxDocumentBytes >> 20}'}));
+    }
+    zip.add(ArchiveFile.bytes(documentOf(stub), documentBytes));
     files.forEach(zip.add);
   }
 

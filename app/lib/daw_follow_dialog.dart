@@ -28,7 +28,8 @@ Future<void> showDawFollowDialog(BuildContext context, EditorController c) async
   // The recording itself, as Attacca (ARA) reads it.
   if (choice.recording &&
       !await _take(context, c, choice.session, choice.source,
-          (progress) => link.recording(choice.session, choice.document.id, choice.source.id, progress: progress))) {
+          (progress) => link.recording(choice.session, choice.document.id, choice.source.id, progress: progress),
+          onCancel: () => link.cancelRecording(choice.session, choice.document.id, choice.source.id))) {
     return;
   }
   final taken = c.daw.follow(link, (document: choice.document.id, source: choice.source.id, region: null, bar: choice.bar, transport: choice.playhead));
@@ -71,20 +72,21 @@ Future<void> recordFromDaw(BuildContext context, EditorController c) async {
         played: (start: region.start, end: region.start + region.length),
         name: source.name.isEmpty ? 'Recording'.tr : source.name,
         progress: progress),
+    capture: true,
     onCancel: () => link.cancelCapture(document.id, capturer),
   );
 }
 
-/// [source] of [session] fetched as a file by [fetch] while a dialog shows how far it has got,
-/// then loaded into the project's Attacca take; false when it couldn't be. A capture ([onCancel]
-/// given, which cancels it) is the DAW's mix recorded: the take becomes an ordinary recording,
+/// [source] of [session] fetched as a file by [fetch] while a dialog shows how far it has got
+/// (its Cancel calls [onCancel]), then loaded into the project's Attacca take; false when it
+/// couldn't be. A [capture] is the DAW's mix recorded: the take becomes an ordinary recording,
 /// no longer the DAW's.
 Future<bool> _take(BuildContext context, EditorController c, DawSession session, DawSource source,
-    Future<String> Function(void Function(double) progress) fetch, {VoidCallback? onCancel}) async {
+    Future<String> Function(void Function(double) progress) fetch, {bool capture = false, VoidCallback? onCancel}) async {
   final messenger = ScaffoldMessenger.of(context);
   void say(String text) => messenger.showSnackBar(SnackBar(content: Text(text)));
   // While the DAW writes the recording out, or Attacca Capturer hears it as the DAW plays it.
-  final capturing = onCancel != null;
+  final capturing = capture;
   String? path;
   var cancelled = false;
   try {

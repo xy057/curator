@@ -1102,9 +1102,6 @@ msgstr "延長記號"
 msgid "File"
 msgstr "檔案"
 
-msgid "Fill the window"
-msgstr "填滿視窗"
-
 #: lib/phrase_search_window.dart
 msgid "Find Phrase"
 msgstr "尋找樂句"
@@ -1481,9 +1478,6 @@ msgstr "下一個（{key}）"
 msgid "No captions"
 msgstr "沒有字幕"
 
-msgid "No extensions yet."
-msgstr "暫無延伸功能。"
-
 #: lib/main.dart
 msgid "There’s no image to paste."
 msgstr "沒有可貼上的影像喔。"
@@ -1717,12 +1711,6 @@ msgstr "上一個（{key}）"
 
 msgid "Project Info"
 msgstr "專案資訊"
-
-msgid "Project, MusicXML or PDF ({key})"
-msgstr "專案、MusicXML 或 PDF（{key}）"
-
-msgid "Project Settings ({key})"
-msgstr "專案設定（{key}）"
 
 #: lib/app_menus.dart
 msgid "Project Settings…"
@@ -2086,9 +2074,6 @@ msgstr "顯示分頁列（{key}）"
 #: lib/app_menus.dart
 msgid "Show Timeline"
 msgstr "顯示時間軸"
-
-msgid "Show the video's frame"
-msgstr "顯示影片畫框"
 
 msgid "Show Throughout"
 msgstr "全程顯示"
@@ -2585,12 +2570,14 @@ msgstr "速度圖"
 msgid "Anchor nudge"
 msgstr "錨點微移"
 
+#: lib/settings_dialog.dart
 msgid "←/→ · ⇧ 1 ms"
 msgstr "←/→ · ⇧ 1 毫秒"
 
 msgid "Fine seek"
 msgstr "精細定位"
 
+#: lib/settings_dialog.dart
 msgid "⌥←/→"
 msgstr ""
 
@@ -2671,7 +2658,6 @@ msgstr "影片比例"
 msgid "Video ratio"
 msgstr "影片比例"
 
-#: lib/media_converter.dart
 msgid "Videos and AAC/M4A audio need FFmpeg (free). Install it, then add the recording again:"
 msgstr "影片和 AAC/M4A 音訊需要 FFmpeg（免費）。安裝後請重新加入錄音："
 
@@ -3093,9 +3079,6 @@ msgstr "類型"
 msgid "Mask"
 msgstr "遮蔽"
 
-msgid "Mask (M)"
-msgstr "遮蔽（M）"
-
 #: lib/pdf_import.dart
 msgid "Measuring system {n} of {count}…"
 msgstr "正在測量第 {n} 個系統（共 {count} 個）…"
@@ -3123,9 +3106,6 @@ msgstr "正在讀取第 {n} 頁（共 {count} 頁）…"
 #: lib/pdf_import.dart
 msgid "Remove Barline"
 msgstr "移除小節線"
-
-msgid "Remove Instrument"
-msgstr "移除樂器"
 
 #: lib/pdf_import.dart
 msgid "Remove Mask"
@@ -3513,9 +3493,6 @@ msgstr "沒有空間再加入字幕"
 #: lib/home_screen.dart
 msgid "Project or MusicXML ({key})"
 msgstr "專案或 MusicXML（{key}）"
-
-msgid "PDF score ({key})"
-msgstr "PDF 樂譜（{key}）"
 
 msgid "Projects"
 msgstr "專案"
@@ -5633,12 +5610,6 @@ msgstr "每個專案一個 Attacca 錄音。"
 msgid "Bars: {count}"
 msgstr "小節：{count}"
 
-msgid "Attacca Capturer captures in its place."
-msgstr "由 Attacca Capturer 代為擷取。"
-
-msgid "Captured by Attacca Capturer as the DAW plays it."
-msgstr "在 DAW 播放時由 Attacca Capturer 擷取。"
-
 #: lib/daw_follow_dialog.dart
 msgid "Capturing the Recording"
 msgstr "正在擷取錄音"
@@ -6453,7 +6424,6 @@ msgstr "第 {n} 個樂器沒有名稱。"
 msgid "Time: use a time signature, like 3/4."
 msgstr "拍號：請填寫拍號，如 3/4。"
 
-#: lib/pdf_import.dart
 msgid "Tempo: use a number from 10 to 400."
 msgstr "速度：請填寫 10 到 400 之間的數。"
 
@@ -6580,3 +6550,47 @@ msgstr "無法讀取 PDF（PDFium 錯誤 {code}）。"
 #: lib/main.dart
 msgid "Discard Your Changes to “{name}”?"
 msgstr "放棄對「{name}」的變更？"
+
+#: lib/main.dart
+msgid "Couldn’t quit. {error}"
+msgstr "無法結束。{error}"
+
+#: lib/main.dart
+msgid "Curator has unsaved changes."
+msgstr "Curator 有未儲存的更動。"
+
+#: lib/media_converter.dart
+msgid "This file needs FFmpeg (free) to be read. Install it, then add the recording again:"
+msgstr "讀取此檔案需要 FFmpeg（免費）。安裝後請重新加入錄音："
+
+#: lib/project_archive.dart
+msgid "The project is too big to save: {size} MB of score and edits, at most {most} MB."
+msgstr "專案太大，無法儲存：樂譜和編輯共 {size} MB，最多 {most} MB。"
+
+#: lib/project_modules.dart
+msgid "The LilyPond engraving is too big to save: {size} MB, at most {most} MB."
+msgstr "LilyPond 刻譜太大，無法儲存：{size} MB，最多 {most} MB。"
+
+#: lib/pdf_import.dart
+msgid "Tempo: use a number from 10 to 1000."
+msgstr "速度：請填寫 10 到 1000 之間的數。"
+
+#: lib/ai_providers.dart
+msgid "The answer was cut off at the model’s length limit ({limit})."
+msgstr "回答在模型的長度上限（{limit}）處被截斷。"
+
+#: lib/ai_settings.dart
+msgid "Not encrypted: the key can be read on the way."
+msgstr "未加密：金鑰可能在傳輸途中被讀取。"
+
+#: lib/dialog_kit.dart
+msgid "Stop Exporting and Quit?"
+msgstr "停止匯出並結束？"
+
+#: lib/dialog_kit.dart
+msgid "Keep Exporting"
+msgstr "繼續匯出"
+
+#: lib/dialog_kit.dart
+msgid "Stop and Quit"
+msgstr "停止並結束"

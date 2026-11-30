@@ -1000,6 +1000,24 @@ void checkCapturer (const char* path, Curator& curator, const std::string& docum
         check (contains (again, "\"id\":\"cap-saved\""), "given back, that one again");
     }
     const std::string savedCapturer = "cap-saved";
+    // A copy (a DAW copies an insert by its state, the ID with it) keeps an ID of its own: two by
+    // one ID would both take each capture, writing their buses into one file.
+    {
+        Vst::IComponent* copy = nullptr;
+        check (factory->createInstance (capturerID, Vst::IComponent::iid, reinterpret_cast<void**> (&copy)) == kResultOk && copy &&
+                   copy->initialize (nullptr) == kResultOk,
+               "a copy made");
+        const std::string kept = attacca::stateOf (savedCapturer);
+        auto* given = new MemoryStream (const_cast<char*> (kept.data ()), static_cast<TSize> (kept.size ()));
+        copy->setState (given);
+        given->release ();
+        auto* saved = new MemoryStream ();
+        check (copy->getState (saved) == kResultOk && std::string (saved->getData (), static_cast<size_t> (saved->getSize ())) != kept,
+               "a copy keeps an ID of its own");
+        saved->release ();
+        copy->terminate ();
+        copy->release ();
+    }
 
     curator.say ("{\"t\":\"export\",\"document\":\"" + document + "\",\"source\":\"take-1\"}");
     auto beside = curator.next ("exported", 10, idle);
@@ -1315,6 +1333,8 @@ int main (int argc, const char* argv[])
         const std::string named = attacca::safeName (strings);
         check (named.size () == 60 && named == strings.substr (0, 60), "a long name cut between characters");
         check (attacca::safeName ("../Take\xe5 1: \xe5\xbc\xa6/a") == "Take 1 \xe5\xbc\xa6" "a", "a name's marks and stray bytes left out");
+        check (attacca::safeName ("a\xed\xa0\xbd" "b\xe0\x80\x80" "c\xf4\x90\x80\x80" "d\xf0\x8f\xbf\xbf" "e\xf0\x9f\x8e\xbb") == "abcde\xf0\x9f\x8e\xbb",
+               "no surrogate, character written longer than it need be, or past U+10FFFF: Windows names no file so");
 #if defined(_WIN32)
         check (attacca::safeName ("con.txt") == "_con.txt" && attacca::safeName ("COM1") == "_COM1" && attacca::safeName ("com\xc2\xb9") == "_com\xc2\xb9" &&
                    attacca::safeName ("LPT\xc2\xb3.mix") == "_LPT\xc2\xb3.mix" && attacca::safeName ("COM10") == "COM10" && attacca::safeName ("CON2") == "CON2",
@@ -1721,6 +1741,15 @@ int main (int argc, const char* argv[])
 #if defined(_WIN32)
         check (again["path"] != path && std::filesystem::file_size (fileOf (path), sizeError) == bytes.size (), "beside the one open, which is left alone");
 #endif
+
+        // Cancelled as it waits its turn (before the DAW next asks for updates): never written,
+        // nothing said of it; what is asked after it is answered first.
+        curator.say ("{\"t\":\"export\",\"document\":\"" + id + "\",\"source\":\"take-1\"}");
+        curator.say ("{\"t\":\"cancel\",\"document\":\"" + id + "\",\"source\":\"take-1\"}");
+        std::this_thread::sleep_for (std::chrono::milliseconds (300));
+        curator.say ("{\"t\":\"export\",\"document\":\"" + id + "\",\"source\":\"gone-1\"}");
+        auto after = curator.next ("exported", 10, [&] { dc->notifyModelUpdates (controller); });
+        check (after["source"] == "gone-1" && after["error"] == "gone", "cancelled as it waits its turn: never written, nothing said of it");
     }
 
     // A recording the DAW says has no channels: none to read, so none to write.

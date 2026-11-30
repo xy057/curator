@@ -57,7 +57,7 @@ enum _Popover {
   String get keys => switch (this) {
         tuplet => ';',
         goTo => shortcut('⌘G'),
-        _ => '⇧$letter',
+        _ => shortcut('⇧$letter'),
       };
 }
 
@@ -1699,7 +1699,7 @@ class _ScoreEditorState extends State<ScoreEditor> with DiscardGuard<ScoreEditor
             () => _setValue(v), selected: _value == v),
     ];
     final tools = <Widget>[
-      ToolbarButton(icon: AppIcon.draw.of(context), tooltip: 'Note Input (⇧N)'.tr, onPressed: () => input ? _stopInput() : _startInput(), selected: input),
+      ToolbarButton(icon: AppIcon.draw.of(context), tooltip: shortcut('Note Input (⇧N)'.tr), onPressed: () => input ? _stopInput() : _startInput(), selected: input),
       glyph('Chord (Q)'.tr, [(0xE0A4, -0.5), (0xE0A4, 0.5)], () => setState(() => _chordMode = !_chordMode), selected: _chordMode),
       ...values,
       glyph('Dot (.)'.tr, [(0xE1E7, 0)], _toggleDot, selected: _dots > 0),
@@ -1713,8 +1713,8 @@ class _ScoreEditorState extends State<ScoreEditor> with DiscardGuard<ScoreEditor
       glyph('Tuplet (;)'.tr, [(0xE883, 0)], () => _tuplet != null ? setState(() => _tuplet = null) : _openPopover(_Popover.tuplet), selected: _tuplet != null),
       glyph('Accent ([)'.tr, [(0xE4A0, 0)], () => _mark('accent')),
       glyph('Staccato (])'.tr, [(0xE4A2, 0)], () => _mark('staccato')),
-      glyph('Tenuto (⇧])'.tr, [(0xE4A4, 0)], () => _mark('tenuto')),
-      glyph('Marcato (⇧[)'.tr, [(0xE4AC, 0)], () => _mark('strong-accent', {'type': 'up'})),
+      glyph(shortcut('Tenuto (⇧])'.tr), [(0xE4A4, 0)], () => _mark('tenuto')),
+      glyph(shortcut('Marcato (⇧[)'.tr), [(0xE4AC, 0)], () => _mark('strong-accent', {'type': 'up'})),
       glyph('Staccatissimo (\')'.tr, [(0xE4A6, 0)], () => _mark('staccatissimo')),
     ];
     return Container(

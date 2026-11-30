@@ -220,7 +220,7 @@ class PdfAiPage {
 
   static ({int bar, PdfTempo tempo})? _tempo(Map t) {
     final words = _text(t['text']);
-    final bpm = switch (_num(t['bpm'])) { final b? when b >= 10 && b <= 1000 => b, _ => null };
+    final bpm = switch (_num(t['bpm'])) { final b? when PdfTempo.fits(b) => b, _ => null };
     if (words.isEmpty && bpm == null) return null;
     return (bar: math.max(1, _int(t['bar']) ?? 1), tempo: PdfTempo(words, bpm));
   }

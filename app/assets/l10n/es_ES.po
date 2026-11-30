@@ -1102,9 +1102,6 @@ msgstr "Calderones"
 msgid "File"
 msgstr "Archivo"
 
-msgid "Fill the window"
-msgstr "Llenar la ventana"
-
 #: lib/phrase_search_window.dart
 msgid "Find Phrase"
 msgstr "Buscar frase musical"
@@ -1481,9 +1478,6 @@ msgstr "Siguiente ({key})"
 msgid "No captions"
 msgstr "Sin subtítulos"
 
-msgid "No extensions yet."
-msgstr "Todavía no hay extensiones."
-
 #: lib/main.dart
 msgid "There’s no image to paste."
 msgstr "No hay ninguna imagen que pegar."
@@ -1717,12 +1711,6 @@ msgstr "Anterior ({key})"
 
 msgid "Project Info"
 msgstr "Información del proyecto"
-
-msgid "Project, MusicXML or PDF ({key})"
-msgstr "Proyecto, MusicXML o PDF ({key})"
-
-msgid "Project Settings ({key})"
-msgstr "Ajustes del proyecto ({key})"
 
 #: lib/app_menus.dart
 msgid "Project Settings…"
@@ -2086,9 +2074,6 @@ msgstr "Mostrar barra de pestañas ({key})"
 #: lib/app_menus.dart
 msgid "Show Timeline"
 msgstr "Mostrar línea de tiempo"
-
-msgid "Show the video's frame"
-msgstr "Mostrar el encuadre del vídeo"
 
 msgid "Show Throughout"
 msgstr "Mostrar en toda la partitura"
@@ -2585,12 +2570,14 @@ msgstr "Mapa de tempo"
 msgid "Anchor nudge"
 msgstr "Desplazamiento fino del punto de sincronización"
 
+#: lib/settings_dialog.dart
 msgid "←/→ · ⇧ 1 ms"
 msgstr "/→ ······ 1 ms"
 
 msgid "Fine seek"
 msgstr "Avance y retroceso de precisión"
 
+#: lib/settings_dialog.dart
 msgid "⌥←/→"
 msgstr "⌥←/→"
 
@@ -2671,7 +2658,6 @@ msgstr "Relación de aspecto del vídeo"
 msgid "Video ratio"
 msgstr "Relación de aspecto del vídeo"
 
-#: lib/media_converter.dart
 msgid "Videos and AAC/M4A audio need FFmpeg (free). Install it, then add the recording again:"
 msgstr "Para utilizar vídeos o audio AAC/M4A necesitas FFmpeg (gratuito). Instálalo y vuelve a añadir la grabación:"
 
@@ -3093,9 +3079,6 @@ msgstr "Tipo"
 msgid "Mask"
 msgstr "Máscara"
 
-msgid "Mask (M)"
-msgstr "Máscara (M)"
-
 #: lib/pdf_import.dart
 msgid "Measuring system {n} of {count}…"
 msgstr "Midiendo el sistema {n} de {count}…"
@@ -3123,9 +3106,6 @@ msgstr "Leyendo la página {n} de {count}…"
 #: lib/pdf_import.dart
 msgid "Remove Barline"
 msgstr "Quitar barra de compás"
-
-msgid "Remove Instrument"
-msgstr "Quitar instrumento"
 
 #: lib/pdf_import.dart
 msgid "Remove Mask"
@@ -3513,9 +3493,6 @@ msgstr "No hay espacio para otro subtítulo"
 #: lib/home_screen.dart
 msgid "Project or MusicXML ({key})"
 msgstr "Proyecto o MusicXML ({key})"
-
-msgid "PDF score ({key})"
-msgstr "Partitura en PDF ({key})"
 
 msgid "Projects"
 msgstr "Proyectos"
@@ -5633,12 +5610,6 @@ msgstr ""
 msgid "Bars: {count}"
 msgstr ""
 
-msgid "Attacca Capturer captures in its place."
-msgstr ""
-
-msgid "Captured by Attacca Capturer as the DAW plays it."
-msgstr ""
-
 #: lib/daw_follow_dialog.dart
 msgid "Capturing the Recording"
 msgstr ""
@@ -6451,7 +6422,6 @@ msgstr ""
 msgid "Time: use a time signature, like 3/4."
 msgstr ""
 
-#: lib/pdf_import.dart
 msgid "Tempo: use a number from 10 to 400."
 msgstr ""
 
@@ -6578,3 +6548,47 @@ msgstr ""
 #: lib/main.dart
 msgid "Discard Your Changes to “{name}”?"
 msgstr "¿Descartar los cambios en «{name}»?"
+
+#: lib/main.dart
+msgid "Couldn’t quit. {error}"
+msgstr ""
+
+#: lib/main.dart
+msgid "Curator has unsaved changes."
+msgstr ""
+
+#: lib/media_converter.dart
+msgid "This file needs FFmpeg (free) to be read. Install it, then add the recording again:"
+msgstr ""
+
+#: lib/project_archive.dart
+msgid "The project is too big to save: {size} MB of score and edits, at most {most} MB."
+msgstr ""
+
+#: lib/project_modules.dart
+msgid "The LilyPond engraving is too big to save: {size} MB, at most {most} MB."
+msgstr ""
+
+#: lib/pdf_import.dart
+msgid "Tempo: use a number from 10 to 1000."
+msgstr ""
+
+#: lib/ai_providers.dart
+msgid "The answer was cut off at the model’s length limit ({limit})."
+msgstr ""
+
+#: lib/ai_settings.dart
+msgid "Not encrypted: the key can be read on the way."
+msgstr ""
+
+#: lib/dialog_kit.dart
+msgid "Stop Exporting and Quit?"
+msgstr ""
+
+#: lib/dialog_kit.dart
+msgid "Keep Exporting"
+msgstr ""
+
+#: lib/dialog_kit.dart
+msgid "Stop and Quit"
+msgstr ""

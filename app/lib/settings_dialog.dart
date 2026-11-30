@@ -343,7 +343,7 @@ final _categories = <_Category>[
     ),
     _Item(
       'Fine seek',
-      (_) => '⌥←/→',
+      (_) => keysText('⌥←/→'.tr),
       (c) => _Dropdown<double>(
         value: c.settings.fineSeek,
         values: AppSettings.fineSeekChoices,
@@ -355,7 +355,7 @@ final _categories = <_Category>[
     ),
     _Item(
       'Anchor nudge',
-      (_) => '←/→ · ⇧ 1 ms',
+      (_) => keysText('←/→ · ⇧ 1 ms'.tr),
       (c) => _Dropdown<double>(
         value: c.settings.anchorNudge,
         values: AppSettings.anchorNudgeChoices,
@@ -627,6 +627,9 @@ final _projectCategories = <_Category>[
         ),
       ),
       keywords: 'stems stem tracks track daw solo spotlight instrument separate isolate parts attacca capture',
+      // Only for a project that has some (one made before Capture Stems… was set aside): none can
+      // be captured now, so "None." with its Edit… greyed out would offer nothing.
+      shown: (c) => c.controller?.stems.list.isNotEmpty ?? false,
     ),
   ]),
   // How the score shows as it plays; how each of those moves is Animation's.

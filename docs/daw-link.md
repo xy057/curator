@@ -20,9 +20,11 @@ can then:
   Nuendo, Studio One, REAPER), Curator's own drives the DAW's too: play and pause (Space), going
   to a place (a click, the wheel, a drag once let go, Home, Go To) start, stop and move the DAW,
   which plays while Curator stays silent;
-- **keep the DAW's tracks as stems**. Each track is written out as the song plays it, over the
-  length of the recording followed, and kept apart in the project. Each stem lines up sample for
-  sample with the recording, ready for hearing one instrument alone or bringing it forward.
+- **record the DAW's mix** as it plays (Record from DAW…, with **Attacca Capturer** on the DAW's
+  output), lined up sample for sample with the recording followed.
+
+(Keeping the DAW's tracks as stems, File ▸ Attacca ▸ Capture Stems…, is set aside for now: greyed
+out. A project that has stems keeps them, and Project Info lists them.)
 
 ## Installing
 
@@ -33,8 +35,9 @@ the system ("OS not supported"), Listen for Attacca stays off, Curator opens no 
 File ▸ Attacca reads OS not supported, its Connect Attacca… greyed out. A project's stems are kept
 and can be edited there.
 
-Everything Attacca does in Curator is under **File ▸ Attacca**: how it stands, Follow
-DAW…, Capture Stems…, and Settings… (Listen for Attacca, Install, Update, Uninstall).
+Everything Attacca does in Curator is under **File ▸ Attacca**: how it stands, Connect
+Attacca…, Record from DAW…, Capture Stems… (set aside: greyed out), and Settings… (Listen for
+Attacca, Install, Update, Uninstall).
 
 1. **Quit your DAW.** A DAW reads its plug-ins when it starts. (On Windows it must be quit:
    Windows lets nothing replace a plug-in a DAW has loaded, and Curator says **Quit your DAW
@@ -86,7 +89,9 @@ nothing to do, and nothing says it is outdated. When an update does bring a newe
 row's button says **Update** instead of **Reinstall**: click it, then restart the DAW, which
 keeps the old plug-in loaded until it quits. Until then, the older plug-in still works, and
 says it is outdated ([Using it](#using-it)). **Reinstall** puts the same version back, for a
-plug-in that was damaged or partly removed.
+plug-in that was damaged or partly removed. Both write only the folder Curator installs to: a
+copy put in `C:\Program Files\Common Files\VST3` by hand ([Installing by hand](#installing-by-hand))
+is updated by hand too, or the DAW keeps loading it.
 
 (An Attacca from before it had its own version, 630, shows Curator's of the time, for example
 `0.10.625 (625)`: every one of them is older.)
@@ -215,7 +220,9 @@ it in **Attacca's** window: its **Capturer** menu lists the Capturers in the DAW
 channel each is on, "Stereo Out", where the DAW says) and None. The one chosen is linked; the
 Capturer stays an ordinary insert, never an ARA instance. The link is kept in the DAW's project
 (Attacca's instances keep the Capturer's ID in their state, the Capturer keeps its ID in its
-own), so it holds when the project opens again. The Capturer's window says **Linked to Attacca**,
+own), so it holds when the project opens again. A copy of the Capturer (a DAW copies an insert
+by its state, the ID with it) keeps an ID of its own: one already in the DAW is never taken twice,
+so a capture is taken by one Capturer only. The Capturer's window says **Linked to Attacca**,
 or **Not linked: choose it in Attacca's window**.
 
 Its VST3 has a connection of its own to Curator, so Curator does the linking: it matches the two
@@ -312,14 +319,14 @@ project, because everything it knows the DAW sends again.
 | Message | From | Holds |
 |---|---|---|
 | `hello` | plug-in | `token`, `protocol` (1), `build` (Attacca's version), `host` (the DAW process's name), `pid` |
-| `document` | plug-in | `id` (new each time the DAW opens the project), `name`; `contexts` (each with `tempo`: `[seconds, quarters]` pairs, `bars`: `[numerator, denominator, quarter]`, `keys`, `chords`), `tracks` (`name`, `color`, `order`, `context`), `sources` (`id`: the recording's persistent ID, `name`, `rate`, `frames`, `channels`, `access`), `regions` (`track`, `source`, `start` and `length` in the song, `from` and `span` in the recording); `playback`: whether the DAW lets Attacca drive its transport; `interfaces`: the ARA host interfaces the DAW gave Attacca, of `audio`, `archiving` (every host gives both), `content` (the song), `updates`, `playback` (the transport): Curator supports a DAW that gives `content` and `playback` (`DawDocument.needed`) |
+| `document` | plug-in | `id` (new each time the DAW opens the project), `name`; `contexts` (each with `tempo`: `[seconds, quarters]` pairs, `bars`: `[numerator, denominator, quarter]`, `keys`, `chords`), `tracks` (`name`, `color`, `order`, `context`), `sources` (`id`: the recording's persistent ID, `name`, `rate`, `frames`, `channels`, `access`, `problem`: why its samples can't be read, where they can't: `too long`, `out of memory`), `regions` (`track`, `source`, `start` and `length` in the song, `from` and `span` in the recording); `playback`: whether the DAW lets Attacca drive its transport; `interfaces`: the ARA host interfaces the DAW gave Attacca, of `audio`, `archiving` (every host gives both), `content` (the song), `updates`, `playback` (the transport): Curator supports a DAW that gives `content` and `playback` (`DawDocument.needed`) |
 | `closed` | plug-in | `id`: the document has gone, said as the DAW closes it (`destroyDocumentController`), even while an instance keeps Attacca's side of it a while; nothing more is asked of the DAW for it |
 | `transport` | plug-in | `playing`, `seconds` and `quarters` from the song's start, `tempo`; at most 30 a second, and only when something changed |
 | `followers` | Curator | `names`: the projects following one of this DAW's documents, one a line (empty: none); sent when they change, and on connecting |
 | `export` | Curator | `document`, `source`: write this recording as a file |
 | `stem` | Curator | `document`, `track`, `from` and `length` (seconds of the song): write the track as the song plays it there |
 | `progress` | plug-in | `document`, `source` or `track`, `done` (0–1) |
-| `exported` | plug-in | `document`, `source`, then `path` (a 32-bit float WAV in Curator's cache folder, under `DAW Link/`) or `error` |
+| `exported` | plug-in | `document`, `source`, then `path` (a 32-bit float WAV in Curator's cache folder, under `DAW Link/`; RF64 past 4 GB) or `error` |
 | `stemmed` | plug-in | `document`, `track`, then `path` (a 32-bit float WAV under `DAW Link/Stems/`; RF64 past 4 GB) or `error` (`empty`: nothing plays there; `too long`: more samples than a day of eight channels at 192 kHz) |
 | `capturers` | plug-in | `list`: each Attacca Capturer in the bundle (`id`, kept in its state; `name`, the DAW's channel it is on, if said; `channels`, `rate`); sent when one comes, goes or is set up, and on connecting |
 | `link` | plug-in | `capturer`: the Capturer linked to this DAW's Attacca (chosen in its window, kept in its instances' state; empty: none); sent when chosen or restored, and on connecting |
@@ -329,7 +336,7 @@ project, because everything it knows the DAW sends again.
 | `stop` | Curator | `document`: the DAW asked to stop (Curator's pause; a capture starting, before it is `ready`; a capture done, failed or cancelled) |
 | `seek` | Curator | `document`, `at`: the DAW asked to go there (Curator's playhead moved while following; at most one every 60 ms, the last where it ended) |
 | `linked` | Curator | `ids` (one a line): to a connection with Capturers, those linked to an Attacca with a document in the same DAW process |
-| `cancel` | Curator | `document`, `capturer`: the capture under way ends (`captured` with `error`: `cancelled`) |
+| `cancel` | Curator | `document`, `capturer`: the capture under way ends (`captured` with `error`: `cancelled`); or `document` and `source` or `track`: the file asked for is no longer waited for (Cancel as Load ARA Clip gets the recording), dropped while it waits its turn, else ended (`exported` or `stemmed` with `error`: `cancelled`); Curator fails it at once, so an Attacca before 652, which writes it on, keeps it no longer |
 | `ready` | plug-in | `document`, `capturer`: a capture asked for listens now, the DAW stopped and fallen quiet (what it heard before is dropped); Curator asks the DAW to play then |
 | `captured` | plug-in | `document`, `capturer`, then `path` (a 32-bit float WAV under `DAW Link/Captures/`, `name`.wav, its channels where the bus has them; RF64 past 4 GB) once every frame was heard, or `error` (`empty`, `too long`: more samples than a day of eight channels at 192 kHz, `out of memory`, `unwritable`, `cancelled`); `progress` with `capturer` before it says how much was heard |
 

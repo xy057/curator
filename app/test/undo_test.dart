@@ -547,13 +547,16 @@ void main() {
       // hexagonal's BC to the LFE's slot, a custom order put right; FLAC's own left as it is, and
       // one whose channels FFmpeg doesn't name.
       String? moved(String layout) => ChannelOrder.ffmpegFilter(ChannelOrder.ffmpegChannels('  Stream #0:1(und): Audio: aac (LC), 48000 Hz, $layout, fltp'));
-      expect([for (final l in ['6.1(back)', 'hexagonal', '4 channels (FR+FL+BC+FC)', '7.1', '5.1(side)', '6 channels']) moved(l)], [
+      expect([for (final l in ['6.1(back)', 'hexagonal', '4 channels (FR+FL+BC+FC)', '7.1', '5.1(side)', '6 channels', '7.1.4', '12 channels']) moved(l)], [
         'channelmap=map=0|1|2|3|6|4|5:channel_layout=6.1',
         'channelmap=map=0|1|2|5|3|4:channel_layout=5.1',
         'channelmap=map=1|0|2|3:channel_layout=quad',
         null,
         null,
         null,
+        // More than FLAC holds: the first 8, as SoLoud hears a WAV of more.
+        'channelmap=map=0|1|2|3|4|5|6|7:channel_layout=7.1',
+        'channelmap=map=0|1|2|3|4|5|6|7:channel_layout=7.1',
       ]);
       if (Platform.isMacOS) {
         File('${media.path}/rear.caf').writeAsBytesSync(_caf([for (final s in sound) ...[0, 0, 0, 0, 0, s, 0]], channels: 7, tag: 140 << 16 | 7));

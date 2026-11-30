@@ -150,6 +150,23 @@ class AiProvider {
   final String baseUrl;
   final String path;
 
+  /// Whether [baseUrl] sends the key and what is asked unencrypted across networks: http:// to
+  /// a host that is neither this computer nor on a private network (a name without a dot,
+  /// .local, a private or link-local address).
+  bool get unencrypted {
+    final uri = Uri.tryParse(baseUrl.trim());
+    if (uri == null || uri.scheme != 'http') return false;
+    final host = uri.host.toLowerCase();
+    if (host == 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') || !host.contains(RegExp('[.:]'))) return false;
+    final ip = InternetAddress.tryParse(host);
+    if (ip == null) return true;
+    if (ip.isLoopback || ip.isLinkLocal) return false;
+    final b = ip.rawAddress;
+    return ip.type == InternetAddressType.IPv4
+        ? !(b[0] == 10 || (b[0] == 172 && b[1] >= 16 && b[1] < 32) || (b[0] == 192 && b[1] == 168) || (b[0] == 100 && b[1] >= 64 && b[1] < 128))
+        : (b[0] & 0xfe) != 0xfc; // unique local fc00::/7
+  }
+
   /// Model IDs, in the order shown.
   final List<String> models;
 
@@ -675,10 +692,25 @@ class AiClient {
           'generationConfig': {'responseMimeType': 'application/json'},
         },
     }));
+    // An answer the model stopped at its length limit: what it read is cut off mid-JSON, and
+    // only the model's custom body can let it say more.
+    if (_cutAt(json) case final limit?) {
+      throw AiError('The answer was cut off at the model’s length limit ({limit}).'.fill({'limit': limit}), setting: AiSetting.modelBody);
+    }
     final text = _answer(json);
     if (text == null || text.trim().isEmpty) throw AiError('The server’s answer has no text.'.tr);
     return text;
   }
+
+  /// Which setting in its body limited a chat answer the model stopped at its length limit
+  /// (OpenAI's `finish_reason`, Anthropic's `stop_reason`, Gemini's `finishReason`); null for
+  /// one it ended itself.
+  static String? _cutAt(Object? json) => switch (json) {
+        {'choices': [{'finish_reason': 'length'}, ...]} => 'max_tokens', // (OpenAI's own newer models take max_completion_tokens; their error says so)
+        {'stop_reason': 'max_tokens'} => 'max_tokens',
+        {'candidates': [{'finishReason': 'MAX_TOKENS'}, ...]} => 'generationConfig.maxOutputTokens',
+        _ => null,
+      };
 
   /// The words of a chat answer: OpenAI's first choice's message, Anthropic's text blocks,
   /// Gemini's first candidate's parts.

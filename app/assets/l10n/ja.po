@@ -1102,9 +1102,6 @@ msgstr "フェルマータ"
 msgid "File"
 msgstr "ファイル"
 
-msgid "Fill the window"
-msgstr "ウインドウいっぱいに"
-
 #: lib/phrase_search_window.dart
 msgid "Find Phrase"
 msgstr "フレーズを検索"
@@ -1481,9 +1478,6 @@ msgstr "次へ（{key}）"
 msgid "No captions"
 msgstr "字幕なし"
 
-msgid "No extensions yet."
-msgstr "拡張機能はまだありません。"
-
 #: lib/main.dart
 msgid "There’s no image to paste."
 msgstr "ペーストする画像がありません。"
@@ -1717,12 +1711,6 @@ msgstr "前へ（{key}）"
 
 msgid "Project Info"
 msgstr "プロジェクト情報"
-
-msgid "Project, MusicXML or PDF ({key})"
-msgstr "プロジェクト、MusicXML または PDF（{key}）"
-
-msgid "Project Settings ({key})"
-msgstr "プロジェクト設定（{key}）"
 
 #: lib/app_menus.dart
 msgid "Project Settings…"
@@ -2086,9 +2074,6 @@ msgstr "タブバーを表示（{key}）"
 #: lib/app_menus.dart
 msgid "Show Timeline"
 msgstr "タイムラインを表示"
-
-msgid "Show the video's frame"
-msgstr "ビデオのフレームを表示"
 
 msgid "Show Throughout"
 msgstr "全体を通して表示"
@@ -2585,12 +2570,14 @@ msgstr "テンポマップ"
 msgid "Anchor nudge"
 msgstr "アンカーの微調整"
 
+#: lib/settings_dialog.dart
 msgid "←/→ · ⇧ 1 ms"
 msgstr ""
 
 msgid "Fine seek"
 msgstr "細かいシーク"
 
+#: lib/settings_dialog.dart
 msgid "⌥←/→"
 msgstr ""
 
@@ -2671,7 +2658,6 @@ msgstr "ビデオの比率"
 msgid "Video ratio"
 msgstr "ビデオの比率"
 
-#: lib/media_converter.dart
 msgid "Videos and AAC/M4A audio need FFmpeg (free). Install it, then add the recording again:"
 msgstr "ビデオと AAC/M4A オーディオには FFmpeg（無料）が必要です。インストールしてから、もう一度録音を追加してください："
 
@@ -3093,9 +3079,6 @@ msgstr "種類"
 msgid "Mask"
 msgstr "マスク"
 
-msgid "Mask (M)"
-msgstr "マスク（M）"
-
 #: lib/pdf_import.dart
 msgid "Measuring system {n} of {count}…"
 msgstr "段 {n} / {count} を測定中…"
@@ -3123,9 +3106,6 @@ msgstr "ページ {n} / {count} を読み取り中…"
 #: lib/pdf_import.dart
 msgid "Remove Barline"
 msgstr "小節線を削除"
-
-msgid "Remove Instrument"
-msgstr "楽器を削除"
 
 #: lib/pdf_import.dart
 msgid "Remove Mask"
@@ -3513,9 +3493,6 @@ msgstr "字幕を追加する余地がありません"
 #: lib/home_screen.dart
 msgid "Project or MusicXML ({key})"
 msgstr "プロジェクトまたは MusicXML（{key}）"
-
-msgid "PDF score ({key})"
-msgstr "PDF 楽譜（{key}）"
 
 msgid "Projects"
 msgstr "プロジェクト"
@@ -5633,12 +5610,6 @@ msgstr "Attacca 録音はプロジェクトに 1 つです。"
 msgid "Bars: {count}"
 msgstr "小節：{count}"
 
-msgid "Attacca Capturer captures in its place."
-msgstr "Attacca Capturer が代わりにキャプチャします。"
-
-msgid "Captured by Attacca Capturer as the DAW plays it."
-msgstr "DAW の再生中に Attacca Capturer がキャプチャします。"
-
 #: lib/daw_follow_dialog.dart
 msgid "Capturing the Recording"
 msgstr "録音をキャプチャ中"
@@ -6453,7 +6424,6 @@ msgstr "楽器 {n} に名前がありません。"
 msgid "Time: use a time signature, like 3/4."
 msgstr "拍子：3/4 のような拍子を入力してください。"
 
-#: lib/pdf_import.dart
 msgid "Tempo: use a number from 10 to 400."
 msgstr "テンポ：10 から 400 までの数を入力してください。"
 
@@ -6580,3 +6550,47 @@ msgstr "PDF を読み取れませんでした（PDFium エラー {code}）。"
 #: lib/main.dart
 msgid "Discard Your Changes to “{name}”?"
 msgstr "「{name}」への変更を破棄しますか？"
+
+#: lib/main.dart
+msgid "Couldn’t quit. {error}"
+msgstr "終了できませんでした。{error}"
+
+#: lib/main.dart
+msgid "Curator has unsaved changes."
+msgstr "Curator に保存されていない変更があります。"
+
+#: lib/media_converter.dart
+msgid "This file needs FFmpeg (free) to be read. Install it, then add the recording again:"
+msgstr "このファイルを読むには FFmpeg（無料）が必要です。インストールしてから、もう一度録音を追加してください："
+
+#: lib/project_archive.dart
+msgid "The project is too big to save: {size} MB of score and edits, at most {most} MB."
+msgstr "プロジェクトが大きすぎて保存できません：楽譜と編集が {size} MB あり、上限は {most} MB です。"
+
+#: lib/project_modules.dart
+msgid "The LilyPond engraving is too big to save: {size} MB, at most {most} MB."
+msgstr "LilyPond の浄書が大きすぎて保存できません：{size} MB あり、上限は {most} MB です。"
+
+#: lib/pdf_import.dart
+msgid "Tempo: use a number from 10 to 1000."
+msgstr "テンポ：10 から 1000 までの数を入力してください。"
+
+#: lib/ai_providers.dart
+msgid "The answer was cut off at the model’s length limit ({limit})."
+msgstr "回答はモデルの長さの上限（{limit}）で途切れました。"
+
+#: lib/ai_settings.dart
+msgid "Not encrypted: the key can be read on the way."
+msgstr "暗号化されていません：キーが途中で読み取られるおそれがあります。"
+
+#: lib/dialog_kit.dart
+msgid "Stop Exporting and Quit?"
+msgstr "書き出しを中止して終了しますか？"
+
+#: lib/dialog_kit.dart
+msgid "Keep Exporting"
+msgstr "書き出しを続ける"
+
+#: lib/dialog_kit.dart
+msgid "Stop and Quit"
+msgstr "中止して終了"

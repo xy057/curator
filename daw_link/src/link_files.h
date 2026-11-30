@@ -46,6 +46,14 @@ inline std::string safeName (const std::string& text)
         bool whole = n > 0 && i + n <= text.size ();
         for (size_t k = 1; whole && k < n; ++k)
             whole = (static_cast<unsigned char> (text[i + k]) & 0xc0) == 0x80;
+        // No character's either: written longer than it need be, or a UTF-16 surrogate's (as a
+        // name converted naively from UTF-16 has them), or past U+10FFFF. Windows can't name a
+        // file by one.
+        if (whole && n > 2)
+        {
+            const unsigned char second = static_cast<unsigned char> (text[i + 1]);
+            whole = !(c == 0xe0 && second < 0xa0) && !(c == 0xed && second >= 0xa0) && !(c == 0xf0 && second < 0x90) && !(c == 0xf4 && second >= 0x90);
+        }
         if (!whole)
         {
             ++i;
@@ -96,6 +104,9 @@ inline std::string putInPlace (const std::string& from, const std::string& to)
     std::filesystem::rename (file, wanted, error);
     if (!error)
         return to;
+    // Nothing to put in place (another writer's took it): no folders beside [to]'s are made for it.
+    if (!std::filesystem::exists (file, error))
+        return {};
     for (int i = 2; i <= 50 && std::filesystem::exists (wanted, error); ++i)
     {
         std::filesystem::path folder = wanted.parent_path ();

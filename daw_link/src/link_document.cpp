@@ -694,6 +694,20 @@ void LinkDocumentController::onMessage (const Message& message)
         transport_.push_back ({ *t, at });
         return;
     }
+    // Curator no longer waits for a file it asked for (Cancel as it is got): not asked of the DAW
+    // if still waiting its turn, ended if being written (`exported` or `stemmed` with `error`:
+    // `cancelled`). (A Capturer's `cancel` names the Capturer: its own.)
+    if (*t == "cancel" && !field ("capturer") && (field ("source") || field ("track")))
+    {
+        const bool stem = field ("track") != nullptr;
+        const std::string id = stem ? *field ("track") : *field ("source");
+        std::lock_guard<std::mutex> lock (exportMutex_);
+        pending_.erase (std::remove_if (pending_.begin (), pending_.end (), [&] (const ExportJob& j) { return j.stem == stem && j.id == id; }),
+                        pending_.end ());
+        if (exporting_ == (stem ? "track:" : "source:") + id)
+            cancelExport_.store (true);
+        return;
+    }
     ExportJob job;
     if (*t == "export" && field ("source"))
     {
@@ -813,6 +827,7 @@ void LinkDocumentController::startRecording (const ExportJob& job)
     if (job.asked != connection_)
         return;
     cancelExport_.store (false);
+    exporting_ = "source:" + sourceID;
     busy_.store (true);
     try
     {
@@ -929,6 +944,7 @@ void LinkDocumentController::startStem (const ExportJob& job)
     if (job.asked != connection_)
         return;
     cancelExport_.store (false);
+    exporting_ = "track:" + trackID;
     busy_.store (true);
     try
     {

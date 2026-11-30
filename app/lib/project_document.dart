@@ -65,6 +65,13 @@ class ProjectDocument extends ChangeNotifier {
 
   bool get isSaving => _saving != null;
 
+  /// Completes once no save is under way (nor one started meanwhile: saves run one at a time).
+  Future<void> get saved async {
+    for (var saving = _saving; saving != null; saving = _saving) {
+      await saving;
+    }
+  }
+
   /// True while the open project is as Curator 0.11.0-beta1 and before saved it ([OpenedProject.olderFormat]),
   /// not saved since: the next save (an autosave too) writes it in CuraScript, which they can't open.
   bool get isOlderFormat => _olderFormat;

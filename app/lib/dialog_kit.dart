@@ -414,7 +414,8 @@ Widget dialogMenuField(
 }
 
 /// A row of a list of choices: a checkbox and its [label], a [trailing] widget at the right;
-/// [dialogRowHeight] tall, flush with the dialog's other content.
+/// [dialogRowHeight] tall, flush with the dialog's other content. With no [onChanged], greyed
+/// out: a choice that is always as it shows.
 class AppCheckRow extends StatelessWidget {
   const AppCheckRow({
     super.key,
@@ -429,7 +430,7 @@ class AppCheckRow extends StatelessWidget {
 
   /// Null is the middle state of a [tristate] row.
   final bool? value;
-  final ValueChanged<bool?> onChanged;
+  final ValueChanged<bool?>? onChanged;
   final String label;
 
   /// The label is a name the score or the user gave (an instrument's, a recording's): shown as
@@ -441,9 +442,10 @@ class AppCheckRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final style = bold ? const TextStyle(fontWeight: FontWeight.w600) : null;
+    final onChanged = this.onChanged;
+    final style = TextStyle(fontWeight: bold ? FontWeight.w600 : null, color: onChanged == null ? context.colors.textMuted : null);
     final carbon = AppStyle.of(context).isCarbon;
-    Widget box = IgnorePointer(child: Checkbox(tristate: tristate, value: value, onChanged: (_) {}));
+    Widget box = IgnorePointer(child: Checkbox(tristate: tristate, value: value, onChanged: onChanged == null ? null : (_) {}));
     // Carbon's checkbox is 16 px; Material's 18.
     if (carbon) box = Transform.scale(scale: 16 / 18, child: box);
     // Flush with the dialog's other content: no inset, and no hover tint that would need one.
@@ -451,7 +453,7 @@ class AppCheckRow extends StatelessWidget {
       hoverColor: Colors.transparent,
       highlightColor: Colors.transparent,
       // As a checkbox goes: off, on, then (tristate) the middle, then off.
-      onTap: () => onChanged(switch (value) { false => true, true => tristate ? null : false, null => false }),
+      onTap: onChanged == null ? null : () => onChanged(switch (value) { false => true, true => tristate ? null : false, null => false }),
       child: SizedBox(
         height: dialogRowHeight(context),
         child: Row(children: [
@@ -526,15 +528,40 @@ Future<bool> confirmDiscard(BuildContext context, {String? title, String? conten
     ) ==
     true;
 
+/// Asks whether to quit while an export is written ([QuitGuards]): the export stops. True: quit.
+Future<bool> confirmStopExport(BuildContext context) async =>
+    await showAppDialog<bool>(
+      context: context,
+      builder: (context) => AppDialog(
+        title: Text('Stop Exporting and Quit?'.tr),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: Text('Keep Exporting'.tr)),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: Text('Stop and Quit'.tr)),
+        ],
+        confirmsOnReturn: false,
+      ),
+    ) ==
+    true;
+
 /// What quitting asks first: an editor open over the window that would lose what was done in it
 /// puts its question here while it is open (what its Cancel asks: [DiscardGuard]), and the app
 /// asks them, the newest first, before its projects (main.dart's `_exitRequested`).
 abstract final class QuitGuards {
   static final _guards = <Future<bool> Function()>[];
 
+  /// How many are there now, told as it changes: while any is, quitting may ask.
+  static final count = ValueNotifier(0);
+
   /// [guard] asked before quitting until [remove]d: true lets the app quit.
-  static void add(Future<bool> Function() guard) => _guards.add(guard);
-  static void remove(Future<bool> Function() guard) => _guards.remove(guard);
+  static void add(Future<bool> Function() guard) {
+    _guards.add(guard);
+    count.value = _guards.length;
+  }
+
+  static void remove(Future<bool> Function() guard) {
+    _guards.remove(guard);
+    count.value = _guards.length;
+  }
 
   /// Asks each, the newest first: false as soon as one keeps the app open.
   static Future<bool> mayQuit() async {

@@ -36,7 +36,7 @@ abstract final class MediaConverter {
       final said = await Process.run(ffmpeg!, ['-nostdin', '-hide_banner', ...MediaFormats.ffmpegReaders, '-i', input],
           stderrEncoding: const Utf8Codec(allowMalformed: true));
       final r = await Process.run(ffmpeg, ffmpegArguments(input, output, ChannelOrder.ffmpegChannels('${said.stderr}')));
-      if (r.exitCode != 0) problems.add('ffmpeg: ${_lastLines('${r.stderr}')}');
+      if (r.exitCode != 0) problems.add('ffmpeg: ${_said('${r.stderr}')}');
       return r.exitCode == 0;
     }
 
@@ -112,13 +112,19 @@ abstract final class MediaConverter {
     bool? windows,
     bool? linux,
   }) {
-    lead ??= 'Videos and AAC/M4A audio need FFmpeg (free). Install it, then add the recording again:'.tr;
+    // Of the file added, whatever it is (a video, AAC, AIFF, Opus…): only FFmpeg reads it here.
+    lead ??= 'This file needs FFmpeg (free) to be read. Install it, then add the recording again:'.tr;
     if (windows ?? Platform.isWindows) return '$lead\n  winget install Gyan.FFmpeg';
     if (linux ?? Platform.isLinux) return '$lead\n  sudo apt install ffmpeg   ${'(or your distribution\'s package)'.tr}';
     return '$lead\n  brew install ffmpeg';
   }
 
-  static String _lastLines(String text) => text.trim().split('\n').reversed.take(3).toList().reversed.join('\n');
+  /// What a tool said of its failure, in three lines at most: its first (why, where FFmpeg says
+  /// it), then its last two ("Nothing was written…" after it).
+  static String _said(String text) {
+    final lines = [for (final l in text.trim().split('\n')) if (l.trim().isNotEmpty) l.trimRight()];
+    return (lines.length <= 3 ? lines : [lines.first, ...lines.sublist(lines.length - 2)]).join('\n');
+  }
 }
 
 class MediaConversionException implements Exception {

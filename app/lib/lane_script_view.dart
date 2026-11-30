@@ -262,7 +262,7 @@ class _Guide extends StatefulWidget {
 class _GuideState extends State<_Guide> {
   static String? _text;
   late final Future<String> _loading =
-      _text != null ? Future.value(_text) : rootBundle.loadString(laneScriptGuideAsset).then((guide) => _text = LaneScriptApi.docs(guide));
+      _text != null ? Future.value(_text) : rootBundle.loadString(laneScriptGuideAsset).then((guide) => _text = shortcut(LaneScriptApi.docs(guide))); // its keys as written here
 
   @override
   Widget build(BuildContext context) => ColoredBox(

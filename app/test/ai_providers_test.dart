@@ -44,6 +44,13 @@ void main() {
       expect([for (final t in ['128000', '128K', '128 k', '1,048,576', '1.5M', '', 'K', '-5', '0.4', '12x']) AiModelInfo.parseTokens(t)],
           [128000, 128000, 128000, 1048576, 1500000, null, null, null, null, null]);
 
+      // A key sent unencrypted is said of only across networks.
+      expect([
+        for (final url in ['http://api.example.com/v1', 'http://8.8.8.8', 'https://api.example.com', 'http://localhost:11434', 'http://127.0.0.1:1234',
+          'http://[::1]:8080', 'http://192.168.1.5', 'http://10.0.0.2', 'http://mac-mini:1234', 'http://box.local', 'http://[fd00::1]'])
+          AiProvider(id: 'x', name: 'x', format: AiFormat.openai, baseUrl: url, path: '').unencrypted,
+      ], [true, true, false, false, false, false, false, false, false, false, false]);
+
       final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
       final heard = <String>[];
       server.listen((request) async {
@@ -94,6 +101,20 @@ void main() {
                 {'id': 'mistral', 'capabilities': {'vision': true}, 'max_context_length': 32000.0},
                 {'id': 'lm', 'type': 'vlm', 'context_window': 4096},
               ],
+            },
+          '/o/chat/completions' when sent.contains('at length') => {
+              'choices': [
+                {
+                  'message': {'content': '{"bars": ['},
+                  'finish_reason': 'length',
+                },
+              ],
+            },
+          '/a/messages' when sent.contains('at length') => {
+              'content': [
+                {'type': 'text', 'text': '{"bars": ['},
+              ],
+              'stop_reason': 'max_tokens',
             },
           '/o/chat/completions' when sent.contains('"image_url"') => {
               'choices': [
@@ -184,6 +205,11 @@ void main() {
       }
       expect(heard, contains('POST /g/models/gem:generateContent secret'));
       await expectLater(AiClient(at('o', AiFormat.openai)).ask('gpt-a', 'Hi'), throwsA(isA<AiError>())); // no words in it
+      // One cut off at the model's length limit says which, and that the model's body sets it.
+      for (final (path, format, limit) in [('o', AiFormat.openai, 'max_tokens'), ('a', AiFormat.anthropic, 'max_tokens')]) {
+        await expectLater(AiClient(at(path, format)).ask('gpt-a', 'Say it at length'),
+            throwsA(isA<AiError>().having((e) => e.message, 'message', contains('($limit)')).having((e) => e.setting, 'setting', AiSetting.modelBody)));
+      }
 
       // Each error says what of the settings it is about, where it is about one, and where that is.
       await expectLater(AiClient(at('bad', AiFormat.openai)).models(),

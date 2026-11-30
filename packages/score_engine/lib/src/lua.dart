@@ -1,4 +1,4 @@
-/// Lua, run in Dart: the language extensions are written in (see docs/extensions.md).
+/// Lua, run in Dart: the language extensions are written in (see docs/extension-api.md).
 ///
 /// It is Lua 5.4 as it is written, read into a tree and turned into Dart closures ([Lua.load]),
 /// so it runs wherever the engine does, a web page's player too, and can reach nothing but what

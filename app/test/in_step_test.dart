@@ -136,6 +136,8 @@ void main() {
     final told = {for (final c in PluginApi.commands) c.id: c};
     final own = [for (final c in KeyCommand.values) if (c.place == KeyPlace.menus || c.place == KeyPlace.editor) c];
     expect(told.keys.toSet().difference({for (final c in own) c.name}), {'about'});
+    // And every menu command is told, but the system's own on macOS (hide, quit, the window's).
+    expect({for (final c in own) if (c.place == KeyPlace.menus && !c.macOnly && !told.containsKey(c.name)) c.name}, isEmpty);
     for (final c in own) {
       if (told[c.name] case final command?) {
         expect((command.title, command.rebind), (c.label, c.editable), reason: c.name);
@@ -146,5 +148,10 @@ void main() {
 
     // The licence the app carries (Settings ▸ About ▸ Licenses) is the repository's.
     expect(File('assets/LICENSE.txt').readAsStringSync(), File('../LICENSE').readAsStringSync());
+    // And what flutter_soloud builds in, beside its own: each library's notice.
+    final soloud = File('assets/licenses/flutter_soloud.txt').readAsStringSync();
+    for (final library in ['SoLoud', 'libogg', 'libvorbis', 'libopus', 'libFLAC', 'PFFFT', 'Signalsmith Stretch', 'Signalsmith Linear']) {
+      expect(soloud, contains('\n$library'), reason: library);
+    }
   });
 }

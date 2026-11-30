@@ -272,7 +272,11 @@ own, the GPL every copy must carry (`app/assets/LICENSE.txt`, the repository's L
 in_step_test keeps the same), the bundled fonts' licences and those of the libraries shipped
 compiled, Verovio and PDFium, each with the libraries built into it (`bundledLicenses` in
 main.dart; `packages/score_engine/assets/licenses/`, written by Tools/make_licenses.py, to run
-again when either is updated), and Basic Pitch's, Align's model
+again when either is updated), what flutter_soloud builds in beside its own licence, which pub
+lists (`app/assets/licenses/flutter_soloud.txt`, shown under its name: SoLoud, libogg, libvorbis,
+libopus and libFLAC, whose BSD licences ask for their notice with the program, PFFFT, Signalsmith
+Stretch and Linear; their texts as the pinned version and the Xiph.Org repositories have them, to
+write again when SOLOUD_VERSION changes), and Basic Pitch's, Align's model
 (`app/assets/basic_pitch/LICENSE.txt`, its NOTICE and licence as the release has them). A page has
 none of them, so the player is packed without them.
 
@@ -1323,8 +1327,26 @@ in, the project's own question asks instead; closing its tab asks the same first
 project in turn, and Keep Editing or Cancel keeps the app open, an editor kept as it was. Under a dialog
 still up once the editors are asked (Settings, the PDF import making its score; not an editor its
 Discard took away) the project asked about isn't shown (the dialog is its tab's): the question names it. One round of
-questions at a time: another request meanwhile waits for its answer (on Windows; on macOS a
-second Quit while they are asked quits at once, as Flutter's termination handler has it). On macOS the close button quits as Quit does
+questions at a time: another request meanwhile waits for its answer. On macOS every quit is asked of
+Dart over the window channel (`AppDelegate.applicationShouldTerminate` → `MainFlutterWindow.askToQuit` →
+`quitRequested`, answered by `_exitRequested`), not through FlutterAppDelegate's termination handler,
+which takes a quit as granted from the moment it asks it, so a second ⌘Q while the questions were up
+quit at once; a quit asked before Dart listens quits (nothing is open), one whose asking failed
+doesn't. Logging out, restarting or shutting down (the quit event's `kAEQuitReason`) is answered later
+(`.terminateLater`, then `NSApp.reply(toApplicationShouldTerminate:)` with Dart's answer), not
+cancelled: cancelled, it stopped the logout outright, with nothing unsaved too. Windows asks the same way (`FlutterWindow::MessageHandler`: WM_CLOSE → `AskToQuit` →
+`quitRequested`, the window destroyed by the WM_CLOSE posted on its yes), not through the engine's
+exit request, which asks only while it takes the window for the process's last top-level one (any
+other a file dialog's shell or an input method leaves let a close go unasked). Windows shutting down,
+restarting or logging off is held up (WM_QUERYENDSESSION answered FALSE, `ShutdownBlockReasonCreate`
+saying "Curator has unsaved changes.") while quitting would ask anything (`WindowChrome.setUnsaved`:
+an edited project, or a [QuitGuards] editor open), and its questions are asked. Before asking, the
+window is brought forward (`WindowChrome.bringForward`: out of the Dock or the taskbar, the app shown
+if hidden), and on macOS a quit asked again while they are up brings it forward again. Quitting waits for a save under way before it asks (`ProjectDocument.saved`): a project being
+written is still unsaved, and a copy being saved still embeds its recording from the scratch space
+quitting deletes. A question that fails keeps the app open and says so ("Couldn’t quit."); what is let
+go of on the way out (recordings, the scratch space, DAW Link, the window's frame) goes each whatever
+the others do. On macOS the close button quits as Quit does
 (`MainFlutterWindow.windowShouldClose` → `NSApp.terminate`), so the question is asked while the
 window is still there. A dialog that goes when its work ends (`withProgress`'s, LilyPond's) closes
 its own route (`closeRoute`), not the one on top, so a question put over it meanwhile stays up for
@@ -1473,7 +1495,9 @@ the window's size before a quick resize (Zoom, a drag), which crashes the app on
 under way), the tab after it showing (or before it, or Home). A project that doesn't open says
 why and its tab goes. A score opened again while its project isn't saved yet shows that project's
 tab (`_OpenProject.file`); a file the system asks to open while a dialog is up waits until it has
-gone (`_openFromSystem`); Save As onto a project open in another tab is refused. Two projects open on one recording file (a linked one) share SoLoud's one
+gone (`_openFromSystem`): on macOS those the Finder hands over (`openFiles`, `takePendingFiles`),
+elsewhere those the app is started with (Open with ▸ Curator, a file dropped on curator.exe: `main`'s
+arguments, `_launchFiles`); Save As onto a project open in another tab is refused. Two projects open on one recording file (a linked one) share SoLoud's one
 sound of it, which the last to let go disposes (`audio_track.dart`'s `_holders`).
 
 **The toolbars are the user's** (View ▸ Customize Toolbar…, or a right click on a bar; as Firefox's
@@ -1548,7 +1572,14 @@ condensing, order, sections, name groups, a lane's split and each one's room (a 
 by its lane's id) follow them, and an instrument only in the new file is curated as on
 import. `ScoreSwap.carry` copies the state it is given, so what has no part id or position (the
 project's kind, a PDF's layout, the view, modules kept unread) stays as it is. Positions (regions, anchors and warps, images, captions) keep their bar and their
-distance into it, no further than its end; a barline stays that barline. A MIDI tempo map's warp
+distance into it, no further than its end; a barline stays that barline. A PDF's import edited
+(Edit…: the same pages) carries them by where they are printed instead (`PdfScoreLayout.quarterLike`:
+the old layout's quarter to its system and x on the page, `placeOf`; the new layout's system there,
+`systemLike`, the one on that page its height overlaps most; that x's quarter there, `quarterAt`), so
+a barline added, taken away or moved, or a time signature changed, leaves each page anchor, region
+and extension's mark where it was on the page; one whose system is gone is lost and counted. An
+anchor that, carried, comes no further on than the one before it went on from (two in a bar that
+shrank under them) is left out and counted too, not dropped unsaid as the sync loads. A MIDI tempo map's warp
 jumps at the same moment of the file (as an anchor keeps its time) and goes on from the same bar;
 one with nowhere to go, and those after it, are left out and counted. A text edit follows
 its text: the same instrument, words and kind, by id, else in the same bar (ids the app gives
@@ -1700,7 +1731,8 @@ a new project with unsaved changes: the layout is in no file until it is saved),
 MusicXML written from it (`musicXML`: a part per player, a whole note where a bar is played, the
 meters, keys, upbeat and tempo the user gave) is the score the rest of Curator reads, so
 curation, sync, captions, export and the web page work as for any score. The project is a PDF's
-(`ProjectKind.pdf`, `EditorController.isPdf`): no Find Phrase, Align or condensing, and no
+(`ProjectKind.pdf`, `EditorController.isPdf`): no Find Phrase, Align (nor when a recording is
+added: `alignAdded`, `SyncEditing.align` asking `hasNotes`) or condensing, and no
 auto-curation (Auto-curate and Auto-Curate Lane gone, lanes on import and a re-import's new
 instruments empty, drawn by hand) unless Settings ▸ General ▸ Auto-curate PDF scores
 (`autoCuratePdf`, off) is on (`canAutoCurate`); turned on or off, the open project follows at once. Replace… with a
@@ -1878,11 +1910,11 @@ numbered past what its instrument has (`staffPast`: its staves, or its divisi; i
 out); a lane two staves of one system are printed for (`laneTwice`: drawn over each other). A
 staff no instrument has is none (left out, as asked). Nor is the panel's text that can't be
 taken passed over: an instrument's name left empty, a time signature that isn't one, an upbeat
-not shorter than the first bar, a tempo not from 10 to 400 stays as typed, its field in red, until it is
+not shorter than the first bar, a tempo not from 10 to 1000 (`PdfTempo.fits`, as Read with AI and the file hold it) stays as typed, its field in red, until it is
 put right (`_drafts`, by field, so the panel built again or another step keeps it) or the value
 is set some other way (Undo, Read with AI: `_settle`; a dialog, Read Names or a tempo accepted
 claims its field even with the value it had) or its instrument removed, and
-keeps the import from importing too ("Tempo: use a number from 10 to 400."; its place the
+keeps the import from importing too ("Tempo: use a number from 10 to 1000."; its place the
 field, focused: the panel builds every field, however many instruments there are, and each
 step's from its top). The upbeat is typed in the first bar's time signature's notes, its lower
 number's (eighths in 6/8, halves in 2/2: `PdfScoreLayout.pickupNotes`, `withPickupNotes`; the
@@ -2200,10 +2232,17 @@ Verovio's code with `[curated-score patch]`.
 names (`SOLOUD_VERSION`) from pub.dev, checks its archive against `SOLOUD_SHA256`, unpacks it into
 `packages/third_party/flutter_soloud` (app/pubspec.yaml's path) and applies
 `patches/flutter_soloud/*.patch`, again from the archive whenever a patch or the version changes.
-Its build hook compiles the patched C++ like any other. The patch: `readSamplesFromFile` reads a
-frame's channels mixed to one, their mean (released, it reads the first channel alone, so what was
-only on the right went unheard by the waveform, its onsets and Align); a mono file reads as it did,
-to the bit, and the frames read are the same. Mark changes in its code with `[curated-score patch]`.
+Its build hook compiles the patched C++ like any other. The patches, applied in their names'
+order: `files-past-2-gib` (places in a file in 64 bits, Windows's too), `mix-3-5-7-channels`
+(3, 5 or 7 channels on the speakers there are), `ogg-opus-links` and `ogg-vorbis-links` (a
+chained Ogg read with its first link's channels, a later link of others checked),
+`open-rf64` (a WAV past 4 GB), `read-samples-every-channel` (`readSamplesFromFile` reads a
+frame's channels mixed to one, their mean: released, it reads the first channel alone, so what
+was only on the right went unheard by the waveform, its onsets and Align; a mono file reads as it
+did, to the bit), `wav-past-8-channels` (a WAV of more than 8 channels opens, its first 8
+kept), `wav-what-the-file-holds` (no more frames than the file holds, whatever its header
+says), and `wave-channel-masks` (each channel heard where its file's channel mask puts it). Mark
+changes in its code with `[curated-score patch]`.
 
 **Engraving options: offered ones only, the layout ones fixed.** The bridge
 (`vb_engraver_create`) fixes what the curated view relies on: one endless system (`breaks`
@@ -2505,8 +2544,9 @@ so a file of that name is whole. A stopped download keeps its part and resumes w
 when the hash is known. A `XetSource` is a file of a Hugging Face repository
 (`/<repo>/resolve/<revision>/<path>`): the Hub redirects to the Xet bridge and names the file's
 SHA-256, size and commit (`X-Linked-Etag`, `X-Linked-Size`, `X-Repo-Commit`), so its downloads
-check and resume themselves; pin a revision by the commit `Downloaded.revision` gives. Nothing
-uses either yet. Settings and Open Recent stay in `SharedPreferences`; the updater keeps its own
+check and resume themselves; pin a revision by the commit `Downloaded.revision` gives. LilyPond's
+download uses both (Settings ▸ Download Hub), plugins, web plugins and Attacca's files
+`AppFolders`; nothing uses a `XetSource` yet. Settings and Open Recent stay in `SharedPreferences`; the updater keeps its own
 download (GitHub only, into Downloads).
 
 **Tests run on the demo.** Every test uses `app/assets/demo/WI275 - 01 Intro.ccs` (a 44-bar

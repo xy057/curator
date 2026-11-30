@@ -606,7 +606,7 @@ class ScriptGuide extends StatefulWidget {
 class _ScriptGuideState extends State<ScriptGuide> {
   static final _texts = <String, String>{};
   late final Future<String> _loading =
-      _texts[widget.asset] != null ? Future.value(_texts[widget.asset]) : rootBundle.loadString(widget.asset).then((t) => _texts[widget.asset] = t);
+      _texts[widget.asset] != null ? Future.value(_texts[widget.asset]) : rootBundle.loadString(widget.asset).then((t) => _texts[widget.asset] = shortcut(t)); // its keys as written here
 
   @override
   Widget build(BuildContext context) => ColoredBox(

@@ -141,6 +141,13 @@ class MainFlutterWindow: NSWindow, NSWindowDelegate {
         result(self.opener.takePending())
         return
       }
+      // In front, out of the Dock if minimised and shown if hidden: a question asked as the app
+      // quits is seen.
+      if call.method == "bringForward" {
+        self.bringForward()
+        result(nil)
+        return
+      }
       // The Dock icon while the app runs: the mascot's PNG, or nil for the bundle's icon.
       if call.method == "setAppIcon" {
         let png = (call.arguments as? [String: Any])?["png"] as? FlutterStandardTypedData
@@ -162,6 +169,7 @@ class MainFlutterWindow: NSWindow, NSWindowDelegate {
       result(nil)
     }
     windowChannel = channel
+    (NSApp.delegate as? AppDelegate)?.askToQuit = { [weak self] in self?.askToQuit() }
 
     let fonts = FlutterMethodChannel(
       name: "curated_score/fonts", binaryMessenger: flutterViewController.engine.binaryMessenger)
@@ -200,6 +208,41 @@ class MainFlutterWindow: NSWindow, NSWindowDelegate {
   func windowShouldClose(_ sender: NSWindow) -> Bool {
     NSApp.terminate(nil)
     return false
+  }
+
+  /// The window in front: shown if the app is hidden, out of the Dock if minimised.
+  func bringForward() {
+    NSApp.unhide(nil)
+    if isMiniaturized { deminiaturize(nil) }
+    NSApp.activate(ignoringOtherApps: true)
+    makeKeyAndOrderFront(nil)
+  }
+
+  /// Whether Dart is asking whether the app may quit: a quit asked meanwhile waits for that answer.
+  private var quitAsked = false
+
+  /// A quit asked (AppDelegate.applicationShouldTerminate): Dart asks what quitting would lose
+  /// (`_exitRequested` in main.dart) and answers true to quit. Quits too when Dart isn't
+  /// listening yet (nothing is open), not when asking failed (Dart keeps the app open then).
+  func askToQuit() {
+    if quitAsked { return bringForward() }  // its question is up: shown again
+    guard let channel = windowChannel else { return }
+    quitAsked = true
+    channel.invokeMethod("quitRequested", arguments: nil) { [weak self] answer in
+      self?.quitAsked = false
+      let quit = !(answer is FlutterError) && (answer as? Bool ?? true)
+      let delegate = NSApp.delegate as? AppDelegate
+      // Logging out (or restarting, shutting down) waits for this answer: given now.
+      if let delegate = delegate, delegate.sessionEnding {
+        delegate.sessionEnding = false
+        delegate.quitGranted = quit
+        NSApp.reply(toApplicationShouldTerminate: quit)
+        return
+      }
+      guard quit else { return }
+      delegate?.quitGranted = true
+      NSApp.terminate(nil)
+    }
   }
 }
 

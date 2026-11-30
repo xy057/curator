@@ -626,7 +626,7 @@ class _PdfImportState extends State<PdfImport> with DiscardGuard<PdfImport> {
       if (_drafts.containsKey('meter')) field('meter', _Step.review, 'Time: use a time signature, like 3/4.'.tr),
       if (_drafts.containsKey('pickup') || !layout.pickupFits)
         field('pickup', _Step.review, 'Upbeat: use a number under {n}.'.fill({'n': layout.meterAt(0).count})),
-      if (_drafts.containsKey('tempo')) field('tempo', _Step.review, 'Tempo: use a number from 10 to 400.'.tr),
+      if (_drafts.containsKey('tempo')) field('tempo', _Step.review, 'Tempo: use a number from 10 to 1000.'.tr),
     ];
   }
 
@@ -1937,7 +1937,7 @@ class _PdfImportState extends State<PdfImport> with DiscardGuard<PdfImport> {
   /// Edit's tools and the lane masked; a change inserted at the bar selected.
   List<Widget> _stepTools(BuildContext context, bool ready) {
     Widget button(AppIcon icon, String tip, VoidCallback? onPressed) =>
-        ToolbarButton(icon: icon.of(context), tooltip: tip.tr, onPressed: ready ? onPressed : null);
+        ToolbarButton(icon: icon.of(context), tooltip: shortcut(tip.tr), onPressed: ready ? onPressed : null);
     final instruments = layout.instruments, i = _instrument;
     final picked = i < instruments.length ? instruments[i] : null;
     switch (_step) {
@@ -1988,7 +1988,7 @@ class _PdfImportState extends State<PdfImport> with DiscardGuard<PdfImport> {
                 onPressed: ready ? () => setState(() => _tool = _Tool.mask) : null),
             ToolbarButton(
                 icon: AppIcon.maskAll.of(context),
-                tooltip: 'Mask All Lanes (⇧M)'.tr,
+                tooltip: shortcut('Mask All Lanes (⇧M)'.tr),
                 selected: _tool == _Tool.maskAll,
                 onPressed: ready ? () => setState(() => _tool = _Tool.maskAll) : null),
           ]),
@@ -3078,7 +3078,7 @@ class _ScoreFieldsState extends State<_ScoreFields> {
             bad: widget.drafts.containsKey('tempo'),
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
             onChanged: (v) => _typed('tempo', v, switch (double.tryParse(v)) {
-              final n? when n >= 10 && n <= 400 => layout.copyWith(tempo: n),
+              final n? when PdfTempo.fits(n) => layout.copyWith(tempo: n),
               _ => null,
             }),
           ),

@@ -792,11 +792,15 @@ class PdfTempo {
   /// Quarters a minute.
   final double? bpm;
 
+  /// The speeds an import holds, however set: typed, read with AI or from its file.
+  static const slowest = 10, fastest = 1000;
+  static bool fits(num bpm) => bpm >= slowest && bpm <= fastest;
+
   List<Object> toJson() => [words, if (bpm case final bpm?) _round(bpm)];
 
   static PdfTempo fromJson(Object? json) => switch (json) {
         [final String words] => PdfTempo(words),
-        [final String words, final num bpm] when bpm >= 10 && bpm <= 1000 => PdfTempo(words, bpm.toDouble()),
+        [final String words, final num bpm] when fits(bpm) => PdfTempo(words, bpm.toDouble()),
         _ => throw _bad('tempos'),
       };
 
@@ -1043,6 +1047,82 @@ class PdfScoreLayout {
     return out;
   }
 
+  /// Where score quarter [quarter] is printed: the system and the x on its page, each bar's
+  /// quarters spread evenly over its printed width as the engraving spreads them
+  /// ([PdfEngraving]); the score's end is its last bar's right end. Null outside the score.
+  ({int system, double x})? placeOf(double quarter) {
+    var start = 0.0;
+    for (final (bar, pieces) in bars.indexed) {
+      final length = quartersOf(bar), end = start + length;
+      if (quarter < start - 1e-9) return null;
+      if (quarter < end || (bar == bars.length - 1 && quarter <= end + 1e-9)) {
+        final widths = [for (final p in pieces) (p.right - p.left) / systems[p.system].space];
+        final total = widths.fold(0.0, (a, b) => a + b);
+        var along = length <= 0 ? 0.0 : math.min(quarter - start, length) / length * total;
+        for (final (i, p) in pieces.indexed) {
+          if (along <= widths[i] || i == pieces.length - 1) {
+            return (system: p.system, x: p.left + math.min(along, widths[i]) * systems[p.system].space);
+          }
+          along -= widths[i];
+        }
+      }
+      start = end;
+    }
+    return null;
+  }
+
+  /// The score quarter printed at [x] in system [system] ([placeOf] the other way round): in
+  /// the bar whose piece of that system takes in [x], else the nearest; null when the system
+  /// isn't there or has no bars.
+  double? quarterAt(int system, double x) {
+    if (system < 0 || system >= systems.length) return null;
+    final segments = systems[system].segments, barsHere = barOfSegment[system];
+    if (segments.isEmpty || barsHere.length != segments.length) return null;
+    var k = 0, nearest = double.infinity;
+    for (final (i, (left, right)) in segments.indexed) {
+      final off = x < left ? left - x : x > right ? x - right : 0.0;
+      if (off < nearest) (nearest, k) = (off, i);
+    }
+    final bar = barsHere[k];
+    final (left, right) = segments[k];
+    var along = 0.0, total = 0.0;
+    for (final p in bars[bar]) {
+      final space = systems[p.system].space;
+      if (p.system == system && p.left == left) along = total + (x.clamp(left, right) - left) / space;
+      total += (p.right - p.left) / space;
+    }
+    var start = 0.0;
+    for (var b = 0; b < bar; b++) {
+      start += quartersOf(b);
+    }
+    return start + (total <= 0 ? 0 : along / total * quartersOf(bar));
+  }
+
+  /// This layout's system printed where [other]'s system [system] is: on its page, the one its
+  /// height overlaps most; null where none does.
+  int? systemLike(PdfScoreLayout other, int system) {
+    if (system < 0 || system >= other.systems.length) return null;
+    final was = other.systems[system];
+    int? best;
+    var most = 0.0;
+    for (final (i, s) in systems.indexed) {
+      if (s.page != was.page) continue;
+      final overlap = math.min(s.bottom, was.bottom) - math.max(s.top, was.top);
+      if (overlap > most) (most, best) = (overlap, i);
+    }
+    return best;
+  }
+
+  /// Where score quarter [quarter] of [other], a layout of the same pages, is in this one: at the
+  /// same place on the page ([placeOf], [systemLike], [quarterAt]), so a barline added, taken
+  /// away or moved, or a time signature changed, leaves what was there where it was printed. Null
+  /// where its system is no longer one of this layout's.
+  double? quarterLike(PdfScoreLayout other, double quarter) {
+    final at = other.placeOf(quarter);
+    final system = at == null ? null : systemLike(other, at.system);
+    return system == null ? null : quarterAt(system, at!.x);
+  }
+
   /// The score written for it: a part per instrument, a bar per bar with its meter, key, clef
   /// and barlines, where each bar an instrument plays in the PDF holds one note on its middle line
   /// and every other a bar's rest. What Curator reads of a score (its bars, beats and form, its
@@ -1238,7 +1318,7 @@ class PdfScoreLayout {
           _barOf(key, 'keys'): value is num && value.isFinite ? value.toInt().clamp(-7, 7) : throw _bad('keys'),
       },
       pickup: (_numberOrNull(json, 'pickup')?.toDouble() ?? 0).clamp(0, 64),
-      tempo: (_numberOrNull(json, 'tempo')?.toDouble() ?? 100).clamp(10, 1000),
+      tempo: (_numberOrNull(json, 'tempo')?.toDouble() ?? 100).clamp(PdfTempo.slowest, PdfTempo.fastest).toDouble(),
       tempos: {
         for (final MapEntry(:key, :value) in _map(json['tempos'] ?? const {}, 'tempos').entries)
           _barOf(key, 'tempos'): PdfTempo.fromJson(value),

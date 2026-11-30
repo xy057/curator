@@ -611,15 +611,20 @@ class EditorController extends ChangeNotifier {
                     ? ProjectKind.midi
                     : ProjectKind.score);
     final measures = (before: before.timeline.measureStarts, after: score.timeline.measureStarts);
+    // A PDF's import edited (the same pages, Edit…): what is placed goes by where it is printed,
+    // not by bar and quarters, so a barline added, taken away or moved, or a time signature
+    // changed, leaves each anchor, region and extension's mark where it was on the page.
+    final printed = pdf != null && pages == null ? projectState.pdf : null;
+    double? at(double q) => printed != null ? pdf!.quarterLike(printed, q) : ScoreSwap.quarterAt(q, measures.before, measures.after);
     final (state: placed, lost: gone) =
         swap.carry(state,
             condensable: condensable,
             measuresBefore: measures.before,
             measuresAfter: measures.after,
+            place: at,
             curate: pdf == null || autoCuratePdf);
     // What the extensions keep goes with it: each moves its own (`project.replaced`).
-    final (state: carried, lost: lostByExtensions) =
-        carriedExtensionData(placed, (q) => ScoreSwap.quarterAt(q, measures.before, measures.after), end: measures.after.last);
+    final (state: carried, lost: lostByExtensions) = carriedExtensionData(placed, at, end: measures.after.last);
     final Lost lost = (regions: gone.regions, anchors: gone.anchors, warps: gone.warps, extensions: lostByExtensions);
     return ScoreReplacement(
       name: name,
