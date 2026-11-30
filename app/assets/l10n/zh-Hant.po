@@ -2673,7 +2673,6 @@ msgstr "影片比例"
 msgid "Video ratio"
 msgstr "影片比例"
 
-#: lib/media_converter.dart
 msgid "Videos and AAC/M4A audio need FFmpeg (free). Install it, then add the recording again:"
 msgstr "影片和 AAC/M4A 音訊需要 FFmpeg（免費）。安裝後請重新加入錄音："
 
@@ -6590,3 +6589,7 @@ msgstr "無法結束。{error}"
 #: lib/main.dart
 msgid "Curator has unsaved changes."
 msgstr "Curator 有未儲存的更動。"
+
+#: lib/media_converter.dart
+msgid "This file needs FFmpeg (free) to be read. Install it, then add the recording again:"
+msgstr "讀取此檔案需要 FFmpeg（免費）。安裝後請重新加入錄音："

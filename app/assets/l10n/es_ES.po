@@ -2673,7 +2673,6 @@ msgstr "Relación de aspecto del vídeo"
 msgid "Video ratio"
 msgstr "Relación de aspecto del vídeo"
 
-#: lib/media_converter.dart
 msgid "Videos and AAC/M4A audio need FFmpeg (free). Install it, then add the recording again:"
 msgstr "Para utilizar vídeos o audio AAC/M4A necesitas FFmpeg (gratuito). Instálalo y vuelve a añadir la grabación:"
 
@@ -6587,4 +6586,8 @@ msgstr ""
 
 #: lib/main.dart
 msgid "Curator has unsaved changes."
+msgstr ""
+
+#: lib/media_converter.dart
+msgid "This file needs FFmpeg (free) to be read. Install it, then add the recording again:"
 msgstr ""
