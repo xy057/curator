@@ -1311,8 +1311,8 @@ leaving, and Done again takes it; each leaves once, by its own route; what an ed
 asked about the same way until it is in the project, `_ProjectPageState._onItsWay`: Edit…'s and
 Replace…'s replacement engraved and "Replace with …?" asked, a LilyPond score put right in its
 editor read as a new project, asked over its own tab (shown first, as a project asked about is),
-Discard letting it go: the score as it was, or a new project's tab closed unasked (its question
-saying nothing of a score; New LilyPond Score…'s asked from the window for the frame before its
+Discard letting it go: the score as it was, or a new project's tab closed unasked there and then,
+before any project is asked (its question saying nothing of a score; New LilyPond Score…'s asked from the window for the frame before its
 page reads it); what is made while
 the question is up waits for its answer, and once the work is in, the project's own question
 asks instead; closing its tab asks the same first), then each

@@ -715,7 +715,10 @@ class _AppWindowState extends State<AppWindow> implements PluginWindow {
     Future<bool> ask() async {
       if (project.page != null || !mounted) return true;
       final discard = await confirmDiscard(context);
-      if (discard && mounted) unawaited(_close(project, asking: false));
+      if (discard && mounted) {
+        project.page?._letGo = true; // built meanwhile, reading it: told
+        unawaited(_close(project, asking: false));
+      }
       return discard;
     }
 
@@ -1310,7 +1313,7 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
         // The editor's work: let go meanwhile, the tab goes, asking nothing.
         await _onItsWay((way) async {
           await document.newLilyPond(source.name, utf8.encode(source.text), run.keep(source));
-          _letGo = await way.discarded();
+          _letGo |= await way.discarded();
         }, made: true);
         if (_letGo) return;
         if (controller.fonts.music.isMissing && mounted) _fontMissing(controller.fonts.music.name); // the default's
@@ -1443,7 +1446,7 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
       // Let go meanwhile: the tab goes, asking nothing.
       await _onItsWay((way) async {
         await import();
-        _letGo = await way.discarded();
+        _letGo |= await way.discarded();
       }, made: true);
       if (_letGo) return;
     }
@@ -1801,10 +1804,16 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
   /// ([_OnItsWay.arrived]) or the job ends.
   Future<void> _onItsWay(Future<void> Function(_OnItsWay way) job, {bool made = false}) async {
     final way = _OnItsWay(() async {
-      if (!mounted) return true;
+      if (!mounted || _letGo) return true;
       // Over its own tab, as a project's question is (not under a dialog: that is its tab's).
       if (ModalRoute.of(context)?.isCurrent ?? true) widget.onShow();
-      return confirmDiscard(context, content: made ? null : 'The score stays as it was.'.tr);
+      final discard = await confirmDiscard(context, content: made ? null : 'The score stays as it was.'.tr);
+      // A project made of it goes now, before quitting (or closing) asks its own question.
+      if (discard && made && mounted) {
+        _letGo = true;
+        widget.onDiscarded();
+      }
+      return discard;
     });
     QuitGuards.add(way.ask);
     _ways.add(way);
