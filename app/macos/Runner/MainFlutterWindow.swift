@@ -230,9 +230,17 @@ class MainFlutterWindow: NSWindow, NSWindowDelegate {
     quitAsked = true
     channel.invokeMethod("quitRequested", arguments: nil) { [weak self] answer in
       self?.quitAsked = false
-      if answer is FlutterError { return }
-      if let quit = answer as? Bool, !quit { return }
-      (NSApp.delegate as? AppDelegate)?.quitGranted = true
+      let quit = !(answer is FlutterError) && (answer as? Bool ?? true)
+      let delegate = NSApp.delegate as? AppDelegate
+      // Logging out (or restarting, shutting down) waits for this answer: given now.
+      if let delegate = delegate, delegate.sessionEnding {
+        delegate.sessionEnding = false
+        delegate.quitGranted = quit
+        NSApp.reply(toApplicationShouldTerminate: quit)
+        return
+      }
+      guard quit else { return }
+      delegate?.quitGranted = true
       NSApp.terminate(nil)
     }
   }

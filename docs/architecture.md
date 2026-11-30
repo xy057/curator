@@ -1332,7 +1332,9 @@ Dart over the window channel (`AppDelegate.applicationShouldTerminate` → `Main
 `quitRequested`, answered by `_exitRequested`), not through FlutterAppDelegate's termination handler,
 which takes a quit as granted from the moment it asks it, so a second ⌘Q while the questions were up
 quit at once; a quit asked before Dart listens quits (nothing is open), one whose asking failed
-doesn't. Windows asks the same way (`FlutterWindow::MessageHandler`: WM_CLOSE → `AskToQuit` →
+doesn't. Logging out, restarting or shutting down (the quit event's `kAEQuitReason`) is answered later
+(`.terminateLater`, then `NSApp.reply(toApplicationShouldTerminate:)` with Dart's answer), not
+cancelled: cancelled, it stopped the logout outright, with nothing unsaved too. Windows asks the same way (`FlutterWindow::MessageHandler`: WM_CLOSE → `AskToQuit` →
 `quitRequested`, the window destroyed by the WM_CLOSE posted on its yes), not through the engine's
 exit request, which asks only while it takes the window for the process's last top-level one (any
 other a file dialog's shell or an input method leaves let a close go unasked). Windows shutting down,
