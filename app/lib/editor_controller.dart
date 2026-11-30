@@ -680,9 +680,10 @@ class EditorController extends ChangeNotifier {
   /// Whether a replacement made for [score] (the [opened]th score put in, the project's edits at
   /// [revision]) can still go in: that score open, nothing edited since (engraved again, the
   /// app's defaults changed: [_install] engraves it anew as they are now), or only what engraves
-  /// nothing (an edit engraved anew, done or under way, would be undone: no).
+  /// nothing (an edit engraved anew, done or under way, would be undone: no). Under way is asked
+  /// as such: a drawn score's request never holds its text edits or pairs.
   bool _stillFor(LoadedScore score, int opened, int revision) =>
-      _opened == opened && (editRevision.value == revision || identical(_score, score) && _wanted == score.request);
+      _opened == opened && (editRevision.value == revision || identical(_score, score) && !_reengraving);
 
   /// Lets go of a [replacement] not put in place (declined, or another score opened): its PDF's
   /// drawing, and its pages unless they are the open score's.

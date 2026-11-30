@@ -756,6 +756,12 @@ void main() {
       expect((await scoreDoc.replaceScore(fresh), score.scrollFollow), (true, 0.3));
       final put = await scoreDoc.replaceScore(await scoreDoc.prepareReplacementWith('duet.mid', duetMidi, midi: true));
       expect((put, score.isMidi, score.score!.isRoll, score.score!.metadata.parts.length), (true, true, true, 2));
+      // A drawn score is engraved with none of its text edits: one made, a replacement still goes
+      // in after an edit that engraves nothing.
+      await score.editText('title', 'Duet 2'); // held by the project, not by its drawing
+      final drawn = await scoreDoc.prepareReplacementWith('duet.mid', duetMidi, midi: true);
+      score.setScrollFollow(0.4);
+      expect(await scoreDoc.replaceScore(drawn), isTrue);
     }
 
     // File ▸ New Project: a blank score, one staff of empty bars, unsaved from the start; saved, a score project.
