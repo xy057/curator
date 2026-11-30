@@ -10,9 +10,10 @@ typedef CoreAudioLayout = ({List<int> labels, bool bitmap});
 
 /// The order a recording converted to FLAC (`MediaConverter`) gives its channels in.
 ///
-/// SoLoud reads no channel mask: it takes 1 to 8 channels in FLAC's order for their count (mono;
-/// L R; L R C; L R and the back pair; L R C and the surround pair; 5.1; L R C LFE Cs Ls Rs; 7.1,
-/// its back pair before its side pair), so the converter must write them in it, every one.
+/// FLAC's order for their count (mono; L R; L R C; L R and the back pair; L R C and the surround
+/// pair; 5.1; L R C LFE Cs Ls Rs; 7.1, its back pair before its side pair), which SoLoud places
+/// them by where a file names no mask: the converter writes them in it, every one, so each is
+/// heard where it belongs with or without one.
 abstract final class ChannelOrder {
   /// For each of [slots] (FLAC's channels for their count, named as [labels] name the
   /// recording's), the recording's channel that goes there: the one of the slot's own name; one
@@ -130,8 +131,9 @@ abstract final class ChannelOrder {
 
   /// FFmpeg's filter putting a recording's channels, named so ([ffmpegChannels]), in FLAC's
   /// order for their count ([map]), or null where they are in it. FFmpeg's FLAC writes them in
-  /// the order they come, with a channel mask saying where each goes, which SoLoud doesn't read
-  /// (a 6.1(back)'s BR heard on the left and its BC on the right); `channelmap` moves each,
+  /// the order they come, with a channel mask saying where each goes; written in FLAC's own
+  /// order, they are heard in place whatever reads them (a 6.1(back)'s BR not on the left nor its
+  /// BC on the right, as with a reader that takes no mask); `channelmap` moves each,
   /// whole, so none is mixed into another or made quieter, as `aformat` would (a 6.1(back) to a
   /// 7.1 of 8 channels 4.6 dB down, its BC in both backs).
   ///

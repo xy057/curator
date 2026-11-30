@@ -2232,10 +2232,17 @@ Verovio's code with `[curated-score patch]`.
 names (`SOLOUD_VERSION`) from pub.dev, checks its archive against `SOLOUD_SHA256`, unpacks it into
 `packages/third_party/flutter_soloud` (app/pubspec.yaml's path) and applies
 `patches/flutter_soloud/*.patch`, again from the archive whenever a patch or the version changes.
-Its build hook compiles the patched C++ like any other. The patch: `readSamplesFromFile` reads a
-frame's channels mixed to one, their mean (released, it reads the first channel alone, so what was
-only on the right went unheard by the waveform, its onsets and Align); a mono file reads as it did,
-to the bit, and the frames read are the same. Mark changes in its code with `[curated-score patch]`.
+Its build hook compiles the patched C++ like any other. The patches, applied in their names'
+order: `files-past-2-gib` (places in a file in 64 bits, Windows's too), `mix-3-5-7-channels`
+(3, 5 or 7 channels on the speakers there are), `ogg-opus-links` and `ogg-vorbis-links` (a
+chained Ogg read with its first link's channels, a later link of others checked),
+`open-rf64` (a WAV past 4 GB), `read-samples-every-channel` (`readSamplesFromFile` reads a
+frame's channels mixed to one, their mean: released, it reads the first channel alone, so what
+was only on the right went unheard by the waveform, its onsets and Align; a mono file reads as it
+did, to the bit), `wav-past-8-channels` (a WAV of more than 8 channels opens, its first 8
+kept), `wav-what-the-file-holds` (no more frames than the file holds, whatever its header
+says), and `wave-channel-masks` (each channel heard where its file's channel mask puts it). Mark
+changes in its code with `[curated-score patch]`.
 
 **Engraving options: offered ones only, the layout ones fixed.** The bridge
 (`vb_engraver_create`) fixes what the curated view relies on: one endless system (`breaks`
@@ -2537,8 +2544,9 @@ so a file of that name is whole. A stopped download keeps its part and resumes w
 when the hash is known. A `XetSource` is a file of a Hugging Face repository
 (`/<repo>/resolve/<revision>/<path>`): the Hub redirects to the Xet bridge and names the file's
 SHA-256, size and commit (`X-Linked-Etag`, `X-Linked-Size`, `X-Repo-Commit`), so its downloads
-check and resume themselves; pin a revision by the commit `Downloaded.revision` gives. Nothing
-uses either yet. Settings and Open Recent stay in `SharedPreferences`; the updater keeps its own
+check and resume themselves; pin a revision by the commit `Downloaded.revision` gives. LilyPond's
+download uses both (Settings ▸ Download Hub), plugins, web plugins and Attacca's files
+`AppFolders`; nothing uses a `XetSource` yet. Settings and Open Recent stay in `SharedPreferences`; the updater keeps its own
 download (GitHub only, into Downloads).
 
 **Tests run on the demo.** Every test uses `app/assets/demo/WI275 - 01 Intro.ccs` (a 44-bar
