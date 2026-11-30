@@ -754,7 +754,9 @@ class _AppWindowState extends State<AppWindow> implements PluginWindow {
     page?._closeAsked = asked.future;
     var goes = false;
     try {
-      goes = await asks();
+      // Not asking (let go already: [ProjectPage.onDiscarded]), it goes there and then, before
+      // whoever let it go (quitting, another close) goes on; asked, unless another close took it.
+      goes = !asking || (await asks() && !project.closing);
     } finally {
       if (!goes) {
         asked.complete(project.closing); // kept, or taken by another close meanwhile
