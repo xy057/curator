@@ -732,15 +732,26 @@ void main() {
       await score.setDynamicsBetween(!score.dynamicsBetween);
       await expectLater(scoreDoc.replaceScore(stale), throwsA(isA<StateError>()));
       expect(score.isMidi, isFalse);
-      // Engraved again with nothing edited (the app's engraving defaults changed): it goes in.
-      final fresh = await scoreDoc.prepareReplacementWith('duet.mid', duetMidi, midi: true);
+      // Engraved again with nothing edited (the app's engraving defaults changed): it goes in,
+      // an edit made as it was engraved carried.
+      var edited = false;
+      void edit() {
+        if (score.loadStage.value != LoadStage.engraving || edited) return;
+        edited = true;
+        score.setScrollFollow(0.3);
+      }
+      score.loadStage.addListener(edit);
+      final fresh = await scoreDoc.prepareReplacementWith('again.musicxml', utf8.encode(score.score!.musicXML));
+      score.loadStage.removeListener(edit);
+      expect(edited, isTrue, reason: 'edited as it was engraved');
       final engraved = score.score;
       score.engravingOptions = score.engravingOptions.withValue(EngraveOption.all.first, 0.7);
       for (var i = 0; identical(score.score, engraved) && i < 400; i++) {
         await Future<void>.delayed(const Duration(milliseconds: 25));
       }
       expect(identical(score.score, engraved), isFalse, reason: 'engraved again');
-      final put = await scoreDoc.replaceScore(fresh);
+      expect((await scoreDoc.replaceScore(fresh), score.scrollFollow), (true, 0.3));
+      final put = await scoreDoc.replaceScore(await scoreDoc.prepareReplacementWith('duet.mid', duetMidi, midi: true));
       expect((put, score.isMidi, score.score!.isRoll, score.score!.metadata.parts.length), (true, true, true, 2));
     }
 

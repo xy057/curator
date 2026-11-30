@@ -1530,7 +1530,8 @@ only then swaps it in, like opening, keeping the recording, the path and the vie
 (`replaceScore`; the score engraved again since it was made, by an edit or Undo while it waited
 its turn, or another one opened, it says so, as making it does: put in, it would undo that; engraved
 again with nothing edited (the app's engraving defaults changed) it goes in, engraved anew as they
-are: `EditorController._stillFor`, by the editor's count of scores put in and its edit revision; its
+are: `EditorController._stillFor`, by the editor's count of scores put in and its edit revision,
+taken with the project's state it carries, so edits made as it is engraved go with it; its
 tab closed meanwhile, it goes unsaid, as do its import's warnings when the tab closes as it goes in
 (closing's save question answered Save, the replacement queued behind that save: a frame waited
 for first)). A score file makes the project a score's, a PDF a PDF's (`ProjectState.kind`,

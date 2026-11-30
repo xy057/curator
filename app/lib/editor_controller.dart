@@ -582,7 +582,6 @@ class EditorController extends ChangeNotifier {
         () => _readApart(pdf, bytes, lilypond == null ? null : (lilypond.svg, lilypond.data), midi ? name : null),
         failed: () => art?.dispose());
     final swap = ScoreSwap(before: before.metadata, after: metadata, textsBefore: before.texts, textsAfter: texts);
-    final revision = editRevision.value; // the edits carried, as they are now
     final LoadedScore score;
     try {
       score = await _engrave(
@@ -594,10 +593,13 @@ class EditorController extends ChangeNotifier {
       art?.dispose();
       rethrow;
     }
-    if (!_stillFor(before, opened, revision)) {
+    // Edits made as it was engraved are carried (read here, with the revision they make: an edit
+    // engraved anew, [_install] engraves the replacement as they are).
+    if (_opened != opened) {
       art?.dispose();
       throw StateError('Another score was opened meanwhile.');
     }
+    final replacing = _score!, revision = editRevision.value;
     final state = projectState.copyWith(
         pdf: () => pdf,
         lilypond: () => lilypond,
@@ -626,7 +628,7 @@ class EditorController extends ChangeNotifier {
       state: carried,
       differences: swap.differences(
           measuresBefore: measures.before, measuresAfter: measures.after, edits: _doc.textEdits, lost: lost, firstBar: _doc.firstBar ?? 1),
-      replacing: before,
+      replacing: replacing,
       opened: opened,
       revision: revision,
       pages: source,
