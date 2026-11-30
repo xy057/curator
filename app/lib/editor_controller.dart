@@ -98,6 +98,9 @@ class EditorController extends ChangeNotifier {
 
   LoadedScore? _score;
 
+  /// Counts the scores put in ([_install]) or closed: a replacement made for one isn't another's.
+  int _opened = 0;
+
   /// The edits the controller keeps itself: names, texts, pairs of players and condensing, the
   /// instruments' order, fonts, engraving options, and the MIDI tempo map (with the anchors set
   /// by hand kept behind it, as its anchors). The rest of a project's edits live in their models
@@ -569,7 +572,7 @@ class EditorController extends ChangeNotifier {
   /// fails.
   Future<ScoreReplacement> prepareReplacementWith(String name, Uint8List bytes,
       {PdfScoreLayout? pdf, PdfPages? pages, LilyPondProject? lilypond, bool midi = false}) async {
-    final before = _score!;
+    final before = _score!, opened = _opened;
     final source = pdf == null ? null : pages ?? _pdfPages!;
     final art = pdf == null ? null : PdfScoreArt(pdf, PdfPagesSource(source!));
     // Read once for what it holds (its texts as written: the edits are carried by them), and
@@ -579,6 +582,7 @@ class EditorController extends ChangeNotifier {
         () => _readApart(pdf, bytes, lilypond == null ? null : (lilypond.svg, lilypond.data), midi ? name : null),
         failed: () => art?.dispose());
     final swap = ScoreSwap(before: before.metadata, after: metadata, textsBefore: before.texts, textsAfter: texts);
+    final revision = editRevision.value; // the edits carried, as they are now
     final LoadedScore score;
     try {
       score = await _engrave(
@@ -590,7 +594,7 @@ class EditorController extends ChangeNotifier {
       art?.dispose();
       rethrow;
     }
-    if (_score != before) {
+    if (!_stillFor(before, opened, revision)) {
       art?.dispose();
       throw StateError('Another score was opened meanwhile.');
     }
@@ -623,6 +627,8 @@ class EditorController extends ChangeNotifier {
       differences: swap.differences(
           measuresBefore: measures.before, measuresAfter: measures.after, edits: _doc.textEdits, lost: lost, firstBar: _doc.firstBar ?? 1),
       replacing: before,
+      opened: opened,
+      revision: revision,
       pages: source,
     );
   }
@@ -649,13 +655,14 @@ class EditorController extends ChangeNotifier {
   /// Puts [replacement] in place of the score, keeping the recording; Undo starts again from
   /// here. True once it is in; false if [gone] says it was let go meanwhile (an editor's work
   /// Discarded on quitting: asked last, nothing waited for after it), or the score was closed
-  /// (its tab with it). Another score opened since it was made, or this one engraved again (an
-  /// edit, Undo), throws, as making it does ([prepareReplacementWith]): what is in it would undo
-  /// what was done meanwhile.
+  /// (its tab with it). Another score opened since it was made, or this one engraved again for an
+  /// edit (Undo too), throws, as making it does ([prepareReplacementWith]): what is in it would
+  /// undo what was done meanwhile ([_stillFor]).
   Future<bool> replaceScore(ScoreReplacement replacement, {Future<bool> Function()? gone}) async {
-    final arts = replacement.replacing == _score ? await ImageEditing._decodeAll(replacement.state.images) : null;
+    bool current() => _stillFor(replacement.replacing, replacement.opened, replacement.revision);
+    final arts = current() ? await ImageEditing._decodeAll(replacement.state.images) : null;
     final letGo = await gone?.call() ?? false;
-    if (letGo || arts == null || replacement.replacing != _score) {
+    if (letGo || arts == null || !current()) {
       discardReplacement(replacement);
       arts?.values.forEach(ImageEditing._dispose);
       if (letGo || _score == null) return false;
@@ -667,6 +674,12 @@ class EditorController extends ChangeNotifier {
     _edited(); // unsaved
     return true;
   }
+
+  /// Whether a replacement made for [score] (the [opened]th score put in, the project's edits at
+  /// [revision]) can still go in: that score open, as engraved then, or engraved again with
+  /// nothing edited (the app's defaults changed: [_install] engraves it anew as they are now).
+  bool _stillFor(LoadedScore score, int opened, int revision) =>
+      _opened == opened && (identical(_score, score) || editRevision.value == revision);
 
   /// Lets go of a [replacement] not put in place (declined, or another score opened): its PDF's
   /// drawing, and its pages unless they are the open score's.
@@ -723,6 +736,7 @@ class EditorController extends ChangeNotifier {
     lanes._script = state.script;
     extensions._load(state);
     _score = score;
+    _opened++;
     _kind = state.kind;
     _lilypond = state.lilypond;
     _lilyPondEngravings.clear();
@@ -838,6 +852,7 @@ class EditorController extends ChangeNotifier {
     _sync?.dispose();
     _sync = null;
     _score = null;
+    _opened++;
     _kind = ProjectKind.score;
     _lilypond = null;
     _lilyPondEngravings.clear();

@@ -732,7 +732,15 @@ void main() {
       await score.setDynamicsBetween(!score.dynamicsBetween);
       await expectLater(scoreDoc.replaceScore(stale), throwsA(isA<StateError>()));
       expect(score.isMidi, isFalse);
-      final put = await scoreDoc.replaceScore(await scoreDoc.prepareReplacementWith('duet.mid', duetMidi, midi: true));
+      // Engraved again with nothing edited (the app's engraving defaults changed): it goes in.
+      final fresh = await scoreDoc.prepareReplacementWith('duet.mid', duetMidi, midi: true);
+      final engraved = score.score;
+      score.engravingOptions = score.engravingOptions.withValue(EngraveOption.all.first, 0.7);
+      for (var i = 0; identical(score.score, engraved) && i < 400; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 25));
+      }
+      expect(identical(score.score, engraved), isFalse, reason: 'engraved again');
+      final put = await scoreDoc.replaceScore(fresh);
       expect((put, score.isMidi, score.score!.isRoll, score.score!.metadata.parts.length), (true, true, true, 2));
     }
 
