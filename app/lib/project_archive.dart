@@ -83,6 +83,11 @@ abstract final class ProjectArchive {
       for (final s in opened) {
         s.closeSync();
       }
+      // On the disk before it takes the project's place: a power cut or a crash after the rename
+      // could otherwise leave the name on an empty or partly written file, the old one gone.
+      File(temp).openSync(mode: FileMode.append)
+        ..flushSync()
+        ..closeSync();
       File(temp).renameSync(path);
     } catch (_) {
       // Each let go on its own: closing a file that couldn't be written fails again (the bytes it
