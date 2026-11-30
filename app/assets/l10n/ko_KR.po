@@ -2995,7 +2995,7 @@ msgstr ""
 msgid "Tenuto (⇧])"
 msgstr ""
 
-#: lib/lilypond_editor.dart lib/score_editor.dart
+#: lib/lilypond_editor.dart lib/main.dart lib/score_editor.dart
 msgid "The score stays as it was."
 msgstr ""
 
@@ -6559,4 +6559,8 @@ msgstr ""
 
 #: ../packages/score_engine/lib/src/native/pdfium.dart
 msgid "Couldn’t read the PDF (PDFium error {code})."
+msgstr ""
+
+#: lib/main.dart
+msgid "Discard Your Changes to “{name}”?"
 msgstr ""

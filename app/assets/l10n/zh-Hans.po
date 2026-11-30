@@ -2997,7 +2997,7 @@ msgstr "断奏（]）"
 msgid "Tenuto (⇧])"
 msgstr "保持音（⇧]）"
 
-#: lib/lilypond_editor.dart lib/score_editor.dart
+#: lib/lilypond_editor.dart lib/main.dart lib/score_editor.dart
 msgid "The score stays as it was."
 msgstr "乐谱保持原样。"
 
@@ -6576,3 +6576,7 @@ msgstr "这个 PDF 使用了 Curator 无法读取的加密方式。"
 #: ../packages/score_engine/lib/src/native/pdfium.dart
 msgid "Couldn’t read the PDF (PDFium error {code})."
 msgstr "无法读取 PDF（PDFium 错误 {code}）。"
+
+#: lib/main.dart
+msgid "Discard Your Changes to “{name}”?"
+msgstr "放弃对“{name}”的更改？"

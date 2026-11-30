@@ -1310,8 +1310,9 @@ the PDF's bars measured) is dropped by a question put meanwhile, whatever its an
 leaving, and Done again takes it; each leaves once, by its own route; what an editor's Done gave is
 asked about the same way until it is in the project, `_ProjectPageState._onItsWay`: Edit…'s and
 Replace…'s replacement engraved and "Replace with …?" asked, a LilyPond score put right in its
-editor read as a new project, asked over its own tab (shown first, as a project asked about is),
-Discard letting it go: the score as it was, or a new project's tab closed unasked there and then,
+editor read as a new project, asked over its own tab (shown first, as a project asked about is;
+under a dialog, whose tab that is, the question names its project instead: "Discard Your Changes
+to “…”?"), Discard letting it go: the score as it was, or a new project's tab closed unasked there and then,
 before any project is asked (its question saying nothing of a score; New LilyPond Score…'s asked from the window for the frame before its
 page reads it); what is made while
 the question is up waits for its answer (asked last as the replacement goes in, after any save

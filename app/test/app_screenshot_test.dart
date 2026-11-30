@@ -649,12 +649,18 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
       expect(find.byType(ProjectPage), findsOneWidget);
+      // Under a dialog (whose tab that is), quitting's question names its project.
+      unawaited(showNotice(tester.element(find.byType(ProjectPage)), 'Over it', 'A dialog of the window’s.'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
       ByteData? answer;
       unawaited(tester.binding.defaultBinaryMessenger.handlePlatformMessage(SystemChannels.platform.name,
           SystemChannels.platform.codec.encodeMethodCall(const MethodCall('System.requestAppExit')), (reply) => answer = reply));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
-      expect(find.text('Discard Your Changes?'), findsOneWidget, reason: 'the edit on its way, asked about');
+      // As the project's save question names it.
+      expect(find.text('Discard Your Changes to “${controller.fileName}”?'), findsOneWidget,
+          reason: 'the edit on its way, asked about by name');
       expect(find.text('The score stays as it was.'), findsOneWidget);
       // Engraved while the question is up: it waits for the answer, not put in under it.
       for (var i = 0; !(made && !controller.isLoading) && i < 400; i++) {
@@ -670,6 +676,9 @@ void main() {
       await tester.pump(const Duration(milliseconds: 400));
       expect(find.textContaining('Replace with'), findsNothing);
       expect(controller.score!.musicXML == before, isTrue, reason: 'discarded: the score as it was');
+      await tester.tap(find.widgetWithText(FilledButton, 'OK')); // the dialog over it
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
       QuitGuards.remove(stay);
     }
 

@@ -2997,7 +2997,7 @@ msgstr "スタッカート（]）"
 msgid "Tenuto (⇧])"
 msgstr "テヌート（⇧]）"
 
-#: lib/lilypond_editor.dart lib/score_editor.dart
+#: lib/lilypond_editor.dart lib/main.dart lib/score_editor.dart
 msgid "The score stays as it was."
 msgstr "楽譜はそのままです。"
 
@@ -6576,3 +6576,7 @@ msgstr "この PDF は Curator が読めない暗号化方式を使っていま�
 #: ../packages/score_engine/lib/src/native/pdfium.dart
 msgid "Couldn’t read the PDF (PDFium error {code})."
 msgstr "PDF を読み取れませんでした（PDFium エラー {code}）。"
+
+#: lib/main.dart
+msgid "Discard Your Changes to “{name}”?"
+msgstr "「{name}」への変更を破棄しますか？"

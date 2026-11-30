@@ -509,12 +509,13 @@ class _AppChipState extends State<AppChip> {
 }
 
 /// Asks whether to throw away what was changed (an editor's Cancel or Esc, and quitting while it
-/// is open: [DiscardGuard]), [content] saying what stays as it was. True: discard.
-Future<bool> confirmDiscard(BuildContext context, {String? content}) async =>
+/// is open: [DiscardGuard]), [content] saying what stays as it was, [title] in place of the
+/// question's own (naming whose changes). True: discard.
+Future<bool> confirmDiscard(BuildContext context, {String? title, String? content}) async =>
     await showAppDialog<bool>(
       context: context,
       builder: (context) => AppDialog(
-        title: Text('Discard Your Changes?'.tr),
+        title: Text(title ?? 'Discard Your Changes?'.tr),
         content: content == null ? null : Text(content),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context), child: Text('Keep Editing'.tr)),

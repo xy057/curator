@@ -1805,9 +1805,13 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
   Future<void> _onItsWay(Future<void> Function(_OnItsWay way) job, {bool made = false}) async {
     final way = _OnItsWay(() async {
       if (!mounted || _letGo) return true;
-      // Over its own tab, as a project's question is (not under a dialog: that is its tab's).
-      if (ModalRoute.of(context)?.isCurrent ?? true) widget.onShow();
-      final discard = await confirmDiscard(context, content: made ? null : 'The score stays as it was.'.tr);
+      // Over its own tab, as a project's question is; under a dialog (whose tab that is), it says
+      // whose changes they are.
+      final shown = ModalRoute.of(context)?.isCurrent ?? true;
+      if (shown) widget.onShow();
+      final discard = await confirmDiscard(context,
+          title: shown ? null : 'Discard Your Changes to “{name}”?'.fill({'name': document.title ?? 'Untitled'.tr}),
+          content: made ? null : 'The score stays as it was.'.tr);
       // A project made of it goes now, before quitting (or closing) asks its own question.
       if (discard && made && mounted) {
         _letGo = true;
