@@ -943,6 +943,7 @@ class _AppWindowState extends State<AppWindow> implements PluginWindow {
                     openElsewhere: (path) => _tabs.any((p) => p != project && p.file == path),
                     onDownloadHub: _downloadHub,
                     onFailed: () => _close(project),
+                    onShow: () => _show(project),
                   ),
                 ),
             ]),
@@ -1020,6 +1021,7 @@ class ProjectPage extends StatefulWidget {
     required this.openElsewhere,
     required this.onDownloadHub,
     required this.onFailed,
+    required this.onShow,
   });
 
   final AppSettings settings;
@@ -1065,6 +1067,10 @@ class ProjectPage extends StatefulWidget {
 
   /// It didn't open (said why already): its tab goes.
   final VoidCallback onFailed;
+
+  /// Shows its tab: what is asked of it (the work on its way into it, [_ProjectPageState._onItsWay])
+  /// is asked over it.
+  final VoidCallback onShow;
 
   @override
   State<ProjectPage> createState() => _ProjectPageState();
@@ -1746,7 +1752,12 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
   /// ([QuitGuards]: Discard Your Changes?, the score staying as it was) rather than losing it
   /// unasked, until it is in ([_OnItsWay.arrived]) or the job ends.
   Future<void> _onItsWay(Future<void> Function(_OnItsWay way) job) async {
-    final way = _OnItsWay(() async => !mounted || await confirmDiscard(context, content: 'The score stays as it was.'.tr));
+    final way = _OnItsWay(() async {
+      if (!mounted) return true;
+      // Over its own tab, as a project's question is (not under a dialog: that is its tab's).
+      if (ModalRoute.of(context)?.isCurrent ?? true) widget.onShow();
+      return confirmDiscard(context, content: 'The score stays as it was.'.tr);
+    });
     QuitGuards.add(way.ask);
     try {
       await job(way);
