@@ -737,17 +737,35 @@ class _AppWindowState extends State<AppWindow> implements PluginWindow {
   Future<void> _close(_OpenProject project, {bool asking = true}) async {
     if (project.closing) return;
     final page = project.page;
-    // An editor's work on its way into it first, as quitting asks ([_ProjectPageState._onItsWay]).
-    for (final way in [if (asking) ...?page?._ways.reversed]) {
-      if (!await way.ask() || !mounted || project.closing) return;
+    Future<bool> asks() async {
+      // An editor's work on its way into it first, as quitting asks ([_ProjectPageState._onItsWay]).
+      for (final way in [if (asking) ...?page?._ways.reversed]) {
+        if (!await way.ask() || !mounted || project.closing) return false;
+      }
+      if (asking && page != null && page.document.isDirty) {
+        _show(project);
+        if (!await page._confirmDiscard() || !mounted || project.closing) return false;
+      }
+      return true;
     }
-    if (asking && page != null && page.document.isDirty) {
-      _show(project);
-      if (!await page._confirmDiscard() || !mounted || project.closing) return;
+
+    // What an editor's work puts up meanwhile waits for the answer ([_ProjectPageState._closeAsked]).
+    final asked = Completer<bool>();
+    page?._closeAsked = asked.future;
+    var goes = false;
+    try {
+      goes = await asks();
+    } finally {
+      if (!goes) {
+        asked.complete(project.closing); // kept, or taken by another close meanwhile
+        if (!project.closing && identical(page?._closeAsked, asked.future)) page?._closeAsked = null;
+      }
     }
+    if (!goes) return;
     final tabs = _tabs, at = tabs.indexOf(project), closed = _asPlugins(project);
     tabs.remove(project);
     setState(() => project.closing = true); // its page drops the editor now
+    asked.complete(true);
     if (_showing == project) _show(tabs.isEmpty ? null : tabs[math.min(at, tabs.length - 1)]);
     // After a save under way, if any; then the page goes, its controller with it.
     await page?.document.close();
@@ -1789,7 +1807,11 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
   /// is up), nothing changes.
   Future<void> _putInPlace(ScoreReplacement replacement, {_OnItsWay? way}) async {
     Future<bool> gone() async => !mounted || widget.closing || (await way?.discarded() ?? false);
+    // Closing's questions for its tab answered first (not in its turn below: closing's save is
+    // queued behind that).
+    Future<bool> closes() async => !mounted || (await _closeAsked ?? false);
     if (await gone() ||
+        await closes() ||
         replacement.differences.isNotEmpty &&
             (!mounted || !await confirmReplaceScore(context, replacement.name, replacement.differences)) ||
         await gone()) {
@@ -1803,7 +1825,8 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
     // Its tab closed as it went in (closing's save question answered Save, the replacement
     // queued behind that save): built by the next frame, and nothing said over another tab.
     await WidgetsBinding.instance.endOfFrame;
-    if (mounted && !widget.closing) await showImportWarnings(context, replacement.name, warnings);
+    if (await closes() || !mounted || widget.closing) return;
+    await showImportWarnings(context, replacement.name, warnings);
   }
 
   /// [job] bringing an editor's work into the project (the score made of it, "Replace with …?"
@@ -1842,6 +1865,11 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
   /// The editors' work on its way into the project ([_onItsWay]): asked about before its tab
   /// closes too.
   final _ways = <_OnItsWay>[];
+
+  /// Closing's questions for this tab while they are asked (its save question, a Save panel), then
+  /// whether it went ([_AppWindowState._close]): "Replace with …?" and an import's warnings wait
+  /// for the answer ([_putInPlace]), and aren't put over another tab once it has gone.
+  Future<bool>? _closeAsked;
 
   /// What the tab was opened with was made and then let go ([ProjectPage.onDiscarded]).
   bool _letGo = false;

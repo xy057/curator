@@ -1533,9 +1533,10 @@ in, it would undo that; engraved
 again with nothing edited (the app's engraving defaults changed) it goes in, engraved anew as they
 are: `EditorController._stillFor`, by the editor's count of scores put in and its edit revision,
 taken with the project's state it carries, so edits made as it is engraved go with it; its
-tab closed meanwhile, it goes unsaid, as do its import's warnings when the tab closes as it goes in
-(closing's save question answered Save, the replacement queued behind that save: a frame waited
-for first)). A score file makes the project a score's, a PDF a PDF's (`ProjectState.kind`,
+tab closed meanwhile, it goes unsaid; its "Replace with …?" and its import's warnings wait for
+closing's questions for its tab (its save question, a Save panel: `_ProjectPageState._closeAsked`,
+never in its turn, closing's save queued behind it), asked or said only if the tab stays, a frame
+waited for first so a close decided as it goes in is seen). A score file makes the project a score's, a PDF a PDF's (`ProjectState.kind`,
 `pdf`). A PDF's replacement holds the pages it is drawn from (`ScoreReplacement.pages`): the open
 PDF's when its import was set again, kept open; another's, which take their place once it is put
 in, and are closed with it when it is declined or another score was opened meanwhile
