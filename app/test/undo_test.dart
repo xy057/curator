@@ -902,6 +902,11 @@ void main() {
       expect(File('$plugIns/Components/Attacca.component/Contents/MacOS/Attacca').statSync().modeString(), 'rwxr-xr-x');
       expect(File('$plugIns/VST3/Attacca Capturer.vst3/Contents/MacOS/Attacca Capturer').existsSync(), isTrue, reason: 'Attacca Capturer, a VST3 of its own');
       expect(Directory('$plugIns/Elsewhere').existsSync() || File('${folder.path}/Elsewhere/stray.txt').existsSync(), isFalse);
+      expect(Directory('$plugIns/.Attacca staging').existsSync(), isFalse, reason: 'unpacked beside them first, then moved into place: nothing left over');
+      // One stopped part way (Curator quit) left its staging folder: the next clears it.
+      File('$plugIns/.Attacca staging/new/VST3/Attacca.vst3/Contents/half.txt').createSync(recursive: true);
+      await AttaccaPlugIns.install(Uint8List.fromList(ZipEncoder().encode(zip)), folder: plugIns);
+      expect((Directory('$plugIns/.Attacca staging').existsSync(), File('$plugIns/VST3/Attacca.vst3/Contents/half.txt').existsSync()), (false, false));
       await AttaccaPlugIns.uninstall(folder: plugIns);
       expect(AttaccaPlugIns.installed(folder: plugIns), isNull);
       expect(Directory('$plugIns/Components/Attacca.component').existsSync() || Directory('$plugIns/VST3/Attacca Capturer.vst3').existsSync(), isFalse,

@@ -920,6 +920,8 @@ class _AppWindowState extends State<AppWindow> implements PluginWindow {
     }
     await step(() async => ScratchSpace.close());
     await step(() async => widget.dawLink?.stop()); // its discovery file goes: no plug-in knocks at a port no longer ours
+    // An Attacca being updated (by itself, at launch) is let finish: a few hundred milliseconds.
+    await step(() => AttaccaPlugIns.idle.timeout(const Duration(seconds: 10)));
     await step(() async {
       final frame = await WindowChrome.currentFrame(previous: settings.windowFrame);
       if (frame != null) await settings.saveWindowFrame(frame);

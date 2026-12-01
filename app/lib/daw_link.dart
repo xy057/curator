@@ -710,6 +710,9 @@ abstract final class AttaccaPlugIns {
   /// makes by itself and a click in Settings never write the same folders at once.
   static Future<void> _last = Future.value();
 
+  /// Done once every change asked for so far has ended: quitting waits for one under way.
+  static Future<void> get idle => _last;
+
   /// [job] once every change asked for before it has ended, however it ended; [changes] told after.
   static Future<T> _one<T>(Future<T> Function() job) {
     final done = Completer<void>();
@@ -721,6 +724,22 @@ abstract final class AttaccaPlugIns {
     });
   }
 
+  /// Held in [folder] while a change writes there ([_locked]): another Curator running (each
+  /// opened file can start one on Windows) waits for it, as [_one] does within this one. The
+  /// system lets go of it when the process ends, however it ends.
+  static const _lock = '.Attacca.lock';
+
+  /// [job] holding [folder]'s [_lock].
+  static Future<T> _locked<T>(String folder, Future<T> Function() job) async {
+    final lock = await (File('$folder/$_lock')..parent.createSync(recursive: true)).open(mode: FileMode.append);
+    try {
+      await lock.lock(FileLock.blockingExclusive);
+      return await job();
+    } finally {
+      await lock.close();
+    }
+  }
+
   /// The Attacca this Curator bundles put in place of an older one installed in [folder]
   /// ([outdated]), as Curator does by itself: at launch, and when a DAW connects with an older
   /// one. Nothing when none is installed (installing is the user's), when it is this one, or a
@@ -728,21 +747,28 @@ abstract final class AttaccaPlugIns {
   /// there. True when it updated it. Throws as [install] does (on Windows [AttaccaInUse] while a
   /// DAW has it).
   static Future<bool> update({String? folder}) => _one(() async {
-        if (!supported || !outdated(folder: folder)) return false;
+        final to = folder ?? plugInsFolder;
+        if (!supported || to == null || !outdated(folder: to)) return false;
         final bytes = await bundle();
         if (bytes == null) return false;
-        await _put(bytes, folder);
-        return true;
+        // Asked again once it is this Curator's to write: another may have updated it meanwhile.
+        return _locked(to, () async {
+          if (!outdated(folder: to)) return false;
+          await _installApart(bytes, to);
+          return true;
+        });
       });
 
   /// Removes both bundles from [folder] ([plugInsFolder]), whichever are there (and any by its
   /// former name). Throws a
   /// [FileSystemException] when it can't, and on Windows [AttaccaInUse] while a DAW has it.
-  static Future<void> uninstall({String? folder}) => _one(() => _uninstall(folder));
+  static Future<void> uninstall({String? folder}) => _one(() async {
+        final from = folder ?? plugInsFolder;
+        if (from == null || !Directory(from).existsSync()) return;
+        await _locked(from, () => _uninstall(from));
+      });
 
-  static Future<void> _uninstall(String? folder) async {
-    folder ??= plugInsFolder;
-    if (folder == null) return;
+  static Future<void> _uninstall(String folder) async {
     _checkFree(folder);
     for (final bundle in _bundlesIn(folder)) {
       final dir = Directory(bundle);
@@ -772,30 +798,57 @@ abstract final class AttaccaPlugIns {
   /// The zip [bytes] (the asset) unpacked over what is installed in [folder] ([plugInsFolder]): each bundle (and any by its former name) removed whole,
   /// then written anew, its program made executable. Throws a [FileSystemException] when it
   /// can't write there, and on Windows [AttaccaInUse] while a DAW has it. Unpacked and written on another isolate: the bundles are megabytes.
-  static Future<void> install(Uint8List bytes, {String? folder}) => _one(() => _put(bytes, folder));
+  static Future<void> install(Uint8List bytes, {String? folder}) => _one(() async {
+        final to = folder ?? plugInsFolder;
+        if (to == null) throw const FileSystemException('No home folder.');
+        await _locked(to, () => _installApart(bytes, to));
+      });
 
-  static Future<void> _put(Uint8List bytes, String? folder) async {
-    final to = folder ?? plugInsFolder;
-    if (to == null) throw const FileSystemException('No home folder.');
-    await Isolate.run(() => _install(bytes, to));
-  }
+  /// [_install] on another isolate (the bundles are megabytes), from a function of its own: the
+  /// closure sent there holds [bytes] and [folder] only, nothing of the change waiting on it.
+  static Future<void> _installApart(Uint8List bytes, String folder) => Isolate.run(() => _install(bytes, folder));
 
+  /// Where [_install] unpacks the bundles in [folder] before they are moved into place.
+  static const _staging = '.Attacca staging';
+
+  /// Unpacked beside the bundles first ([_staging]), then each moved into place whole, the one
+  /// before moved out of its way: stopped part way (Curator quit, the power cut), what was
+  /// installed is left as it was, never half a bundle a DAW can't load and Curator would take
+  /// for none or for this one.
   static Future<void> _install(Uint8List bytes, String folder) async {
+    _checkFree(folder);
     final files = ZipDecoder().decodeBytes(bytes).files;
     String? target(String name) => name.startsWith('$vst3/') || name.startsWith('$capturerVst3/')
-        ? '$folder/VST3/$name'
+        ? 'VST3/$name'
         : name.startsWith('$component/')
-            ? '$folder/Components/$name'
+            ? 'Components/$name'
             : null;
-    await _uninstall(folder);
-    final programs = <String>[];
-    for (final f in files) {
-      final path = target(f.name);
-      if (!f.isFile || path == null || f.name.contains('..')) continue;
-      await (File(path)..createSync(recursive: true)).writeAsBytes(f.content);
-      if (f.name.contains('/Contents/MacOS/')) programs.add(path);
+    final staging = Directory('$folder/$_staging');
+    try {
+      if (staging.existsSync()) await staging.delete(recursive: true); // one left by a Curator stopped part way
+      final programs = <String>[], bundles = <String>{};
+      for (final f in files) {
+        final path = target(f.name);
+        if (!f.isFile || path == null || f.name.contains('..')) continue;
+        await (File('${staging.path}/new/$path')..createSync(recursive: true)).writeAsBytes(f.content);
+        bundles.add(path.substring(0, path.indexOf('/', path.indexOf('/') + 1))); // "VST3/Attacca.vst3"
+        if (f.name.contains('/Contents/MacOS/')) programs.add('${staging.path}/new/$path');
+      }
+      if (programs.isNotEmpty) await Process.run('chmod', ['755', ...programs]);
+      for (final bundle in bundles) {
+        final to = Directory('$folder/$bundle');
+        if (to.existsSync()) await to.rename((Directory('${staging.path}/old/$bundle')..parent.createSync(recursive: true)).path);
+        to.parent.createSync(recursive: true);
+        await Directory('${staging.path}/new/$bundle').rename(to.path);
+      }
+      // Any it no longer has, and any by its former name.
+      for (final bundle in _bundlesIn(folder)) {
+        final dir = Directory(bundle);
+        if (!bundles.any((b) => bundle == '$folder/$b') && dir.existsSync()) await dir.delete(recursive: true);
+      }
+    } finally {
+      if (staging.existsSync()) await staging.delete(recursive: true);
     }
-    if (programs.isNotEmpty) await Process.run('chmod', ['755', ...programs]);
   }
 }
 
