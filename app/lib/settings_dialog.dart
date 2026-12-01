@@ -2141,8 +2141,10 @@ class _AttaccaPlugInsState extends State<_AttaccaPlugIns> {
   }
 
   /// The one this Curator bundles put in place of what is there: a newer one only once the
-  /// user said so ([confirmAttaccaDowngrade]).
+  /// user said so ([confirmAttaccaDowngrade]). What is there read again first: another Curator
+  /// may have changed it ([AttaccaPlugIns.changes] tells only of this one's).
   Future<void> _install() async {
+    setState(_read);
     if ((_version ?? 0) > attaccaVersion && !await confirmAttaccaDowngrade(context, _installed ?? '')) return;
     if (!mounted) return;
     await _change(() async {
