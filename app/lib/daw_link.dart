@@ -6,6 +6,7 @@ import 'dart:math' as math;
 
 import 'package:archive/archive.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:score_engine/score_engine.dart';
 
 import 'app_folders.dart';
@@ -365,6 +366,10 @@ class DawSession extends ChangeNotifier {
   /// yet. A newer Curator whose Attacca is the same one leaves it be.
   bool get outdated => version > 0 && version < attaccaVersion;
 
+  /// Whether its Attacca is newer than the one this Curator bundles: a newer Curator installed
+  /// it. It works; the user may put this Curator's in its place (Downgrade, in Settings).
+  bool get newer => version > attaccaVersion;
+
   final _documents = <String, DawDocument>{};
 
   /// Its documents (most DAWs have one open).
@@ -672,10 +677,70 @@ abstract final class AttaccaPlugIns {
   /// counts; null when there is none, or it doesn't say.
   static int? installedVersion({String? folder}) => _installed(folder)?.version;
 
+  /// Whether an Attacca is installed in [folder] ([plugInsFolder]) older than the one this
+  /// Curator bundles ([attaccaVersion]); one that doesn't say its version is, from before
+  /// Attacca said it. [update] puts this one in its place.
+  static bool outdated({String? folder}) => switch (_installed(folder)) { final i? => (i.version ?? 0) < attaccaVersion, null => false };
+
+  /// Whether the Attacca installed in [folder] ([plugInsFolder]) is newer than the one this
+  /// Curator bundles ([attaccaVersion]): a newer Curator put it there. Only the user puts this
+  /// one in its place (Downgrade, in Settings): never [update].
+  static bool newer({String? folder}) => (installedVersion(folder: folder) ?? 0) > attaccaVersion;
+
+  /// Told whenever what is installed changes here ([install], [uninstall], [update]): Settings'
+  /// row shows it anew, an update Curator made by itself too.
+  static final changes = ValueNotifier(0);
+
+  /// The zip this Curator bundles ([asset]), or null when it was built without it.
+  static Future<Uint8List?> bundle() async {
+    if (debugBundle case final bundle?) return bundle();
+    try {
+      final data = await rootBundle.load(asset);
+      return data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Stands in for [bundle] in tests; null: the asset.
+  @visibleForTesting
+  static Future<Uint8List?> Function()? debugBundle;
+
+  /// The change under way ([_one]): one asked for meanwhile waits for it, so an update Curator
+  /// makes by itself and a click in Settings never write the same folders at once.
+  static Future<void> _last = Future.value();
+
+  /// [job] once every change asked for before it has ended, however it ended; [changes] told after.
+  static Future<T> _one<T>(Future<T> Function() job) {
+    final done = Completer<void>();
+    final before = _last;
+    _last = done.future;
+    return before.then((_) => job()).whenComplete(() {
+      changes.value++;
+      done.complete();
+    });
+  }
+
+  /// The Attacca this Curator bundles put in place of an older one installed in [folder]
+  /// ([outdated]), as Curator does by itself: at launch, and when a DAW connects with an older
+  /// one. Nothing when none is installed (installing is the user's), when it is this one, or a
+  /// newer one ([newer]: downgrading is the user's too), or when this build has none to put
+  /// there. True when it updated it. Throws as [install] does (on Windows [AttaccaInUse] while a
+  /// DAW has it).
+  static Future<bool> update({String? folder}) => _one(() async {
+        if (!supported || !outdated(folder: folder)) return false;
+        final bytes = await bundle();
+        if (bytes == null) return false;
+        await _put(bytes, folder);
+        return true;
+      });
+
   /// Removes both bundles from [folder] ([plugInsFolder]), whichever are there (and any by its
   /// former name). Throws a
   /// [FileSystemException] when it can't, and on Windows [AttaccaInUse] while a DAW has it.
-  static Future<void> uninstall({String? folder}) async {
+  static Future<void> uninstall({String? folder}) => _one(() => _uninstall(folder));
+
+  static Future<void> _uninstall(String? folder) async {
     folder ??= plugInsFolder;
     if (folder == null) return;
     _checkFree(folder);
@@ -707,7 +772,9 @@ abstract final class AttaccaPlugIns {
   /// The zip [bytes] (the asset) unpacked over what is installed in [folder] ([plugInsFolder]): each bundle (and any by its former name) removed whole,
   /// then written anew, its program made executable. Throws a [FileSystemException] when it
   /// can't write there, and on Windows [AttaccaInUse] while a DAW has it. Unpacked and written on another isolate: the bundles are megabytes.
-  static Future<void> install(Uint8List bytes, {String? folder}) async {
+  static Future<void> install(Uint8List bytes, {String? folder}) => _one(() => _put(bytes, folder));
+
+  static Future<void> _put(Uint8List bytes, String? folder) async {
     final to = folder ?? plugInsFolder;
     if (to == null) throw const FileSystemException('No home folder.');
     await Isolate.run(() => _install(bytes, to));
@@ -720,7 +787,7 @@ abstract final class AttaccaPlugIns {
         : name.startsWith('$component/')
             ? '$folder/Components/$name'
             : null;
-    await uninstall(folder: folder);
+    await _uninstall(folder);
     final programs = <String>[];
     for (final f in files) {
       final path = target(f.name);

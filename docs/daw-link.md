@@ -85,11 +85,21 @@ Attacca, Install, Update, Uninstall).
 
 Attacca has a version of its own, a whole number that goes up only when the plug-in itself
 changes. An update of Curator that doesn't change Attacca leaves the one installed as it is:
-nothing to do, and nothing says it is outdated. When an update does bring a newer Attacca, the
-row's button says **Update** instead of **Reinstall**: click it, then restart the DAW, which
-keeps the old plug-in loaded until it quits. Until then, the older plug-in still works, and
-says it is outdated ([Using it](#using-it)). **Reinstall** puts the same version back, for a
-plug-in that was damaged or partly removed. Both write only the folder Curator installs to: a
+nothing to do, and nothing says it is outdated. When an update does bring a newer Attacca,
+Curator puts it in place of the older one by itself: as it starts ("Attacca updated to 653."),
+and again whenever a DAW connects with the older one. Restart the DAW, which keeps the old
+plug-in loaded until it quits. Until then, the older plug-in still works, and says it is
+outdated ([Using it](#using-it)). Curator updates only an Attacca that is installed: it never
+installs one by itself, nor one that was uninstalled. On Windows a DAW that has Attacca loaded
+keeps Curator from writing it ("Quit your DAW to update Attacca."); the row's button then says
+**Update**, for when the DAW is closed. **Reinstall** puts the same version back, for a
+plug-in that was damaged or partly removed.
+
+An Attacca **newer** than the one Curator bundles (installed by a newer Curator, an older
+Curator opened afterwards) is never changed by itself: it works with this Curator as it is.
+Curator says so once as it starts, or as a DAW connects with it, with **Downgrade…**; the row's
+button says **Downgrade…** too. Either asks first, as the older Attacca may lack what the newer
+one fixed or added, and the newer Curator, opened again, updates it back. Both write only the folder Curator installs to: a
 copy put in `C:\Program Files\Common Files\VST3` by hand ([Installing by hand](#installing-by-hand))
 is updated by hand too, or the DAW keeps loading it.
 
@@ -181,6 +191,8 @@ DAW gives, and its DAW is taken to give everything (Curator says that Attacca is
 the DAW is open is still the old one there. Attacca's window then says it is outdated and to
 reopen the DAW (a newer Attacca is in its bundle on disk), or to update it in Curator's
 Settings (the Attacca Curator bundles, by the version in `daw-link.json`, is newer). Curator
+updates the one installed as the DAW connects ([Updating](#updating)), so it says to reopen
+the DAW unless that failed. Curator
 says so too, from the version in `hello`: once as the DAW connects, in Connect Attacca…, and as
 "(outdated)" beside the DAW in File ▸ Attacca. Both compare Attacca's own version, never
 Curator's: a newer Curator with the same Attacca says nothing.

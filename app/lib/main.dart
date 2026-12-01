@@ -20,6 +20,7 @@ import 'app_colors.dart';
 import 'app_icons.dart';
 import 'app_menus.dart';
 import 'app_settings.dart';
+import 'attacca_version.dart';
 import 'audio_panel.dart';
 import 'bottom_panel.dart';
 import 'controller_settings.dart';
@@ -466,6 +467,14 @@ class _AppWindowState extends State<AppWindow> implements PluginWindow {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) plugins.start();
     });
+    // An older Attacca installed is updated, a newer one told of, once the window can say so.
+    if (widget.dawLink != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _tellNewerAttacca();
+        unawaited(_updateAttacca(tell: true));
+      });
+    }
   }
 
   @override
@@ -531,7 +540,7 @@ class _AppWindowState extends State<AppWindow> implements PluginWindow {
   }
 
   /// The DAWs connected that were told of: each one Attacca doesn't support ([DawSession.supported]),
-  /// or whose Attacca is outdated ([DawSession.outdated]), is said once, as it connects (once a
+  /// or whose Attacca is outdated ([DawSession.outdated]) or newer ([DawSession.newer]), is said once, as it connects (once a
   /// process: Attacca and Attacca Capturer connect apart, [DawSession.pid]).
   final _dawsSeen = Expando<bool>();
   final _dawProcessesSeen = <int>{};
@@ -544,16 +553,71 @@ class _AppWindowState extends State<AppWindow> implements PluginWindow {
     _attaccaLine.value = _attaccaState;
     for (final session in widget.dawLink?.sessions ?? const <DawSession>[]) {
       if (_dawsSeen[session] == true || _dawProcessesSeen.contains(session.pid)) continue;
-      final said = !session.supported
-          ? attaccaUnsupported(session.host)
-          : session.outdated
-              ? attaccaOutdated(session)
-              : null;
-      if (said == null) continue;
+      if (session.supported && !session.outdated && !session.newer) continue;
       _dawsSeen[session] = true;
       if (session.pid > 0) _dawProcessesSeen.add(session.pid);
-      _messenger?.showSnackBar(SnackBar(content: Text(said)));
+      if (session.newer) _tellNewerAttacca();
+      if (!session.supported) {
+        _messenger?.showSnackBar(SnackBar(content: Text(attaccaUnsupported(session.host))));
+        continue;
+      }
+      if (!session.outdated) continue;
+      // An older Attacca: the one installed updated first (unless it is so already), so what is
+      // said is to reopen the DAW, or, when it couldn't be, to update it in Settings.
+      unawaited(_updateAttacca(tell: false).then((_) {
+        if (mounted) _messenger?.showSnackBar(SnackBar(content: Text(attaccaOutdated(session))));
+      }));
     }
+  }
+
+  /// The Attacca this Curator bundles put in place of an older one installed
+  /// ([AttaccaPlugIns.update]), by itself: at launch, and when a DAW connects with an older one.
+  /// When [tell], says that it did, or why it couldn't (a DAW connecting says which it is in
+  /// its own words: [attaccaOutdated]).
+  Future<void> _updateAttacca({required bool tell}) async {
+    String? said;
+    try {
+      if (await AttaccaPlugIns.update()) said = 'Attacca updated to {version}.'.fill({'version': '$attaccaVersion'});
+    } on AttaccaInUse {
+      said = 'Quit your DAW to update Attacca.'.tr;
+    } catch (e) {
+      said = 'Attacca couldn’t be updated: {problem}'.fill({'problem': describeError(e)});
+    }
+    if (tell && said != null && mounted) _messenger?.showSnackBar(SnackBar(content: Text(said)));
+  }
+
+  /// Whether a newer Attacca installed was told of: once while Curator runs.
+  bool _newerAttaccaTold = false;
+
+  /// A newer Attacca installed ([AttaccaPlugIns.newer]: a newer Curator put it there) is never
+  /// changed by itself: said once, at launch or as a DAW connects with it, with Downgrade… to
+  /// put this Curator's in its place, asked first ([confirmAttaccaDowngrade]).
+  void _tellNewerAttacca() {
+    if (_newerAttaccaTold || !AttaccaPlugIns.newer()) return;
+    _newerAttaccaTold = true;
+    _messenger?.showSnackBar(SnackBar(
+      duration: const Duration(seconds: 10),
+      content: Text('Attacca {installed} is newer than this Curator’s.'.fill({'installed': AttaccaPlugIns.installed() ?? ''})),
+      action: SnackBarAction(label: 'Downgrade…'.tr, onPressed: _downgradeAttacca),
+    ));
+  }
+
+  Future<void> _downgradeAttacca() async {
+    if (!mounted || !AttaccaPlugIns.newer() || !await confirmAttaccaDowngrade(context, AttaccaPlugIns.installed() ?? '')) return;
+    String said;
+    try {
+      final bytes = await AttaccaPlugIns.bundle();
+      if (bytes == null) throw StateError('This build of Curator has no Attacca.'.tr);
+      await AttaccaPlugIns.install(bytes);
+      said = 'Attacca downgraded to {version}.'.fill({'version': '$attaccaVersion'});
+    } on AttaccaInUse {
+      said = 'Quit your DAW first.'.tr;
+    } on StateError catch (e) {
+      said = e.message;
+    } catch (e) {
+      said = describeError(e);
+    }
+    if (mounted) _messenger?.showSnackBar(SnackBar(content: Text(said)));
   }
 
   /// View ▸ Show / Hide Tab Bar ([AppSettings.tabBar]).
