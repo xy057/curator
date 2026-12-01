@@ -585,7 +585,7 @@ class _AppWindowState extends State<AppWindow> implements PluginWindow {
     try {
       if (await AttaccaPlugIns.update()) said = 'Attacca updated to {version}.'.fill({'version': '$attaccaVersion'});
     } on AttaccaInUse {
-      said = 'Quit your DAW to update Attacca.'.tr;
+      said = 'Quit your DAW, then update Attacca in Settings ▸ General.'.tr;
     } catch (e) {
       said = 'Attacca couldn’t be updated: {problem}'.fill({'problem': describeError(e)});
     }

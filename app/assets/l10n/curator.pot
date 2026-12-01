@@ -6587,10 +6587,6 @@ msgid "Attacca updated to {version}."
 msgstr ""
 
 #: lib/main.dart
-msgid "Quit your DAW to update Attacca."
-msgstr ""
-
-#: lib/main.dart
 msgid "Attacca couldn’t be updated: {problem}"
 msgstr ""
 
@@ -6604,4 +6600,8 @@ msgstr ""
 
 #: lib/main.dart
 msgid "Attacca downgraded to {version}."
+msgstr ""
+
+#: lib/main.dart
+msgid "Quit your DAW, then update Attacca in Settings ▸ General."
 msgstr ""

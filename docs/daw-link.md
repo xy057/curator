@@ -91,17 +91,18 @@ and again whenever a DAW connects with the older one. Restart the DAW, which kee
 plug-in loaded until it quits. Until then, the older plug-in still works, and says it is
 outdated ([Using it](#using-it)). Curator updates only an Attacca that is installed: it never
 installs one by itself, nor one that was uninstalled. On Windows a DAW that has Attacca loaded
-keeps Curator from writing it ("Quit your DAW to update Attacca."); the row's button then says
-**Update**, for when the DAW is closed. **Reinstall** puts the same version back, for a
-plug-in that was damaged or partly removed.
+keeps Curator from writing it ("Quit your DAW, then update Attacca in Settings ▸ General."):
+quit the DAW, then click the row's **Update**. **Reinstall** puts the same version back, for a
+plug-in that was damaged or partly removed. Curator's own update, Update, Reinstall and
+Downgrade… write only the folder Curator installs to: a copy put in
+`C:\Program Files\Common Files\VST3` by hand ([Installing by hand](#installing-by-hand)) is
+updated by hand too, or the DAW keeps loading it.
 
 An Attacca **newer** than the one Curator bundles (installed by a newer Curator, an older
 Curator opened afterwards) is never changed by itself: it works with this Curator as it is.
 Curator says so once as it starts, or as a DAW connects with it, with **Downgrade…**; the row's
 button says **Downgrade…** too. Either asks first, as the older Attacca may lack what the newer
-one fixed or added, and the newer Curator, opened again, updates it back. Both write only the folder Curator installs to: a
-copy put in `C:\Program Files\Common Files\VST3` by hand ([Installing by hand](#installing-by-hand))
-is updated by hand too, or the DAW keeps loading it.
+one fixed or added, and the newer Curator, opened again, updates it back.
 
 (An Attacca from before it had its own version, 630, shows Curator's of the time, for example
 `0.10.625 (625)`: every one of them is older.)
