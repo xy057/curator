@@ -15,7 +15,7 @@ msgstr ""
 "X-Crowdin-File-ID: 21\n"
 "Language-Team: Korean\n"
 "Language: ko_KR\n"
-"PO-Revision-Date: 2026-11-30 19:59\n"
+"PO-Revision-Date: 2026-12-01 02:11\n"
 
 #: lib/condensing_editor.dart lib/instrument_lanes/lane_header.dart
 msgid " and "
@@ -1099,9 +1099,6 @@ msgstr ""
 msgid "File"
 msgstr ""
 
-msgid "Fill the window"
-msgstr ""
-
 #: lib/phrase_search_window.dart
 msgid "Find Phrase"
 msgstr ""
@@ -1478,9 +1475,6 @@ msgstr ""
 msgid "No captions"
 msgstr ""
 
-msgid "No extensions yet."
-msgstr ""
-
 #: lib/main.dart
 msgid "There’s no image to paste."
 msgstr ""
@@ -1713,12 +1707,6 @@ msgid "Previous ({key})"
 msgstr ""
 
 msgid "Project Info"
-msgstr ""
-
-msgid "Project, MusicXML or PDF ({key})"
-msgstr ""
-
-msgid "Project Settings ({key})"
 msgstr ""
 
 #: lib/app_menus.dart
@@ -2082,9 +2070,6 @@ msgstr ""
 
 #: lib/app_menus.dart
 msgid "Show Timeline"
-msgstr ""
-
-msgid "Show the video's frame"
 msgstr ""
 
 msgid "Show Throughout"
@@ -2582,12 +2567,14 @@ msgstr ""
 msgid "Anchor nudge"
 msgstr ""
 
+#: lib/settings_dialog.dart
 msgid "←/→ · ⇧ 1 ms"
 msgstr ""
 
 msgid "Fine seek"
 msgstr ""
 
+#: lib/settings_dialog.dart
 msgid "⌥←/→"
 msgstr ""
 
@@ -2668,7 +2655,6 @@ msgstr ""
 msgid "Video ratio"
 msgstr ""
 
-#: lib/media_converter.dart
 msgid "Videos and AAC/M4A audio need FFmpeg (free). Install it, then add the recording again:"
 msgstr ""
 
@@ -3090,9 +3076,6 @@ msgstr ""
 msgid "Mask"
 msgstr ""
 
-msgid "Mask (M)"
-msgstr ""
-
 #: lib/pdf_import.dart
 msgid "Measuring system {n} of {count}…"
 msgstr ""
@@ -3119,9 +3102,6 @@ msgstr ""
 
 #: lib/pdf_import.dart
 msgid "Remove Barline"
-msgstr ""
-
-msgid "Remove Instrument"
 msgstr ""
 
 #: lib/pdf_import.dart
@@ -3491,9 +3471,6 @@ msgstr ""
 
 #: lib/home_screen.dart
 msgid "Project or MusicXML ({key})"
-msgstr ""
-
-msgid "PDF score ({key})"
 msgstr ""
 
 msgid "Projects"
@@ -5438,7 +5415,7 @@ msgstr ""
 msgid "Getting the Recording"
 msgstr ""
 
-#: lib/settings_dialog.dart
+#: lib/main.dart lib/settings_dialog.dart
 msgid "This build of Curator has no Attacca."
 msgstr ""
 
@@ -5612,12 +5589,6 @@ msgstr ""
 msgid "Bars: {count}"
 msgstr ""
 
-msgid "Attacca Capturer captures in its place."
-msgstr ""
-
-msgid "Captured by Attacca Capturer as the DAW plays it."
-msgstr ""
-
 #: lib/daw_follow_dialog.dart
 msgid "Capturing the Recording"
 msgstr ""
@@ -5706,7 +5677,7 @@ msgstr ""
 msgid "As in Video tab"
 msgstr ""
 
-#: lib/settings_dialog.dart
+#: lib/main.dart lib/settings_dialog.dart
 msgid "Quit your DAW first."
 msgstr ""
 
@@ -6429,7 +6400,6 @@ msgstr ""
 msgid "Time: use a time signature, like 3/4."
 msgstr ""
 
-#: lib/pdf_import.dart
 msgid "Tempo: use a number from 10 to 400."
 msgstr ""
 
@@ -6555,5 +6525,85 @@ msgstr ""
 
 #: lib/main.dart
 msgid "Discard Your Changes to “{name}”?"
+msgstr ""
+
+#: lib/main.dart
+msgid "Couldn’t quit. {error}"
+msgstr ""
+
+#: lib/main.dart
+msgid "Curator has unsaved changes."
+msgstr ""
+
+#: lib/media_converter.dart
+msgid "This file needs FFmpeg (free) to be read. Install it, then add the recording again:"
+msgstr ""
+
+#: lib/project_archive.dart
+msgid "The project is too big to save: {size} MB of score and edits, at most {most} MB."
+msgstr ""
+
+#: lib/project_modules.dart
+msgid "The LilyPond engraving is too big to save: {size} MB, at most {most} MB."
+msgstr ""
+
+#: lib/pdf_import.dart
+msgid "Tempo: use a number from 10 to 1000."
+msgstr ""
+
+#: lib/ai_providers.dart
+msgid "The answer was cut off at the model’s length limit ({limit})."
+msgstr ""
+
+#: lib/ai_settings.dart
+msgid "Not encrypted: the key can be read on the way."
+msgstr ""
+
+#: lib/dialog_kit.dart
+msgid "Stop Exporting and Quit?"
+msgstr ""
+
+#: lib/dialog_kit.dart
+msgid "Keep Exporting"
+msgstr ""
+
+#: lib/dialog_kit.dart
+msgid "Stop and Quit"
+msgstr ""
+
+#: lib/daw_follow_dialog.dart
+msgid "Downgrade Attacca?"
+msgstr ""
+
+#: lib/daw_follow_dialog.dart
+msgid "Attacca {installed} is newer than this Curator’s ({version}). The older one may lack its fixes and features, and a newer Curator updates it again."
+msgstr ""
+
+#: lib/daw_follow_dialog.dart
+msgid "Downgrade"
+msgstr ""
+
+#: lib/main.dart
+msgid "Attacca updated to {version}."
+msgstr ""
+
+#: lib/main.dart
+msgid "Attacca couldn’t be updated: {problem}"
+msgstr ""
+
+#: lib/main.dart
+msgid "Attacca {installed} is newer than this Curator’s."
+msgstr ""
+
+#: lib/main.dart lib/settings_dialog.dart
+msgid "Downgrade…"
+msgstr ""
+
+#: lib/main.dart
+msgid "Attacca downgraded to {version}."
+msgstr ""
+
+#: lib/main.dart
+msgid "Quit your DAW, then update Attacca in Settings ▸ General."
 msgstr ""
 
