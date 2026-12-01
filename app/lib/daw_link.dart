@@ -661,8 +661,9 @@ abstract final class AttaccaPlugIns {
       String? value(String key) => RegExp('<key>$key</key>\\s*<string>([^<]*)</string>').firstMatch(said)?.group(1);
       (name, version) = (value('CFBundleShortVersionString'), value('CFBundleVersion'));
     } else if (text.existsSync()) {
-      final said = RegExp(r'^(?:([0-9A-Za-z.-]+)\+)?(\d+)\s*$').firstMatch(text.readAsStringSync());
-      (name, version) = (said?[1] ?? said?[2], said?[2]);
+      final raw = text.readAsStringSync();
+      final said = RegExp(r'^(?:([0-9A-Za-z.-]+)\+)?(\d+)\s*$').firstMatch(raw);
+      (name, version) = (said?[1] ?? said?[2] ?? raw.trim(), said?[2]); // (unread, as it is)
     } else {
       return null;
     }
@@ -678,9 +679,14 @@ abstract final class AttaccaPlugIns {
   static int? installedVersion({String? folder}) => _installed(folder)?.version;
 
   /// Whether an Attacca is installed in [folder] ([plugInsFolder]) older than the one this
-  /// Curator bundles ([attaccaVersion]); one that doesn't say its version is, from before
-  /// Attacca said it. [update] puts this one in its place.
-  static bool outdated({String? folder}) => switch (_installed(folder)) { final i? => (i.version ?? 0) < attaccaVersion, null => false };
+  /// Curator bundles ([attaccaVersion]): [update] puts this one in its place. One that says no
+  /// version at all is (a damaged bundle); one whose version this Curator can't read isn't, as
+  /// it may be a newer one's (only the user replaces it, in Settings).
+  static bool outdated({String? folder}) => switch (_installed(folder)) {
+        (name: _, version: final version?) => version < attaccaVersion,
+        (name: final name, version: null) => name.isEmpty,
+        null => false,
+      };
 
   /// Whether the Attacca installed in [folder] ([plugInsFolder]) is newer than the one this
   /// Curator bundles ([attaccaVersion]): a newer Curator put it there. Only the user puts this

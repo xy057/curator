@@ -940,13 +940,16 @@ void main() {
       versionTxt.writeAsStringSync('${attaccaVersion + 1}\n');
       expect((AttaccaPlugIns.outdated(folder: plugIns), AttaccaPlugIns.newer(folder: plugIns), await AttaccaPlugIns.update(folder: plugIns)), (false, true, false));
       expect(AttaccaPlugIns.installedVersion(folder: plugIns), attaccaVersion + 1, reason: 'a newer one stays');
+      versionTxt.writeAsStringSync('${attaccaVersion + 1}.1\n');
+      expect((AttaccaPlugIns.installed(folder: plugIns), AttaccaPlugIns.outdated(folder: plugIns), await AttaccaPlugIns.update(folder: plugIns)), ('${attaccaVersion + 1}.1', false, false),
+          reason: 'a version it can’t read may be a newer one’s: left be');
       versionTxt.writeAsStringSync('0.9.621+621\n');
       final (wasOlder, updated) = (AttaccaPlugIns.outdated(folder: plugIns), AttaccaPlugIns.update(folder: plugIns));
       // (A change asked for meanwhile waits for it: never two writing the same folders.)
       final removing = AttaccaPlugIns.uninstall(folder: '${folder.path}/Elsewhere');
       expect((wasOlder, await updated, AttaccaPlugIns.installedVersion(folder: plugIns)), (true, true, attaccaVersion));
       await removing;
-      expect(AttaccaPlugIns.changes.value, changesBefore + 4);
+      expect(AttaccaPlugIns.changes.value, changesBefore + 5);
       await AttaccaPlugIns.uninstall(folder: plugIns);
       expect((AttaccaPlugIns.installed(folder: plugIns), Directory('$plugIns/VST3/Attacca Capturer.vst3').existsSync()), (null, false));
       expect(await AttaccaPlugIns.update(folder: plugIns), isFalse, reason: 'none installed: installing is the user\'s');
