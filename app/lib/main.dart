@@ -540,7 +540,7 @@ class _AppWindowState extends State<AppWindow> implements PluginWindow {
   }
 
   /// The DAWs connected that were told of: each one Attacca doesn't support ([DawSession.supported]),
-  /// or whose Attacca is outdated ([DawSession.outdated]) or newer ([DawSession.newer]), is said once, as it connects (once a
+  /// or whose Attacca is outdated ([DawSession.outdated]), is said once, as it connects (once a
   /// process: Attacca and Attacca Capturer connect apart, [DawSession.pid]).
   final _dawsSeen = Expando<bool>();
   final _dawProcessesSeen = <int>{};
@@ -549,19 +549,25 @@ class _AppWindowState extends State<AppWindow> implements PluginWindow {
   /// when it changes, not at every word from a DAW (a region dragged sends one an edit).
   late final _attaccaLine = ValueNotifier(_attaccaState);
 
+  /// The DAWs whose newer Attacca was looked at ([_tellNewerAttacca]): apart from [_dawsSeen], as
+  /// it is known at hello, before the documents that say whether the DAW is supported.
+  final _newerSeen = Expando<bool>();
+
   void _dawsChanged() {
     _attaccaLine.value = _attaccaState;
     for (final session in widget.dawLink?.sessions ?? const <DawSession>[]) {
+      if (session.newer && _newerSeen[session] != true) {
+        _newerSeen[session] = true;
+        _tellNewerAttacca();
+      }
       if (_dawsSeen[session] == true || _dawProcessesSeen.contains(session.pid)) continue;
-      if (session.supported && !session.outdated && !session.newer) continue;
+      if (session.supported && !session.outdated) continue;
       _dawsSeen[session] = true;
       if (session.pid > 0) _dawProcessesSeen.add(session.pid);
-      if (session.newer) _tellNewerAttacca();
       if (!session.supported) {
         _messenger?.showSnackBar(SnackBar(content: Text(attaccaUnsupported(session.host))));
         continue;
       }
-      if (!session.outdated) continue;
       // An older Attacca: the one installed updated first (unless it is so already), so what is
       // said is to reopen the DAW, or, when it couldn't be, to update it in Settings.
       unawaited(_updateAttacca(tell: false).then((_) {
