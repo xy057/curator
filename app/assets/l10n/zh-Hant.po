@@ -15,7 +15,7 @@ msgstr ""
 "X-Crowdin-File-ID: 21\n"
 "Language-Team: Chinese Traditional\n"
 "Language: zh_TW\n"
-"PO-Revision-Date: 2026-11-30 19:59\n"
+"PO-Revision-Date: 2026-12-01 02:11\n"
 
 #: lib/condensing_editor.dart lib/instrument_lanes/lane_header.dart
 msgid " and "
@@ -1100,9 +1100,6 @@ msgstr "延長記號"
 msgid "File"
 msgstr "檔案"
 
-msgid "Fill the window"
-msgstr "填滿視窗"
-
 #: lib/phrase_search_window.dart
 msgid "Find Phrase"
 msgstr "尋找樂句"
@@ -1479,9 +1476,6 @@ msgstr "下一個（{key}）"
 msgid "No captions"
 msgstr "沒有字幕"
 
-msgid "No extensions yet."
-msgstr "暫無延伸功能。"
-
 #: lib/main.dart
 msgid "There’s no image to paste."
 msgstr "沒有可貼上的影像喔。"
@@ -1715,12 +1709,6 @@ msgstr "上一個（{key}）"
 
 msgid "Project Info"
 msgstr "專案資訊"
-
-msgid "Project, MusicXML or PDF ({key})"
-msgstr "專案、MusicXML 或 PDF（{key}）"
-
-msgid "Project Settings ({key})"
-msgstr "專案設定（{key}）"
 
 #: lib/app_menus.dart
 msgid "Project Settings…"
@@ -2084,9 +2072,6 @@ msgstr "顯示分頁列（{key}）"
 #: lib/app_menus.dart
 msgid "Show Timeline"
 msgstr "顯示時間軸"
-
-msgid "Show the video's frame"
-msgstr "顯示影片畫框"
 
 msgid "Show Throughout"
 msgstr "全程顯示"
@@ -2583,12 +2568,14 @@ msgstr "速度圖"
 msgid "Anchor nudge"
 msgstr "錨點微移"
 
+#: lib/settings_dialog.dart
 msgid "←/→ · ⇧ 1 ms"
 msgstr "←/→ · ⇧ 1 毫秒"
 
 msgid "Fine seek"
 msgstr "精細定位"
 
+#: lib/settings_dialog.dart
 msgid "⌥←/→"
 msgstr ""
 
@@ -2669,7 +2656,6 @@ msgstr "影片比例"
 msgid "Video ratio"
 msgstr "影片比例"
 
-#: lib/media_converter.dart
 msgid "Videos and AAC/M4A audio need FFmpeg (free). Install it, then add the recording again:"
 msgstr "影片和 AAC/M4A 音訊需要 FFmpeg（免費）。安裝後請重新加入錄音："
 
@@ -3091,9 +3077,6 @@ msgstr "類型"
 msgid "Mask"
 msgstr "遮蔽"
 
-msgid "Mask (M)"
-msgstr "遮蔽（M）"
-
 #: lib/pdf_import.dart
 msgid "Measuring system {n} of {count}…"
 msgstr "正在測量第 {n} 個系統（共 {count} 個）…"
@@ -3121,9 +3104,6 @@ msgstr "正在讀取第 {n} 頁（共 {count} 頁）…"
 #: lib/pdf_import.dart
 msgid "Remove Barline"
 msgstr "移除小節線"
-
-msgid "Remove Instrument"
-msgstr "移除樂器"
 
 #: lib/pdf_import.dart
 msgid "Remove Mask"
@@ -3499,9 +3479,6 @@ msgstr "沒有空間再加入字幕"
 #: lib/home_screen.dart
 msgid "Project or MusicXML ({key})"
 msgstr "專案或 MusicXML（{key}）"
-
-msgid "PDF score ({key})"
-msgstr "PDF 樂譜（{key}）"
 
 msgid "Projects"
 msgstr "專案"
@@ -5445,7 +5422,7 @@ msgstr ""
 msgid "Getting the Recording"
 msgstr ""
 
-#: lib/settings_dialog.dart
+#: lib/main.dart lib/settings_dialog.dart
 msgid "This build of Curator has no Attacca."
 msgstr ""
 
@@ -5619,12 +5596,6 @@ msgstr ""
 msgid "Bars: {count}"
 msgstr ""
 
-msgid "Attacca Capturer captures in its place."
-msgstr ""
-
-msgid "Captured by Attacca Capturer as the DAW plays it."
-msgstr ""
-
 #: lib/daw_follow_dialog.dart
 msgid "Capturing the Recording"
 msgstr ""
@@ -5713,7 +5684,7 @@ msgstr ""
 msgid "As in Video tab"
 msgstr ""
 
-#: lib/settings_dialog.dart
+#: lib/main.dart lib/settings_dialog.dart
 msgid "Quit your DAW first."
 msgstr ""
 
@@ -6436,7 +6407,6 @@ msgstr ""
 msgid "Time: use a time signature, like 3/4."
 msgstr ""
 
-#: lib/pdf_import.dart
 msgid "Tempo: use a number from 10 to 400."
 msgstr ""
 
@@ -6562,5 +6532,85 @@ msgstr ""
 
 #: lib/main.dart
 msgid "Discard Your Changes to “{name}”?"
+msgstr ""
+
+#: lib/main.dart
+msgid "Couldn’t quit. {error}"
+msgstr ""
+
+#: lib/main.dart
+msgid "Curator has unsaved changes."
+msgstr ""
+
+#: lib/media_converter.dart
+msgid "This file needs FFmpeg (free) to be read. Install it, then add the recording again:"
+msgstr ""
+
+#: lib/project_archive.dart
+msgid "The project is too big to save: {size} MB of score and edits, at most {most} MB."
+msgstr ""
+
+#: lib/project_modules.dart
+msgid "The LilyPond engraving is too big to save: {size} MB, at most {most} MB."
+msgstr ""
+
+#: lib/pdf_import.dart
+msgid "Tempo: use a number from 10 to 1000."
+msgstr ""
+
+#: lib/ai_providers.dart
+msgid "The answer was cut off at the model’s length limit ({limit})."
+msgstr ""
+
+#: lib/ai_settings.dart
+msgid "Not encrypted: the key can be read on the way."
+msgstr ""
+
+#: lib/dialog_kit.dart
+msgid "Stop Exporting and Quit?"
+msgstr ""
+
+#: lib/dialog_kit.dart
+msgid "Keep Exporting"
+msgstr ""
+
+#: lib/dialog_kit.dart
+msgid "Stop and Quit"
+msgstr ""
+
+#: lib/daw_follow_dialog.dart
+msgid "Downgrade Attacca?"
+msgstr ""
+
+#: lib/daw_follow_dialog.dart
+msgid "Attacca {installed} is newer than this Curator’s ({version}). The older one may lack its fixes and features, and a newer Curator updates it again."
+msgstr ""
+
+#: lib/daw_follow_dialog.dart
+msgid "Downgrade"
+msgstr ""
+
+#: lib/main.dart
+msgid "Attacca updated to {version}."
+msgstr ""
+
+#: lib/main.dart
+msgid "Attacca couldn’t be updated: {problem}"
+msgstr ""
+
+#: lib/main.dart
+msgid "Attacca {installed} is newer than this Curator’s."
+msgstr ""
+
+#: lib/main.dart lib/settings_dialog.dart
+msgid "Downgrade…"
+msgstr ""
+
+#: lib/main.dart
+msgid "Attacca downgraded to {version}."
+msgstr ""
+
+#: lib/main.dart
+msgid "Quit your DAW, then update Attacca in Settings ▸ General."
 msgstr ""
 
