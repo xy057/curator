@@ -640,9 +640,13 @@ void main() {
       await until(() => link.sessions.length == 2);
       final same = await connecting(attaccaVersion);
       await until(() => link.sessions.length == 3);
-      expect([for (final s in link.sessions) s.outdated], [false, true, false]);
+      final ahead = await connecting(attaccaVersion + 1);
+      await until(() => link.sessions.length == 4);
+      expect([for (final s in link.sessions) (s.outdated, s.newer)], [(false, false), (true, false), (false, false), (false, true)],
+          reason: 'a newer Curator’s Attacca is newer, never outdated');
       older.destroy();
       same.destroy();
+      ahead.destroy();
       await until(() => link.sessions.length == 1);
 
       final region = document.regions.single, context = document.contexts.single;
@@ -898,6 +902,11 @@ void main() {
       expect(File('$plugIns/Components/Attacca.component/Contents/MacOS/Attacca').statSync().modeString(), 'rwxr-xr-x');
       expect(File('$plugIns/VST3/Attacca Capturer.vst3/Contents/MacOS/Attacca Capturer').existsSync(), isTrue, reason: 'Attacca Capturer, a VST3 of its own');
       expect(Directory('$plugIns/Elsewhere').existsSync() || File('${folder.path}/Elsewhere/stray.txt').existsSync(), isFalse);
+      expect(Directory('$plugIns/.Attacca staging').existsSync(), isFalse, reason: 'unpacked beside them first, then moved into place: nothing left over');
+      // One stopped part way (Curator quit) left its staging folder: the next clears it.
+      File('$plugIns/.Attacca staging/new/VST3/Attacca.vst3/Contents/half.txt').createSync(recursive: true);
+      await AttaccaPlugIns.install(Uint8List.fromList(ZipEncoder().encode(zip)), folder: plugIns);
+      expect((Directory('$plugIns/.Attacca staging').existsSync(), File('$plugIns/VST3/Attacca.vst3/Contents/half.txt').existsSync()), (false, false));
       await AttaccaPlugIns.uninstall(folder: plugIns);
       expect(AttaccaPlugIns.installed(folder: plugIns), isNull);
       expect(Directory('$plugIns/Components/Attacca.component').existsSync() || Directory('$plugIns/VST3/Attacca Capturer.vst3').existsSync(), isFalse,
@@ -919,8 +928,33 @@ void main() {
       File('$plugIns/VST3/Attacca.vst3/Contents/Resources/version.txt').writeAsStringSync('$attaccaVersion\n');
       expect((AttaccaPlugIns.installed(folder: plugIns), AttaccaPlugIns.installedVersion(folder: plugIns)), ('$attaccaVersion', attaccaVersion));
       expect(File('$plugIns/VST3/Attacca Capturer.vst3/Contents/x86_64-win/Attacca Capturer.vst3').existsSync(), isTrue);
+
+      // Updated by Curator itself (at launch, a DAW connecting with an older one): an older one
+      // installed is put in this one's place; this one, a newer one (a newer Curator's: only the
+      // user downgrades it) and none at all are left be. Each change told (Settings' row).
+      AttaccaPlugIns.debugSupported = true;
+      AttaccaPlugIns.debugBundle = () async => Uint8List.fromList(ZipEncoder().encode(zip));
+      final versionTxt = File('$plugIns/VST3/Attacca.vst3/Contents/Resources/version.txt');
+      final changesBefore = AttaccaPlugIns.changes.value;
+      expect((AttaccaPlugIns.outdated(folder: plugIns), AttaccaPlugIns.newer(folder: plugIns), await AttaccaPlugIns.update(folder: plugIns)), (false, false, false));
+      versionTxt.writeAsStringSync('${attaccaVersion + 1}\n');
+      expect((AttaccaPlugIns.outdated(folder: plugIns), AttaccaPlugIns.newer(folder: plugIns), await AttaccaPlugIns.update(folder: plugIns)), (false, true, false));
+      expect(AttaccaPlugIns.installedVersion(folder: plugIns), attaccaVersion + 1, reason: 'a newer one stays');
+      versionTxt.writeAsStringSync('${attaccaVersion + 1}.1\n');
+      expect((AttaccaPlugIns.installed(folder: plugIns), AttaccaPlugIns.outdated(folder: plugIns), await AttaccaPlugIns.update(folder: plugIns)), ('${attaccaVersion + 1}.1', false, false),
+          reason: 'a version it can’t read may be a newer one’s: left be');
+      versionTxt.writeAsStringSync('0.9.621+621\n');
+      final (wasOlder, updated) = (AttaccaPlugIns.outdated(folder: plugIns), AttaccaPlugIns.update(folder: plugIns));
+      // (A change asked for meanwhile waits for it: never two writing the same folders.)
+      final removing = AttaccaPlugIns.uninstall(folder: '${folder.path}/Elsewhere');
+      expect((wasOlder, await updated, AttaccaPlugIns.installedVersion(folder: plugIns)), (true, true, attaccaVersion));
+      await removing;
+      expect(AttaccaPlugIns.changes.value, changesBefore + 5);
       await AttaccaPlugIns.uninstall(folder: plugIns);
       expect((AttaccaPlugIns.installed(folder: plugIns), Directory('$plugIns/VST3/Attacca Capturer.vst3').existsSync()), (null, false));
+      expect(await AttaccaPlugIns.update(folder: plugIns), isFalse, reason: 'none installed: installing is the user\'s');
+      AttaccaPlugIns.debugSupported = null;
+      AttaccaPlugIns.debugBundle = null;
 
       // Attacca's cache cleared (Settings ▸ General ▸ DAW): the files the plug-in wrote go, one
       // half written too, and the folders left empty; one a recording open still plays stays.

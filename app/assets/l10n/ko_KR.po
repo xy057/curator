@@ -5422,7 +5422,7 @@ msgstr ""
 msgid "Getting the Recording"
 msgstr ""
 
-#: lib/settings_dialog.dart
+#: lib/main.dart lib/settings_dialog.dart
 msgid "This build of Curator has no Attacca."
 msgstr ""
 
@@ -5684,7 +5684,7 @@ msgstr ""
 msgid "As in Video tab"
 msgstr ""
 
-#: lib/settings_dialog.dart
+#: lib/main.dart lib/settings_dialog.dart
 msgid "Quit your DAW first."
 msgstr ""
 
@@ -6577,4 +6577,40 @@ msgstr ""
 
 #: lib/dialog_kit.dart
 msgid "Stop and Quit"
+msgstr ""
+
+#: lib/daw_follow_dialog.dart
+msgid "Downgrade Attacca?"
+msgstr ""
+
+#: lib/daw_follow_dialog.dart
+msgid "Attacca {installed} is newer than this Curator’s ({version}). The older one may lack its fixes and features, and a newer Curator updates it again."
+msgstr ""
+
+#: lib/daw_follow_dialog.dart
+msgid "Downgrade"
+msgstr ""
+
+#: lib/main.dart
+msgid "Attacca updated to {version}."
+msgstr ""
+
+#: lib/main.dart
+msgid "Attacca couldn’t be updated: {problem}"
+msgstr ""
+
+#: lib/main.dart
+msgid "Attacca {installed} is newer than this Curator’s."
+msgstr ""
+
+#: lib/main.dart lib/settings_dialog.dart
+msgid "Downgrade…"
+msgstr ""
+
+#: lib/main.dart
+msgid "Attacca downgraded to {version}."
+msgstr ""
+
+#: lib/main.dart
+msgid "Quit your DAW, then update Attacca in Settings ▸ General."
 msgstr ""

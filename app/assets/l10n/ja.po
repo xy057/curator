@@ -5436,7 +5436,7 @@ msgstr "追従"
 msgid "Getting the Recording"
 msgstr "録音を取得中"
 
-#: lib/settings_dialog.dart
+#: lib/main.dart lib/settings_dialog.dart
 msgid "This build of Curator has no Attacca."
 msgstr "この Curator のビルドには Attacca が含まれていません。"
 
@@ -5698,7 +5698,7 @@ msgstr "DAW が中止しました。"
 msgid "As in Video tab"
 msgstr "ビデオタブどおり"
 
-#: lib/settings_dialog.dart
+#: lib/main.dart lib/settings_dialog.dart
 msgid "Quit your DAW first."
 msgstr "先に DAW を終了してください。"
 
@@ -6594,3 +6594,39 @@ msgstr "書き出しを続ける"
 #: lib/dialog_kit.dart
 msgid "Stop and Quit"
 msgstr "中止して終了"
+
+#: lib/daw_follow_dialog.dart
+msgid "Downgrade Attacca?"
+msgstr "Attacca をダウングレードしますか？"
+
+#: lib/daw_follow_dialog.dart
+msgid "Attacca {installed} is newer than this Curator’s ({version}). The older one may lack its fixes and features, and a newer Curator updates it again."
+msgstr "Attacca {installed} はこの Curator のもの（{version}）より新しいバージョンです。古いバージョンには修正や機能が欠けている場合があり、新しい Curator は再びアップデートします。"
+
+#: lib/daw_follow_dialog.dart
+msgid "Downgrade"
+msgstr "ダウングレード"
+
+#: lib/main.dart
+msgid "Attacca updated to {version}."
+msgstr "Attacca を {version} にアップデートしました。"
+
+#: lib/main.dart
+msgid "Attacca couldn’t be updated: {problem}"
+msgstr "Attacca をアップデートできませんでした：{problem}"
+
+#: lib/main.dart
+msgid "Attacca {installed} is newer than this Curator’s."
+msgstr "Attacca {installed} はこの Curator のものより新しいバージョンです。"
+
+#: lib/main.dart lib/settings_dialog.dart
+msgid "Downgrade…"
+msgstr "ダウングレード…"
+
+#: lib/main.dart
+msgid "Attacca downgraded to {version}."
+msgstr "Attacca を {version} にダウングレードしました。"
+
+#: lib/main.dart
+msgid "Quit your DAW, then update Attacca in Settings ▸ General."
+msgstr "DAW を終了してから、「設定 ▸ 一般」で Attacca をアップデートしてください。"

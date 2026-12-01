@@ -18,6 +18,7 @@ import 'color_dialog.dart';
 import 'audio_panel.dart' show pickAudio;
 import 'audio_track.dart' show AudioTrack;
 import 'condensing_editor.dart';
+import 'daw_follow_dialog.dart' show confirmAttaccaDowngrade;
 import 'daw_link.dart';
 import 'dialog_kit.dart';
 import 'editor_controller.dart';
@@ -2099,8 +2100,10 @@ class _AttaccaCacheState extends State<_AttaccaCache> {
 }
 
 /// Attacca's VST3s (and on macOS its Audio Unit) installed for DAWs ([AttaccaPlugIns]): the DAWs
-/// connected now, then Install (Update when another version is there, Reinstall when the one
-/// this Curator bundles, [attaccaVersion]: a Curator update needn't bring a new Attacca).
+/// connected now, then Install (Update when an older version is there, Reinstall when the one
+/// this Curator bundles, [attaccaVersion]: a Curator update needn't bring a new Attacca;
+/// Downgrade, asked first, when a newer Curator's is there). Shown anew as it changes, an
+/// update Curator made by itself too ([AttaccaPlugIns.changes]).
 class _AttaccaPlugIns extends StatefulWidget {
   const _AttaccaPlugIns();
 
@@ -2109,20 +2112,47 @@ class _AttaccaPlugIns extends StatefulWidget {
 }
 
 class _AttaccaPlugInsState extends State<_AttaccaPlugIns> {
-  String? _installed = AttaccaPlugIns.installed();
-  bool _current = AttaccaPlugIns.installedVersion() == attaccaVersion;
   bool _busy = false;
   String? _problem;
 
-  Future<void> _install() => _change(() async {
-        final ByteData data;
-        try {
-          data = await rootBundle.load(AttaccaPlugIns.asset);
-        } catch (_) {
-          throw StateError('This build of Curator has no Attacca.'.tr);
-        }
-        await AttaccaPlugIns.install(data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes));
-      });
+  /// What is installed, read again only as it changes (never at each word from a DAW, which
+  /// builds the row again): its version as it says it, and as compared.
+  String? _installed;
+  int? _version;
+
+  void _read() {
+    _installed = AttaccaPlugIns.installed();
+    _version = AttaccaPlugIns.installedVersion();
+  }
+
+  void _changed() => setState(_read);
+
+  @override
+  void initState() {
+    super.initState();
+    _read();
+    AttaccaPlugIns.changes.addListener(_changed);
+  }
+
+  @override
+  void dispose() {
+    AttaccaPlugIns.changes.removeListener(_changed);
+    super.dispose();
+  }
+
+  /// The one this Curator bundles put in place of what is there: a newer one only once the
+  /// user said so ([confirmAttaccaDowngrade]). What is there read again first: another Curator
+  /// may have changed it ([AttaccaPlugIns.changes] tells only of this one's).
+  Future<void> _install() async {
+    setState(_read);
+    if ((_version ?? 0) > attaccaVersion && !await confirmAttaccaDowngrade(context, _installed ?? '')) return;
+    if (!mounted) return;
+    await _change(() async {
+      final bytes = await AttaccaPlugIns.bundle();
+      if (bytes == null) throw StateError('This build of Curator has no Attacca.'.tr);
+      await AttaccaPlugIns.install(bytes);
+    });
+  }
 
   /// Both bundles removed from where DAWs look (docs/daw-link.md says what a DAW keeps).
   Future<void> _uninstall() => _change(AttaccaPlugIns.uninstall);
@@ -2141,13 +2171,7 @@ class _AttaccaPlugInsState extends State<_AttaccaPlugIns> {
         _ => describeError(e),
       };
     }
-    if (mounted) {
-      setState(() {
-        _busy = false;
-        _installed = AttaccaPlugIns.installed();
-        _current = AttaccaPlugIns.installedVersion() == attaccaVersion;
-      });
-    }
+    if (mounted) setState(() => _busy = false);
   }
 
   @override
@@ -2157,15 +2181,16 @@ class _AttaccaPlugInsState extends State<_AttaccaPlugIns> {
       listenable: DawLink.shared,
       builder: (context, _) {
         final hosts = {for (final s in DawLink.shared.sessions) if (s.host.isNotEmpty) s.host};
+        final installed = _installed;
         return Row(mainAxisSize: MainAxisSize.min, children: [
           if (_problem != null)
             Flexible(child: Text(_problem!, style: muted.copyWith(color: Theme.of(context).colorScheme.error), overflow: TextOverflow.ellipsis, maxLines: 2))
           else if (hosts.isNotEmpty)
             Flexible(child: Text('Connected: {daws}'.fill({'daws': hosts.join(', ')}), style: muted, overflow: TextOverflow.ellipsis))
-          else if (_installed != null)
-            Text(_installed!.isEmpty ? 'Installed'.tr : _installed!, style: muted),
+          else if (installed != null)
+            Text(installed.isEmpty ? 'Installed'.tr : installed, style: muted),
           const SizedBox(width: 10),
-          if (_installed != null) ...[
+          if (installed != null) ...[
             OutlinedButton(
               style: _rowButtonStyle,
               onPressed: _busy ? null : _uninstall,
@@ -2176,11 +2201,13 @@ class _AttaccaPlugInsState extends State<_AttaccaPlugIns> {
           OutlinedButton(
             style: _rowButtonStyle,
             onPressed: _busy ? null : _install,
-            child: Text(_installed == null
+            child: Text(installed == null
                 ? 'Install'.tr
-                : _current
-                    ? 'Reinstall'.tr
-                    : 'Update'.tr),
+                : (_version ?? 0) > attaccaVersion
+                    ? 'Downgrade…'.tr
+                    : _version == attaccaVersion
+                        ? 'Reinstall'.tr
+                        : 'Update'.tr),
           ),
         ]);
       },

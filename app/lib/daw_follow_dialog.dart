@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:score_engine/score_engine.dart' show DawDocument, DawSource;
 
 import 'app_colors.dart';
+import 'attacca_version.dart';
 import 'daw_link.dart';
 import 'dialog_kit.dart';
 import 'editor_controller.dart';
@@ -130,6 +131,29 @@ String attaccaOutdated(DawSession session) {
   final daw = {'daw': session.host};
   return reopen ? 'Attacca in {daw} is outdated: reopen {daw}.'.fill(daw) : 'Attacca in {daw} is outdated: update it in Settings ▸ General.'.fill(daw);
 }
+
+/// Asks whether to put the Attacca this Curator bundles ([attaccaVersion]) in place of a newer
+/// one ([installed], its version as it says it): a newer Curator put that there.
+/// True: downgrade.
+Future<bool> confirmAttaccaDowngrade(BuildContext context, String installed) async =>
+    await showAppDialog<bool>(
+      context: context,
+      builder: (context) => AppDialog(
+        title: Text('Downgrade Attacca?'.tr),
+        content: Text('Attacca {installed} is newer than this Curator’s ({version}). The older one may lack its fixes and features, and a newer Curator updates it again.'
+            .fill({'installed': installed, 'version': '$attaccaVersion'})),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: Text('Cancel'.tr)),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Theme.of(context).colorScheme.error, foregroundColor: Theme.of(context).colorScheme.onError),
+            onPressed: () => Navigator.pop(context, true),
+            child: Text('Downgrade'.tr),
+          ),
+        ],
+        confirmsOnReturn: false,
+      ),
+    ) ==
+    true;
 
 /// What the plug-in said went wrong ([DawLinkException.reason]), in words.
 String dawProblem(String reason) => switch (reason) {
