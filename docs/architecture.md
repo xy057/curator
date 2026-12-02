@@ -101,6 +101,7 @@ changing how a score is engraved, what a project stores, or how edits are made.
 | `plugins/plugin_docs.dart` | The plugin docs handed out of the editor: Copy Docs and Download Docs for AI… (`pluginDocsPack`) |
 | `settings_dialog.dart` | Settings… (⌘,, the app's) and Edit ▸ Project Settings… (⇧⌘,, the open project's: each change an edit), one window laid out the same: categories, pages of items, a search |
 | `key_bindings.dart`, `shortcut_settings.dart` | Settings ▸ Shortcuts (see *Every key is a KeyCommand*): every command a key gives (`KeyCommand`), its keys (`KeyChord`), those the user gave the menus' and the editor's commands (`KeyMap`, `AppSettings.keys`, over the window as `KeyMapScope`), tooltips naming a command's key as set (`keyed`); the page's control: a field taking the keys typed next (`ShortcutKeys`), or keycaps (`KeyCaps`) |
+| `about_timeline.dart` | Settings ▸ About's band (`AboutTimeline`): the app icon's lanes carried on across the page with its playhead through the icon, as the timeline the icon is a look at; the rows are the icon's own (pitch and thickness from its size), the lanes the build's (`appBuild` seeds them, so each build has its score), in the theme's accent, the playhead in the first accent's blue whatever the theme (Sky's, the playback line's in a score until a project chooses its own). It plays: the lanes glide in as the page arrives and go on slowly under the playhead (one `Ticker`, the position a `ValueNotifier` the painter repaints from, nothing rebuilt), those to come fainter, each lit as it is played and for a while after, the light behind the icon rising with each that starts (all of it from where a bar is to the playhead, nothing kept, so it holds scrubbed backwards too); over the band the pointer scrubs it and the icon leans to it in perspective, a press on the icon sends it on; with Reduce motion it stands, and moves only as far as the pointer takes it |
 | `licenses_dialog.dart` | Settings ▸ About ▸ Licenses (`showLicensesDialog`): every package's licences from the `LicenseRegistry` (`packageLicenses`, read once), Curator's first, the chosen one's text selectable |
 | `font_settings.dart` | Project Settings ▸ Engraving: the music and text font a project is engraved in, and its caption font |
 | `sections_editor.dart` | Project Settings ▸ Sections: the instruments as staves, their brackets dragged, drawn or set on a selection |
@@ -2386,6 +2387,7 @@ builds both fonts and app_icons.dart from its table, from the pinned releases: a
 The metronome, which neither set has, is painted in the style's stroke.
 The app icon shows in the app as `AppLogo` (Home, Settings ▸ About): the icon, or the mascot on the
 same tile while `AppSettings.mascotIcon` is on, which a click on About's icon toggles (saved);
+About shows it on its timeline (`AboutTimeline`, about_timeline.dart);
 Tools/make_mascot_icon.swift draws that tile, both sizes, from the official art (Tools/mascot.png). The
 running app takes it too: `WindowChrome.showAppIcon` sends the tile's PNG (512 px on macOS,
 256 elsewhere; null for the bundle's own) over the runners' `curated_score/window` channel as

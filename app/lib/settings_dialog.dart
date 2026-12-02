@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:score_engine/score_engine.dart' show PluginPackage, RenderStyle, TextKind, verovioVersion;
 
+import 'about_timeline.dart';
 import 'ai_settings.dart';
 import 'app_colors.dart';
 import 'app_icons.dart';
@@ -2777,15 +2778,19 @@ class _AboutIcon extends StatelessWidget {
   const _AboutIcon(this.settings);
   final AppSettings settings;
 
+  /// How wide (and tall) it is; the timeline behind it ([AboutTimeline]) takes its rows from this.
+  static const size = 72.0;
+
   @override
   Widget build(BuildContext context) => GestureDetector(
         onTap: () => settings.mascotIcon = !settings.mascotIcon,
-        child: AppLogo(settings: settings, size: 72),
+        child: AppLogo(settings: settings, size: size),
       );
 }
 
 /// Settings ▸ About, laid out as a score's title page: the icon over the name and the version,
-/// in the middle; the updates as a card whose badge says where they stand, with whether they are
+/// in the middle, the icon on its timeline from side to side of the page, playing
+/// ([AboutTimeline]); the updates as a card whose badge says where they stand, with whether they are
 /// asked for at launch and on which channel; Website, Changelog,
 /// Source code and Licenses as four tiles; Verovio and the system at the foot (with the
 /// mascot's credit while it shows).
@@ -2803,67 +2808,72 @@ class _AboutPage extends StatelessWidget {
     final status = c.updater.status;
     return LayoutBuilder(
       builder: (context, box) => SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(24, 14, 24, 14),
         child: ConstrainedBox(
-          constraints: BoxConstraints(minHeight: box.maxHeight - 28),
+          constraints: BoxConstraints(minHeight: box.maxHeight),
           child: IntrinsicHeight(
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              Center(child: _AboutIcon(c.settings)),
-              const SizedBox(height: 10),
-              Text(
-                'Curator',
-                textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 26, fontWeight: FontWeight.w600, height: 1.15, letterSpacing: -0.3, color: colors.text),
-              ),
-              Row(mainAxisAlignment: MainAxisAlignment.center, spacing: 6, children: [
-                // As wide as Copy, so the version sits under the name's middle.
-                const SizedBox(width: _CopyButton.size),
-                SelectableText('Version {version}'.fill({'version': appReleaseBuild}), style: TextStyle(fontSize: 13, color: colors.textMuted)),
-                if (appCommit.isNotEmpty) _Pill(appCommit, mono: true),
-                const _CopyButton(),
-              ]),
-              const SizedBox(height: 10),
-              _AboutGroup(indent: 14 + badge + 12, rows: [
-                _SettingRow(
-                  leading: _UpdateBadge(status),
-                  title: 'Updates',
-                  help: updateHelp(status),
-                  control: _UpdateControl(updater: c.updater),
+              AboutTimeline(seed: appBuild, iconSize: _AboutIcon.size, height: 104, child: _AboutIcon(c.settings)),
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(24, 0, 24, 14),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                    Text(
+                      'Curator',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(fontSize: 26, fontWeight: FontWeight.w600, height: 1.15, letterSpacing: -0.3, color: colors.text),
+                    ),
+                    Row(mainAxisAlignment: MainAxisAlignment.center, spacing: 6, children: [
+                      // As wide as Copy, so the version sits under the name's middle.
+                      const SizedBox(width: _CopyButton.size),
+                      SelectableText('Version {version}'.fill({'version': appReleaseBuild}), style: TextStyle(fontSize: 13, color: colors.textMuted)),
+                      if (appCommit.isNotEmpty) _Pill(appCommit, mono: true),
+                      const _CopyButton(),
+                    ]),
+                    const SizedBox(height: 6),
+                    _AboutGroup(indent: 14 + badge + 12, rows: [
+                      _SettingRow(
+                        leading: _UpdateBadge(status),
+                        title: 'Updates',
+                        help: updateHelp(status),
+                        control: _UpdateControl(updater: c.updater),
+                      ),
+                      _SettingRow(leading: const SizedBox(width: badge), title: 'Check at launch', help: null, control: _launchSwitch(c), dense: true),
+                      _SettingRow(leading: const SizedBox(width: badge), title: 'Update channel', help: null, control: _channelControl(c), dense: true),
+                    ]),
+                    const SizedBox(height: 10),
+                    Row(spacing: 10, children: [
+                      Expanded(child: _LinkTile(AppIcon.website, 'Website'.tr, url: websiteUrl)),
+                      Expanded(child: _LinkTile(AppIcon.changelog, 'Changelog'.tr, url: changelogUrl)),
+                      Expanded(child: _LinkTile(AppIcon.code, 'Source code'.tr, url: repositoryUrl)),
+                      Expanded(child: _LinkTile(AppIcon.license, 'Licenses'.tr, onTap: () => showLicensesDialog(context, groupColor: _groupColor))),
+                    ]),
+                    const Spacer(),
+                    const SizedBox(height: 4),
+                    // The mascot's credit, only while it shows.
+                    ListenableBuilder(
+                      listenable: c.settings,
+                      builder: (context, _) => AnimatedSwitcher(
+                        duration: motion(context, 250),
+                        switchInCurve: AppStyle.of(context).enterCurve,
+                        switchOutCurve: AppStyle.of(context).exitCurve,
+                        transitionBuilder: (child, animation) => FadeTransition(
+                          opacity: animation,
+                          child: SizeTransition(sizeFactor: animation, alignment: Alignment.bottomCenter, child: child),
+                        ),
+                        child: c.settings.mascotIcon
+                            ? Container(
+                                key: const ValueKey(true),
+                                width: double.infinity,
+                                padding: const EdgeInsets.only(bottom: 2),
+                                child: Text('Created using EmoteLab'.tr, textAlign: TextAlign.center, style: muted),
+                              )
+                            : const SizedBox(key: ValueKey(false), width: double.infinity),
+                      ),
+                    ),
+                    SelectableText('Verovio $verovioVersion  ·  $_systemText', textAlign: TextAlign.center, style: muted),
+                  ]),
                 ),
-                _SettingRow(leading: const SizedBox(width: badge), title: 'Check at launch', help: null, control: _launchSwitch(c), dense: true),
-                _SettingRow(leading: const SizedBox(width: badge), title: 'Update channel', help: null, control: _channelControl(c), dense: true),
-              ]),
-              const SizedBox(height: 10),
-              Row(spacing: 10, children: [
-                Expanded(child: _LinkTile(AppIcon.website, 'Website'.tr, url: websiteUrl)),
-                Expanded(child: _LinkTile(AppIcon.changelog, 'Changelog'.tr, url: changelogUrl)),
-                Expanded(child: _LinkTile(AppIcon.code, 'Source code'.tr, url: repositoryUrl)),
-                Expanded(child: _LinkTile(AppIcon.license, 'Licenses'.tr, onTap: () => showLicensesDialog(context, groupColor: _groupColor))),
-              ]),
-              const Spacer(),
-              const SizedBox(height: 8),
-              // The mascot's credit, only while it shows.
-              ListenableBuilder(
-                listenable: c.settings,
-                builder: (context, _) => AnimatedSwitcher(
-                  duration: motion(context, 250),
-                  switchInCurve: AppStyle.of(context).enterCurve,
-                  switchOutCurve: AppStyle.of(context).exitCurve,
-                  transitionBuilder: (child, animation) => FadeTransition(
-                    opacity: animation,
-                    child: SizeTransition(sizeFactor: animation, alignment: Alignment.bottomCenter, child: child),
-                  ),
-                  child: c.settings.mascotIcon
-                      ? Container(
-                          key: const ValueKey(true),
-                          width: double.infinity,
-                          padding: const EdgeInsets.only(bottom: 4),
-                          child: Text('Created using EmoteLab'.tr, textAlign: TextAlign.center, style: muted),
-                        )
-                      : const SizedBox(key: ValueKey(false), width: double.infinity),
-                ),
               ),
-              SelectableText('Verovio $verovioVersion  ·  $_systemText', textAlign: TextAlign.center, style: muted),
             ]),
           ),
         ),
