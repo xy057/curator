@@ -24,11 +24,11 @@ abstract class PdfPartSource {
 
 /// Systems drawn from the PDF itself, by PDFium.
 class PdfPagesSource implements PdfPartSource {
-  PdfPagesSource(this.pages, {this.pixelsPerSpace = 24});
+  PdfPagesSource(this.pages, {this.pixelsPerSpace = 36});
 
   final PdfPages pages;
 
-  /// How sharp they are: pixels a staff space (a 1440p video draws some 25).
+  /// How sharp they are: pixels a staff space (a 4K video draws some 37).
   final double pixelsPerSpace;
 
   @override

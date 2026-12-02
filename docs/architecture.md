@@ -121,7 +121,7 @@ changing how a score is engraved, what a project stores, or how edits are made.
 | `project_file.dart`, `project_document.dart` | The `.ccs` format; the document around it (path, dirty state, autosave) |
 | `settings_file.dart` | The `.ccf` format: a project's score-wide settings, for other projects (Project Settings ▸ Export… / Import…) |
 | `audio_track.dart`, `audio_format.dart`, `media_converter.dart`, `media_formats.dart` | Playback (SoLoud; every take's recording held, a voice per `PlayChunk`), the waveform and onsets, the recording heard for Align on several isolates (`AudioTrack.notes`), converting to FLAC; `MediaFormats` lists what is accepted (a file apart: the web player reads projects, and the converter's dart:ffi doesn't compile for the web) |
-| `video_export.dart`, `export_dialog.dart` | Video export: frames drawn as the View lane has them (`paintViews`) piped to FFmpeg as raw RGBA, out as a `VideoCodec` (MP4 H.264 / HEVC, MOV ProRes, WebM VP9, a PNG sequence); the dialog: a large still over a trimmer of the piece (bars dragged by their handles or typed, the still scrubbed; `VideoExport.barStarts`, `musicEnd`), a sidebar of Video (format, size, frame rate: 30–120 or typed, `VideoFormat.parseRate`) and Picture (ratio, paper, transparent, score size); while it writes, the still shows each frame as drawn (`write`'s `onFrame`), never drawing the scene again at its own size: the renderer keeps tiles for one pixel ratio, and switching drops them all |
+| `video_export.dart`, `export_dialog.dart` | Video export: frames drawn as the View lane has them (`paintViews`) piped to FFmpeg as raw RGBA, out as a `VideoCodec` (MP4 H.264 / HEVC, MOV ProRes, WebM VP9, a PNG sequence); the dialog: a large still over a trimmer of the piece (bars dragged by their handles or typed, the still scrubbed; `VideoExport.barStarts`, `musicEnd`), a sidebar of Video (format, size, size: 480p to 4K, frame rate: 30–120 or typed, 1 to 120, `VideoFormat.parseRate`) and Picture (ratio, paper, transparent, score size); while it writes, the still shows each frame as drawn (`write`'s `onFrame`), never drawing the scene again at its own size: the renderer keeps tiles for one pixel ratio, and switching drops them all |
 | `video_frame.dart` | `VideoRatio`, and `VideoFrame`: where a video's frame sits in a view (the preview's, the web player's) |
 | `web_page.dart`, `web_export.dart`, `web_export_dialog.dart`, `web_guide.dart` | File ▸ Export to Web…: what a page is (`WebPage`, its `page.json`; `WebChoice`, a viewer's choice and whether it is theirs), writing one (`WebExport`), trying it here (`WebPreview`, the folder served on the loopback address to requests naming `localhost` only, so a site rebinding its name here gets nothing; byte ranges, 416 past the end), the dialog and its guide to publishing |
 | `web_player/*.dart`, `web/`, `tool/pack_web_player.dart` | The web player, the app package built for the web from `web_player/main.dart` (`make web-player`): the page read (`LoadedPage`), played (`PlayingPage`: what is heard, where it is and what shows, no widget; `PageAudio`: an `<audio>`, `HtmlAudio`, or a clock alone), drawn (`PagePlayer`), and what its plugins ask and add (`PageApi`; `plugin_host.dart`, the browser's side of it, and `web/plugin_host.js`) |
@@ -183,8 +183,11 @@ out the rest): FFmpeg's own and its libraries, alike everywhere; for H.264 and H
 own (VideoToolbox, Media Foundation) last, for builds without them, its container and sound. A PNG sequence is a folder of numbered frames without
 sound, written as `<name>.part` and renamed; an existing folder is replaced only if it holds
 nothing but frames of that name (`VideoEncoder.onlyFrames`; `.DS_Store`, `Thumbs.db` and the like aside), never anything else; one that gains other files while it is written keeps them, and the frames go beside it ("Take 2", `write` returns where). Sizes run 480p
-to 1440p (no 4K or 8K): at 4:1 that is 5760 × 1440, which every format writes and every GPU draws,
-so no size is ever too big.
+to 4K (2160p, `VideoResolution.uhd2160`; no 8K), 1 to 120 frames a second (`VideoFormat.maxFps`; a
+faster rate kept in the settings from before is 120): at 4:1, 4K is 8640 × 2160, which FFmpeg's own
+encoders and its libraries write at 120 (libx264, libx265, ProRes, VP9, PNG; VideoToolbox too) and
+a GPU draws (16384 pixels a side); OpenH264 and Media Foundation may refuse the widest, which
+FFmpeg's error then says.
 A transparent video (`AppSettings.videoTransparent`, only where `VideoCodec.alpha`:
 ProRes 4444, VP9 with alpha, RGBA PNG) is drawn on paper of alpha 0 (`VideoFormat.paperColor`),
 the paper choosing the ink. The renderer can't hide the music under the names by painting paper
@@ -1737,7 +1740,8 @@ auto-curation (Auto-curate and Auto-Curate Lane gone, lanes on import and a re-i
 instruments empty, drawn by hand) unless Settings ▸ General ▸ Auto-curate PDF scores
 (`autoCuratePdf`, off) is on (`canAutoCurate`); turned on or off, the open project follows at once. Replace… with a
 score file makes it a score's project, and a score's project replaced by a PDF is a PDF's. The main view draws no
-engraving: each system is drawn by PDFium as printed (RGBA, on nothing; `PdfPagesSource`, a few
+engraving: each system is drawn by PDFium as printed (RGBA, on nothing, at 36 pixels a staff space, about a 4K
+video's; `PdfPagesSource`, a few
 systems ahead of the view, `CuratedScene.ready`, and an LRU of decoded images: the systems a
 scene asks for together, `PdfScoreArt.load`'s holder, are never let go for one another, and each
 video frame got ready holds its own until it is drawn), and each staff's

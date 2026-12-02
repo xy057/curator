@@ -23,13 +23,14 @@ export 'video_frame.dart';
 /// A video's size: its short side in pixels ("1080p" is 1080 pixels high when wide, 1080
 /// wide when tall), the long one following from the [VideoRatio]. Every size is laid out
 /// [VideoFormat.layoutShortSide] points on its short side, so they all frame the score the
-/// same way; bigger ones are only sharper. Up to 1440p: at 4:1 that is still a frame every
-/// format writes and every GPU draws.
+/// same way; bigger ones are only sharper. Up to 4K (2160p): at 4:1 that is 8640 × 2160, a
+/// frame FFmpeg's own encoders and its libraries write.
 enum VideoResolution {
   sd480(480, '480p'),
   hd720(720, '720p'),
   hd1080(1080, '1080p'),
-  qhd1440(1440, '1440p');
+  qhd1440(1440, '1440p'),
+  uhd2160(2160, '4K');
 
   const VideoResolution(this.shortSide, this.label);
   final int shortSide;
@@ -135,7 +136,7 @@ class VideoFormat {
   double get aspectRatio => width / height;
 
   static const frameRates = <double>[30, 50, 60, 90, 120];
-  static const minFps = 1.0, maxFps = 240.0;
+  static const minFps = 1.0, maxFps = 120.0;
 
   /// A frame rate as people write it: "30", "59.94", "23.976".
   static String rateLabel(double fps) => fps.toStringAsFixed(3).replaceFirst(RegExp(r'\.?0+$'), '');
