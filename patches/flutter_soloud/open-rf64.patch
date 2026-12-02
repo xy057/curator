@@ -1,5 +1,5 @@
 diff --git a/src/soloud/include/soloud_wavstream.h b/src/soloud/include/soloud_wavstream.h
-index e659c9c..1a52167 100644
+index 146eac5..7a9cd51 100644
 --- a/src/soloud/include/soloud_wavstream.h
 +++ b/src/soloud/include/soloud_wavstream.h
 @@ -48,7 +48,9 @@ namespace SoLoud
@@ -13,7 +13,7 @@ index e659c9c..1a52167 100644
  		File *mFile;
  		union codec
  		{
-@@ -87,7 +89,7 @@ namespace SoLoud
+@@ -89,7 +91,7 @@ namespace SoLoud
  		char *mFilename;
  		File *mMemFile;
  		File *mStreamFile;
@@ -23,10 +23,10 @@ index e659c9c..1a52167 100644
  		WavStream();
  		virtual ~WavStream();
 diff --git a/src/soloud/src/audiosource/wav/soloud_wav.cpp b/src/soloud/src/audiosource/wav/soloud_wav.cpp
-index a571820..e8f73f8 100755
+index e648f94..a7d8abd 100755
 --- a/src/soloud/src/audiosource/wav/soloud_wav.cpp
 +++ b/src/soloud/src/audiosource/wav/soloud_wav.cpp
-@@ -375,7 +375,8 @@ result Wav::testAndLoadFile(MemoryFile *aReader) {
+@@ -614,7 +614,8 @@ result Wav::testAndLoadFile(MemoryFile *aReader) {
    if (tag == MAKEDWORD('O', 'g', 'g', 'S')) {
      return loadogg(aReader);
  
@@ -37,16 +37,16 @@ index a571820..e8f73f8 100755
    } else if (tag == MAKEDWORD('f', 'L', 'a', 'C')) {
      return loadflac(aReader);
 diff --git a/src/soloud/src/audiosource/wav/soloud_wavstream.cpp b/src/soloud/src/audiosource/wav/soloud_wavstream.cpp
-index f904519..b81836d 100644
+index d38a358..ca13c12 100644
 --- a/src/soloud/src/audiosource/wav/soloud_wavstream.cpp
 +++ b/src/soloud/src/audiosource/wav/soloud_wavstream.cpp
-@@ -317,14 +317,14 @@ namespace SoLoud
+@@ -450,14 +450,14 @@ namespace SoLoud
  	{
  		if (mCodec.mOgg)
  		{
--			int pos = (int)floor(mBaseSamplerate * aSeconds);
-+			unsigned long long pos = aSeconds > 0 ? (unsigned long long)floor(mBaseSamplerate * aSeconds) : 0;
- 			double newPosition;
+-			int pos = (int)floor(mBaseSamplerate * aSeconds + 0.5);
++			unsigned long long pos = aSeconds > 0 ? (unsigned long long)floor(mBaseSamplerate * aSeconds + 0.5) : 0;
+ 			mStreamEnded = false;
  
  			switch (mParent->mFiletype)
  			{
@@ -55,9 +55,9 @@ index f904519..b81836d 100644
 -				mCodec.mOgg->seek(pos);
 +				mCodec.mOgg->seek((unsigned int)pos);
  				mOffset = pos;
- 				newPosition = float(pos / mBaseSamplerate);
- 				mStreamPosition = newPosition;
-@@ -451,7 +451,7 @@ namespace SoLoud
+ 				mStreamPosition = float(pos / mBaseSamplerate);
+ 				return 0;
+@@ -596,7 +596,7 @@ namespace SoLoud
  		}
  
  		mBaseSamplerate = (float)decoder.sampleRate;
@@ -66,7 +66,7 @@ index f904519..b81836d 100644
  		mFiletype = WAVSTREAM_WAV;
  		drwav_uninit(&decoder);
  
-@@ -499,7 +499,7 @@ namespace SoLoud
+@@ -645,7 +645,7 @@ namespace SoLoud
  		}
  
  		mBaseSamplerate = (float)decoder->sampleRate;
@@ -75,7 +75,7 @@ index f904519..b81836d 100644
  		mFiletype = WAVSTREAM_FLAC;
  		drflac_close(decoder);
  
-@@ -523,7 +523,7 @@ namespace SoLoud
+@@ -669,7 +669,7 @@ namespace SoLoud
  		drmp3_uint64 samples = drmp3_get_pcm_frame_count(&decoder);
  
  		mBaseSamplerate = (float)decoder.sampleRate;
@@ -84,7 +84,7 @@ index f904519..b81836d 100644
  		mFiletype = WAVSTREAM_MP3;
  		drmp3_uninit(&decoder);
  
-@@ -665,7 +665,9 @@ namespace SoLoud
+@@ -827,7 +827,9 @@ namespace SoLoud
  			res = loadogg(aFile);
  		}
  		else

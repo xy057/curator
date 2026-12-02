@@ -8,12 +8,12 @@ PATCHES := $(sort $(wildcard patches/*.patch))
 # from pub.dev, checked against its SHA-256, unpacked where app/pubspec.yaml's path says, with
 # patches/flutter_soloud/*.patch applied (a recording's samples read from every channel, not the
 # first alone; a file past 2 GiB played from where it is sought; RF64, a WAV past 4 GB, opened; a
-# WAV of more than 8 channels read within SoLoud's buffers, and of no more frames than it holds; an
-# Ogg Vorbis's channels put in WAV's order, a chained Ogg Vorbis's, or Opus's, by each link's own,
-# an Opus link of no channels let go; a recording of 3, 5 or 7 channels mixed, not silent, and one
-# whose WAV or FLAC says where its channels are heard mixed so). Not in git.
-SOLOUD_VERSION := 5.2.3
-SOLOUD_SHA256 := 9a439ebd477ee7b1c5cdf0f70765fbfae21b484b5b5bfd1446057f61b4111003
+# WAV of no more frames than it holds; an Ogg Vorbis's channels put in WAV's order, a chained Ogg
+# Vorbis read from its first link, a link of fewer channels on the first of the voice's; a
+# recording of 3, 5 or 7 channels mixed, not silent, and one whose WAV or FLAC says where its
+# channels are heard mixed so). Not in git.
+SOLOUD_VERSION := 5.4.3
+SOLOUD_SHA256 := 14bb7cad04f7f3a099aa48c458b88fc89a8d90bc55c76945669c5335bbd62857
 SOLOUD_DIR := packages/third_party/flutter_soloud
 SOLOUD_ARCHIVE := packages/third_party/flutter_soloud-$(SOLOUD_VERSION).tar.gz
 SOLOUD_STAMP := $(SOLOUD_DIR)/.curated-score-patched-$(SOLOUD_VERSION)
@@ -25,7 +25,7 @@ COMMIT := --dart-define=CURATOR_COMMIT=$(shell git rev-parse --short HEAD 2>/dev
 # Attacca, the ARA plug-in (docs/daw-link.md): the SDKs it is built on, at these tags, and
 # the zip of its VST3 and Audio Unit the app bundles (Settings ▸ DAW Link installs them). Not in git.
 ARA_TAG := releases/2.3.0
-VST3_TAG := v3.8.0_build_66
+VST3_TAG := v3.8.1_build_84
 AU_SDK_TAG := AudioUnitSDK-1.4.0
 DAW_LINK_SDKS := daw_link/third_party
 DAW_LINK_ZIP := app/assets/daw_link/Attacca.zip
@@ -33,8 +33,8 @@ DAW_LINK_ZIP := app/assets/daw_link/Attacca.zip
 # Clang, LLD and mingw-w64, which make Windows programs on a Mac), this release of it and the
 # SHA-256 of its macOS download; and the zip of the two VST3s, which the Release workflow hands
 # its Windows build as that app's Attacca.zip.
-LLVM_MINGW_VERSION := 20261020
-LLVM_MINGW_SHA256 := e9c13e4ede38e715003ffc674d4d00a1088df8235439d1f0c16188ff0704c17e
+LLVM_MINGW_VERSION := 20261117
+LLVM_MINGW_SHA256 := 98d340bbb8d46b09ad6886ffba88bd9d5415e131c316de48e6bd7647377446aa
 LLVM_MINGW := $(DAW_LINK_SDKS)/llvm-mingw-$(LLVM_MINGW_VERSION)
 DAW_LINK_WINDOWS := daw_link/build-windows
 DAW_LINK_WINDOWS_ZIP := $(DAW_LINK_WINDOWS)/Attacca.zip
@@ -166,6 +166,9 @@ $(LLVM_MINGW)/bin/x86_64-w64-mingw32-clang++:
 
 $(DAW_LINK_WINDOWS_ZIP): $(DAW_LINK_SDKS)/ARA_SDK/ARA_Library/PlugIn/ARAPlug.h $(DAW_LINK_SDKS)/vst3sdk/public.sdk/source/main/macmain.cpp \
 		$(LLVM_MINGW)/bin/x86_64-w64-mingw32-clang++ $(shell find daw_link/src daw_link/test -type f) daw_link/CMakeLists.txt app/assets/daw_link/LICENSES.txt $(ATTACCA_VERSION_FILE)
+	@# A build folder made with another llvm-mingw is begun again: told of a new compiler, CMake empties
+	@# its cache and configures once more without the system named below, for this Mac, and fails.
+	@grep -qs '^CMAKE_CXX_COMPILER:[A-Z]*=$(CURDIR)/$(LLVM_MINGW)/' $(DAW_LINK_WINDOWS)/CMakeCache.txt || rm -rf $(DAW_LINK_WINDOWS)
 	cmake -S daw_link -B $(DAW_LINK_WINDOWS) -DCMAKE_SYSTEM_NAME=Windows -DCMAKE_SYSTEM_PROCESSOR=x86_64 \
 		-DCMAKE_C_COMPILER=$(CURDIR)/$(LLVM_MINGW)/bin/x86_64-w64-mingw32-clang -DCMAKE_CXX_COMPILER=$(CURDIR)/$(LLVM_MINGW)/bin/x86_64-w64-mingw32-clang++ \
 		-DLINK_VERSION=$(ATTACCA_VERSION)

@@ -51,10 +51,10 @@ index 6cbc517..53e6aa3 100644
  		virtual ~MemoryFile();
  		MemoryFile();
 diff --git a/src/soloud/src/audiosource/wav/soloud_wavstream.cpp b/src/soloud/src/audiosource/wav/soloud_wavstream.cpp
-index f4ba70e..f904519 100644
+index 7fe5267..d38a358 100644
 --- a/src/soloud/src/audiosource/wav/soloud_wavstream.cpp
 +++ b/src/soloud/src/audiosource/wav/soloud_wavstream.cpp
-@@ -56,30 +56,29 @@ namespace SoLoud
+@@ -58,42 +58,38 @@ namespace SoLoud
  		return fp->read((unsigned char*)pBufferOut, (unsigned int)bytesToRead);
  	}
  
@@ -66,35 +66,53 @@ index f4ba70e..f904519 100644
  	drflac_bool32 drflac_seek_func(void* pUserData, int offset, drflac_seek_origin origin)
  	{
  		File *fp = (File*)pUserData;
--		if (origin != DRFLAC_SEEK_SET)
--			offset += fp->pos();
+-		if (origin == DRFLAC_SEEK_CUR)
+-			offset += (int)fp->pos();
+-		else if (origin == DRFLAC_SEEK_END)
+-			offset += (int)fp->length();
+-		if (offset < 0 || (unsigned int)offset > fp->length())
++		long long to = (origin == DRFLAC_SEEK_SET ? 0 : origin == DRFLAC_SEEK_CUR ? fp->pos() : fp->length()) + offset;
++		if (to < 0 || to > fp->length())
+ 			return 0;
 -		fp->seek(offset);
-+		fp->seek((origin == DRFLAC_SEEK_SET ? 0 : origin == DRFLAC_SEEK_CUR ? fp->pos() : fp->length()) + offset);
++		fp->seek(to);
  		return 1;
  	}
  
  	drmp3_bool32 drmp3_seek_func(void* pUserData, int offset, drmp3_seek_origin origin)
  	{
  		File *fp = (File*)pUserData;
--		if (origin != DRMP3_SEEK_SET)
--			offset += fp->pos();
+-		if (origin == DRMP3_SEEK_CUR)
+-			offset += (int)fp->pos();
+-		else if (origin == DRMP3_SEEK_END)
+-			offset += (int)fp->length();
+-		if (offset < 0 || (unsigned int)offset > fp->length())
++		long long to = (origin == DRMP3_SEEK_SET ? 0 : origin == DRMP3_SEEK_CUR ? fp->pos() : fp->length()) + offset;
++		if (to < 0 || to > fp->length())
+ 			return 0;
 -		fp->seek(offset);
-+		fp->seek((origin == DRMP3_SEEK_SET ? 0 : origin == DRMP3_SEEK_CUR ? fp->pos() : fp->length()) + offset);
++		fp->seek(to);
  		return 1;
  	}
  
- 	drmp3_bool32 drwav_seek_func(void* pUserData, int offset, drwav_seek_origin origin)
+ 	drwav_bool32 drwav_seek_func(void* pUserData, int offset, drwav_seek_origin origin)
  	{
  		File *fp = (File*)pUserData;
--		if (origin != DRWAV_SEEK_SET)
--			offset += fp->pos();
+-		if (origin == DRWAV_SEEK_CUR)
+-			offset += (int)fp->pos();
+-		else if (origin == DRWAV_SEEK_END)
+-			offset += (int)fp->length();
+-		if (offset < 0 || (unsigned int)offset > fp->length())
++		long long to = (origin == DRWAV_SEEK_SET ? 0 : origin == DRWAV_SEEK_CUR ? fp->pos() : fp->length()) + offset;
++		if (to < 0 || to > fp->length())
+ 			return 0;
 -		fp->seek(offset);
-+		fp->seek((origin == DRWAV_SEEK_SET ? 0 : origin == DRWAV_SEEK_CUR ? fp->pos() : fp->length()) + offset);
++		fp->seek(to);
  		return 1;
  	}
  
 diff --git a/src/soloud/src/core/soloud_file.cpp b/src/soloud/src/core/soloud_file.cpp
-index 020f61a..24044ee 100644
+index 64bf0b0..fa3ed70 100644
 --- a/src/soloud/src/core/soloud_file.cpp
 +++ b/src/soloud/src/core/soloud_file.cpp
 @@ -36,6 +36,16 @@ distribution.
@@ -114,7 +132,7 @@ index 020f61a..24044ee 100644
  namespace SoLoud
  {
  	unsigned int File::read8()
-@@ -70,25 +80,25 @@ mFileHandle(fp)
+@@ -76,18 +86,18 @@ mFileHandle(fp)
  		return (unsigned int)fread(aDst, 1, aBytes, mFileHandle);
  	}
  
@@ -137,6 +155,12 @@ index 020f61a..24044ee 100644
 -	void DiskFile::seek(int aOffset)
 +	void DiskFile::seek(long long aOffset)
  	{
+ 		if (!mFileHandle)
+ 			return;
+@@ -96,14 +106,14 @@ mFileHandle(fp)
+ 		// that on POSIX, but the Windows C runtime moves the position.
+ 		if (aOffset < 0)
+ 			return;
 -		fseek(mFileHandle, aOffset, SEEK_SET);
 +		SOLOUD_FSEEK(mFileHandle, aOffset, SEEK_SET);
  	}
@@ -144,12 +168,14 @@ index 020f61a..24044ee 100644
 -	unsigned int DiskFile::pos()
 +	long long DiskFile::pos()
  	{
+ 		if (!mFileHandle)
+ 			return 0;
 -		return (unsigned int)ftell(mFileHandle);
 +		return SOLOUD_FTELL(mFileHandle);
  	}
  
  	FILE *DiskFile::getFilePtr()
-@@ -150,22 +160,22 @@ mFileHandle(fp)
+@@ -174,12 +184,12 @@ mFileHandle(fp)
  		return aBytes;
  	}
  
@@ -162,13 +188,23 @@ index 020f61a..24044ee 100644
 -	void MemoryFile::seek(int aOffset)
 +	void MemoryFile::seek(long long aOffset)
  	{
+ 		if (mDataLength == 0)
+ 		{
+@@ -187,10 +197,10 @@ mFileHandle(fp)
+ 			return;
+ 		}
  		if (aOffset >= 0)
 -			mOffset = aOffset;
 +			mOffset = aOffset > mDataLength ? mDataLength : (unsigned int)aOffset;
  		else
- 			mOffset = mDataLength + aOffset;
- 		if (mOffset > mDataLength-1)
- 			mOffset = mDataLength-1;
+ 		{
+-			if (-aOffset > (int)mDataLength)
++			if (-aOffset > (long long)mDataLength)
+ 				mOffset = 0;
+ 			else
+ 				mOffset = mDataLength + aOffset;
+@@ -199,7 +209,7 @@ mFileHandle(fp)
+ 			mOffset = mDataLength;
  	}
  
 -	unsigned int MemoryFile::pos()
@@ -176,26 +212,26 @@ index 020f61a..24044ee 100644
  	{
  		return mOffset;
  	}
-@@ -230,7 +240,10 @@ mFileHandle(fp)
+@@ -272,7 +282,10 @@ mFileHandle(fp)
  		if (res != SO_NO_ERROR)
  			return res;
  
--		mDataLength = df.length();
+-		unsigned int len = df.length();
 +		// [curated-score patch] Held in memory, a file is counted in 32 bits: a longer one can't be.
 +		if (df.length() > 0xffffffffLL)
 +			return OUT_OF_MEMORY;
-+		mDataLength = (unsigned int)df.length();
- 		mDataPtr = new unsigned char[mDataLength];
++		unsigned int len = (unsigned int)df.length();
+ 		mDataPtr = new unsigned char[len];
  		if (mDataPtr == NULL)
  			return OUT_OF_MEMORY;
-@@ -248,7 +261,9 @@ mFileHandle(fp)
- 		mDataPtr = 0;
+@@ -294,7 +307,9 @@ mFileHandle(fp)
  		mOffset = 0;
+ 		mDataOwned = false;
  
--		mDataLength = aFile->length();
+-		unsigned int len = aFile->length();
 +		if (aFile->length() > 0xffffffffLL)
 +			return OUT_OF_MEMORY;
-+		mDataLength = (unsigned int)aFile->length();
- 		mDataPtr = new unsigned char[mDataLength];
++		unsigned int len = (unsigned int)aFile->length();
+ 		mDataPtr = new unsigned char[len];
  		if (mDataPtr == NULL)
  			return OUT_OF_MEMORY;

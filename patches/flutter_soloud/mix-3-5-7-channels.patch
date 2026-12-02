@@ -1,8 +1,8 @@
 diff --git a/src/soloud/src/core/soloud.cpp b/src/soloud/src/core/soloud.cpp
-index aa98e02..a0df23e 100644
+index 5aa3944..d696024 100644
 --- a/src/soloud/src/core/soloud.cpp
 +++ b/src/soloud/src/core/soloud.cpp
-@@ -1200,6 +1200,99 @@ namespace SoLoud
+@@ -2067,6 +2067,99 @@ namespace SoLoud
  
  
  
@@ -101,10 +101,10 @@ index aa98e02..a0df23e 100644
 +
  	void panAndExpand(AudioSourceInstance *aVoice, float *aBuffer, unsigned int aSamplesToRead, unsigned int aBufferSize, float *aScratch, unsigned int aChannels)
  	{
- #ifdef SOLOUD_SSE_INTRINSICS
-@@ -1406,6 +1499,9 @@ namespace SoLoud
+ 		if (aSamplesToRead == 0)
+@@ -2366,6 +2459,9 @@ namespace SoLoud
+ 					}
  				}
- #endif
  				break;
 +			default: // [curated-score patch] 3, 5 or 7
 +				panAndExpandOdd(aVoice, aBuffer, aSamplesToRead, aBufferSize, aScratch, aChannels, pan, pani);
@@ -112,8 +112,8 @@ index aa98e02..a0df23e 100644
  			}
  			break;
  		case 4:
-@@ -1499,6 +1595,9 @@ namespace SoLoud
- 					aBuffer[j + aBufferSize * 3] += s * pan[3];
+@@ -2525,6 +2621,9 @@ namespace SoLoud
+ 					}
  				}
  				break;
 +			default: // [curated-score patch] 3, 5 or 7
@@ -122,7 +122,7 @@ index aa98e02..a0df23e 100644
  			}
  			break;
  		case 6:
-@@ -1610,6 +1709,9 @@ namespace SoLoud
+@@ -2636,6 +2735,9 @@ namespace SoLoud
  					aBuffer[j + aBufferSize * 5] += s * pan[5];
  				}
  				break;
@@ -132,7 +132,7 @@ index aa98e02..a0df23e 100644
  			}
  			break;
  		case 8:
-@@ -1741,6 +1843,9 @@ namespace SoLoud
+@@ -2767,6 +2869,9 @@ namespace SoLoud
  					aBuffer[j + aBufferSize * 7] += s * pan[7];
  				}
  				break;

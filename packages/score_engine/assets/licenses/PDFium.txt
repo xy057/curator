@@ -1,4 +1,4 @@
-PDFium (chromium/8152), https://pdfium.googlesource.com/pdfium
+PDFium (chromium/8193), https://pdfium.googlesource.com/pdfium
 As built by pdfium-binaries, https://github.com/bblanchon/pdfium-binaries
 
 Copyright 2014 The PDFium Authors

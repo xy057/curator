@@ -1,7 +1,7 @@
 name: curated_score
 description: "Curator: animated score videos, curated instrument by instrument."
 publish_to: 'none'
-version: 0.11.836+836
+version: 0.11.842+842
 
 environment:
   sdk: ^3.13.4
@@ -11,10 +11,10 @@ dependencies:
     sdk: flutter
   # Material, the framework's own until Flutter 3.50 (package:flutter/material.dart, deprecated), and
   # its text (menus, the licence page) in the interface's language (GlobalMaterialLocalizations)
-  material_ui: ^1.11.0
+  material_ui: ^1.12.0
   score_engine:
     path: ../packages/score_engine
-  archive: ^4.6.0 # .ccs projects are zip archives
+  archive: ^4.7.1 # .ccs projects are zip archives
   desktop_drop: ^0.8.4 # drop a project, score or recording on the window
   file_selector: ^1.1.0 # Open…, Save As…, Add Recording…
   # Playback; its position is the master clock. Its version on pub.dev patched (every channel of a
@@ -25,10 +25,10 @@ dependencies:
   ffi: ^2.2.0 # a buffer of our own to read a recording's samples into (Align)
   web: ^1.1.2 # the web player (lib/web_player/): fetching the page's files, its <audio>
   shared_preferences: ^2.5.6 # Settings and Open Recent
-  flutter_svg: ^2.3.4
-  vector_graphics_compiler: ^1.3.6 # what an SVG with no size of its own draws (Attach Image)
-  pasteboard: ^0.6.0
-  crypto: ^3.0.6 # SHA-256 of downloads (downloader.dart)
+  flutter_svg: ^2.5.1
+  vector_graphics_compiler: ^1.3.8 # what an SVG with no size of its own draws (Attach Image)
+  pasteboard: ^0.6.2
+  crypto: ^3.0.8 # SHA-256 of downloads (downloader.dart)
   re_editor: ^0.10.0 # the code view (code_view.dart: the LilyPond editor's, the score editor's MusicXML), each line coloured by its controller
 
 dev_dependencies:

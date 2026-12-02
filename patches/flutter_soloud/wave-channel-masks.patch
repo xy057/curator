@@ -1,8 +1,8 @@
 diff --git a/src/soloud/include/soloud_audiosource.h b/src/soloud/include/soloud_audiosource.h
-index bdc88b2..65c303e 100644
+index cabfedb..b8227a2 100644
 --- a/src/soloud/include/soloud_audiosource.h
 +++ b/src/soloud/include/soloud_audiosource.h
-@@ -160,6 +160,9 @@ namespace SoLoud
+@@ -171,6 +171,9 @@ namespace SoLoud
  		float mSamplerate;
  		// Number of channels this audio source produces
  		unsigned int mChannels;
@@ -12,7 +12,7 @@ index bdc88b2..65c303e 100644
  		// Relative play speed; samplerate = base samplerate * relative play speed
  		float mSetRelativePlaySpeed;
  		// Overall relative plays peed; overall = set * 3d
-@@ -293,6 +296,13 @@ namespace SoLoud
+@@ -358,6 +361,13 @@ namespace SoLoud
  		float mVolume;
  		// Number of channels this audio source produces
  		unsigned int mChannels;
@@ -26,7 +26,7 @@ index bdc88b2..65c303e 100644
  		// Sound source ID. Assigned by SoLoud the first time it's played.
  		unsigned int mAudioSourceID;
  		// 3d min distance
-@@ -362,6 +372,18 @@ namespace SoLoud
+@@ -433,6 +443,18 @@ namespace SoLoud
  		// Stop all instances of this audio source
  		void stop();
  	};
@@ -46,21 +46,21 @@ index bdc88b2..65c303e 100644
  
  #endif
 diff --git a/src/soloud/src/audiosource/wav/soloud_wav.cpp b/src/soloud/src/audiosource/wav/soloud_wav.cpp
-index d0a1421..187e6f2 100755
+index 8c98d35..b5df1cb 100755
 --- a/src/soloud/src/audiosource/wav/soloud_wav.cpp
 +++ b/src/soloud/src/audiosource/wav/soloud_wav.cpp
-@@ -177,6 +177,8 @@ result Wav::loadwav(MemoryFile *aReader) {
+@@ -269,6 +269,8 @@ result Wav::loadwav(MemoryFile *aReader) {
+   mBaseSamplerate = (float)decoder.sampleRate;
    mSampleCount = (unsigned int)samples;
    mActualSampleCount = (unsigned int)samples;
-   mChannels = channels;
 +  // [curated-score patch] Where its channels are heard, as a WAVE_FORMAT_EXTENSIBLE header says.
-+  mChannelMask = voiceChannelMask(channels, decoder.fmt.channelMask);
++  mChannelMask = voiceChannelMask(mChannels, decoder.fmt.channelMask);
  
-   drwav_uint64 i;
-   unsigned int j, k;
-@@ -317,9 +319,30 @@ result Wav::loadmp3(MemoryFile *aReader) {
-   return SO_NO_ERROR;
- }
+   constexpr unsigned int kChunkFrames = 1024;
+   if (decoder.channels <= MAX_CHANNELS) {
+@@ -475,9 +477,30 @@ struct DrflacCloser {
+ };
+ } // namespace
  
 +// [curated-score patch] A FLAC's WAVEFORMATEXTENSIBLE_CHANNEL_MASK (a Vorbis comment flac and
 +// ffmpeg write where its channels aren't in FLAC's own order for their count), into *pUserData
@@ -91,15 +91,15 @@ index d0a1421..187e6f2 100755
  
    if (!decoder) {
      return FILE_LOAD_FAILED;
-@@ -337,6 +360,7 @@ result Wav::loadflac(MemoryFile *aReader) {
-   mSampleCount = (unsigned int)samples;
-   mActualSampleCount = (unsigned int)samples;
-   mChannels = decoder->channels;
-+  mChannelMask = voiceChannelMask(mChannels, mask);
-   drflac_seek_to_pcm_frame(decoder, 0);
+@@ -490,6 +513,7 @@ result Wav::loadflac(MemoryFile *aReader) {
  
-   unsigned int i, j, k;
-@@ -390,6 +414,7 @@ result Wav::loadnativefile(const char *aFilename) {
+   mChannels =
+       decoder->channels > MAX_CHANNELS ? MAX_CHANNELS : decoder->channels;
++  mChannelMask = voiceChannelMask(mChannels, mask); // [curated-score patch]
+   constexpr unsigned int kChunkFrames = 1024;
+   std::vector<float> tmp((size_t)kChunkFrames * decoder->channels);
+ 
+@@ -614,6 +638,7 @@ result Wav::loadnativefile(const char *aFilename) {
    mSampleCount = 0;
    mActualSampleCount = 0;
    mChannels = 1;
@@ -107,31 +107,31 @@ index d0a1421..187e6f2 100755
    return adoptNativeDecoded(this, NativeAudioDecoder::decodeFile(aFilename));
  }
  
-@@ -398,6 +423,7 @@ result Wav::testAndLoadFile(MemoryFile *aReader) {
-   mData = 0;
+@@ -623,6 +648,7 @@ result Wav::testAndLoadFile(MemoryFile *aReader) {
    mSampleCount = 0;
+   mActualSampleCount = 0;
    mChannels = 1;
 +  mChannelMask = 0; // [curated-score patch] said only by a WAV or FLAC
    int tag = aReader->read32();
    if (tag == MAKEDWORD('O', 'g', 'g', 'S')) {
      return loadogg(aReader);
-@@ -485,6 +511,7 @@ result Wav::loadRawWave8(unsigned char *aMem, unsigned int aLength,
+@@ -723,6 +749,7 @@ result Wav::loadRawWave8(unsigned char *aMem, unsigned int aLength,
    mSampleCount = aLength / aChannels;
    mActualSampleCount = mSampleCount;
    mChannels = aChannels;
 +  mChannelMask = 0; // [curated-score patch] in the order the mixer takes
    mBaseSamplerate = aSamplerate;
-   unsigned int i;
-   for (i = 0; i < aLength; i++)
-@@ -502,6 +529,7 @@ result Wav::loadRawWave16(short *aMem, unsigned int aLength, float aSamplerate,
+   constexpr float kInv128 = 1.0f / 128.0f;
+   for (unsigned int i = 0; i < aLength; i++)
+@@ -740,6 +767,7 @@ result Wav::loadRawWave16(short *aMem, unsigned int aLength, float aSamplerate,
    mSampleCount = aLength / aChannels;
    mActualSampleCount = mSampleCount;
    mChannels = aChannels;
 +  mChannelMask = 0; // [curated-score patch] in the order the mixer takes
    mBaseSamplerate = aSamplerate;
-   unsigned int i;
-   for (i = 0; i < aLength; i++)
-@@ -525,6 +553,7 @@ result Wav::loadRawWave(float *aMem, unsigned int aLength, float aSamplerate,
+   convertInt16ToFloats(reinterpret_cast<const int16_t *>(aMem), mData, aLength);
+   return SO_NO_ERROR;
+@@ -765,6 +793,7 @@ result Wav::loadRawWave(float *aMem, unsigned int aLength, float aSamplerate,
    mSampleCount = aLength / aChannels;
    mActualSampleCount = mSampleCount;
    mChannels = aChannels;
@@ -140,10 +140,10 @@ index d0a1421..187e6f2 100755
    return SO_NO_ERROR;
  }
 diff --git a/src/soloud/src/audiosource/wav/soloud_wavstream.cpp b/src/soloud/src/audiosource/wav/soloud_wavstream.cpp
-index c38ed3c..c9620b9 100644
+index ca13c12..c0bc685 100644
 --- a/src/soloud/src/audiosource/wav/soloud_wavstream.cpp
 +++ b/src/soloud/src/audiosource/wav/soloud_wavstream.cpp
-@@ -460,6 +460,8 @@ namespace SoLoud
+@@ -594,6 +594,8 @@ namespace SoLoud
  		{
  			mChannels = MAX_CHANNELS;
  		}
@@ -152,7 +152,7 @@ index c38ed3c..c9620b9 100644
  
  		mBaseSamplerate = (float)decoder.sampleRate;
  		mSampleCount = decoder.totalPCMFrameCount;
-@@ -495,10 +497,31 @@ namespace SoLoud
+@@ -630,10 +632,32 @@ namespace SoLoud
  #endif
  	}
  
@@ -166,6 +166,7 @@ index c38ed3c..c9620b9 100644
 +	};
 +	static size_t flacHeaderRead(void *pUserData, void *pBufferOut, size_t bytesToRead) { return drflac_read_func(((FlacHeader *)pUserData)->file, pBufferOut, bytesToRead); }
 +	static drflac_bool32 flacHeaderSeek(void *pUserData, int offset, drflac_seek_origin origin) { return drflac_seek_func(((FlacHeader *)pUserData)->file, offset, origin); }
++	static drflac_bool32 flacHeaderTell(void *pUserData, drflac_int64 *pCursor) { return drflac_tell_func(((FlacHeader *)pUserData)->file, pCursor); }
 +	static void flacHeaderMeta(void *pUserData, drflac_metadata *pMetadata) { flacChannelMask(&((FlacHeader *)pUserData)->mask, pMetadata); }
 +
  	result WavStream::loadflac(File * fp)
@@ -173,19 +174,19 @@ index c38ed3c..c9620b9 100644
 +		// [curated-score patch] With its metadata; one whose metadata dr_flac then finds damaged (it
 +		// looks at none without) as before, with none said.
  		fp->seek(0);
--		drflac* decoder = drflac_open(drflac_read_func, drflac_seek_func, NULL, (void*)fp, NULL);
+-		drflac* decoder = drflac_open(drflac_read_func, drflac_seek_func, drflac_tell_func, (void*)fp, NULL);
 +		FlacHeader header = { fp, 0 };
-+		drflac* decoder = drflac_open_with_metadata(flacHeaderRead, flacHeaderSeek, NULL, flacHeaderMeta, &header, NULL);
++		drflac* decoder = drflac_open_with_metadata(flacHeaderRead, flacHeaderSeek, flacHeaderTell, flacHeaderMeta, &header, NULL);
 +		if (decoder == NULL)
 +		{
 +			header.mask = 0;
 +			fp->seek(0);
-+			decoder = drflac_open(drflac_read_func, drflac_seek_func, NULL, (void*)fp, NULL);
++			decoder = drflac_open(drflac_read_func, drflac_seek_func, drflac_tell_func, (void*)fp, NULL);
 +		}
  
  		if (decoder == NULL)
  			return FILE_LOAD_FAILED;
-@@ -508,6 +531,7 @@ namespace SoLoud
+@@ -643,6 +667,7 @@ namespace SoLoud
  		{
  			mChannels = MAX_CHANNELS;
  		}
@@ -193,7 +194,7 @@ index c38ed3c..c9620b9 100644
  
  		mBaseSamplerate = (float)decoder->sampleRate;
  		mSampleCount = decoder->totalPCMFrameCount;
-@@ -670,6 +694,7 @@ namespace SoLoud
+@@ -821,6 +846,7 @@ namespace SoLoud
  	{
  		int tag = aFile->read32();
  		int res = SO_NO_ERROR;
@@ -202,7 +203,7 @@ index c38ed3c..c9620b9 100644
  		{
              printf("[WavStream::parse] -> loadogg\n");
 diff --git a/src/soloud/src/core/soloud.cpp b/src/soloud/src/core/soloud.cpp
-index a0df23e..72eb3c1 100644
+index d696024..511bfaa 100644
 --- a/src/soloud/src/core/soloud.cpp
 +++ b/src/soloud/src/core/soloud.cpp
 @@ -22,6 +22,7 @@ freely, subject to the following restrictions:
@@ -213,7 +214,7 @@ index a0df23e..72eb3c1 100644
  #include <string.h>
  #include <stdlib.h>
  #include <math.h> // sin
-@@ -1200,85 +1201,154 @@ namespace SoLoud
+@@ -2067,85 +2068,154 @@ namespace SoLoud
  
  
  
@@ -426,7 +427,7 @@ index a0df23e..72eb3c1 100644
  		for (j = 0; j < aSamplesToRead; j++)
  		{
  			for (k = 0; k < aChannels; k++)
-@@ -1312,6 +1382,11 @@ namespace SoLoud
+@@ -2194,6 +2264,11 @@ namespace SoLoud
  		}
  
  		int ofs = 0;
@@ -438,16 +439,7 @@ index a0df23e..72eb3c1 100644
  		switch (aChannels)
  		{
  		case 1: // Target is mono. Sum everything. (1->1, 2->1, 4->1, 6->1, 8->1)
-@@ -1500,7 +1575,7 @@ namespace SoLoud
- #endif
- 				break;
- 			default: // [curated-score patch] 3, 5 or 7
--				panAndExpandOdd(aVoice, aBuffer, aSamplesToRead, aBufferSize, aScratch, aChannels, pan, pani);
-+				panAndExpandBySpeaker(aVoice, aBuffer, aSamplesToRead, aBufferSize, aScratch, aChannels, pan, pani);
- 				break;
- 			}
- 			break;
-@@ -1596,7 +1671,7 @@ namespace SoLoud
+@@ -2460,7 +2535,7 @@ namespace SoLoud
  				}
  				break;
  			default: // [curated-score patch] 3, 5 or 7
@@ -456,7 +448,7 @@ index a0df23e..72eb3c1 100644
  				break;
  			}
  			break;
-@@ -1710,7 +1785,7 @@ namespace SoLoud
+@@ -2622,7 +2697,7 @@ namespace SoLoud
  				}
  				break;
  			default: // [curated-score patch] 3, 5 or 7
@@ -465,7 +457,16 @@ index a0df23e..72eb3c1 100644
  				break;
  			}
  			break;
-@@ -1844,7 +1919,7 @@ namespace SoLoud
+@@ -2736,7 +2811,7 @@ namespace SoLoud
+ 				}
+ 				break;
+ 			default: // [curated-score patch] 3, 5 or 7
+-				panAndExpandOdd(aVoice, aBuffer, aSamplesToRead, aBufferSize, aScratch, aChannels, pan, pani);
++				panAndExpandBySpeaker(aVoice, aBuffer, aSamplesToRead, aBufferSize, aScratch, aChannels, pan, pani);
+ 				break;
+ 			}
+ 			break;
+@@ -2870,7 +2945,7 @@ namespace SoLoud
  				}
  				break;
  			default: // [curated-score patch] 3, 5 or 7
@@ -475,7 +476,7 @@ index a0df23e..72eb3c1 100644
  			}
  			break;
 diff --git a/src/soloud/src/core/soloud_audiosource.cpp b/src/soloud/src/core/soloud_audiosource.cpp
-index 279e21c..4b0e603 100644
+index ee11f55..4af280b 100644
 --- a/src/soloud/src/core/soloud_audiosource.cpp
 +++ b/src/soloud/src/core/soloud_audiosource.cpp
 @@ -83,6 +83,7 @@ namespace SoLoud
@@ -486,7 +487,7 @@ index 279e21c..4b0e603 100644
  		mBusHandle = ~0u;
  		mLoopCount = 0;
  		mLoopPoint = 0;
-@@ -124,6 +125,7 @@ namespace SoLoud
+@@ -128,6 +129,7 @@ namespace SoLoud
  		mBaseSamplerate = aSource.mBaseSamplerate;
  		mSamplerate = mBaseSamplerate;
  		mChannels = aSource.mChannels;
@@ -494,7 +495,7 @@ index 279e21c..4b0e603 100644
  		mStreamTime = 0.0f;
  		mStreamPosition = 0.0f;
  		mLoopPoint = aSource.mLoopPoint;
-@@ -200,6 +202,7 @@ namespace SoLoud
+@@ -232,6 +234,7 @@ namespace SoLoud
  		mAudioSourceID = 0;
  		mSoloud = 0;
  		mChannels = 1;
@@ -502,7 +503,7 @@ index 279e21c..4b0e603 100644
  		m3dMinDistance = 1;
  		m3dMaxDistance = 1000000.0f;
  		m3dAttenuationRolloff = 1.0f;
-@@ -356,4 +359,63 @@ namespace SoLoud
+@@ -388,4 +391,63 @@ namespace SoLoud
  	}
  
  

@@ -72,14 +72,14 @@ void main(List<String> args) async {
 }
 
 /// PDFium's release, and each build's SHA-256 (its .tgz as published).
-const _pdfiumRelease = 'chromium/8152';
+const _pdfiumRelease = 'chromium/8193';
 const _pdfiumBuilds = {
-  'mac-arm64': '30b0c3f55448840f0947b54bedbe35185bbaccbadd35b8cd960270d6fa6caf80',
-  'mac-x64': 'acb975e637ffa1f41430205c62baacac70e34b60811e22fc0e0274dfcd601fcc',
-  'win-x64': 'cee2b0e9990bc67c0721774932961b9dbf2766046c10eec925acd4cfba6fdfe3',
-  'win-arm64': '8614b10c6a780acc3ae9fdd425d6b61f9d22ae84301b19e1ac82f573930c217c',
-  'linux-x64': '384ab5c51882408a143a21f9c14dcd2caf1f75280ae41c554d0489b46c3dba9f',
-  'linux-arm64': 'c6ed1a91234aede0cfafdc09c401b83bd44ac69deafc4599fda75d511c36403e',
+  'mac-arm64': 'c300f2e27aa33b08d68ca0170491a0d99197eea932f63b817d57745d0ab22ca0',
+  'mac-x64': '01d8ffa1fb48a26ce0a397a10f2e2190be2dafeac66342521e57c9752a4e7cf0',
+  'win-x64': '7af887b8d1644395b5b2f536c67e58c8901e6cd5d3ae78b6d1aa94e6cb92017f',
+  'win-arm64': 'dc7a249524db527c22bf31158e9ff02374396ed2da6783d85dae7073e92d198e',
+  'linux-x64': '36c4e0662cd8189e43a67632dc39ed895ff80d68d51213058f17cc2d186845d3',
+  'linux-arm64': 'b1277515589da87eff56325f56cbd2cf1c7e5a0cf9ab5ef82af46f3690d36792',
 };
 
 /// PDFium's library for [os] on [arch], fetched into [shared] the first time (and kept there,

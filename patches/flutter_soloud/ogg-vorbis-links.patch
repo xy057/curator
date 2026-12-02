@@ -1,11 +1,11 @@
 diff --git a/src/soloud/src/audiosource/wav/mb_ogg.cpp b/src/soloud/src/audiosource/wav/mb_ogg.cpp
-index e9a3bdd..4b17d60 100644
+index 6d4835e..68826c6 100644
 --- a/src/soloud/src/audiosource/wav/mb_ogg.cpp
 +++ b/src/soloud/src/audiosource/wav/mb_ogg.cpp
-@@ -249,6 +249,12 @@ bool MBOggDecoder::initVorbis() {
+@@ -400,6 +400,12 @@ bool MBOggDecoder::initVorbis() {
    mSampleRate = (int)info->rate;
-   ogg_int64_t total = ov_pcm_total(&mVorbisFile, -1);
-   mLengthInSamples = (total >= 0) ? (unsigned int)total : 0;
+   // A Vorbis packet decodes to at most half its largest block, 4096 frames.
+   mLengthInSamples = plausibleLength(ov_pcm_total(&mVorbisFile, -1), 4096);
 +  // [curated-score patch] Read from the first link: libvorbisfile opens a chained Ogg past its
 +  // first link when that link's audio is on one page (a short one, or one of silence), so it was
 +  // left out and the rest heard from the start, early against where it is and short of the length
@@ -15,41 +15,44 @@ index e9a3bdd..4b17d60 100644
    return true;
  }
  
-@@ -267,9 +273,27 @@ unsigned int MBOggDecoder::readVorbis(float *aBuffer, unsigned int aSamples,
-     if (ret <= 0)
-       break;
- 
-+    // [curated-score patch] The channels of the link read: a chained Ogg's later link may have
-+    // fewer than the first, whose count the voice has, and those it hasn't were read past its
-+    // planes. A mono link is heard on every channel; another on the first of them, the rest
-+    // silent, so fainter as SoLoud mixes that many down (a stereo link after 6 channels at 0.3).
-+    // And in the order SoLoud's mixer takes them, WAV's and FLAC's (L R C, LFE, then the pairs):
-+    // Vorbis has its own for 3 to 8 (L C R, the pairs, LFE last), so an Ogg of LCR had its centre
-+    // on the right and its right in the middle, and a 5.1 each channel but L heard as another
-+    // (the spec's order put as ffmpeg puts it; past 8 the order is the encoder's own, kept).
+@@ -426,6 +432,17 @@ unsigned int MBOggDecoder::readVorbis(float *aBuffer, unsigned int aSamples,
+     // mix of a link with more, as libopus gives it for Opus.
+     const vorbis_info *info = ov_info(&mVorbisFile, bitstream);
+     const int linkChannels = info && info->channels > 0 ? info->channels : 1;
++    // [curated-score patch] And in the order SoLoud's mixer takes them, WAV's and FLAC's (L R C,
++    // LFE, then the pairs): Vorbis has its own for 3 to 8 (L C R, the pairs, LFE last), so an Ogg
++    // of LCR had its centre on the right and its right in the middle, and a 5.1 each channel but
++    // L heard as another (the spec's order put as ffmpeg puts it; past 8 the order is the
++    // encoder's own, kept). A link of fewer channels than the voice, but for a mono one, is
++    // heard on the first of them and the rest are silent, not repeated over them: a stereo
++    // link after one of 5.1 had its left in the centre too and its right in the LFE.
 +    static const unsigned char kVorbisPlane[8][8] = {
 +        {0}, {0, 1}, {0, 2, 1}, {0, 1, 2, 3}, {0, 2, 1, 3, 4}, {0, 2, 1, 5, 3, 4},
 +        {0, 2, 1, 6, 5, 3, 4}, {0, 2, 1, 7, 5, 6, 3, 4}};
-+    vorbis_info *link = ov_info(&mVorbisFile, bitstream);
-+    const int linkChannels = link ? link->channels : 0;
-     for (int ch = 0; ch < outChannels; ch++) {
--      memcpy(aBuffer + ch * aBufferSize + samplesRead, pcm[ch],
--             sizeof(float) * ret);
-+      float *out = aBuffer + ch * aBufferSize + samplesRead;
-+      if (ch < linkChannels)
-+        memcpy(out, pcm[linkChannels <= 8 ? kVorbisPlane[linkChannels - 1][ch] : ch], sizeof(float) * ret);
-+      else if (linkChannels == 1)
-+        memcpy(out, pcm[0], sizeof(float) * ret);
-+      else
-+        memset(out, 0, sizeof(float) * ret);
++    const unsigned char *plane = linkChannels <= 8 ? kVorbisPlane[linkChannels - 1] : nullptr;
+     if (outChannels == 1 && linkChannels > 1) {
+       float *out = aBuffer + samplesRead;
+       for (long i = 0; i < ret; i++) {
+@@ -436,8 +453,12 @@ unsigned int MBOggDecoder::readVorbis(float *aBuffer, unsigned int aSamples,
+       }
+     } else {
+       for (int ch = 0; ch < outChannels; ch++) {
+-        memcpy(aBuffer + ch * aBufferSize + samplesRead,
+-               pcm[ch % linkChannels], sizeof(float) * ret);
++        const int from = ch % linkChannels;
++        float *out = aBuffer + ch * aBufferSize + samplesRead;
++        if (ch < linkChannels || linkChannels == 1)
++          memcpy(out, pcm[plane ? plane[from] : from], sizeof(float) * ret);
++        else
++          memset(out, 0, sizeof(float) * ret);
+       }
      }
      samplesRead += (unsigned int)ret;
-   }
 diff --git a/src/waveform/miniaudio_libvorbis.cpp b/src/waveform/miniaudio_libvorbis.cpp
-index 1d89d4a..318600c 100644
+index 2b8445c..32de233 100644
 --- a/src/waveform/miniaudio_libvorbis.cpp
 +++ b/src/waveform/miniaudio_libvorbis.cpp
-@@ -433,13 +433,29 @@ MA_API ma_result ma_libvorbis_read_pcm_frames(ma_libvorbis* pVorbis, void* pFram
+@@ -448,7 +448,8 @@ MA_API ma_result ma_libvorbis_read_pcm_frames(ma_libvorbis* pVorbis, void* pFram
              if (format == ma_format_f32) {
                  float** ppFramesF32;
  
@@ -59,25 +62,25 @@ index 1d89d4a..318600c 100644
                  if (libvorbisResult < 0) {
                      result = MA_ERROR;  /* Error while decoding. */
                      break;
-                 } else {
-                     /* Frames need to be interleaved. */
--                    ma_interleave_pcm_frames(format, channels, libvorbisResult, (const void**)ppFramesF32, ma_offset_pcm_frames_ptr(pFramesOut, totalFramesRead, format, channels));
+@@ -458,7 +459,20 @@ MA_API ma_result ma_libvorbis_read_pcm_frames(ma_libvorbis* pVorbis, void* pFram
+                         break;
+                     }
+                     void* dstPtr = ma_offset_pcm_frames_ptr(pFramesOut, totalFramesRead, format, channels);
+-                    if (channels == 1) {
 +                    /* [curated-score patch] Of the link read's channels: a chained Ogg's later link
 +                       may have fewer than the first, whose count the frames have, and those it
 +                       hasn't were read past its planes. A mono link is on every channel; another on
 +                       the first of them, the rest silent. */
 +                    vorbis_info* linkInfo = ov_info((OggVorbis_File*)pVorbis->vf, link);
 +                    const ma_uint32 linkChannels = linkInfo ? (ma_uint32)linkInfo->channels : 0;
-+                    if (linkChannels >= channels) {
-+                        ma_interleave_pcm_frames(format, channels, libvorbisResult, (const void**)ppFramesF32, ma_offset_pcm_frames_ptr(pFramesOut, totalFramesRead, format, channels));
-+                    } else {
-+                        float* out = (float*)ma_offset_pcm_frames_ptr(pFramesOut, totalFramesRead, format, channels);
++                    if (linkChannels < channels) {
++                        float* out = (float*)dstPtr;
 +                        for (long i = 0; i < libvorbisResult; i += 1) {
 +                            for (ma_uint32 c = 0; c < channels; c += 1) {
 +                                out[i*channels + c] = c < linkChannels ? ppFramesF32[c][i] : (linkChannels == 1 ? ppFramesF32[0][i] : 0.0f);
 +                            }
 +                        }
-+                    }
-                     totalFramesRead += libvorbisResult;
- 
-                     if (libvorbisResult == 0) {
++                    } else if (channels == 1) {
+                         memcpy(dstPtr, ppFramesF32[0], (size_t)libvorbisResult * sizeof(float));
+                     } else if (channels == 2 && ((uintptr_t)dstPtr & 3u) == 0u) {
+                         SoLoud::interleaveStereoFloats(ppFramesF32[0], ppFramesF32[1], (float*)dstPtr, (unsigned int)libvorbisResult);
