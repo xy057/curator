@@ -198,6 +198,14 @@ VB_API const VBSignature *vb_signatures(const VBEngraver *engraver);
 /// font's units per em, or 0 when it can't be read.
 VB_API int32_t vb_measure_font(const char *path, int32_t face, const uint32_t *codes, int32_t count, float *out);
 
+// A frame's pixels (frame_pixels.cpp).
+
+/// Makes [pixels] pixels kept as four 16-bit words each ([wide]) 8-bit RGBA in [rgba] (4 bytes
+/// each, alpha 255), on several threads. A word's top 10 bits are its value: red is read from
+/// word [words][0] of a pixel through the first 1024 bytes of [tables], green from word
+/// [words][1] through the next 1024, blue from word [words][2] through the last.
+VB_API void vb_wide_to_rgba8(const uint16_t *wide, uint8_t *rgba, int64_t pixels, const uint8_t *tables, const int32_t *words);
+
 #ifdef __cplusplus
 }
 #endif

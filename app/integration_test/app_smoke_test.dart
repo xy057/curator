@@ -1,9 +1,10 @@
 // The built app, run as a user gets it (`make smoke`, or `flutter test integration_test -d macos`
 // / `-d windows` in app/): the engine's library and Verovio's resources are found inside the
-// app's own bundle, the sample opens with its recording, engraves, draws, aligns its recording
-// (Basic Pitch's weights from the bundle), engraves again in another music font, and (where
-// FFmpeg is installed) exports a second of video.
+// app's own bundle, the sample opens with its recording, engraves, draws (a frame read as a
+// video's are: the same bytes), aligns its recording (Basic Pitch's weights from the bundle),
+// engraves again in another music font, and (where FFmpeg is installed) exports a second of video.
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:curated_score/app_settings.dart';
 import 'package:curated_score/editor_controller.dart';
@@ -48,6 +49,12 @@ void main() {
     // A frame: paper with ink on it.
     final image = c.scene!.renderFrame(640, 360, time: 30, curation: c.curation!, devicePixelRatio: 360 / 540);
     final pixels = (await image.toByteData())!;
+    // Read as a video's frames are where the GPU keeps them 16 bits a channel: the same bytes.
+    if (await FramePixels.wide() case final wide?) {
+      final made = Uint8List(pixels.lengthInBytes);
+      wide.toRgba((await wide.read(image))!, made);
+      expect(made, pixels.buffer.asUint8List(pixels.offsetInBytes, pixels.lengthInBytes));
+    }
     image.dispose();
     var inked = 0;
     for (var i = 0; i < pixels.lengthInBytes; i += 4) {

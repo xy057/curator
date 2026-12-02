@@ -25,6 +25,7 @@ export 'src/extension/package.dart';
 export 'src/extension/runtime.dart';
 export 'src/extension/values.dart';
 export 'src/font_files.dart';
+export 'src/frame_pixels.dart';
 export 'src/frozen_zone.dart';
 export 'src/hex_color.dart';
 export 'src/key_signatures.dart';

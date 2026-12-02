@@ -13,6 +13,7 @@ changing how a score is engraved, what a project stores, or how edits are made.
 | `engraving_options.dart` | The Verovio options the user may change (Project Settings ▸ Engraving: the common ones by plain name on its Engraving tab, the Advanced tab every other; a project's over the app's, `EngravingOptions.over`) and the house style's values for them |
 | `lib/src/native/bindings.dart`, `engraving.dart` | FFI bindings; `Engraver.engrave` runs Verovio on an isolate and copies everything into plain Dart data (`EngravingData`) |
 | `lib/src/native/verovio.dart`, `verovio_web.dart`, `constants.dart` | Every `dart:ffi` call (engraving, font measuring), chosen by conditional import: on the web a stub that can't engrave, so the engine compiles there; the command constants without ffi |
+| `frame_pixels.dart`, `lib/src/native/frame_pixels.dart`, `frame_pixels_web.dart`, `src/frame_pixels.cpp` | A drawn frame's pixels as 8-bit RGBA for a video (`FramePixels`, see *A frame is a function of time*): where the GPU keeps a frame 16 bits a channel, read back as kept and made 8-bit by the engine's library on several threads (`vb_wide_to_rgba8`), the bytes Flutter's own conversion gives; no engine's library on the web, so a stub there |
 | `engraving_file.dart` | `EngravingFile`: an engraving saved and read again (a web page's score); `LoadedScore.engraved` makes a score from one with no engraver |
 | `score_metadata.dart`, `score_text.dart` | What the MusicXML says: parts, staves, meters, where each part plays; the editable texts, with text edits applied before engraving |
 | `text_dynamics.dart` | Dynamics another program wrote as text (`TextDynamics`), made dynamics before engraving |
@@ -121,7 +122,7 @@ changing how a score is engraved, what a project stores, or how edits are made.
 | `project_file.dart`, `project_document.dart` | The `.ccs` format; the document around it (path, dirty state, autosave) |
 | `settings_file.dart` | The `.ccf` format: a project's score-wide settings, for other projects (Project Settings ▸ Export… / Import…) |
 | `audio_track.dart`, `audio_format.dart`, `media_converter.dart`, `media_formats.dart` | Playback (SoLoud; every take's recording held, a voice per `PlayChunk`), the waveform and onsets, the recording heard for Align on several isolates (`AudioTrack.notes`), converting to FLAC; `MediaFormats` lists what is accepted (a file apart: the web player reads projects, and the converter's dart:ffi doesn't compile for the web) |
-| `video_export.dart`, `export_dialog.dart` | Video export: frames drawn as the View lane has them (`paintViews`) piped to FFmpeg as raw RGBA, out as a `VideoCodec` (MP4 H.264 / HEVC, MOV ProRes, WebM VP9, a PNG sequence); the dialog: a large still over a trimmer of the piece (bars dragged by their handles or typed, the still scrubbed; `VideoExport.barStarts`, `musicEnd`), a sidebar of Video (format, size, size: 480p to 2160p, frame rate: 30–120 or typed, 1 to 240, `VideoFormat.parseRate`) and Picture (ratio, paper, transparent, score size); while it writes, the still shows each frame as drawn (`write`'s `onFrame`), never drawing the scene again at its own size: the renderer keeps tiles for one pixel ratio, and switching drops them all |
+| `video_export.dart`, `export_dialog.dart` | Video export: frames drawn as the View lane has them (`paintViews`) sent to FFmpeg as raw RGBA (its stdin, or on macOS a `FrameSocket`), out as a `VideoCodec` (MP4 H.264 / HEVC, MOV ProRes, WebM VP9, a PNG sequence); the dialog: a large still over a trimmer of the piece (bars dragged by their handles or typed, the still scrubbed; `VideoExport.barStarts`, `musicEnd`), a sidebar of Video (format, size, size: 480p to 2160p, frame rate: 30–120 or typed, 1 to 240, `VideoFormat.parseRate`) and Picture (ratio, paper, transparent, score size); while it writes, the still shows each frame as drawn (`write`'s `onFrame`), never drawing the scene again at its own size: the renderer keeps tiles for one pixel ratio, and switching drops them all |
 | `video_frame.dart` | `VideoRatio`, and `VideoFrame`: where a video's frame sits in a view (the preview's, the web player's) |
 | `web_page.dart`, `web_export.dart`, `web_export_dialog.dart`, `web_guide.dart` | File ▸ Export to Web…: what a page is (`WebPage`, its `page.json`; `WebChoice`, a viewer's choice and whether it is theirs), writing one (`WebExport`), trying it here (`WebPreview`, the folder served on the loopback address to requests naming `localhost` only, so a site rebinding its name here gets nothing; byte ranges, 416 past the end), the dialog and its guide to publishing |
 | `web_player/*.dart`, `web/`, `tool/pack_web_player.dart` | The web player, the app package built for the web from `web_player/main.dart` (`make web-player`): the page read (`LoadedPage`), played (`PlayingPage`: what is heard, where it is and what shows, no widget; `PageAudio`: an `<audio>`, `HtmlAudio`, or a clock alone), drawn (`PagePlayer`), and what its plugins ask and add (`PageApi`; `plugin_host.dart`, the browser's side of it, and `web/plugin_host.js`) |
@@ -194,6 +195,29 @@ over it then, so on see-through paper the music goes on a layer of its own and t
 out (`dstOut`); the ending fades the whole frame out on a layer instead of painting paper on it.
 Its frames are read back as `rawStraightRgba` (Flutter's `rawRgba` is premultiplied, FFmpeg's
 `rgba` straight); the dialog's still shows it on a checkerboard toned like the paper.
+An opaque frame is read back as the GPU keeps it where that is 16 bits a channel (macOS: 64 bits
+a pixel, 10 of each 16 used, `rawUnmodified`) and made 8-bit by the engine's library on up to 8
+threads (`FramePixels`, `vb_wide_to_rgba8`): Flutter's `rawRgba` makes it 8-bit on one, which was
+three quarters of an export's time (15 ms of a 2160p frame's 20; read as kept 5.5 ms, made 8-bit
+under 1). How a kept value becomes a byte is asked of Flutter, once a run (`FramePixels.wide`: a
+picture of every value of red, green, blue and all three, read both ways, a table for each colour;
+a value beyond the screen's range is the nearest byte), so FFmpeg is sent the bytes `rawRgba` gives
+whatever the engine's rounding. Where frames aren't kept so (other platforms, the tests' renderer),
+or the answer isn't a table, there is none and frames are read as before; a transparent video's
+too (its alpha, and unpremultiplying). The frames are made 8-bit into one list (`write`'s `rgba`),
+each written to FFmpeg (`flush`) before the next is made.
+On macOS FFmpeg reads the frames from a Unix socket, not its stdin (`FrameSocket`, `-i unix:…`,
+`-nostdin`): Dart writes a pipe 64 KB at a time, a turn of the event loop each (2.6 GB a second,
+13 ms of a 2160p frame), a socket asked to hold 1 MB three or four times as fast. The socket is in
+a folder of its own in the system's temporary one (a socket's path is 103 bytes at most), listened
+on before FFmpeg starts and taken up as it opens its input (`accept`: if FFmpeg quits first, its
+exit code and last lines say why, as when a write fails), closed and deleted when the video is
+written, fails or is cancelled. Frames go to stdin as before on other systems, with an FFmpeg
+that has no `unix` input (`VideoEncoder.readsSockets`), or when no socket is to be had. The bytes
+sent and every argument but the input's name are the same, so the file is (H.264 and ProRes
+compared whole). With both, on an M5 Pro at 60 frames a second: H.264 375 frames a second at
+1080p and 105 at 2160p (they were 187 and 50), ProRes 240 and 75 (174 and 46), a PNG sequence
+290 and 99 (159 and 48); HEVC and VP9 are as fast as their encoders (155 and 41, 92 and 35).
 
 **A web page is a frame of time too** (File ▸ Export to Web…, `WebExport`). A browser has no
 engraver, so the page shows the score as the app engraved it: a folder, put on any web server as
