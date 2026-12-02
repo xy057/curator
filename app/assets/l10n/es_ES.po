@@ -1272,7 +1272,7 @@ msgstr "Imagen"
 msgid "Images and spacers that scroll with the score."
 msgstr "Imágenes y espaciadores que se desplazan con la partitura."
 
-#: lib/app_menus.dart lib/home_screen.dart lib/player_map_view.dart lib/settings_dialog.dart assets/extensions/captions/src/sheet.lua assets/plugins/navigator/src/bookmarks.lua
+#: lib/app_menus.dart lib/player_map_view.dart lib/settings_dialog.dart assets/extensions/captions/src/sheet.lua assets/plugins/navigator/src/bookmarks.lua
 msgid "Import…"
 msgstr "Importar…"
 
@@ -3490,10 +3490,6 @@ msgstr "«{name}» está abierto en otra pestaña. Ciérrelo allí primero."
 msgid "No room for another caption"
 msgstr "No hay espacio para otro subtítulo"
 
-#: lib/home_screen.dart
-msgid "Project or MusicXML ({key})"
-msgstr "Proyecto o MusicXML ({key})"
-
 msgid "Projects"
 msgstr "Proyectos"
 
@@ -3969,10 +3965,6 @@ msgstr "Descargar"
 msgid "Download Hub"
 msgstr "Centro de descargas"
 
-#: lib/home_screen.dart
-msgid "PDF or LilyPond score ({key})"
-msgstr "Partitura en formato PDF o LilyPond ({key})"
-
 #: lib/lilypond_dialog.dart
 msgid "Engraving “{name}”"
 msgstr "Maquetando “{name}”"
@@ -4406,14 +4398,6 @@ msgstr "Ir al tiempo"
 #: lib/editor_toolbar.dart
 msgid "Go to bar"
 msgstr "Ir al compás"
-
-#: lib/home_screen.dart
-msgid "Project or MusicXML"
-msgstr "Proyecto o MusicXML"
-
-#: lib/home_screen.dart
-msgid "PDF or LilyPond score"
-msgstr "Partitura en formato PDF o LilyPond"
 
 #: lib/instruments_toolbar.dart
 msgid "Select ({key})"
@@ -6627,4 +6611,12 @@ msgstr ""
 
 #: lib/main.dart
 msgid "Quit your DAW, then update Attacca in Settings ▸ General."
+msgstr ""
+
+#: lib/home_screen.dart
+msgid "Project or score ({key})"
+msgstr ""
+
+#: lib/home_screen.dart
+msgid "Project or score"
 msgstr ""

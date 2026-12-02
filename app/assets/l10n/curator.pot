@@ -1261,7 +1261,7 @@ msgstr ""
 msgid "Images and spacers that scroll with the score."
 msgstr ""
 
-#: lib/app_menus.dart lib/home_screen.dart lib/player_map_view.dart lib/settings_dialog.dart assets/extensions/captions/src/sheet.lua assets/plugins/navigator/src/bookmarks.lua
+#: lib/app_menus.dart lib/player_map_view.dart lib/settings_dialog.dart assets/extensions/captions/src/sheet.lua assets/plugins/navigator/src/bookmarks.lua
 msgid "Import…"
 msgstr ""
 
@@ -3467,10 +3467,6 @@ msgstr ""
 msgid "No room for another caption"
 msgstr ""
 
-#: lib/home_screen.dart
-msgid "Project or MusicXML ({key})"
-msgstr ""
-
 msgid "Projects"
 msgstr ""
 
@@ -3946,10 +3942,6 @@ msgstr ""
 msgid "Download Hub"
 msgstr ""
 
-#: lib/home_screen.dart
-msgid "PDF or LilyPond score ({key})"
-msgstr ""
-
 #: lib/lilypond_dialog.dart
 msgid "Engraving “{name}”"
 msgstr ""
@@ -4382,14 +4374,6 @@ msgstr ""
 
 #: lib/editor_toolbar.dart
 msgid "Go to bar"
-msgstr ""
-
-#: lib/home_screen.dart
-msgid "Project or MusicXML"
-msgstr ""
-
-#: lib/home_screen.dart
-msgid "PDF or LilyPond score"
 msgstr ""
 
 #: lib/instruments_toolbar.dart
@@ -6604,4 +6588,12 @@ msgstr ""
 
 #: lib/main.dart
 msgid "Quit your DAW, then update Attacca in Settings ▸ General."
+msgstr ""
+
+#: lib/home_screen.dart
+msgid "Project or score ({key})"
+msgstr ""
+
+#: lib/home_screen.dart
+msgid "Project or score"
 msgstr ""

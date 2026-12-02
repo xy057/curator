@@ -1715,7 +1715,7 @@ only its documentation does), after `&` an entity. The element the caret is in i
 caret, at most `MusicXmlPrompts.reach` lines; an element seen whole on the way that has only one
 place to be (a `<measure>` in a `<part>`, a `<note>` in a `<measure>`) answers at once.
 
-**A PDF score is the PDF, cut by rectangles.** A `.pdf` is imported (`pdf_import.dart`; File ▸ Import… ⌘I and Home's Import…, their own beside Open…, whose picker lists no PDF; one dropped or opened from the Finder or Open Recent is imported too):
+**A PDF score is the PDF, cut by rectangles.** A `.pdf` is imported (`pdf_import.dart`; File ▸ Import… ⌘I, or Open… ⌘O and Home's one Open…, whose picker lists it beside projects and MusicXML; one dropped or opened from the Finder or Open Recent is imported too):
 `PdfPages.read` finds every page's systems (`PdfDetect`, on PDFium's ink at 2.5 pixels a point:
 staves by row projection (five lines evenly apart, a space under a fortieth of the page's width;
 of fives that overlap, the one whose weakest line fills most of its row, so a tie's crest a space
@@ -2021,7 +2021,7 @@ are kept by model (`AppSettings.pdfAiExam`, with `PdfAiExam.version`: a new key 
 it, and every model is examined again).
 
 **A LilyPond score is LilyPond's engraving, read as Curator's own.** A `.ly` (or `.ily`) is
-imported as a PDF is (File ▸ Import… ⌘I, a drop, the Finder, Open Recent; Project Info ▸ Score ▸
+imported as a PDF is (File ▸ Import… ⌘I or Open… ⌘O, a drop, the Finder, Open Recent; Project Info ▸ Score ▸
 Replace… takes one too): read with the files it includes (`LilySource.read`: each `\include "…"`
 found from the folder of the file that includes it, as LilyPond finds it, up to three folders
 above the main file's, 64 MB in 256 files at most; LilyPond's own and paths elsewhere on the
@@ -2075,7 +2075,7 @@ file is a program: its Scheme can do whatever the user can, and LilyPond has no 
 more, so engraving a score runs it, as running a script would.
 
 **A MIDI project is its notes, drawn in rows.** A `.mid` (`.midi`, `.smf`, `.rmi`) is imported
-as a PDF is (File ▸ Import… ⌘I, a drop on Home, the Finder, Open Recent; Project Info ▸ Score ▸
+as a PDF is (File ▸ Import… ⌘I or Open… ⌘O, a drop on Home, the Finder, Open Recent; Project Info ▸ Score ▸
 Replace… takes one too; dropped on an open project's Audio tab it is still that score's tempo
 map). It is a kind of its own (`ProjectKind.midi`, `EditorController.isMidi`), shown in the MIDI
 view where a score is engraved: a row for each instrument (a channel of a track, named by the
