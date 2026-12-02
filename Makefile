@@ -33,8 +33,8 @@ DAW_LINK_ZIP := app/assets/daw_link/Attacca.zip
 # Clang, LLD and mingw-w64, which make Windows programs on a Mac), this release of it and the
 # SHA-256 of its macOS download; and the zip of the two VST3s, which the Release workflow hands
 # its Windows build as that app's Attacca.zip.
-LLVM_MINGW_VERSION := 20261020
-LLVM_MINGW_SHA256 := e9c13e4ede38e715003ffc674d4d00a1088df8235439d1f0c16188ff0704c17e
+LLVM_MINGW_VERSION := 20261117
+LLVM_MINGW_SHA256 := 98d340bbb8d46b09ad6886ffba88bd9d5415e131c316de48e6bd7647377446aa
 LLVM_MINGW := $(DAW_LINK_SDKS)/llvm-mingw-$(LLVM_MINGW_VERSION)
 DAW_LINK_WINDOWS := daw_link/build-windows
 DAW_LINK_WINDOWS_ZIP := $(DAW_LINK_WINDOWS)/Attacca.zip
@@ -166,6 +166,9 @@ $(LLVM_MINGW)/bin/x86_64-w64-mingw32-clang++:
 
 $(DAW_LINK_WINDOWS_ZIP): $(DAW_LINK_SDKS)/ARA_SDK/ARA_Library/PlugIn/ARAPlug.h $(DAW_LINK_SDKS)/vst3sdk/public.sdk/source/main/macmain.cpp \
 		$(LLVM_MINGW)/bin/x86_64-w64-mingw32-clang++ $(shell find daw_link/src daw_link/test -type f) daw_link/CMakeLists.txt app/assets/daw_link/LICENSES.txt $(ATTACCA_VERSION_FILE)
+	@# A build folder made with another llvm-mingw is begun again: told of a new compiler, CMake empties
+	@# its cache and configures once more without the system named below, for this Mac, and fails.
+	@grep -qs '^CMAKE_CXX_COMPILER:[A-Z]*=$(CURDIR)/$(LLVM_MINGW)/' $(DAW_LINK_WINDOWS)/CMakeCache.txt || rm -rf $(DAW_LINK_WINDOWS)
 	cmake -S daw_link -B $(DAW_LINK_WINDOWS) -DCMAKE_SYSTEM_NAME=Windows -DCMAKE_SYSTEM_PROCESSOR=x86_64 \
 		-DCMAKE_C_COMPILER=$(CURDIR)/$(LLVM_MINGW)/bin/x86_64-w64-mingw32-clang -DCMAKE_CXX_COMPILER=$(CURDIR)/$(LLVM_MINGW)/bin/x86_64-w64-mingw32-clang++ \
 		-DLINK_VERSION=$(ATTACCA_VERSION)
