@@ -241,7 +241,7 @@ by name: `PageApi.call(method, args)` over the `PlayingPage`, everything in and 
 times in seconds from the start of what is heard (`PlayingPage.now`) and lists from 0; and it
 tells what happens through one function (`PlayingPage.listener`: play, pause, seek, the time
 each frame, the bar and the chapter as they change, a click on the score, which a plugin may
-keep from playing). Both are plain Dart, so the test asks them with no browser. The host
+keep from playing). Both are plain Dart, asked with no browser. The host
 (`web_plugins/host.ts`, built into `web/plugin_host.js`, which the player imports only when a
 page lists plugins: `startPagePlugins`) makes each plugin its own `Curator` of that: it loads
 their modules in the page's order, calls each one's default export, translates the texts they
@@ -688,9 +688,8 @@ Before the app's own captions were taken out (`CaptionEditing`, `CaptionLane`, `
 the caption dialog, `CaptionSettings`, and in the engine `parseSubtitles`, `writeSubtitles`,
 `captionCues`, `captionsFromCues`, `separateCaptions`), they were put through 700 edits made at
 random, 300 subtitle files made at random, damaged projects and replaced scores, and what they
-gave was written down; the package gives the same to the letter (`test/captions_cases.dart`,
-the digests in `test/ported_extensions_test.dart`), and the lane, the dialogs, the sheet and
-the settings were the same pixel for pixel.
+gave was written down; the package gave the same to the letter, and the lane, the dialogs, the
+sheet and the settings were the same pixel for pixel.
 
 **A chapter names a stretch of the piece** (the Chapters extension, a package:
 `assets/extensions/chapters`). A chapter is a place in the score (quarters) and a name; it runs
@@ -720,8 +719,8 @@ one named Start. A page carries them in its project (Export to Web's Chapters sw
 the extensions that give any, and their data): the player, which runs the same Lua, lists them
 at the top of its side panel, in the times of the recording heard, the one sounding marked, a
 tap jumping there. Replace Score carries each to its place (`project.replaced`), saying those
-past the end as lost. `test/ported_extensions_test.dart` holds the package to what the
-chapters written in the app did, edit for edit.
+past the end as lost. As it was ported, the package was held to what the chapters written in
+the app did, edit for edit.
 
 **A key area colours the top of the score** (the Tonality extension, a package:
 `assets/extensions/tonality`). A key area is a stretch of the score (quarters), a key (its tonic
@@ -781,11 +780,11 @@ with no notes (a PDF's skeleton) gets its key signatures' keys, major unless the
 What it finds replaces the areas there are, an area from each change to the next, one Undo step,
 an area found where one was (the same start, end and key) keeping its marking. Replace Score
 carries each area's start and end to their places (`project.replaced`), saying those past the
-end as lost. `test/ported_extensions_test.dart` holds the package to what the key areas written
-in the app did: 600 edits at random (the project's file, the selection, the lane, the band and
-its colours to the last bit), what Find Keys hears in sixty scores made at random, what a
-damaged project says and what Replace Score keeps, each kept as a digest of what the app's own
-gave; the lane and its dialog were compared pixel for pixel while both were here.
+end as lost. As it was ported, the package was held to what the key areas written in the app
+did: 600 edits at random (the project's file, the selection, the lane, the band and its colours
+to the last bit), what Find Keys hears in sixty scores made at random, what a damaged project
+says and what Replace Score keeps; the lane and its dialog were compared pixel for pixel while
+both were here.
 
 **A drop goes by where it lands** (`_ProjectPageState._areaAt`; the hint covers only that
 area and says what it takes). On Home, or before a project's score has opened, anything opens (as File ▸ Open, in a tab of its own). Above
@@ -2475,10 +2474,8 @@ window's page switch, whose fade had not kept its semantics, broke the tree on t
 each sidebar click to a page with a slider (Display, Engraving, Animation, a search's results),
 while the same page opened in a fresh window was whole, under the route's fade alone. Both pages
 are in the tree while one fades over the other; leaving one out (`ExcludeSemantics`) would orphan
-its sliders' overlays the same way. `test/accessibility_tree_test.dart`
-replays the updates as the engine takes them (`accessibility_mirror.dart`), and reaches each page
-the ways the user does: opened, scrolled, and by the sidebar from another page, since what a page
-is switched in under is part of what is checked.
+its sliders' overlays the same way. A page is reached the ways the user does (opened, scrolled,
+and by the sidebar from another page), since what a page is switched in under matters.
 
 **Fonts: engraving and drawing agree.** Verovio lays out with the metrics of the same fonts
 the renderer draws. A project chooses its fonts (Project Settings ▸ Engraving, `ScoreFonts`: an edit,
@@ -2556,14 +2553,17 @@ download (GitHub only, into Downloads).
 
 **Tests run on the demo.** Every test uses `app/assets/demo/WI275 - 01 Intro.ccs` (a 44-bar
 6/8 orchestral intro with its recording and curation), so a fresh clone runs them all.
-The suite is kept to 25 tests at most, `make smoke`'s among them: one per area, on its main path, what else
-there is of the area folded into it as sections. The engine's: the engraving (parts, scroll map, phrase search,
-video frame), curation (regions, auto-curate, the script language, macros as scripts), tapping, takes and tempo maps, Align, the score editor, PDF import,
-LilyPond's engraving, Lua, extensions. The app's: save and open (safe save, recordings), older formats, Undo, the
-updater's URLs, the app's folders and downloads, web export (with a page's plugins and what the player answers them), the app's screens, the accessibility tree, what is
-kept in step (the translations, docs/extension-api.md, docs/plugin-api.md, docs/lane-script.md and docs/web-plugin-api.md, what is built from TypeScript, the commands plugins are told of, the licence), extensions in a project and plugins in the app, the ported
-extensions' digests, remote AI's client, the score editor (and a PDF's import, its Edit…), a LilyPond project, the shortcuts' keys. A new check
-goes into its area's test; a new test only for an area none covers, within the 25. `Samples/` is for trying things by hand only. A test's tap that something
+The suite is kept to 15 tests at most, `make smoke`'s among them, and only what is essential: the engine, the
+project's file, Undo, what is kept in step and the updater (an update can't put right an updater that fails). One
+per area, on its main path, what else there is of the area folded into it as sections. The engine's: the engraving
+(parts, scroll map, phrase search, video frame), curation (regions, auto-curate, the script language, macros as
+scripts), tapping, takes and tempo maps, Align, the score editor, PDF import, LilyPond's engraving, Lua, extensions.
+The app's: save and open (safe save, recordings), older formats, Undo, what is kept in step (the translations,
+docs/extension-api.md, docs/plugin-api.md, docs/lane-script.md and docs/web-plugin-api.md, what is built from
+TypeScript, the commands plugins are told of, the licence), the updater's URLs, and `make smoke`. The app's
+screens and dialogs, web export, the app's folders and downloads, remote AI's client, extensions in a project, a
+LilyPond project and the shortcuts' keys have none: a change there is checked by a throwaway test or by hand. A new
+check goes into its area's test; a new test only for an essential area none covers, within the 15. `Samples/` is for trying things by hand only. A test's tap that something
 else would catch fails (`flutter_test_config.dart`). `make smoke` runs the app as built
 (opening a window): what only a bundle has, its native library and resources, is checked there.
 
@@ -2708,8 +2708,8 @@ on Windows wherever the registry says that folder now is): it never replaces the
     an isolate and hands over (`score.music(done)`); what the extension decides runs in Lua.
   - Each extension has its own selection (`ExtensionEditing._selection`), as each of the app's
     own lanes had; Delete takes the first in the order they are listed, before the spacers.
-  - A port (an extension once written in the app) is held to the old code by a test before
-    the old code goes: every edit compared, then kept as a digest.
+  - A port (an extension once written in the app) is held to the old code by a throwaway test
+    before the old code goes: every edit compared.
   - The API is written once, in `ExtensionApi`: the editor's reference and prompts, `curator.has`
     and `docs/extension-api.md` (the editor's guide, `assets/help/extensions.md`, then the
     reference; `make extension-docs`, which a test holds it to) all come from it. A new socket
