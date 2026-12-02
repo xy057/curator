@@ -13,6 +13,7 @@ changing how a score is engraved, what a project stores, or how edits are made.
 | `engraving_options.dart` | The Verovio options the user may change (Project Settings ▸ Engraving: the common ones by plain name on its Engraving tab, the Advanced tab every other; a project's over the app's, `EngravingOptions.over`) and the house style's values for them |
 | `lib/src/native/bindings.dart`, `engraving.dart` | FFI bindings; `Engraver.engrave` runs Verovio on an isolate and copies everything into plain Dart data (`EngravingData`) |
 | `lib/src/native/verovio.dart`, `verovio_web.dart`, `constants.dart` | Every `dart:ffi` call (engraving, font measuring), chosen by conditional import: on the web a stub that can't engrave, so the engine compiles there; the command constants without ffi |
+| `frame_pixels.dart`, `lib/src/native/frame_pixels.dart`, `frame_pixels_web.dart`, `src/frame_pixels.cpp` | A drawn frame's pixels as 8-bit RGBA for a video (`FramePixels`, see *A frame is a function of time*): where the GPU keeps a frame 16 bits a channel, read back as kept and made 8-bit by the engine's library on several threads (`vb_wide_to_rgba8`), the bytes Flutter's own conversion gives; no engine's library on the web, so a stub there |
 | `engraving_file.dart` | `EngravingFile`: an engraving saved and read again (a web page's score); `LoadedScore.engraved` makes a score from one with no engraver |
 | `score_metadata.dart`, `score_text.dart` | What the MusicXML says: parts, staves, meters, where each part plays; the editable texts, with text edits applied before engraving |
 | `text_dynamics.dart` | Dynamics another program wrote as text (`TextDynamics`), made dynamics before engraving |
@@ -194,6 +195,17 @@ over it then, so on see-through paper the music goes on a layer of its own and t
 out (`dstOut`); the ending fades the whole frame out on a layer instead of painting paper on it.
 Its frames are read back as `rawStraightRgba` (Flutter's `rawRgba` is premultiplied, FFmpeg's
 `rgba` straight); the dialog's still shows it on a checkerboard toned like the paper.
+An opaque frame is read back as the GPU keeps it where that is 16 bits a channel (macOS: 64 bits
+a pixel, 10 of each 16 used, `rawUnmodified`) and made 8-bit by the engine's library on up to 8
+threads (`FramePixels`, `vb_wide_to_rgba8`): Flutter's `rawRgba` makes it 8-bit on one, which was
+three quarters of an export's time (15 ms of a 2160p frame's 20; read as kept 5.5 ms, made 8-bit
+under 1). How a kept value becomes a byte is asked of Flutter, once a run (`FramePixels.wide`: a
+picture of every value of red, green, blue and all three, read both ways, a table for each colour;
+a value beyond the screen's range is the nearest byte), so FFmpeg is sent the bytes `rawRgba` gives
+whatever the engine's rounding. Where frames aren't kept so (other platforms, the tests' renderer),
+or the answer isn't a table, there is none and frames are read as before; a transparent video's
+too (its alpha, and unpremultiplying). The frames are made 8-bit into one list (`write`'s `rgba`),
+each written to FFmpeg (`flush`) before the next is made.
 
 **A web page is a frame of time too** (File ▸ Export to Web…, `WebExport`). A browser has no
 engraver, so the page shows the score as the app engraved it: a folder, put on any web server as

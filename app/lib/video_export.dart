@@ -790,7 +790,12 @@ class VideoExport {
       // A few frames are drawn and read back while FFmpeg encodes the one before them.
       var i = 0;
       final frameSize = ui.Size(format.width / format.devicePixelRatio, format.height / format.devicePixelRatio);
-      await for (final pixels in inOrder(frames, (i) async {
+      // Where the GPU keeps a frame 16 bits a channel (macOS), an opaque one is read back as kept
+      // and made 8-bit by the engine's library, into one list written before the next is made:
+      // the same bytes, sooner (Flutter's own making them 8-bit was most of an export's time).
+      final wide = format.hasAlpha ? null : await FramePixels.wide();
+      final rgba = wide == null ? null : Uint8List(format.width * format.height * 4);
+      await for (final (pixels, kept) in inOrder<(ByteData?, bool)>(frames, (i) async {
         // A PDF score's systems are read before they are drawn, and kept until they are: the
         // frames got ready ahead of this one ask for theirs meanwhile.
         final hold = Object();
@@ -807,14 +812,22 @@ class VideoExport {
           pdf?.release(hold);
         }
         onFrame?.call(image.clone());
-        // FFmpeg's RGBA is straight; Flutter's is premultiplied, the same only where it is opaque.
-        return image
-            .toByteData(format: format.hasAlpha ? ui.ImageByteFormat.rawStraightRgba : ui.ImageByteFormat.rawRgba)
-            .whenComplete(image.dispose);
+        try {
+          if (await wide?.read(image) case final kept?) return (kept, true);
+          // FFmpeg's RGBA is straight; Flutter's is premultiplied, the same only where it is opaque.
+          return (await image.toByteData(format: format.hasAlpha ? ui.ImageByteFormat.rawStraightRgba : ui.ImageByteFormat.rawRgba), false);
+        } finally {
+          image.dispose();
+        }
       })) {
         if (_cancelled) break;
-        process.stdin.add(pixels!.buffer.asUint8List(pixels.offsetInBytes, pixels.lengthInBytes));
-        await process.stdin.flush(); // wait while FFmpeg catches up, instead of queueing frames
+        if (kept) {
+          wide!.toRgba(pixels!, rgba!);
+          process.stdin.add(rgba);
+        } else {
+          process.stdin.add(pixels!.buffer.asUint8List(pixels.offsetInBytes, pixels.lengthInBytes));
+        }
+        await process.stdin.flush(); // wait while FFmpeg catches up, instead of queueing frames (and before [rgba] is written over)
         onProgress?.call(ExportProgress(++i, frames, clock.elapsed));
       }
     } catch (e, stack) {

@@ -144,3 +144,7 @@ external Pointer<Utf8> vb_source_id(Pointer<VBEngraver> engraver, int index);
 // Fonts (font_metrics.cpp, with stb_truetype).
 @Native<Int32 Function(Pointer<Utf8>, Int32, Pointer<Uint32>, Int32, Pointer<Float>)>()
 external int vb_measure_font(Pointer<Utf8> path, int face, Pointer<Uint32> codes, int count, Pointer<Float> out);
+
+// A frame's pixels (frame_pixels.cpp). A leaf call: the lists are passed as they are (`.address`).
+@Native<Void Function(Pointer<Uint16>, Pointer<Uint8>, Int64, Pointer<Uint8>, Pointer<Int32>)>(isLeaf: true)
+external void vb_wide_to_rgba8(Pointer<Uint16> wide, Pointer<Uint8> rgba, int pixels, Pointer<Uint8> tables, Pointer<Int32> words);
