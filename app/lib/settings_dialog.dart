@@ -2789,8 +2789,8 @@ class _AboutIcon extends StatelessWidget {
 }
 
 /// Settings ▸ About, laid out as a score's title page: the icon over the name and the version,
-/// in the middle, the icon on its timeline from side to side of the page ([AboutTimeline]); the
-/// updates as a card whose badge says where they stand, with whether they are
+/// in the middle, the icon on its timeline from side to side of the page, playing
+/// ([AboutTimeline]); the updates as a card whose badge says where they stand, with whether they are
 /// asked for at launch and on which channel; Website, Changelog,
 /// Source code and Licenses as four tiles; Verovio and the system at the foot (with the
 /// mascot's credit while it shows).
@@ -2829,7 +2829,7 @@ class _AboutPage extends StatelessWidget {
                       if (appCommit.isNotEmpty) _Pill(appCommit, mono: true),
                       const _CopyButton(),
                     ]),
-                    const SizedBox(height: 10),
+                    const SizedBox(height: 6),
                     _AboutGroup(indent: 14 + badge + 12, rows: [
                       _SettingRow(
                         leading: _UpdateBadge(status),
@@ -2848,7 +2848,7 @@ class _AboutPage extends StatelessWidget {
                       Expanded(child: _LinkTile(AppIcon.license, 'Licenses'.tr, onTap: () => showLicensesDialog(context, groupColor: _groupColor))),
                     ]),
                     const Spacer(),
-                    const SizedBox(height: 8),
+                    const SizedBox(height: 4),
                     // The mascot's credit, only while it shows.
                     ListenableBuilder(
                       listenable: c.settings,
@@ -2864,7 +2864,7 @@ class _AboutPage extends StatelessWidget {
                             ? Container(
                                 key: const ValueKey(true),
                                 width: double.infinity,
-                                padding: const EdgeInsets.only(bottom: 4),
+                                padding: const EdgeInsets.only(bottom: 2),
                                 child: Text('Created using EmoteLab'.tr, textAlign: TextAlign.center, style: muted),
                               )
                             : const SizedBox(key: ValueKey(false), width: double.infinity),
