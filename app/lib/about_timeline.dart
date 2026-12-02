@@ -134,7 +134,7 @@ class _AboutTimelineState extends State<AboutTimeline> with SingleTickerProvider
                   unit: widget.iconSize,
                   accent: colors.accent,
                   lit: dark ? Color.lerp(colors.accent, Colors.white, 0.45)! : colors.accentStrong,
-                  playhead: colors.text,
+                  playhead: _playhead,
                   dark: dark,
                 ),
               ),
@@ -161,6 +161,10 @@ class _AboutTimelineState extends State<AboutTimeline> with SingleTickerProvider
     );
   }
 }
+
+/// The playhead's colour, whatever the theme and its accent: the first accent's blue, which is
+/// the playback line's in a score too until a project chooses its own (RenderStyle.pointer).
+const _playhead = Color(0xFF4DA8F0);
 
 /// How far the lanes glide in as the page arrives, how far they go each second after, how far
 /// they follow the pointer for each point it moves, and how far a press on the icon sends them.
