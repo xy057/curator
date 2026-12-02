@@ -215,7 +215,17 @@ abstract final class VideoEncoder {
     return codec.encoders.where(have.contains).firstOrNull;
   }
 
-  /// The arguments for FFmpeg: [format]'s frames as raw RGBA on stdin, the sound from
+  /// Whether [ffmpeg] reads from a Unix socket (`unix:` among its input protocols).
+  static Future<bool> readsSockets(String ffmpeg) async {
+    final r = await Process.run(ffmpeg, ['-hide_banner', '-protocols']);
+    if (r.exitCode != 0) return false;
+    final lines = '${r.stdout}'.split('\n').map((l) => l.trim()).toList();
+    final from = lines.indexOf('Input:'), to = lines.indexOf('Output:');
+    return from >= 0 && lines.sublist(from + 1, to > from ? to : lines.length).contains('unix');
+  }
+
+  /// The arguments for FFmpeg: [format]'s frames as raw RGBA on stdin (or from [frames], an
+  /// input FFmpeg opens: a [FrameSocket]'s), the sound from
   /// [audio] (none: a silent video) from [audioStart] seconds in, [seconds] long, written to
   /// [output] (for a [VideoCodec.isSequence], a file name pattern such as `take %05d.png`;
   /// its frames have no sound). A sound cut into at the start fades in over a few
@@ -232,6 +242,7 @@ abstract final class VideoEncoder {
     List<ExportSound> sounds = const [],
     ({double at, double length})? fadeOut,
     String? chapters,
+    String frames = '-',
   }) {
     final fps = format.fps, codec = format.codec, alpha = format.hasAlpha;
     if (codec.isSequence) chapters = null;
@@ -259,7 +270,8 @@ abstract final class VideoEncoder {
     };
     return [
       '-hide_banner', '-loglevel', 'error', '-y',
-      '-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', '${format.width}x${format.height}', '-framerate', VideoFormat.rateArgument(fps), '-i', '-',
+      if (frames != '-') '-nostdin', // nothing comes that way then: no keys read from it
+      '-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', '${format.width}x${format.height}', '-framerate', VideoFormat.rateArgument(fps), '-i', frames,
       if (audio != null) ...[...MediaFormats.ffmpegReaders, if (audioStart > 0) ...['-ss', audioStart.toStringAsFixed(6)], '-i', audio],
       for (final path in files) ...[...MediaFormats.ffmpegReaders, '-i', path],
       // The last input: only its chapters are taken.
@@ -422,6 +434,75 @@ class VideoExportCancelled implements Exception {
 /// performance (of the video, in [VideoEncoder.arguments]) until [end], faded in over [fadeIn]
 /// and out over [fadeOut] ([PlayChunk]'s).
 typedef ExportSound = ({String path, double from, double at, double end, double fadeIn, double fadeOut});
+
+/// A Unix socket FFmpeg reads a video's frames from, on macOS, instead of its stdin. Dart
+/// writes a pipe as much as it holds at a time (64 KB), each a turn of the event loop: 2.6 GB
+/// a second, 13 ms of the 14 a 2160p frame took once it was read back quickly. A socket
+/// asked to hold more takes a frame three or four times as fast; the bytes and the arguments
+/// but for the input's name are the same, so the video is. In a folder of its own in the
+/// system's temporary one (only the user's to open; a socket's path is 103 bytes at most, so
+/// not beside the video).
+class FrameSocket {
+  FrameSocket._(this._folder, this._server);
+  final Directory _folder;
+  final ServerSocket _server;
+  Socket? _socket;
+
+  /// macOS's SO_SNDBUF, and how much the socket is asked to hold: the first it grants (as fast
+  /// at 256 KB as at 8 MB; as it comes, 8 KB, slower than the pipe).
+  static const _sendBuffer = 0x1001, _held = [1 << 20, 256 << 10];
+
+  /// A socket for [ffmpeg] to read from; null where frames go to its stdin as before: not on
+  /// macOS, an FFmpeg without `unix:`, or no socket to be had.
+  static Future<FrameSocket?> listen(String ffmpeg) async {
+    if (!Platform.isMacOS || !await VideoEncoder.readsSockets(ffmpeg)) return null;
+    Directory? folder;
+    try {
+      folder = await Directory.systemTemp.createTemp('curator-frames-');
+      final path = '${folder.path}/f';
+      if (utf8.encode(path).length > 103) throw const FileSystemException('Too long for a socket');
+      return FrameSocket._(folder, await ServerSocket.bind(InternetAddress(path, type: InternetAddressType.unix), 0));
+    } catch (_) {
+      if (folder != null && folder.existsSync()) folder.deleteSync(recursive: true);
+      return null;
+    }
+  }
+
+  /// What FFmpeg is given as its input (`-i`).
+  String get input => 'unix:${_folder.path}/f';
+
+  /// Where to write the frames, once FFmpeg has taken the socket up; null if it [quit] first.
+  Future<IOSink?> accept(Future<int> quit) async {
+    final taken = Completer<Socket?>();
+    final listening = _server.listen((socket) => taken.isCompleted ? socket.destroy() : taken.complete(socket),
+        onError: (Object _) => taken.isCompleted ? null : taken.complete(null), onDone: () => taken.isCompleted ? null : taken.complete(null));
+    unawaited(quit.then((_) => taken.isCompleted ? null : taken.complete(null)));
+    final socket = _socket = await taken.future;
+    await listening.cancel();
+    if (socket == null) return null;
+    unawaited(socket.done.catchError((_) {})); // a failed write is caught where it is written
+    for (final held in _held) {
+      try {
+        socket.setRawOption(RawSocketOption.fromInt(RawSocketOption.levelSocket, _sendBuffer, held));
+        break;
+      } catch (_) {
+        // less, then; as it comes at worst: slower, the same frames
+      }
+    }
+    return socket;
+  }
+
+  /// Lets go of the socket and its folder.
+  Future<void> close() async {
+    _socket?.destroy();
+    try {
+      await _server.close();
+    } catch (_) {
+      // gone already
+    }
+    if (_folder.existsSync()) _folder.deleteSync(recursive: true);
+  }
+}
 
 /// Makes a video of the open project: the curated score scrolling past the pointer in time
 /// with the recording, exactly as the preview plays it, showing what the Video tab's View lane
@@ -768,6 +849,7 @@ class VideoExport {
     final cues = chapters && !codec.isSequence ? _chaptersIn(start, end) : const <ChapterCue>[];
     final chapterFile = cues.isEmpty ? null : File('$partial.chapters');
     await chapterFile?.writeAsString(chapterMetadata(cues));
+    final socket = await FrameSocket.listen(ffmpeg);
     final process = _process = await Process.start(
       ffmpeg,
       VideoEncoder.arguments(
@@ -777,7 +859,8 @@ class VideoExport {
           output: codec.isSequence ? VideoEncoder.framePattern(partial, name, frames) : partial,
           sounds: _soundsIn(start, end),
           fadeOut: fadeOut,
-          chapters: chapterFile?.path),
+          chapters: chapterFile?.path,
+          frames: socket?.input ?? '-'),
     );
     final errors = StringBuffer();
     final stderr = process.stderr.transform(const Utf8Decoder(allowMalformed: true)).forEach(errors.write);
@@ -786,7 +869,10 @@ class VideoExport {
 
     final clock = Stopwatch()..start();
     (Object, StackTrace)? failure;
+    IOSink sink = process.stdin;
     try {
+      // FFmpeg takes up the socket as it starts; if it quits first, its exit code says why.
+      if (socket != null) sink = await socket.accept(process.exitCode) ?? (throw StateError('FFmpeg left without reading the frames'));
       // A few frames are drawn and read back while FFmpeg encodes the one before them.
       var i = 0;
       final frameSize = ui.Size(format.width / format.devicePixelRatio, format.height / format.devicePixelRatio);
@@ -823,24 +909,25 @@ class VideoExport {
         if (_cancelled) break;
         if (kept) {
           wide!.toRgba(pixels!, rgba!);
-          process.stdin.add(rgba);
+          sink.add(rgba);
         } else {
-          process.stdin.add(pixels!.buffer.asUint8List(pixels.offsetInBytes, pixels.lengthInBytes));
+          sink.add(pixels!.buffer.asUint8List(pixels.offsetInBytes, pixels.lengthInBytes));
         }
-        await process.stdin.flush(); // wait while FFmpeg catches up, instead of queueing frames (and before [rgba] is written over)
+        await sink.flush(); // wait while FFmpeg catches up, instead of queueing frames (and before [rgba] is written over)
         onProgress?.call(ExportProgress(++i, frames, clock.elapsed));
       }
     } catch (e, stack) {
       failure = (e, stack); // FFmpeg quit (its exit code says why), or a frame failed
     }
-    try {
-      await process.stdin.close();
-    } catch (_) {
-      // FFmpeg has already gone
+    // The frames' end. A socket's close() also waits for FFmpeg to let go of it, which its exit says anyway.
+    for (final end in {sink, process.stdin}) {
+      final closed = end.close().then<void>((_) {}, onError: (Object _) {}); // FFmpeg may have gone already
+      if (end is! Socket) await closed;
     }
     final code = await process.exitCode;
     await stderr;
     _process = null;
+    await socket?.close();
     if (chapterFile != null && chapterFile.existsSync()) chapterFile.deleteSync();
 
     final FileSystemEntity part = codec.isSequence ? Directory(partial) : File(partial);
