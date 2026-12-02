@@ -21,7 +21,6 @@ class HomeScreen extends StatelessWidget {
     required this.settings,
     required this.recentFiles,
     required this.onOpen,
-    required this.onImport,
     required this.onOpenRecent,
     required this.onRemoveRecent,
     required this.onClearRecent,
@@ -32,7 +31,6 @@ class HomeScreen extends StatelessWidget {
   final AppSettings settings;
   final List<String> recentFiles;
   final VoidCallback onOpen;
-  final VoidCallback onImport;
   final ValueChanged<String> onOpenRecent;
   final ValueChanged<String> onRemoveRecent;
   final VoidCallback onClearRecent;
@@ -79,24 +77,15 @@ class HomeScreen extends StatelessWidget {
                   runSpacing: 8,
                   alignment: WrapAlignment.center,
                   children: [
+                    // Import… too: Open… (⌘O) takes whatever File ▸ Import… does (main.dart's _open).
                     Tip(
-                      message: keyed(context, KeyCommand.open, (key) => 'Project or MusicXML ({key})'.fill({'key': key}),
-                          'Project or MusicXML'.tr),
+                      message: keyed(context, KeyCommand.open, (key) => 'Project or score ({key})'.fill({'key': key}),
+                          'Project or score'.tr),
                       child: FilledButton.icon(
                         style: withIconStyle(context),
                         onPressed: onOpen,
                         icon: Icon(AppIcon.open.of(context), size: 18),
                         label: Text('Open…'.tr),
-                      ),
-                    ),
-                    Tip(
-                      message: keyed(context, KeyCommand.importScore, (key) => 'PDF or LilyPond score ({key})'.fill({'key': key}),
-                          'PDF or LilyPond score'.tr),
-                      child: OutlinedButton.icon(
-                        style: withIconStyle(context),
-                        onPressed: onImport,
-                        icon: Icon(AppIcon.drop.of(context), size: 18),
-                        label: Text('Import…'.tr),
                       ),
                     ),
                     OutlinedButton.icon(

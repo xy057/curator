@@ -421,9 +421,10 @@ class _AppWindowState extends State<AppWindow> implements PluginWindow {
   bool _dropping = false;
 
   static const _scoreExtensions = ['musicxml', 'xml', 'mxl'];
+  /// What Open… takes: a project, a MusicXML score, and whatever Import… does.
   static XTypeGroup get _openableTypes => XTypeGroup(
         label: 'Projects and scores'.tr,
-        extensions: const [ProjectFile.extension, ..._scoreExtensions],
+        extensions: [ProjectFile.extension, ..._scoreExtensions, ..._importableTypes.extensions!],
       );
   static const _scoreTypes = XTypeGroup(label: 'MusicXML', extensions: _scoreExtensions);
   static const _pdfTypes = XTypeGroup(label: 'PDF', extensions: ['pdf']);
@@ -778,9 +779,10 @@ class _AppWindowState extends State<AppWindow> implements PluginWindow {
         reason: 'Curator has unsaved changes.'.tr,
       );
 
-  /// Open… (⌘O): a Curator project, or a MusicXML score to start a new one, in a new tab.
+  /// Open… (⌘O; Home's one button): a Curator project, or a score to start a new one (MusicXML,
+  /// or what Import… takes), in a new tab.
   Future<void> _open() async {
-    final file = await openFile(acceptedTypeGroups: [_openableTypes, _projectTypes, _scoreTypes]);
+    final file = await openFile(acceptedTypeGroups: [_openableTypes, _projectTypes, _scoreTypes, _pdfTypes, _lilyPondTypes, _midiTypes]);
     if (file != null && mounted) _openPath(file.path);
   }
 
@@ -1155,7 +1157,6 @@ class _AppWindowState extends State<AppWindow> implements PluginWindow {
                   recentFiles: recent,
                   // As the menus' items do them: what a plugin put around one is what its button does.
                   onOpen: () => plugins.invoke('open', _open),
-                  onImport: () => plugins.invoke('importScore', _import),
                   onOpenRecent: _openPath,
                   onRemoveRecent: settings.removeRecent,
                   onClearRecent: settings.clearRecent,

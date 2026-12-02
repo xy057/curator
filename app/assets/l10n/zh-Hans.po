@@ -1272,7 +1272,7 @@ msgstr "图像"
 msgid "Images and spacers that scroll with the score."
 msgstr "随乐谱滚动的图像和间隔。"
 
-#: lib/app_menus.dart lib/home_screen.dart lib/player_map_view.dart lib/settings_dialog.dart assets/extensions/captions/src/sheet.lua assets/plugins/navigator/src/bookmarks.lua
+#: lib/app_menus.dart lib/player_map_view.dart lib/settings_dialog.dart assets/extensions/captions/src/sheet.lua assets/plugins/navigator/src/bookmarks.lua
 msgid "Import…"
 msgstr "导入…"
 
@@ -3490,10 +3490,6 @@ msgstr "“{name}”已在另一个标签页中打开，请先在那里关闭它
 msgid "No room for another caption"
 msgstr "没有空间再添加字幕"
 
-#: lib/home_screen.dart
-msgid "Project or MusicXML ({key})"
-msgstr "项目或 MusicXML（{key}）"
-
 msgid "Projects"
 msgstr "项目"
 
@@ -3969,10 +3965,6 @@ msgstr "下载"
 msgid "Download Hub"
 msgstr "下载中心"
 
-#: lib/home_screen.dart
-msgid "PDF or LilyPond score ({key})"
-msgstr "PDF 或 LilyPond 乐谱（{key}）"
-
 #: lib/lilypond_dialog.dart
 msgid "Engraving “{name}”"
 msgstr "正在为“{name}”刻谱"
@@ -4406,14 +4398,6 @@ msgstr "跳到时间"
 #: lib/editor_toolbar.dart
 msgid "Go to bar"
 msgstr "跳到小节"
-
-#: lib/home_screen.dart
-msgid "Project or MusicXML"
-msgstr "项目或 MusicXML"
-
-#: lib/home_screen.dart
-msgid "PDF or LilyPond score"
-msgstr "PDF 或 LilyPond 乐谱"
 
 #: lib/instruments_toolbar.dart
 msgid "Select ({key})"
@@ -6630,3 +6614,11 @@ msgstr "Attacca 已降级到 {version}。"
 #: lib/main.dart
 msgid "Quit your DAW, then update Attacca in Settings ▸ General."
 msgstr "请退出 DAW，然后在“设置 ▸ 通用”中更新 Attacca。"
+
+#: lib/home_screen.dart
+msgid "Project or score ({key})"
+msgstr "项目或乐谱（{key}）"
+
+#: lib/home_screen.dart
+msgid "Project or score"
+msgstr "项目或乐谱"

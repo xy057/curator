@@ -1272,7 +1272,7 @@ msgstr "画像"
 msgid "Images and spacers that scroll with the score."
 msgstr "楽譜と一緒にスクロールする画像とスペーサー。"
 
-#: lib/app_menus.dart lib/home_screen.dart lib/player_map_view.dart lib/settings_dialog.dart assets/extensions/captions/src/sheet.lua assets/plugins/navigator/src/bookmarks.lua
+#: lib/app_menus.dart lib/player_map_view.dart lib/settings_dialog.dart assets/extensions/captions/src/sheet.lua assets/plugins/navigator/src/bookmarks.lua
 msgid "Import…"
 msgstr "読み込む…"
 
@@ -3490,10 +3490,6 @@ msgstr "「{name}」は別のタブで開いています。先にそちらで閉
 msgid "No room for another caption"
 msgstr "字幕を追加する余地がありません"
 
-#: lib/home_screen.dart
-msgid "Project or MusicXML ({key})"
-msgstr "プロジェクトまたは MusicXML（{key}）"
-
 msgid "Projects"
 msgstr "プロジェクト"
 
@@ -3969,10 +3965,6 @@ msgstr "ダウンロード"
 msgid "Download Hub"
 msgstr "ダウンロードハブ"
 
-#: lib/home_screen.dart
-msgid "PDF or LilyPond score ({key})"
-msgstr "PDF または LilyPond の楽譜（{key}）"
-
 #: lib/lilypond_dialog.dart
 msgid "Engraving “{name}”"
 msgstr "「{name}」を浄書中"
@@ -4406,14 +4398,6 @@ msgstr "時間へ移動"
 #: lib/editor_toolbar.dart
 msgid "Go to bar"
 msgstr "小節へ移動"
-
-#: lib/home_screen.dart
-msgid "Project or MusicXML"
-msgstr "プロジェクトまたは MusicXML"
-
-#: lib/home_screen.dart
-msgid "PDF or LilyPond score"
-msgstr "PDF または LilyPond の楽譜"
 
 #: lib/instruments_toolbar.dart
 msgid "Select ({key})"
@@ -6630,3 +6614,11 @@ msgstr "Attacca を {version} にダウングレードしました。"
 #: lib/main.dart
 msgid "Quit your DAW, then update Attacca in Settings ▸ General."
 msgstr "DAW を終了してから、「設定 ▸ 一般」で Attacca をアップデートしてください。"
+
+#: lib/home_screen.dart
+msgid "Project or score ({key})"
+msgstr "プロジェクトまたは楽譜（{key}）"
+
+#: lib/home_screen.dart
+msgid "Project or score"
+msgstr "プロジェクトまたは楽譜"
