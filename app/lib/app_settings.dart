@@ -516,12 +516,8 @@ class AppSettings extends ChangeNotifier {
       VideoFormat.of(videoResolution, ratio: videoRatio, fps: videoFps, paper: videoPaper, codec: videoCodec, transparent: videoTransparent);
 
   /// Frames a second: one of [VideoFormat.frameRates] or one typed, [VideoFormat.minFps] to
-  /// [VideoFormat.maxFps] (one faster, kept from when more were allowed, is the fastest).
-  double get videoFps => _videoFps > VideoFormat.maxFps
-      ? VideoFormat.maxFps
-      : _videoFps >= VideoFormat.minFps
-          ? _videoFps
-          : defaultVideoFps;
+  /// [VideoFormat.maxFps].
+  double get videoFps => _videoFps >= VideoFormat.minFps && _videoFps <= VideoFormat.maxFps ? _videoFps : defaultVideoFps;
   double _videoFps;
   set videoFps(double value) {
     if (value == _videoFps || !value.isFinite) return;

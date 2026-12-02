@@ -28,7 +28,7 @@ class PdfPagesSource implements PdfPartSource {
 
   final PdfPages pages;
 
-  /// How sharp they are: pixels a staff space (a 4K video draws some 37).
+  /// How sharp they are: pixels a staff space (a 2160p video draws some 37).
   final double pixelsPerSpace;
 
   @override
