@@ -238,7 +238,7 @@ packages:
       path: "../packages/third_party/flutter_soloud"
       relative: true
     source: path
-    version: "5.2.3"
+    version: "5.4.3"
   flutter_svg:
     dependency: "direct main"
     description:

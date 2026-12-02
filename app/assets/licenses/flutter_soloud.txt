@@ -1,4 +1,4 @@
-flutter_soloud 5.2.3 (https://pub.dev/packages/flutter_soloud), patched by Curator
+flutter_soloud 5.4.3 (https://pub.dev/packages/flutter_soloud), patched by Curator
 (patches/flutter_soloud), and what is built into it: SoLoud, the Xiph.Org libraries
 (libogg, libvorbis, libopus, libFLAC), PFFFT, and Signalsmith Stretch and Linear.
 dr_wav, dr_flac, dr_mp3 and miniaudio, also built in, are in the public domain (or MIT-0).

@@ -192,7 +192,7 @@ jobs:
         # What `make setup` does for it: the version pinned in the Makefile, its archive checked
         # against the SHA-256 there, unpacked where app/pubspec.yaml's path says, every patch.
         # In byte order, as make's $(sort) has them on a Mac: some patches build on others
-        # (wave-channel-masks on wav-past-8-channels and wav-what-the-file-holds), and a locale
+        # (wave-channel-masks on mix-3-5-7-channels and wav-what-the-file-holds), and a locale
         # that sorts without hyphens would put it first, where it doesn't apply.
         run: |
           export LC_ALL=C

@@ -2235,14 +2235,17 @@ names (`SOLOUD_VERSION`) from pub.dev, checks its archive against `SOLOUD_SHA256
 `patches/flutter_soloud/*.patch`, again from the archive whenever a patch or the version changes.
 Its build hook compiles the patched C++ like any other. The patches, applied in their names'
 order: `files-past-2-gib` (places in a file in 64 bits, Windows's too), `mix-3-5-7-channels`
-(3, 5 or 7 channels on the speakers there are), `ogg-opus-links` and `ogg-vorbis-links` (a
-chained Ogg read with its first link's channels, a later link of others checked),
-`open-rf64` (a WAV past 4 GB), `read-samples-every-channel` (`readSamplesFromFile` reads a
-frame's channels mixed to one, their mean: released, it reads the first channel alone, so what
-was only on the right went unheard by the waveform, its onsets and Align; a mono file reads as it
-did, to the bit), `wav-past-8-channels` (a WAV of more than 8 channels opens, its first 8
-kept), `wav-what-the-file-holds` (no more frames than the file holds, whatever its header
-says), and `wave-channel-masks` (each channel heard where its file's channel mask puts it). Mark
+(3, 5 or 7 channels on the speakers there are), `ogg-vorbis-links` (an Ogg Vorbis's channels in
+WAV's order; a chained one read from its first link, a later link of fewer channels heard on
+the first of the voice's, the rest silent), `open-rf64` (a WAV past 4 GB),
+`read-samples-every-channel` (`readSamplesFromFile` reads a frame's channels mixed to one, their
+mean: released, it reads the first channel alone, so what was only on the right went unheard by
+the waveform, its onsets and Align; a mono file reads as it did, to the bit),
+`wav-what-the-file-holds` (no more frames than the file holds, whatever its header says), and
+`wave-channel-masks` (each channel heard where its file's channel mask puts it). Since 5.4
+flutter_soloud itself reads a chained Ogg Opus by its first link's channels and a WAV of more
+than 8 channels by its first 8, as two patches of ours (`ogg-opus-links`,
+`wav-past-8-channels`) did until then. Mark
 changes in its code with `[curated-score patch]`.
 
 **Engraving options: offered ones only, the layout ones fixed.** The bridge

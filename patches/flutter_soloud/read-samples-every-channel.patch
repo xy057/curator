@@ -1,24 +1,42 @@
 diff --git a/src/waveform/waveform.cpp b/src/waveform/waveform.cpp
-index 104f519..6bde162 100644
+index 11eb303..9ef4148 100644
 --- a/src/waveform/waveform.cpp
 +++ b/src/waveform/waveform.cpp
-@@ -130,7 +130,18 @@ namespace Waveform
-                 pSamples[id] = sqrtf(sum / (framesRead * channels));
-             }
-             else
+@@ -48,6 +48,19 @@ namespace Waveform
+         return static_cast<ma_uint64>(frames);
+     }
+ 
++    // [curated-score patch] Every channel of the frame that's heard, mixed to one (their mean):
++    // the first channel alone left out whatever was only in the others. SoLoud plays a file's
++    // first 8 (MAX_CHANNELS), so a file of more is drawn by those, or it showed what isn't heard
++    // and drew what is fainter. One channel is read as it was, to the bit.
++    static float heardMean(const float *frame, ma_uint32 channels)
++    {
++        const ma_uint32 heard = channels < 8 ? channels : 8;
++        float sum = frame[0];
++        for (ma_uint32 c = 1; c < heard; c++)
++            sum += frame[c];
++        return sum / heard;
++    }
++
+     ReadSamplesErrors readSamplesFromDecoder(
+         ma_decoder *decoder,
+         float startTime,
+@@ -161,7 +174,7 @@ namespace Waveform
+                 }
+                 if (framesRead == 0)
+                     break;
 -                pSamples[id] = tempBuffer[0];
-+            {
-+                // [curated-score patch] Every channel of the frame that's heard, mixed to one
-+                // (their mean): the first channel alone left out whatever was only in the others.
-+                // SoLoud plays a file's first 8 (MAX_CHANNELS), so a file of more is drawn by
-+                // those, or it showed what isn't heard and drew what is fainter. One channel is
-+                // read as it was, to the bit.
-+                const ma_uint32 heard = channels < 8 ? channels : 8;
-+                float sum = tempBuffer[0];
-+                for (ma_uint32 c = 1; c < heard; c++)
-+                    sum += tempBuffer[c];
-+                pSamples[id] = sum / heard;
-+            }
++                pSamples[id] = heardMean(tempBuffer.data(), channels);
+             }
+             return readSamplesNoError;
          }
-         free(tempBuffer);
+@@ -217,7 +230,7 @@ namespace Waveform
+                 }
+                 if (framesRead == 0)
+                     break;
+-                pSamples[id] = tempBuffer[0];
++                pSamples[id] = heardMean(tempBuffer.data(), channels);
+             }
+         }
          return readSamplesNoError;
