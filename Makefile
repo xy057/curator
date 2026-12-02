@@ -25,7 +25,7 @@ COMMIT := --dart-define=CURATOR_COMMIT=$(shell git rev-parse --short HEAD 2>/dev
 # Attacca, the ARA plug-in (docs/daw-link.md): the SDKs it is built on, at these tags, and
 # the zip of its VST3 and Audio Unit the app bundles (Settings ▸ DAW Link installs them). Not in git.
 ARA_TAG := releases/2.3.0
-VST3_TAG := v3.8.0_build_66
+VST3_TAG := v3.8.1_build_84
 AU_SDK_TAG := AudioUnitSDK-1.4.0
 DAW_LINK_SDKS := daw_link/third_party
 DAW_LINK_ZIP := app/assets/daw_link/Attacca.zip

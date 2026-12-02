@@ -385,7 +385,7 @@ every Curator from before compares as older without either side knowing of the c
 1. **Fetches the SDKs** into `daw_link/third_party/` (not in git), at the tags pinned in the
    Makefile:
    - Celemony's ARA SDK 2.3.0 (Apache 2.0)
-   - Steinberg's VST3 SDK 3.8.0 (MIT)
+   - Steinberg's VST3 SDK 3.8.1 (MIT)
    - Apple's AudioUnitSDK 1.4.0 (Apache 2.0)
 2. **Builds the plug-in** as a universal binary, ad-hoc signed, with its own version
    ([Its version](#its-version)). `daw_link/CMakeLists.txt` compiles the SDKs' sources directly and runs
