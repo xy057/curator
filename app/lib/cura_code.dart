@@ -137,13 +137,12 @@ int? putText(CodeLineEditingController code, String text) {
         selection: keep.copyWith(baseIndex: row[base.$1], baseOffset: base.$2, extentIndex: row[extent.$1], extentOffset: extent.$2),
       ));
   if (code is CuraCodeController) code._split = true;
-  final keeping = {for (final k in kept) if (k >= 0) k};
-  for (var j = 0; j < now.length; j++) {
-    if (!keeping.contains(j)) return row[j];
+  // The first line where the two part: one taken out, or lines put in, there.
+  var same = 0;
+  while (same < was.length && kept[same] == same) {
+    same++;
   }
-  // Only lines taken out: where they were.
-  final gone = kept.indexOf(-1);
-  return row[math.min(gone <= 0 ? 0 : kept[gone - 1] + 1, now.length - 1)];
+  return row[math.min(same, now.length - 1)];
 }
 
 /// How many lines [line] hides, folds in it with theirs.

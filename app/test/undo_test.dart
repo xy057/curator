@@ -1185,6 +1185,10 @@ void main() {
       expect(putText(nested, 'local t = {\n  a = {\n    1,\n  },\n  b = 3,\n}\n'), 3);
       expect([nested.codeLines.length, nested.codeLines[0].chunkParent, nested.codeLines[1].chunkParent], [6, false, true]);
       nested.dispose();
+      // The line returned where the change begins, a line taken out before those put in.
+      final gone = luaCode('local a = 1\nlocal b = 2\nlocal c = 3\n');
+      expect(putText(gone, 'local b = 2\nlocal c = 3\nlocal d = 4\n'), 0);
+      gone.dispose();
       // The file written whole, changed at both ends: the caret on a line between them stays there, a selection with it.
       putText(lua, 'local a = 1\nlocal b = 23\n-- c\n-- d\n');
       lua.selection = const CodeLineSelection(baseIndex: 2, baseOffset: 1, extentIndex: 2, extentOffset: 4);
