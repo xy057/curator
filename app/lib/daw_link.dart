@@ -604,9 +604,12 @@ abstract final class AttaccaCache {
   }
 }
 
-/// Attacca's VST3 and Audio Unit as this Curator bundles them (`make daw-link` zips them
-/// into [asset]), put where DAWs look for plug-ins: `~/Library/Audio/Plug-Ins/VST3` and
-/// `…/Components`. macOS only; a build made without them has none to install ([bundled]).
+/// Attacca's VST3s and, on macOS, its Audio Unit as this Curator bundles them (`make daw-link`
+/// zips them into [asset]; `make daw-link-windows` the two VST3s for Windows), put where DAWs
+/// look for plug-ins ([plugInsFolder]: `~/Library/Audio/Plug-Ins/VST3` and `…/Components`, on
+/// Windows the user's own VST3 folder), installed and removed by the user in Settings, and an
+/// older one installed updated by Curator itself ([update]). On macOS and Windows
+/// ([supported]); a build made without them has none to install ([bundle]).
 abstract final class AttaccaPlugIns {
   static const asset = 'assets/daw_link/Attacca.zip';
   static const vst3 = 'Attacca.vst3', component = 'Attacca.component', capturerVst3 = 'Attacca Capturer.vst3';
@@ -807,9 +810,12 @@ abstract final class AttaccaPlugIns {
     }
   }
 
-  /// The zip [bytes] (the asset) unpacked over what is installed in [folder] ([plugInsFolder]): each bundle (and any by its former name) removed whole,
-  /// then written anew, its program made executable. Throws a [FileSystemException] when it
-  /// can't write there, and on Windows [AttaccaInUse] while a DAW has it. Unpacked and written on another isolate: the bundles are megabytes.
+  /// The zip [bytes] (the asset) put in place of what is installed in [folder]
+  /// ([plugInsFolder]): unpacked beside the bundles, each program made executable, then every
+  /// bundle moved into place whole and the one before taken away, all of them or none
+  /// ([_install]); one it no longer has, or by its former name, goes. Throws a
+  /// [FileSystemException] when it can't write there, and on Windows [AttaccaInUse] while a DAW
+  /// has it. Unpacked and written on another isolate: the bundles are megabytes.
   static Future<void> install(Uint8List bytes, {String? folder}) => _one(() async {
         final to = folder ?? plugInsFolder;
         if (to == null) throw const FileSystemException('No home folder.');
