@@ -1348,7 +1348,7 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
         free: () => mounted && (ModalRoute.of(context)?.isCurrent ?? true),
         confirmStop: ({required closing}) async => !mounted || await confirmStopCura(context, closing: closing),
         onAsked: () {
-          if (mounted && widget.showing) CuraBar.show(Overlay.of(context), _curaRun);
+          if (mounted && widget.showing) CuraBar.show(_curaRun);
         },
         onFinished: _curaFinished);
     controller.extensionSettings = settings.extensionSettings;
@@ -1796,7 +1796,7 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
   /// Edit ▸ Cura… (`\`): its bar over the editor, the prompt given the keyboard.
   void _cura() {
     if (controller.score == null) return;
-    CuraBar.show(Overlay.of(context), _curaRun);
+    CuraBar.show(_curaRun);
   }
 
   /// A prompt's run ended with Cura's bar closed: what it came to, said under the tab while it
@@ -1808,7 +1808,7 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
       ?..clearSnackBars()
       ..showSnackBar(SnackBar(
         content: Text('Cura: {said}'.fill({'said': curaPlain(last.text)}), maxLines: 2, overflow: TextOverflow.ellipsis),
-        action: SnackBarAction(label: 'Show'.tr, onPressed: () => mounted && widget.showing ? CuraBar.show(Overlay.of(context), _curaRun) : null),
+        action: SnackBarAction(label: 'Show'.tr, onPressed: () => mounted && widget.showing ? CuraBar.show(_curaRun) : null),
       ));
   }
 
@@ -2242,67 +2242,70 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
   Widget build(BuildContext context) {
     // Closed: the editor goes before the document it shows does.
     if (widget.closing) return const SizedBox.shrink();
-    return CallbackShortcuts(
-      bindings: _typing ? const {} : _bindings(KeyMap.of(context)),
-      child: Focus(
-        focusNode: _keys,
-        autofocus: true,
-        // A click outside a field of the window's (the time, Starts at) hands the keyboard
-        // back to its shortcuts, not to the route above them, where Space, T, ⌘Z… would stop.
-        child: Actions(
-          actions: {
-            EditableTextTapOutsideIntent: CallbackAction<EditableTextTapOutsideIntent>(onInvoke: (intent) {
-              if (intent.focusNode.hasFocus) _keys.requestFocus();
-              return null;
-            }),
-          },
-          child: DropTarget(
-            enable: widget.showing,
-            onDragEntered: (d) => _dragAt(d.globalPosition),
-            onDragUpdated: (d) => _dragAt(d.globalPosition),
-            onDragExited: (_) => setState(() => _drop = null),
-            onDragDone: (details) {
-              final area = _areaAt(details.globalPosition);
-              setState(() => _drop = null);
-              // Projects and scores dropped together open in a tab each; an image, a recording
-              // or a MIDI tempo map is one, the first.
-              final opens = area == _DropArea.project || area == _DropArea.home;
-              for (final file in opens ? details.files : details.files.take(1)) {
-                _dropped(file.path, area, details.globalPosition);
-              }
+    return CuraBarPortal(
+      run: _curaRun,
+      child: CallbackShortcuts(
+        bindings: _typing ? const {} : _bindings(KeyMap.of(context)),
+        child: Focus(
+          focusNode: _keys,
+          autofocus: true,
+          // A click outside a field of the window's (the time, Starts at) hands the keyboard
+          // back to its shortcuts, not to the route above them, where Space, T, ⌘Z… would stop.
+          child: Actions(
+            actions: {
+              EditableTextTapOutsideIntent: CallbackAction<EditableTextTapOutsideIntent>(onInvoke: (intent) {
+                if (intent.focusNode.hasFocus) _keys.requestFocus();
+                return null;
+              }),
             },
-            // Rebuilt when a score opens, not at every edit: the toolbar, the score and the
-            // timeline each follow what they show.
-            child: Select(
-              listenable: Listenable.merge([controller, _shown]),
-              select: () => (score: controller.score, loading: controller.isLoading, shown: _shown.value),
-              builder: (context, _) => Scaffold(
-                body: Stack(
-                  key: _dropStack,
-                  children: [
-                    AnimatedSwitcher(
-                      duration: motion(context, 320),
-                      switchInCurve: Curves.easeOutCubic,
-                      switchOutCurve: Curves.easeInCubic,
-                      // Semantics stay through the fade (see showAppDialog: the size slider).
-                      transitionBuilder: (child, animation) => FadeTransition(
-                        opacity: animation,
-                        alwaysIncludeSemantics: true,
-                        child: ScaleTransition(scale: Tween(begin: 0.985, end: 1.0).animate(animation), child: child),
+            child: DropTarget(
+              enable: widget.showing,
+              onDragEntered: (d) => _dragAt(d.globalPosition),
+              onDragUpdated: (d) => _dragAt(d.globalPosition),
+              onDragExited: (_) => setState(() => _drop = null),
+              onDragDone: (details) {
+                final area = _areaAt(details.globalPosition);
+                setState(() => _drop = null);
+                // Projects and scores dropped together open in a tab each; an image, a recording
+                // or a MIDI tempo map is one, the first.
+                final opens = area == _DropArea.project || area == _DropArea.home;
+                for (final file in opens ? details.files : details.files.take(1)) {
+                  _dropped(file.path, area, details.globalPosition);
+                }
+              },
+              // Rebuilt when a score opens, not at every edit: the toolbar, the score and the
+              // timeline each follow what they show.
+              child: Select(
+                listenable: Listenable.merge([controller, _shown]),
+                select: () => (score: controller.score, loading: controller.isLoading, shown: _shown.value),
+                builder: (context, _) => Scaffold(
+                  body: Stack(
+                    key: _dropStack,
+                    children: [
+                      AnimatedSwitcher(
+                        duration: motion(context, 320),
+                        switchInCurve: Curves.easeOutCubic,
+                        switchOutCurve: Curves.easeInCubic,
+                        // Semantics stay through the fade (see showAppDialog: the size slider).
+                        transitionBuilder: (child, animation) => FadeTransition(
+                          opacity: animation,
+                          alwaysIncludeSemantics: true,
+                          child: ScaleTransition(scale: Tween(begin: 0.985, end: 1.0).animate(animation), child: child),
+                        ),
+                        child: controller.score == null
+                            ? const SizedBox.expand(key: ValueKey('opening'))
+                            : KeyedSubtree(key: const ValueKey('editor'), child: _editor(context)),
                       ),
-                      child: controller.score == null
-                          ? const SizedBox.expand(key: ValueKey('opening'))
-                          : KeyedSubtree(key: const ValueKey('editor'), child: _editor(context)),
-                    ),
-                    // Until it has opened, too: the score is read before it is engraved.
-                    _Busy(visible: controller.isLoading || controller.score == null, stage: controller.loadStage),
-                    _DropHint(
-                        area: _lastDrop,
-                        visible: _drop != null,
-                        rect: _dropRect(_lastDrop),
-                        attachImage: controller.images.enabled,
-                        onScore: controller.automation.scoreInPlace.value),
-                  ],
+                      // Until it has opened, too: the score is read before it is engraved.
+                      _Busy(visible: controller.isLoading || controller.score == null, stage: controller.loadStage),
+                      _DropHint(
+                          area: _lastDrop,
+                          visible: _drop != null,
+                          rect: _dropRect(_lastDrop),
+                          attachImage: controller.images.enabled,
+                          onScore: controller.automation.scoreInPlace.value),
+                    ],
+                  ),
                 ),
               ),
             ),

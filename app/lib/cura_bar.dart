@@ -271,13 +271,13 @@ Future<bool> confirmStopCura(BuildContext context, {required bool closing}) asyn
 
 /// Cura's bar over the editor, for a tab's [run]: a prompt typed (↩ sends, ⇧↩ a new line), what
 /// is selected said to go with it, and the run's latest line; opened out, the conversation.
-/// Not modal: the editor goes on under it, and the run goes on with it closed (Esc).
+/// Not modal: the editor goes on under it, and the run goes on with it closed (Esc). Drawn by the
+/// tab's [CuraBarPortal] while [shown] is its run.
 class CuraBar extends StatefulWidget {
   const CuraBar({super.key, required this.run, required this.onClose});
   final CuraRun run;
   final VoidCallback onClose;
 
-  static OverlayEntry? _entry;
   static final _focus = FocusNode(debugLabel: 'Cura');
   static final _field = FocusNode(debugLabel: 'Cura prompt');
 
@@ -287,30 +287,63 @@ class CuraBar extends StatefulWidget {
   /// Opened out to the conversation.
   static final _expanded = ValueNotifier(false);
 
-  /// Shows [run]'s bar over [overlay] (in place of another's), the prompt given the keyboard.
-  static void show(OverlayState overlay, CuraRun run) {
-    if (shown.value != run) {
-      close();
-      late final OverlayEntry entry;
-      entry = OverlayEntry(builder: (_) => CuraBar(run: run, onClose: () => _entry == entry ? close() : null));
-      overlay.insert(_entry = entry);
-      shown.value = run;
-    }
-    // No model chosen, no prompt: the bar itself, for Esc.
-    (run.ready ? _field : _focus).requestFocus();
+  /// Shows [run]'s bar (in place of another's), the prompt given the keyboard once it's drawn.
+  static void show(CuraRun run) {
+    shown.value = run;
+    WidgetsBinding.instance
+      ..addPostFrameCallback((_) {
+        // No model chosen, no prompt: the bar itself, for Esc.
+        if (shown.value == run) (run.ready ? _field : _focus).requestFocus();
+      })
+      ..scheduleFrame();
   }
 
   /// The toolbar's button: closes [run]'s bar, or shows it.
-  static void toggle(OverlayState overlay, CuraRun run) => shown.value == run ? close() : show(overlay, run);
+  static void toggle(CuraRun run) => shown.value == run ? close() : show(run);
 
-  static void close() {
-    _entry?.remove();
-    _entry = null;
-    shown.value = null;
-  }
+  static void close() => shown.value = null;
 
   @override
   State<CuraBar> createState() => _CuraBarState();
+}
+
+/// Where [run]'s bar is drawn while it shows ([CuraBar.shown]): over [child], its tab's page, and
+/// under a dialog opened over that (an entry of the bar's own in the overlay would be put back
+/// over every dialog as one opens).
+class CuraBarPortal extends StatefulWidget {
+  const CuraBarPortal({super.key, required this.run, required this.child});
+  final CuraRun run;
+  final Widget child;
+
+  @override
+  State<CuraBarPortal> createState() => _CuraBarPortalState();
+}
+
+class _CuraBarPortalState extends State<CuraBarPortal> {
+  final _portal = OverlayPortalController();
+
+  @override
+  void initState() {
+    super.initState();
+    CuraBar.shown.addListener(_shown);
+    _shown();
+  }
+
+  @override
+  void dispose() {
+    CuraBar.shown.removeListener(_shown);
+    super.dispose();
+  }
+
+  void _shown() {
+    final shows = CuraBar.shown.value == widget.run;
+    if (shows == _portal.isShowing) return;
+    shows ? _portal.show() : _portal.hide();
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      OverlayPortal(controller: _portal, overlayChildBuilder: (_) => CuraBar(run: widget.run, onClose: CuraBar.close), child: widget.child);
 }
 
 class _CuraBarState extends State<CuraBar> {

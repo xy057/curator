@@ -233,7 +233,7 @@ class BarItems {
       BarItem.redo => c.canRedo ? () => Plugins.doOwn(context, 'redo', c.redo) : null,
       BarItem.findPhrase => !c.hasNotes ? null : () => Plugins.doOwn(context, 'findPhrase', () => PhraseSearchWindow.toggle(Overlay.of(context), c)),
       // Its bar opened or closed whatever has the keyboard (the menu's key not while a field has it).
-      BarItem.cura => switch (CuraRun.of(c)) { final run? => () => Plugins.doOwn(context, 'cura', () => CuraBar.toggle(Overlay.of(context), run)), null => null },
+      BarItem.cura => switch (CuraRun.of(c)) { final run? => () => Plugins.doOwn(context, 'cura', () => CuraBar.toggle(run)), null => null },
       _ => does(context, item.command!),
     };
   }
