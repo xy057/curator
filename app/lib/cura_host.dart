@@ -194,7 +194,7 @@ class AppCuraHost extends CuraHost {
   Future<String?> command(String id) async {
     await c.betweenGestures(); // not inside the user's drag
     final action = _open ? commandOf(id) : null;
-    if (action == null) return 'not now';
+    if (action == null) return "not now: it can't be done as things are, a dialog is open, or the project's tab isn't showing";
     _counted(() => action());
     return null;
   }

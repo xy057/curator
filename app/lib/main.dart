@@ -1813,9 +1813,10 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
   }
 
   /// What app command [id] does now in this tab, for Cura ([CuraTools.commands]): as the menus and
-  /// keys do it; null while it can't be done, or a dialog is up over the tab.
+  /// keys do it; null while it can't be done, a dialog is up over the tab, or another tab shows
+  /// (a command acts on what the user sees, and some on the window's: its panels, the app's settings).
   VoidCallback? _curaCommand(String id) {
-    if (!mounted || !_hasScore.value || !(ModalRoute.of(context)?.isCurrent ?? true)) return null;
+    if (!mounted || !widget.showing || !_hasScore.value || !(ModalRoute.of(context)?.isCurrent ?? true)) return null;
     final midi = _midi.value;
     VoidCallback? look(MidiLook Function(MidiLook) change) {
       final now = midi?.look, next = now == null ? null : change(now);
