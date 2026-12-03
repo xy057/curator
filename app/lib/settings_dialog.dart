@@ -192,8 +192,9 @@ class _Category {
       {this.page, this.preview = false, this.saveDefault, this.title, this.dense = false, this.buttons, this.enabled, this.remoteAi = false})
       : tabs = null;
 
-  /// One sidebar entry for several pages, chosen by a switch under its title; each can open in a
-  /// window of its own ([_EngravingWindow]). Its items, every tab's, answer the search.
+  /// One sidebar entry for several pages, chosen by a switch under its title, each its rows or a
+  /// page of its own; a project's can each open in a window of its own ([_EngravingWindow]). Its
+  /// items, every tab's, answer the search.
   _Category.tabbed(this.label, this.icon, List<_Category> this.tabs)
       : remoteAi = false,
         items = [for (final t in tabs) ...t.items],
@@ -1401,7 +1402,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
                     ? 'No matching settings'.tr
                     : 'Search results'.tr,
             buttons: [
-          if (matches == null && tabs != null)
+          if (matches == null && tabs != null && widget.kind == _Window.project)
             _HeaderIcon(tooltip: 'Open in Window'.tr, icon: AppIcon.popOut, onPressed: () => _popOut(tab)),
           if (matches == null) ..._pageButtons(context, tab, _ctx),
           if (widget.kind == _Window.project && (widget.controller?.isReengraving ?? false))
@@ -1453,7 +1454,7 @@ Widget _rowOf(_Item item, _Context ctx, {bool withGroup = false, bool dense = fa
     below: item.below?.call(ctx),
     control: item.control(ctx));
 
-/// [cat]'s rows under their headings, with [above] them a tabbed page's switch and an engraving
+/// [cat]'s rows under their headings (or its own page), with [above] them a tabbed page's switch and an engraving
 /// page's preview. Shown or hidden, the rows stay where they are: the same tree, keeping their
 /// scroll ([rowsKey] tells one page's rows from another's).
 Widget _pageBody(BuildContext context, _Category cat, _Context ctx,
@@ -1463,7 +1464,8 @@ Widget _pageBody(BuildContext context, _Category cat, _Context ctx,
     if (groups.isEmpty || groups.last.$1 != item.group) groups.add((item.group, []));
     groups.last.$2.add(_rowOf(item, ctx, dense: cat.dense));
   }
-  final rows = _Page(key: rowsKey, groups: groups);
+  // A tab of its own page (Cura's Statistics): that page, the switch above it.
+  final rows = cat.page != null ? KeyedSubtree(key: rowsKey, child: cat.page!(ctx)) : _Page(key: rowsKey, groups: groups);
   if (!cat.preview && above == null) return KeyedSubtree(key: key, child: rows);
   final colors = context.colors;
   final preview = cat.preview && ctx.settings.engravingPreview;
