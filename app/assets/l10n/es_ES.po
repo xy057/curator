@@ -296,6 +296,7 @@ msgstr "Añadir espaciador vertical"
 msgid "Added: {names}"
 msgstr "Se ha añadido: {names}"
 
+#: lib/settings_dialog.dart
 msgid "Add…"
 msgstr "Añadir…"
 
@@ -1925,7 +1926,7 @@ msgstr "Arena"
 msgid "Saturation"
 msgstr "Saturación"
 
-#: lib/ai_settings.dart lib/app_menus.dart assets/plugins/navigator/src/main.lua
+#: lib/ai_settings.dart lib/app_menus.dart lib/settings_dialog.dart assets/plugins/navigator/src/main.lua
 msgid "Save"
 msgstr "Guardar"
 
@@ -3748,6 +3749,30 @@ msgstr "Proveedor de IA remota"
 msgid "Providers"
 msgstr "Proveedores"
 
+msgid "Cura"
+msgstr ""
+
+msgid "Context"
+msgstr ""
+
+msgid "Tokens kept before older turns are shortened."
+msgstr ""
+
+msgid "Helpers"
+msgstr ""
+
+msgid "Parts of a task handed to helpers."
+msgstr ""
+
+msgid "Helpers can edit"
+msgstr ""
+
+msgid "Instructions"
+msgstr ""
+
+msgid "Turn on a provider in Remote AI Provider."
+msgstr ""
+
 #: lib/ai_providers.dart
 msgid "The server’s answer has no text."
 msgstr "La respuesta del servidor no tiene texto."
@@ -3898,15 +3923,13 @@ msgstr "{n}%"
 msgid "Read with AI…"
 msgstr "Leer con IA…"
 
-#: lib/ai_settings.dart
+#: lib/ai_providers.dart
 msgid "AI features are hidden"
 msgstr "Las funciones de IA están ocultas"
 
-#: lib/ai_settings.dart
 msgid "Hide AI features"
 msgstr "Ocultar funciones de IA"
 
-#: lib/ai_settings.dart
 msgid "Restart to apply."
 msgstr "Reiniciar para aplicar."
 
@@ -6619,4 +6642,12 @@ msgstr ""
 
 #: lib/home_screen.dart
 msgid "Project or score"
+msgstr ""
+
+#: lib/settings_dialog.dart
+msgid "Auto ({size})"
+msgstr ""
+
+#: lib/settings_dialog.dart
+msgid "Cura Instructions"
 msgstr ""

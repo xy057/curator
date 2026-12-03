@@ -296,6 +296,7 @@ msgstr "添加纵向间隔"
 msgid "Added: {names}"
 msgstr "新增：{names}"
 
+#: lib/settings_dialog.dart
 msgid "Add…"
 msgstr "添加…"
 
@@ -1925,7 +1926,7 @@ msgstr "沙色"
 msgid "Saturation"
 msgstr "饱和度"
 
-#: lib/ai_settings.dart lib/app_menus.dart assets/plugins/navigator/src/main.lua
+#: lib/ai_settings.dart lib/app_menus.dart lib/settings_dialog.dart assets/plugins/navigator/src/main.lua
 msgid "Save"
 msgstr "保存"
 
@@ -3748,6 +3749,30 @@ msgstr "远程 AI 供应商"
 msgid "Providers"
 msgstr "供应商"
 
+msgid "Cura"
+msgstr "Cura"
+
+msgid "Context"
+msgstr "上下文"
+
+msgid "Tokens kept before older turns are shortened."
+msgstr "较早的对话被缩短前保留的词元数。"
+
+msgid "Helpers"
+msgstr "助手"
+
+msgid "Parts of a task handed to helpers."
+msgstr "把任务的一部分交给助手。"
+
+msgid "Helpers can edit"
+msgstr "助手可以编辑"
+
+msgid "Instructions"
+msgstr "指示"
+
+msgid "Turn on a provider in Remote AI Provider."
+msgstr "请在“远程 AI 供应商”中开启一个供应商。"
+
 #: lib/ai_providers.dart
 msgid "The server’s answer has no text."
 msgstr "服务器的回复中没有文字。"
@@ -3898,15 +3923,13 @@ msgstr ""
 msgid "Read with AI…"
 msgstr "用 AI 读取…"
 
-#: lib/ai_settings.dart
+#: lib/ai_providers.dart
 msgid "AI features are hidden"
 msgstr "AI 功能已隐藏"
 
-#: lib/ai_settings.dart
 msgid "Hide AI features"
 msgstr "隐藏 AI 功能"
 
-#: lib/ai_settings.dart
 msgid "Restart to apply."
 msgstr "重启后生效。"
 
@@ -6622,3 +6645,11 @@ msgstr "项目或乐谱（{key}）"
 #: lib/home_screen.dart
 msgid "Project or score"
 msgstr "项目或乐谱"
+
+#: lib/settings_dialog.dart
+msgid "Auto ({size})"
+msgstr "自动（{size}）"
+
+#: lib/settings_dialog.dart
+msgid "Cura Instructions"
+msgstr "给 Cura 的指示"

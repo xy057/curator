@@ -1,9 +1,10 @@
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart' show Color, ThemeMode;
 import 'package:score_engine/score_engine.dart'
-    show EngravingOptions, LaneMacro, MusicFont, PdfAiExamResult, ScoreMotion, ScoreTypography, TextDynamics, TextFonts;
+    show CuraSession, CuraWire, EngravingOptions, LaneMacro, MusicFont, PdfAiExamResult, ScoreMotion, ScoreTypography, TextDynamics, TextFonts;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'ai_providers.dart';
@@ -69,6 +70,11 @@ class AppSettings extends ChangeNotifier {
         _aiProviders = List.unmodifiable(AiProvider.read(_prefs?.getString(_aiProvidersKey))),
         _pdfAiModel = _prefs?.getString(_pdfAiModelKey) ?? '',
         _pdfAiExams = _readPdfAiExams(_prefs?.getString(_pdfAiExamsKey)),
+        _curaModel = _prefs?.getString(_curaModelKey) ?? '',
+        _curaContext = switch (_prefs?.getInt(_curaContextKey)) { final n? when curaContexts.contains(n) => n, _ => 0 },
+        _curaHelpers = _prefs?.getBool(_curaHelpersKey) ?? true,
+        _curaHelpersWrite = _prefs?.getBool(_curaHelpersWriteKey) ?? true,
+        _curaInstructions = _capped(_prefs?.getString(_curaInstructionsKey) ?? ''),
         _hideAi = _prefs?.getBool(_hideAiKey) ?? false,
         aiHidden = _prefs?.getBool(_hideAiKey) ?? false,
         _engravingPreview = _prefs?.getBool(_engravingPreviewKey) ?? true,
@@ -115,6 +121,8 @@ class AppSettings extends ChangeNotifier {
   static const _rememberWindowKey = 'rememberWindow', _windowFrameKey = 'windowFrame';
   static const _aiProvidersKey = 'aiProviders', _pdfAiModelKey = 'pdfAiModel', _pdfAiExamsKey = 'pdfAiExams';
   static const _hideAiKey = 'hideAi', _keysKey = 'keyBindings', _pluginsOnKey = 'pluginsOn';
+  static const _curaModelKey = 'curaModel', _curaContextKey = 'curaContext', _curaHelpersKey = 'curaHelpers';
+  static const _curaHelpersWriteKey = 'curaHelpersWrite', _curaInstructionsKey = 'curaInstructions';
   static const _webPluginsOnKey = 'webPluginsOn', _macrosKey = 'macros';
   /// The editor's toolbar under `toolbar`, the timeline's under `toolbar.audio`…
   static String _toolbarKey(BarKind kind) => kind == BarKind.editor ? 'toolbar' : 'toolbar.${kind.name}';
@@ -643,6 +651,79 @@ class AppSettings extends ChangeNotifier {
     _pdfAiModel = value;
     _prefs?.setString(_pdfAiModelKey, value);
     notifyListeners();
+  }
+
+  /// Settings ▸ Cura ▸ Model: the model Cura asks ([AiModels.keyOf]); '' for none.
+  String get curaModel => _curaModel;
+  String _curaModel;
+  set curaModel(String value) {
+    if (value == _curaModel) return;
+    _curaModel = value;
+    _prefs?.setString(_curaModelKey, value);
+    notifyListeners();
+  }
+
+  /// The model Cura asks, while it is there to ask.
+  AiModel? get curaAi => _curaModel.isEmpty ? null : _aiProviders.model(_curaModel);
+
+  /// Settings ▸ Cura ▸ Context: the tokens Cura's history may take before a prompt makes room
+  /// ([CuraSession.budget]), one of [curaContexts]; 0: Auto ([curaBudget]).
+  int get curaContext => _curaContext;
+  int _curaContext;
+  set curaContext(int value) {
+    if (value == _curaContext || !curaContexts.contains(value)) return;
+    _curaContext = value;
+    _prefs?.setInt(_curaContextKey, value);
+    notifyListeners();
+  }
+
+  static const curaContexts = [0, 16000, 32000, 64000, 128000];
+
+  /// The budget a Cura session asking [model] is given: [curaContext], or with Auto half what is
+  /// left of the model's context after an answer (a run goes on to twice the budget), at most
+  /// 64K (24K when its context isn't known); never more than fits, nor under 4K.
+  int curaBudget(AiModel model) {
+    final context = model.provider.infoOf(model.model).context;
+    final fits = context == null ? null : math.max(4000, (context - CuraWire.maxTokens) ~/ 2);
+    final chosen = _curaContext == 0 ? math.min(fits ?? 24000, 64000) : _curaContext;
+    return fits == null ? chosen : math.min(chosen, fits);
+  }
+
+  /// Settings ▸ Cura ▸ Helpers: whether Cura may hand a part of a task to a helper.
+  bool get curaHelpers => _curaHelpers;
+  bool _curaHelpers;
+  set curaHelpers(bool value) {
+    if (value == _curaHelpers) return;
+    _curaHelpers = value;
+    _prefs?.setBool(_curaHelpersKey, value);
+    notifyListeners();
+  }
+
+  /// Settings ▸ Cura ▸ Helpers can edit: whether a helper changes things when Cura asks it to.
+  bool get curaHelpersWrite => _curaHelpersWrite;
+  bool _curaHelpersWrite;
+  set curaHelpersWrite(bool value) {
+    if (value == _curaHelpersWrite) return;
+    _curaHelpersWrite = value;
+    _prefs?.setBool(_curaHelpersWriteKey, value);
+    notifyListeners();
+  }
+
+  /// Settings ▸ Cura ▸ Instructions: the user's own, at the end of Cura's system text, at most
+  /// [CuraSession.instructionsChars]; '' for none.
+  String get curaInstructions => _curaInstructions;
+  String _curaInstructions;
+  set curaInstructions(String value) {
+    value = _capped(value);
+    if (value == _curaInstructions) return;
+    _curaInstructions = value;
+    _prefs?.setString(_curaInstructionsKey, value);
+    notifyListeners();
+  }
+
+  static String _capped(String text) {
+    final t = text.trim();
+    return t.length <= CuraSession.instructionsChars ? t : t.substring(0, CuraSession.instructionsChars);
   }
 
   /// The model the PDF import reads with, while it is there to ask.

@@ -296,6 +296,7 @@ msgstr "垂直スペーサーを追加"
 msgid "Added: {names}"
 msgstr "追加：{names}"
 
+#: lib/settings_dialog.dart
 msgid "Add…"
 msgstr "追加…"
 
@@ -1925,7 +1926,7 @@ msgstr "サンド"
 msgid "Saturation"
 msgstr "彩度"
 
-#: lib/ai_settings.dart lib/app_menus.dart assets/plugins/navigator/src/main.lua
+#: lib/ai_settings.dart lib/app_menus.dart lib/settings_dialog.dart assets/plugins/navigator/src/main.lua
 msgid "Save"
 msgstr "保存"
 
@@ -3748,6 +3749,30 @@ msgstr "リモート AI プロバイダー"
 msgid "Providers"
 msgstr "プロバイダー"
 
+msgid "Cura"
+msgstr "Cura"
+
+msgid "Context"
+msgstr "コンテキスト"
+
+msgid "Tokens kept before older turns are shortened."
+msgstr "古いやり取りを短くする前に保つトークン数。"
+
+msgid "Helpers"
+msgstr "ヘルパー"
+
+msgid "Parts of a task handed to helpers."
+msgstr "作業の一部をヘルパーに任せます。"
+
+msgid "Helpers can edit"
+msgstr "ヘルパーも編集可能"
+
+msgid "Instructions"
+msgstr "指示"
+
+msgid "Turn on a provider in Remote AI Provider."
+msgstr "リモート AI プロバイダーでプロバイダーをオンにしてください。"
+
 #: lib/ai_providers.dart
 msgid "The server’s answer has no text."
 msgstr "サーバーの応答にテキストがありません。"
@@ -3898,15 +3923,13 @@ msgstr ""
 msgid "Read with AI…"
 msgstr "AI で読み取る…"
 
-#: lib/ai_settings.dart
+#: lib/ai_providers.dart
 msgid "AI features are hidden"
 msgstr "AI 機能は非表示です"
 
-#: lib/ai_settings.dart
 msgid "Hide AI features"
 msgstr "AI 機能を隠す"
 
-#: lib/ai_settings.dart
 msgid "Restart to apply."
 msgstr "再起動すると反映されます。"
 
@@ -6622,3 +6645,11 @@ msgstr "プロジェクトまたは楽譜（{key}）"
 #: lib/home_screen.dart
 msgid "Project or score"
 msgstr "プロジェクトまたは楽譜"
+
+#: lib/settings_dialog.dart
+msgid "Auto ({size})"
+msgstr "自動（{size}）"
+
+#: lib/settings_dialog.dart
+msgid "Cura Instructions"
+msgstr "Cura への指示"

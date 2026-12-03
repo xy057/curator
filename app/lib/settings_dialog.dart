@@ -6,9 +6,10 @@ import 'dart:math' as math;
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:score_engine/score_engine.dart' show PluginPackage, RenderStyle, TextKind, verovioVersion;
+import 'package:score_engine/score_engine.dart' show CuraSession, PluginPackage, RenderStyle, TextKind, verovioVersion;
 
 import 'about_timeline.dart';
+import 'ai_providers.dart' show AiModelInfo, AiModels;
 import 'ai_settings.dart';
 import 'app_colors.dart';
 import 'app_icons.dart';
@@ -530,6 +531,40 @@ final _categories = <_Category>[
     _Item('Providers', null, (_) => const SizedBox.shrink(),
         keywords: 'ai api key keys credentials token provider providers model models llm openai chatgpt gpt anthropic '
             'claude openrouter gemini google deepseek base url endpoint'),
+  ]),
+  // Cura, the assistant: the model it asks and how it works. Gone while AI is hidden.
+  _Category('Cura', AppIcon.cura, remoteAi: true, [
+    _Item(
+      'Model',
+      (c) => c.settings.aiProviders.models.isEmpty ? 'Turn on a provider in Remote AI Provider.' : null,
+      (c) => _CuraModel(settings: c.settings),
+      keywords: 'cura assistant chat ai model llm provider',
+    ),
+    _Item(
+      'Context',
+      (_) => 'Tokens kept before older turns are shortened.',
+      (c) => _CuraContext(settings: c.settings),
+      keywords: 'cura assistant context window tokens budget history memory',
+    ),
+    _Item(
+      'Helpers',
+      (_) => 'Parts of a task handed to helpers.',
+      (c) => AppSwitch(value: c.settings.curaHelpers, onChanged: (v) => c.settings.curaHelpers = v),
+      keywords: 'cura assistant helpers agents subagents orchestrate parallel',
+    ),
+    _Item(
+      'Helpers can edit',
+      null,
+      (c) => AppSwitch(value: c.settings.curaHelpersWrite, onChanged: (v) => c.settings.curaHelpersWrite = v),
+      shown: (c) => c.settings.curaHelpers,
+      keywords: 'cura assistant helpers agents write change edit read only',
+    ),
+    _Item(
+      'Instructions',
+      (c) => c.settings.curaInstructions.isEmpty ? null : c.settings.curaInstructions.split('\n').first,
+      (c) => _CuraInstructions(settings: c.settings),
+      keywords: 'cura assistant instructions system prompt custom rules style',
+    ),
   ]),
   // The page is _AboutPage; these rows are what the search finds.
   _Category('About', AppIcon.about, page: (c) => _AboutPage(c), [
@@ -2059,6 +2094,103 @@ class _Dropdown<T> extends StatelessWidget {
         value: value,
         onChanged: onChanged,
         items: [for (final v in values) DropdownMenuItem(value: v, child: Text(label(v).tr))],
+      );
+}
+
+/// Settings ▸ Cura ▸ Model: None, or a model of a provider turned on, by its ID and provider.
+class _CuraModel extends StatelessWidget {
+  const _CuraModel({required this.settings});
+  final AppSettings settings;
+
+  @override
+  Widget build(BuildContext context) {
+    final models = settings.aiProviders.models;
+    return SettingsDropdown<String>(
+      width: 240,
+      value: settings.curaAi == null ? '' : settings.curaModel,
+      onChanged: (v) => settings.curaModel = v,
+      items: [
+        DropdownMenuItem(value: '', child: Text('None'.tr)),
+        for (final m in models)
+          DropdownMenuItem(value: AiModels.keyOf(m), child: Text('${m.model} · ${m.provider.name}', overflow: TextOverflow.ellipsis)),
+      ],
+    );
+  }
+}
+
+/// Settings ▸ Cura ▸ Context: Auto (what it comes to for the model chosen), or a size.
+class _CuraContext extends StatelessWidget {
+  const _CuraContext({required this.settings});
+  final AppSettings settings;
+
+  @override
+  Widget build(BuildContext context) {
+    final model = settings.curaAi;
+    return SettingsDropdown<int>(
+      value: settings.curaContext,
+      onChanged: (v) => settings.curaContext = v,
+      items: [
+        for (final n in AppSettings.curaContexts)
+          DropdownMenuItem(
+            value: n,
+            child: Text(n != 0
+                ? AiModelInfo.short(n)
+                : model == null
+                    ? 'Auto'.tr
+                    : 'Auto ({size})'.fill({'size': AiModelInfo.short(settings.curaBudget(model))})),
+          ),
+      ],
+    );
+  }
+}
+
+/// Settings ▸ Cura ▸ Instructions: Add… or Edit…, a dialog to write them in.
+class _CuraInstructions extends StatelessWidget {
+  const _CuraInstructions({required this.settings});
+  final AppSettings settings;
+
+  @override
+  Widget build(BuildContext context) => OutlinedButton(
+        style: _rowButtonStyle,
+        onPressed: () async {
+          final written = await showAppDialog<String>(context: context, builder: (_) => _InstructionsDialog(settings.curaInstructions));
+          if (written != null) settings.curaInstructions = written;
+        },
+        child: Text(settings.curaInstructions.isEmpty ? 'Add…'.tr : 'Edit…'.tr),
+      );
+}
+
+/// Cura's instructions, as the user writes them: Save gives them, Cancel nothing.
+class _InstructionsDialog extends StatefulWidget {
+  const _InstructionsDialog(this.text);
+  final String text;
+
+  @override
+  State<_InstructionsDialog> createState() => _InstructionsDialogState();
+}
+
+class _InstructionsDialogState extends State<_InstructionsDialog> {
+  late final _text = TextEditingController(text: widget.text);
+
+  @override
+  void dispose() {
+    _text.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AppDialog(
+        title: Text('Cura Instructions'.tr),
+        // Return starts a line here; Save is clicked.
+        confirmsOnReturn: false,
+        content: SizedBox(
+          width: dialogWidth(context, 440),
+          child: AppTextField(controller: _text, label: '', lines: 8, autofocus: true, maxLength: CuraSession.instructionsChars),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: Text('Cancel'.tr)),
+          FilledButton(onPressed: () => Navigator.pop(context, _text.text), child: Text('Save'.tr)),
+        ],
       );
 }
 

@@ -2053,7 +2053,10 @@ are kept by model (`AppSettings.pdfAiExam`, with `PdfAiExam.version`: a new key 
 it, and every model is examined again).
 
 **Cura reaches Curator through its tools alone** (`cura/`, in the engine; not yet in the app: no
-host, no window, no setting). A `CuraSession` takes the user's prompts turn after turn and sends
+host, no window; its settings are there, Settings ▸ Cura, gone while AI is hidden: the model it
+asks (`AppSettings.curaModel`, `curaAi`), the context (`curaContext`: Auto or a size, the budget a
+session is given, `curaBudget`: Auto half of what the model's context leaves after an answer, at
+most 64K, never more than fits), Helpers, Helpers can edit, and Instructions). A `CuraSession` takes the user's prompts turn after turn and sends
 the model the same system text and six tools every time (`CuraTools.system`, `CuraTools.tools`:
 read, write, run, plan, agent, ask; about 1.3k tokens, the part a provider caches: Anthropic by
 its two marks, `CuraWire.body`, OpenAI and Gemini by themselves), so nothing in them changes from
