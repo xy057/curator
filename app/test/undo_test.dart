@@ -19,6 +19,7 @@ import 'package:curated_score/daw_link.dart';
 import 'package:curated_score/editor_controller.dart';
 import 'package:curated_score/file_names.dart';
 import 'package:curated_score/l10n/l10n.dart';
+import 'package:curated_score/lilypond_cura.dart';
 import 'package:curated_score/lua_language.dart' show luaCode;
 import 'package:curated_score/macros.dart' show macroRanText;
 import 'package:curated_score/media_converter.dart';
@@ -1133,6 +1134,50 @@ void main() {
       expect(await coding.read('files'), '(none: its editor is closed)');
       coder.dispose();
       lua.dispose();
+
+      // What Cura adds to a LilyPond score: Scheme only of values and the words it may use, an \include only of the score's
+      // files, nothing that reaches files; the user's own Scheme kept, moved or taken out; a variable named alone, never called.
+      const score = 'color = #red\n\\include "parts/a.ily"\n{ c4 #(system "ls") }\n';
+      String? guard(String after) => curaLilyPondGuard(score, after, path: 'main.ly', files: {'main.ly', 'parts/a.ily'});
+      expect([
+        for (final after in [
+          '\\paper { #(set-global-staff-size 18) }\n$score',
+          '$score{ \\override NoteHead.color = #red \\override Stem.color = #color \\once \\override Beam.positions = #\'(1 . 2) }',
+          '{ c4 #(system "ls") }\n\\include "parts/a.ily"\ncolor = #(rgb-color 1 0 0)\n',
+          '{ c4 }',
+          '$score\\include "parts/a.ily"\n#(set-default-paper-size "a4") \\markup \\with-color #(x11-color \'navy) #"x"',
+        ])
+          guard(after),
+      ], List.filled(5, isNull), reason: 'values, the user\'s own moved, an own file');
+      expect([
+        for (final after in [
+          '$score#(system "rm")',
+          '$score\$(ly:gulp-file "/etc/hosts")',
+          '$score\\include "/x.ly"',
+          '$score\\include "../x.ily"',
+          '$score\\include \\color',
+          '$score#(color "x")',
+          '$score#`(1 ,(primitive-load "x"))',
+          '$score\\markup \\epsfile #X #10 #"/x.eps"',
+          '$score#(define (f) 1)',
+          '$score{ c4 \$(list #{ c #(getenv "HOME") #}) }',
+        ])
+          guard(after)?.replaceFirst(RegExp(r'^main\.ly: '), '').replaceFirst(' (main.ly, parts/a.ily)', ''),
+      ], [
+        for (final word in ['"system"', '"ly:gulp-file"'])
+          'the Scheme you add may use only plain values and the words docs/scheme lists, not $word',
+        for (final name in ['/x.ly', '../x.ily', '?']) '\\include "$name" names none of the score’s files',
+        'the Scheme you add may use only plain values and the words docs/scheme lists, not "color"',
+        'the Scheme you add may use only plain values and the words docs/scheme lists, not "primitive-load", "`"',
+        '\\epsfile reaches files outside the score, so it is the user’s to add',
+        'the Scheme you add may use only plain values and the words docs/scheme lists, not "define", "f"',
+        'the Scheme you add may use only plain values and the words docs/scheme lists, not "getenv"',
+      ]);
+      expect(curaLilyPondShape('{ c4 << d\n e >> }\n}\n{ "a'), [
+        (line: 3, message: '} closes nothing'),
+        (line: 4, message: 'a string is never ended'),
+        (line: 4, message: '{ is never closed'),
+      ]);
     }
   });
 }

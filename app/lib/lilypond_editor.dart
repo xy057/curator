@@ -12,11 +12,14 @@ import 'package:score_engine/score_engine.dart';
 import 'app_colors.dart';
 import 'app_icons.dart';
 import 'code_view.dart';
+import 'cura_code.dart';
 import 'dialog_kit.dart';
 import 'downloader.dart';
 import 'error_text.dart';
+import 'key_bindings.dart' show KeyCommand;
 import 'l10n/l10n.dart';
 import 'lilypond.dart';
+import 'lilypond_cura.dart';
 import 'lilypond_dialog.dart';
 import 'lilypond_language.dart';
 import 'ui_kit.dart';
@@ -32,24 +35,29 @@ typedef LilyPondEdit = ({LilySource source, LilyPondRun run});
 /// first when it changed since (and staying, its errors shown, when LilyPond found any); null when
 /// nothing changed. [run]: an engraving of [source] made already, shown as it opens. Its text
 /// is set and drawn in [textFont] (see [LilyPond.textFontFor]). Without LilyPond, Engrave asks
-/// for it, [downloadHub] opening Settings ▸ Download Hub over the editor.
+/// for it, [downloadHub] opening Settings ▸ Download Hub over the editor. With [cura], Cura works
+/// on the source beside it, never engraving it.
 Future<LilyPondEdit?> showLilyPondEditor(BuildContext context, LilySource source,
-        {LilyPondRun? run, String textFont = TextFonts.academico, required VoidCallback downloadHub}) =>
+        {LilyPondRun? run, String textFont = TextFonts.academico, required VoidCallback downloadHub, CuraCodeRun? cura}) =>
     Navigator.of(context, rootNavigator: true).push<LilyPondEdit>(PageRouteBuilder(
       opaque: true,
       transitionDuration: motion(context, 200),
       reverseTransitionDuration: motion(context, 160),
-      pageBuilder: (_, _, _) => LilyPondEditor(source: source, run: run, textFont: textFont, downloadHub: downloadHub),
+      pageBuilder: (_, _, _) => LilyPondEditor(source: source, run: run, textFont: textFont, downloadHub: downloadHub, cura: cura),
       transitionsBuilder: (_, animation, _, child) =>
           FadeTransition(opacity: CurvedAnimation(parent: animation, curve: Curves.easeOutCubic), child: child),
     ));
 
 class LilyPondEditor extends StatefulWidget {
-  const LilyPondEditor({super.key, required this.source, this.run, this.textFont = TextFonts.academico, required this.downloadHub});
+  const LilyPondEditor(
+      {super.key, required this.source, this.run, this.textFont = TextFonts.academico, required this.downloadHub, this.cura});
   final LilySource source;
   final LilyPondRun? run;
   final String textFont;
   final VoidCallback downloadHub;
+
+  /// Cura's conversation over the source, in a panel at the right; null: none (AI hidden).
+  final CuraCodeRun? cura;
 
   @override
   State<LilyPondEditor> createState() => _LilyPondEditorState();
@@ -96,6 +104,10 @@ class _LilyPondEditorState extends State<LilyPondEditor> with DiscardGuard<LilyP
     for (final c in _code.values) {
       c.addListener(_codeChanged);
     }
+    if (widget.cura case final cura?) {
+      cura.attach(_site);
+      _LilyPondSite.load();
+    }
     if (widget.run case final run?) {
       _run = run;
       _runTexts = _opened;
@@ -105,6 +117,7 @@ class _LilyPondEditorState extends State<LilyPondEditor> with DiscardGuard<LilyP
 
   @override
   void dispose() {
+    widget.cura?.detach(_site);
     _engraving?.cancel();
     for (final f in _findControllers.values) {
       f.dispose();
@@ -259,7 +272,7 @@ class _LilyPondEditorState extends State<LilyPondEditor> with DiscardGuard<LilyP
   // MARK: Leaving
 
   Future<void> _done() async {
-    if (left) return;
+    if (left || !await _curaMayClose()) return;
     if (!_edited && (widget.run?.engraved ?? false)) return leave();
     if (_stale) {
       final asked = questionsAsked;
@@ -282,7 +295,7 @@ class _LilyPondEditorState extends State<LilyPondEditor> with DiscardGuard<LilyP
   }
 
   Future<void> _cancel() async {
-    if (left) return;
+    if (left || !await _curaMayClose()) return;
     if (!_edited) return discard();
     if (await askToDiscard() && mounted) {
       discard();
@@ -290,6 +303,48 @@ class _LilyPondEditorState extends State<LilyPondEditor> with DiscardGuard<LilyP
       _editorFocus.requestFocus();
     }
   }
+
+  // MARK: Cura
+
+  /// Cura's run asked to stop first, while there is one.
+  Future<bool> _curaMayClose() async => await widget.cura?.mayClose() ?? true;
+
+  late final _site = _LilyPondSite(this);
+
+  /// Cura's panel shown.
+  bool _curaShown = false;
+
+  /// The line (from 0) Cura last changed each file at, to show it there.
+  final _curaChanged = <String, int>{};
+
+  /// [text] in [path]'s place, as the guard lets it ([curaLilyPondGuard]): one step of the
+  /// file's Undo; null when done, else why not.
+  String? _curaPut(String path, String? text) {
+    final c = _code[path];
+    if (c == null) return 'there is no file $path: a score’s files are its own (${_paths.join(', ')})';
+    if (text == null) return '$path stays: the score is its files';
+    if (curaLilyPondGuard(c.text, text, path: path, files: {..._paths}) case final refused?) return refused;
+    _curaChanged[path] = putText(c, text) ?? _curaChanged[path] ?? 0;
+    return null;
+  }
+
+  ({String path, int from, int to, String text})? get _curaSelection {
+    final c = _code[_shown]!;
+    if (c.selection.isCollapsed) return null;
+    return (path: _shown, from: c.selection.startIndex + 1, to: c.selection.endIndex + 1, text: c.selectedText);
+  }
+
+  String get _curaStatus {
+    final errors = _problems.where((p) => p.error).length;
+    final engraved = _run == null ? 'not engraved yet' : _stale ? 'changed since it was engraved' : 'as last engraved';
+    return 'LilyPond score "${_source.name}" · showing $_shown · $engraved'
+        '${errors == 0 ? '' : ' · $errors error${errors == 1 ? '' : 's'} from LilyPond'}';
+  }
+
+  CuraProblem _curaProblem(LilyProblem p) => (path: p.file, line: p.line, column: p.column, message: p.message, warning: !p.error);
+
+  /// ⌘\: Cura's panel shown and its prompt given the keyboard; from the prompt, the code.
+  void _curaKey() => widget.cura?.key(shown: _curaShown, show: () => setState(() => _curaShown = true));
 
   // MARK: Building
 
@@ -301,8 +356,10 @@ class _LilyPondEditorState extends State<LilyPondEditor> with DiscardGuard<LilyP
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.colors;
-    return PopScope(
+    final colors = context.colors, cura = widget.cura;
+    return DialogKeys(
+      keys: {if (cura != null) for (final k in KeyCommand.codeCura.defaults) k.activator: _curaKey},
+      child: PopScope(
       canPop: false,
       onPopInvokedWithResult: (popped, _) {
         if (!popped) _cancel();
@@ -333,11 +390,16 @@ class _LilyPondEditorState extends State<LilyPondEditor> with DiscardGuard<LilyP
                     },
                   ),
                 ),
+                if (cura != null && _curaShown) ...[
+                  VerticalDivider(width: 1, color: colors.line),
+                  SizedBox(width: CuraPanel.width, child: CuraPanel(run: cura, onClose: () => setState(() => _curaShown = false))),
+                ],
               ]),
             ),
           ]),
         ),
       ),
+    ),
     );
   }
 
@@ -361,6 +423,13 @@ class _LilyPondEditorState extends State<LilyPondEditor> with DiscardGuard<LilyP
         ),
         ...undoRedoButtons(context, undo: c.canUndo ? c.undo : null, redo: c.canRedo ? c.redo : null),
         ToolbarButton(icon: AppIcon.search.of(context), tooltip: 'Find ({key})'.fill({'key': shortcut('⌘F')}), onPressed: _find),
+        if (widget.cura != null)
+          ToolbarButton(
+            icon: AppIcon.cura.of(context),
+            tooltip: 'Cura ({key})'.fill({'key': shortcut('⌘\\')}),
+            selected: _curaShown,
+            onPressed: () => _curaShown ? setState(() => _curaShown = false) : _curaKey(),
+          ),
         const ToolbarDivider(),
         Tip(
           message: 'Engrave ({key})'.fill({'key': shortcut('⌘R')}),
@@ -565,4 +634,60 @@ class _PreviewPainter extends CustomPainter {
   @override
   bool shouldRepaint(_PreviewPainter old) =>
       old.drawing != drawing || old.ink != ink || old.mark != mark || old.viewport != viewport || old.extent != extent;
+}
+
+/// What the LilyPond editor gives Cura ([CodeSite]): the score's files, put through the guard
+/// ([curaLilyPondGuard]); what LilyPond said as the user last engraved it; never Engrave.
+class _LilyPondSite extends CodeSite {
+  _LilyPondSite(this.s);
+  final _LilyPondEditorState s;
+
+  /// The docs ([curaLilyPondDocs]), made once.
+  static List<({String topic, String text})>? _docs;
+
+  static void load() {
+    if (_docs != null) return;
+    _docs = const [];
+    unawaited(rootBundle.loadString(LilyPond.settingsAsset).then((settings) => _docs = curaLilyPondDocs(settings), onError: (Object _) => _docs = null));
+  }
+
+  @override
+  BuildContext get context => s.context;
+  @override
+  String get status => s._curaStatus;
+  @override
+  void reveal(String path) => s._goTo(path, (s._curaChanged[path] ?? 0) + 1, 0);
+  @override
+  void focusCode() => s._editorFocus.requestFocus();
+
+  @override
+  List<CuraFile> get files => [for (final p in s._paths) (path: p, writes: true)];
+  @override
+  String? get newFiles => null;
+  @override
+  bool isNewFile(String path) => false;
+  @override
+  String? text(String path) => switch (s._code[path]) { final c? => codeText(c), null => null };
+  @override
+  Future<String?> put(String path, String? text) async => s._curaPut(path, text);
+  @override
+  ({String path, int from, int to, String text})? get selection => s._curaSelection;
+  @override
+  Future<List<CuraProblem>> check() async => [
+        for (final p in s._paths)
+          for (final f in curaLilyPondShape(s._code[p]!.text)) (path: p, line: f.line, column: null, message: f.message, warning: false),
+      ];
+  @override
+  ({List<CuraProblem> problems, bool stale})? get ran =>
+      s._run == null ? null : (problems: [for (final p in s._problems) s._curaProblem(p)], stale: s._stale);
+  @override
+  List<String> get log => const [];
+  @override
+  int get logged => 0;
+  @override
+  Future<String?> run() async => 'LilyPond engraves only as the user chooses Engrave';
+  @override
+  List<String> get topics => [for (final d in _docs ?? const <({String topic, String text})>[]) d.topic];
+  @override
+  Future<String?> doc(String topic) async => [for (final d in _docs ?? const <({String topic, String text})>[]) if (d.topic == topic) d.text].firstOrNull;
 }

@@ -28,7 +28,7 @@ import 'controller_settings.dart';
 import 'daw_follow_dialog.dart';
 import 'daw_link.dart';
 import 'cura_bar.dart';
-import 'cura_code.dart' show CuraCodeRuns;
+import 'cura_code.dart' show CuraCodeKinds, CuraCodeRuns;
 import 'dialog_kit.dart';
 import 'edit_dialogs.dart';
 import 'editor_controller.dart';
@@ -812,8 +812,11 @@ class _AppWindowState extends State<AppWindow> implements PluginWindow {
     if (!await ensureLilyPond(context, downloadHub: _downloadHub) || !mounted) return;
     final textFont = await LilyPond.textFontFor(settings.textFont); // a new project's
     if (!mounted) return;
+    // Cura's conversation over it ends with the editor: it is of no project yet.
+    final owner = Object();
     final edit = await showLilyPondEditor(context, LilySource.blank('${'Untitled'.tr}.ly', part: 'Melody'.tr),
-        textFont: textFont, downloadHub: _downloadHub);
+        textFont: textFont, downloadHub: _downloadHub, cura: CuraCodeRuns.of(owner, 'lilypond', CuraCodeKinds.lilyPond));
+    CuraCodeRuns.forget(owner);
     if (edit == null || !mounted) return;
     final project = _add(_OpenProject.lilypond(edit));
     // A frame before its page is built and reads it (asking then itself: its _onItsWay): quitting
@@ -1609,7 +1612,12 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
     if (run == null || !mounted) return null;
     if (run.engraved) return (source: source, run: run);
     if (!await showLilyPondErrors(context, source.name, run, canEdit: true) || !mounted) return null;
-    return showLilyPondEditor(context, source, run: run, textFont: textFont, downloadHub: widget.onDownloadHub);
+    // Cura's conversation over it ends with the editor: the score isn't the project's yet.
+    final owner = Object();
+    final edit = await showLilyPondEditor(context, source,
+        run: run, textFont: textFont, downloadHub: widget.onDownloadHub, cura: CuraCodeRuns.of(owner, 'lilypond', CuraCodeKinds.lilyPond));
+    CuraCodeRuns.forget(owner);
+    return edit;
   }
 
   /// A LilyPond score: engraved by LilyPond (asked for when it isn't here), then a new project of
@@ -2167,7 +2175,10 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
     final textFont = await LilyPond.textFontFor(controller.fonts.text);
     if (!mounted) return;
     final edit = await showLilyPondEditor(context, source,
-        run: LilyPondRun(svg: lilypond.svg, data: lilypond.data), textFont: textFont, downloadHub: widget.onDownloadHub);
+        run: LilyPondRun(svg: lilypond.svg, data: lilypond.data),
+        textFont: textFont,
+        downloadHub: widget.onDownloadHub,
+        cura: CuraCodeRuns.of(controller, 'lilypond', CuraCodeKinds.lilyPond, controller: controller));
     if (edit == null || !mounted) return;
     await _guard(
         () => _onItsWay((way) async => _putInPlace(
