@@ -261,11 +261,7 @@ abstract final class LilyPond {
     return file.existsSync() ? file : null;
   }
 
-  static bool get installed => debugExecutable != null || executable != null;
-
-  /// A LilyPond to run in place of the installed one (a test's): installed while it is set.
-  @visibleForTesting
-  static File? debugExecutable;
+  static bool get installed => executable != null;
 
   /// The file names LilyPond scores have (a score, a file one includes).
   static const extensions = ['ly', 'ily'];
@@ -296,7 +292,7 @@ abstract final class LilyPond {
   /// is spaced as it is drawn; [cancel] stops it. Throws a [StateError] when LilyPond isn't
   /// installed.
   static Future<LilyPondRun> engrave(LilySource source, {String textFont = TextFonts.academico, DownloadCancel? cancel}) async {
-    final program = debugExecutable ?? executable;
+    final program = executable;
     if (program == null) throw StateError('LilyPond is not installed.');
     final work = ScratchSpace.folder('lilypond');
     try {

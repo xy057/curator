@@ -161,7 +161,6 @@ class Downloader {
     String? userAgent,
     this.timeout = const Duration(seconds: 30),
     this.maxRedirects = 5,
-    @visibleForTesting this.allowLoopbackHttp = false,
   }) : userAgent = userAgent ?? 'Curator/$appVersion';
 
   final String userAgent;
@@ -169,9 +168,6 @@ class Downloader {
   /// How long connecting, and each wait for more bytes, may take.
   final Duration timeout;
   final int maxRedirects;
-
-  /// Tests serve on the loopback address over plain http.
-  final bool allowLoopbackHttp;
 
   /// Fetches [source] into [target]. [sha256] (hex) and [size], when known, are checked;
   /// a [target] already there with that [sha256] is kept, not fetched again. [maxBytes] caps
@@ -366,7 +362,6 @@ class Downloader {
 
   void _checkSecure(Uri uri) {
     if (uri.scheme == 'https' && uri.host.isNotEmpty) return;
-    if (allowLoopbackHttp && uri.scheme == 'http' && const {'localhost', '127.0.0.1', '::1'}.contains(uri.host)) return;
     throw DownloadException(DownloadProblem.insecure, '$uri');
   }
 

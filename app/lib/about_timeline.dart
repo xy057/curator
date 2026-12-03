@@ -50,13 +50,21 @@ class _AboutTimelineState extends State<AboutTimeline> with SingleTickerProvider
   @override
   void initState() {
     super.initState();
-    _ticker.start();
+    _wake();
   }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     _still = AppStyle.of(context).still;
+    _wake(); // moving again, if it had come to rest while still
+  }
+
+  /// The ticker running again, if it had come to rest ([_tick]): from now, not from when it stopped.
+  void _wake() {
+    if (_ticker.isActive) return;
+    _last = Duration.zero;
+    _ticker.start();
   }
 
   @override
@@ -94,6 +102,9 @@ class _AboutTimelineState extends State<AboutTimeline> with SingleTickerProvider
       // (Settled, so that nothing is laid out again each frame for a lean no one can see.)
       _lean.value = _lean.value.distance < 0.002 ? Offset.zero : _lean.value * (1 - toward(7));
     }
+    // Still (Reduce motion), a frame goes all the way there: nothing moves again until the
+    // pointer or a press does ([_wake]), and no frame is asked for meanwhile.
+    if (_still) _ticker.stop();
   }
 
   void _enter(Offset pointer) {
@@ -103,6 +114,7 @@ class _AboutTimelineState extends State<AboutTimeline> with SingleTickerProvider
       _glide = 0;
     }
     _pointer = pointer;
+    _wake();
   }
 
   /// A press on the icon sends the timeline on.
@@ -112,6 +124,7 @@ class _AboutTimelineState extends State<AboutTimeline> with SingleTickerProvider
     } else {
       _anchor += _pushed;
     }
+    _wake();
   }
 
   @override
@@ -121,7 +134,10 @@ class _AboutTimelineState extends State<AboutTimeline> with SingleTickerProvider
     return MouseRegion(
       onEnter: (e) => _enter(e.localPosition),
       onHover: (e) => _enter(e.localPosition),
-      onExit: (_) => _pointer = null,
+      onExit: (_) {
+        _pointer = null;
+        _wake(); // the icon leans back
+      },
       child: SizedBox(
         height: widget.height,
         child: Stack(alignment: Alignment.center, children: [

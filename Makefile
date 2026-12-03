@@ -7,7 +7,7 @@ PATCHES := $(sort $(wildcard patches/*.patch))
 # flutter_soloud (playback, and every sample read of a recording), patched: this version's archive
 # from pub.dev, checked against its SHA-256, unpacked where app/pubspec.yaml's path says, with
 # patches/flutter_soloud/*.patch applied (a recording's samples read from every channel, not the
-# first alone; a file past 2 GiB played from where it is sought; RF64, a WAV past 4 GB, opened; a
+# first alone, and read through, not sought one by one; a file past 2 GiB played from where it is sought; RF64, a WAV past 4 GB, opened; a
 # WAV of no more frames than it holds; an Ogg Vorbis's channels put in WAV's order, a chained Ogg
 # Vorbis read from its first link, a link of fewer channels on the first of the voice's; a
 # recording of 3, 5 or 7 channels mixed, not silent, and one whose WAV or FLAC says where its

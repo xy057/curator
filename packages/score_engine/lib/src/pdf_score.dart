@@ -54,8 +54,13 @@ class PdfPagesSource implements PdfPartSource {
 /// drawn go first, never those a frame is drawn with: [load]). Nothing in it is changed: each staff's bar is a rectangle of its system's
 /// picture (where it meets its staff's region, [PdfSystem.regionOf]), the masks cut out. It notifies when one is
 /// ready, so a view can draw again; a video waits for them ([load]).
+///
+/// The [budget] is 864 MB: as many systems as 384 MB kept while they were drawn 24 pixels a
+/// staff space ([PdfPagesSource.pixelsPerSpace] is 36 since a video goes up to 2160p, 2.25
+/// times the bytes a system). A full score's system, a page each, is some 100 MB: eight are
+/// kept, as before, where three would be, and a view going back over a few bars read them again.
 class PdfScoreArt extends ChangeNotifier {
-  PdfScoreArt(this.layout, this._source, {this.budget = 384 << 20});
+  PdfScoreArt(this.layout, this._source, {this.budget = 864 << 20});
 
   final PdfScoreLayout layout;
   final PdfPartSource _source;

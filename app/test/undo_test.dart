@@ -28,6 +28,18 @@ import 'package:score_engine/score_engine.dart';
 import '../../packages/score_engine/test/demo_score.dart' show flutePianoScore;
 import 'demo_project.dart';
 
+/// [AttaccaPlugIns.debugMoving]: the Audio Unit can't be moved into place.
+void _heldComponent(String bundle) {
+  if (bundle.startsWith('Components/')) throw const FileSystemException('Held by another program');
+}
+
+/// [AttaccaPlugIns.debugMoving]: Attacca's VST3 is moved into place after the two others.
+var _moved = 0;
+void _versionLast(String bundle) {
+  if (bundle == 'VST3/Attacca.vst3' && _moved < 2) throw StateError('The VST3 was moved before the others');
+  _moved++;
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late EditorController c;
@@ -904,11 +916,37 @@ void main() {
       expect(Directory('$plugIns/Elsewhere').existsSync() || File('${folder.path}/Elsewhere/stray.txt').existsSync(), isFalse);
       expect(Directory('$plugIns/.Attacca staging').existsSync(), isFalse, reason: 'unpacked beside them first, then moved into place: nothing left over');
       // One stopped part way (Curator quit) left its staging folder: the next clears it.
+      // (The VST3, whose version says what is installed, is moved into place last: one stopped
+      // before it still reads as the older one, and is updated again.)
       File('$plugIns/.Attacca staging/new/VST3/Attacca.vst3/Contents/half.txt').createSync(recursive: true);
+      AttaccaPlugIns.debugMoving = _versionLast;
       await AttaccaPlugIns.install(Uint8List.fromList(ZipEncoder().encode(zip)), folder: plugIns);
       expect((Directory('$plugIns/.Attacca staging').existsSync(), File('$plugIns/VST3/Attacca.vst3/Contents/half.txt').existsSync()), (false, false));
+      // A move that fails (Windows: a virus scanner holding what was just written) undoes those
+      // already made: every bundle is the one that was installed, none lost, no two versions.
+      const bundles = ['VST3/Attacca.vst3', 'VST3/Attacca Capturer.vst3', 'Components/Attacca.component'];
+      for (final b in bundles) {
+        File('$plugIns/$b/Contents/mine.txt').createSync();
+      }
+      bool mine() => bundles.every((b) => File('$plugIns/$b/Contents/mine.txt').existsSync());
+      AttaccaPlugIns.debugMoving = _heldComponent;
+      await expectLater(AttaccaPlugIns.install(Uint8List.fromList(ZipEncoder().encode(zip)), folder: plugIns), throwsA(isA<FileSystemException>()));
+      AttaccaPlugIns.debugMoving = null;
+      expect((mine(), Directory('$plugIns/.Attacca staging').existsSync()), (true, false), reason: 'the one already moved in is moved out again, those before put back');
+      // One stopped between a bundle's two moves (Curator quit): the next update puts back what
+      // it had moved out, over one already moved in, before it asks what is installed.
+      for (final b in bundles.take(2)) {
+        Directory('$plugIns/$b').renameSync((Directory('$plugIns/.Attacca staging/old/$b')..parent.createSync(recursive: true)).path);
+      }
+      File('$plugIns/VST3/Attacca.vst3/Contents/Info.plist').createSync(recursive: true); // moved in already; the Capturer not yet
+      AttaccaPlugIns.debugSupported = true;
+      expect((await AttaccaPlugIns.update(folder: plugIns), mine(), Directory('$plugIns/.Attacca staging').existsSync()), (false, true, false),
+          reason: 'as it was installed, which is this Curator\'s: nothing to update');
+      AttaccaPlugIns.debugSupported = null;
+      // Uninstalled, what a stopped change kept goes too: nothing is put back later.
+      File('$plugIns/.Attacca staging/old/VST3/Attacca.vst3/Contents/mine.txt').createSync(recursive: true);
       await AttaccaPlugIns.uninstall(folder: plugIns);
-      expect(AttaccaPlugIns.installed(folder: plugIns), isNull);
+      expect((AttaccaPlugIns.installed(folder: plugIns), Directory('$plugIns/.Attacca staging').existsSync()), (null, false));
       expect(Directory('$plugIns/Components/Attacca.component').existsSync() || Directory('$plugIns/VST3/Attacca Capturer.vst3').existsSync(), isFalse,
           reason: 'uninstalled, all go');
 
