@@ -60,6 +60,10 @@ void main() {
       if (command.help case final help?) expect(keys, contains(help), reason: '${command.name}: help');
       final group = command.group;
       if (group != 'Curator') expect(keys.contains(group) || keys.contains('heading\u0004$group'), isTrue, reason: group);
+      // Its own keys can be given back to it (Cura's \ has no ⌘).
+      for (final key in command.defaults) {
+        expect(command.refuses(key), isNull, reason: '${command.name}: its own key');
+      }
     }
 
     // Each language has the template's texts, with the same placeholders.

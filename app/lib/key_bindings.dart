@@ -395,9 +395,10 @@ enum KeyCommand {
 
   /// Whether [key] can be its key: a menu's key holds ⌘ or ⌃ (or is a function key), so typing
   /// it in a field still types; and is one a menu can show: a letter, digit or sign, Tab or a
-  /// function key. Null when it can, else why not.
+  /// function key. Its own keys always can (Delete's ⌫, Cura's \: greyed out while a field has
+  /// the keyboard, which types them). Null when it can, else why not.
   String? refuses(KeyChord key) {
-    if (place != KeyPlace.menus) return null;
+    if (place != KeyPlace.menus || defaults.contains(key)) return null;
     final function = _functionKeys.contains(key.key);
     if (!key.commanded && !function) return _mac ? 'Add ⌘ or ⌃'.tr : 'Add Ctrl'.tr;
     if (!function && key.key != LogicalKeyboardKey.tab && key.key.keyLabel.runes.length != 1) return 'Menus can’t show this key'.tr;
