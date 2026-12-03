@@ -1240,6 +1240,9 @@ void main() {
           // a pair given to set-paper-size, which LilyPond evaluates
           '\\paper { #(set-paper-size \'(system "rm")) }\n$score',
           '$score#(set-default-paper-size (list \'system "rm"))',
+          // a comment before an \include's file
+          '$score\\include %{ x %} "/x.ly"',
+          '$score\\include % x\n#(string-append "/etc/" "hosts")',
         ])
           guard(after)?.replaceFirst(RegExp(r'^main\.ly: '), '').replaceFirst(' (main.ly, parts/a.ily)', '')
               .replaceFirst(' (a # or \$ anywhere, even in a string or a comment, is read as Scheme)', ''),
@@ -1267,6 +1270,8 @@ void main() {
         for (final name in ['true', 'ly:text-interface::print']) '"$name =" gives a word the Scheme you add may use a value of its own: name it otherwise',
         '$plain "set-paper-size \'(system "rm")"',
         '$plain "set-default-paper-size (list \'system "rm")"',
+        '\\include "/x.ly" names none of the score’s files',
+        'the score includes a file by a variable or by Scheme, which any change could point elsewhere, so changing it is the user’s',
       ]);
       expect(curaLilyPondGuard('x = "a"\n', 'x = "b"\n', path: 'parts/a.ily', files: {'main.ly', 'parts/a.ily'}, others: ['\\include \\x']),
           startsWith('parts/a.ily: the score includes a file by a variable'), reason: 'what another file includes by a variable');

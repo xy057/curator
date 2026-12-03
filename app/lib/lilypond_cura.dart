@@ -44,9 +44,40 @@ final _shadowing = RegExp('(?<![A-Za-z0-9_:>./*+-])"?(ly:[a-z][a-z0-9-]*::[a-z][
     '${([...curaScheme, ..._Strict._bare]..sort((a, b) => b.length - a.length)).map(RegExp.escape).join('|')})"?'
     r'(?:\s*\.\s*[A-Za-z0-9_-]+)*\s*=(?!=)');
 
-/// Each `\include` of a score's text, wherever it is: `"name"` its file, `\name`, `#…` or `$…`
-/// one named by a variable or by Scheme.
-final _include = RegExp(r'\\include(?![A-Za-z]|[-_][A-Za-z])\s*(?:"([^"]*)"|([\\#$]))');
+final _include = RegExp(r'\\include(?![A-Za-z]|[-_][A-Za-z])');
+
+/// Each `\include` of [s], wherever it is, its file past blanks and comments as LilyPond reads it:
+/// `"name"` its file (the name), `\name`, `#…` or `$…` one named by a variable or by Scheme (null).
+Iterable<String?> _includes(String s) sync* {
+  for (final m in _include.allMatches(s)) {
+    final i = _skip(s, m.end);
+    if (i >= s.length) continue;
+    if (s[i] == '"') {
+      final end = s.indexOf('"', i + 1);
+      if (end >= 0) yield s.substring(i + 1, end);
+    } else if (r'\#$'.contains(s[i])) {
+      yield null;
+    }
+  }
+}
+
+/// Where [s]'s next word from [i] starts, past blanks and comments (`% …`, `%{ … %}`).
+int _skip(String s, int i) {
+  while (i < s.length) {
+    if (s.startsWith('%{', i)) {
+      final end = s.indexOf('%}', i + 2);
+      i = end < 0 ? s.length : end + 2;
+    } else if (s[i] == '%') {
+      final end = s.indexOf('\n', i);
+      i = end < 0 ? s.length : end + 1;
+    } else if (' \t\r\n\f'.contains(s[i])) {
+      i++;
+    } else {
+      break;
+    }
+  }
+  return i;
+}
 
 /// Why [after] can't take [before]'s place in [path] as Cura wrote it; null: it can. [files]: the
 /// score's files by their path under its root; [others]: the rest of them as they are.
@@ -60,7 +91,7 @@ final _include = RegExp(r'\\include(?![A-Za-z]|[-_][A-Za-z])\s*(?:"([^"]*)"|([\\
 /// or by Scheme, which any string could point elsewhere.
 String? curaLilyPondGuard(String before, String after, {required String path, required Set<String> files, Iterable<String> others = const []}) {
   for (final text in [before, after, ...others]) {
-    if (_include.allMatches(text).any((m) => m[2] != null)) {
+    if (_includes(text).contains(null)) {
       return '$path: the score includes a file by a variable or by Scheme, which any change could point elsewhere, so '
           'changing it is the user’s';
     }
@@ -100,12 +131,12 @@ String? curaLilyPondGuard(String before, String after, {required String path, re
     named[m[1]!] = n - 1;
   }
   final wasIncluded = <String, int>{};
-  for (final m in _include.allMatches(before)) {
-    wasIncluded[m[1]!] = (wasIncluded[m[1]!] ?? 0) + 1;
+  for (final i in _includes(before)) {
+    wasIncluded[i!] = (wasIncluded[i] ?? 0) + 1;
   }
   final folder = path.contains('/') ? path.substring(0, path.lastIndexOf('/') + 1) : '';
-  for (final m in _include.allMatches(after)) {
-    final i = m[1]!, n = wasIncluded[i] ?? 0;
+  for (final i in _includes(after)) {
+    final n = wasIncluded[i!] ?? 0;
     if (n > 0) {
       wasIncluded[i] = n - 1;
       continue;
