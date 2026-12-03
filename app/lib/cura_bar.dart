@@ -437,45 +437,53 @@ class _CuraBarState extends State<CuraBar> {
       left: (size.width - width) / 2,
       top: 64,
       width: width,
-      child: Focus(
-        focusNode: CuraBar._focus,
-        onKeyEvent: _key,
-        child: FocusScope(
-          // Apart from the editor's frames: playback repaints the score under it every frame.
-          child: RepaintBoundary(
-            child: Material(
-              color: Theme.of(context).dialogTheme.backgroundColor,
-              elevation: 16,
-              shadowColor: Colors.black.withValues(alpha: 0.2),
-              animationDuration: Duration.zero,
-              shape: AppStyle.of(context).isCarbon
-                  ? const RoundedRectangleBorder()
-                  : RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: BorderSide(color: colors.line)),
-              clipBehavior: Clip.antiAlias,
-              child: ValueListenableBuilder(
-                valueListenable: CuraBar._expanded,
-                builder: (context, expanded, _) => Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                  if (expanded) ...[
-                    _head(context),
-                    Divider(height: 1, color: colors.line),
-                    ConstrainedBox(
-                      constraints: BoxConstraints(maxHeight: math.min(_logHeight, size.height - 260)),
-                      child: _run.lines.isEmpty
-                          ? const SizedBox(height: 48)
-                          : ListView.builder(
-                              controller: _scroll,
-                              shrinkWrap: true,
-                              padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-                              itemCount: _run.lines.length,
-                              itemBuilder: (context, i) => _line(context, _run.lines[i]),
-                            ),
-                    ),
-                    Divider(height: 1, color: colors.line),
-                  ],
-                  if (_run.question case final q?) _question(context, q),
-                  _prompt(context, expanded),
-                  if (!expanded) ?_latest(context),
-                ]),
+      // Inside the window, however long the conversation, the question and the prompt: the
+      // conversation and the question give way, the prompt kept whole.
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: math.max(120, size.height - 80)),
+        child: Focus(
+          focusNode: CuraBar._focus,
+          onKeyEvent: _key,
+          child: FocusScope(
+            // Apart from the editor's frames: playback repaints the score under it every frame.
+            child: RepaintBoundary(
+              child: Material(
+                color: Theme.of(context).dialogTheme.backgroundColor,
+                elevation: 16,
+                shadowColor: Colors.black.withValues(alpha: 0.2),
+                animationDuration: Duration.zero,
+                shape: AppStyle.of(context).isCarbon
+                    ? const RoundedRectangleBorder()
+                    : RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: BorderSide(color: colors.line)),
+                clipBehavior: Clip.antiAlias,
+                child: ValueListenableBuilder(
+                  valueListenable: CuraBar._expanded,
+                  builder: (context, expanded, _) => Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                    if (expanded) ...[
+                      _head(context),
+                      Divider(height: 1, color: colors.line),
+                      Flexible(
+                        flex: 2,
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxHeight: _logHeight),
+                          child: _run.lines.isEmpty
+                              ? const SizedBox(height: 48)
+                              : ListView.builder(
+                                  controller: _scroll,
+                                  shrinkWrap: true,
+                                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+                                  itemCount: _run.lines.length,
+                                  itemBuilder: (context, i) => _line(context, _run.lines[i]),
+                                ),
+                        ),
+                      ),
+                      Divider(height: 1, color: colors.line),
+                    ],
+                    if (_run.question case final q?) Flexible(child: _question(context, q)),
+                    _prompt(context, expanded),
+                    if (!expanded) ?_latest(context),
+                  ]),
+                ),
               ),
             ),
           ),
@@ -575,18 +583,20 @@ class _CuraBarState extends State<CuraBar> {
   /// Cura's question, and the answers it offers: one clicked is sent, or the user's own words.
   Widget _question(BuildContext context, ({String question, List<String> choices}) q) {
     final colors = context.colors;
-    return Container(
+    return ColoredBox(
       color: colors.accentWash,
-      padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        SelectableText(q.question, style: TextStyle(fontSize: 13.5, color: colors.text)),
-        if (q.choices.isNotEmpty) ...[
-          const SizedBox(height: 8),
-          Wrap(spacing: 8, runSpacing: 6, children: [
-            for (final choice in q.choices) OutlinedButton(onPressed: () => unawaited(_run.send(choice)), child: Text(choice)),
-          ]),
-        ],
-      ]),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          SelectableText(q.question, style: TextStyle(fontSize: 13.5, color: colors.text)),
+          if (q.choices.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Wrap(spacing: 8, runSpacing: 6, children: [
+              for (final choice in q.choices) OutlinedButton(onPressed: () => unawaited(_run.send(choice)), child: Text(choice)),
+            ]),
+          ],
+        ]),
+      ),
     );
   }
 
