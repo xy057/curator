@@ -396,7 +396,7 @@ abstract class ScriptRuntime {
         return [at != null];
       },
       'log': (a) {
-        host.print(id, a.map(lua.tostring).join('\t'));
+        host.print(id, lua.line(a));
         return const [];
       },
       'tr': (a) => [translate(a.string(0, 'tr'), a.tableOr(1, 'tr'))],

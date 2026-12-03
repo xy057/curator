@@ -50,6 +50,9 @@ final class Lua {
   /// name its errors say; null: there is none.
   ({String chunk, String code})? Function(String name)? source;
 
+  /// The table every string's methods come from (`getmetatable("")`), which a script can add to.
+  LuaTable get stringMeta => _stringMeta;
+
   /// What is left of the steps allowed.
   int steps = defaultSteps;
   int _depth = 0;
@@ -242,6 +245,16 @@ final class Lua {
     }
   }
 
+  /// [values] as `print` writes them: each as `tostring` gives it, a tab between, paid for by
+  /// its length ([spend]); a [LuaLimit] for a line longer than [maxLength], before it is made.
+  String line(List<Object?> values) {
+    final parts = [for (final v in values) tostring(v)];
+    final length = parts.fold<int>(0, (n, p) => n + p.length + 1);
+    if (length > maxLength) throw _tooBig();
+    spend(length);
+    return parts.join('\t');
+  }
+
   LuaLimit _tooLong() => LuaLimit('the script ran too long and was stopped');
   LuaLimit _tooBig() => LuaLimit('a string or list grew too long');
 
@@ -411,6 +424,18 @@ final class Lua {
     throw at.error('attempt to concatenate a ${typeOf(second ? y : x)} value${_suffix(second ? at.what2 : at.what)}');
   }
 
+  /// Two strings compared, paid for by the characters it may take ([spend]).
+  int _compared(String x, String y) {
+    spend(x.length < y.length ? x.length : y.length);
+    return x.compareTo(y);
+  }
+
+  /// Whether [x] and [y] are the same value, two strings of one length paid for by it.
+  bool _same(Object? x, Object? y) {
+    if (x is String && y is String && x.length == y.length && !identical(x, y)) spend(x.length);
+    return x == y;
+  }
+
   bool _equals(Object? x, Object? y) {
     if (x is LuaTable && y is LuaTable) {
       final h = x.metatable?.field('__eq') ?? y.metatable?.field('__eq');
@@ -429,7 +454,7 @@ final class Lua {
 
   bool _less(Object? x, Object? y, _Site at) {
     if (x is num && y is num) return x < y;
-    if (x is String && y is String) return x.compareTo(y) < 0;
+    if (x is String && y is String) return _compared(x, y) < 0;
     final h = _meta(x, '__lt') ?? _meta(y, '__lt');
     if (h is LuaFunction) {
       final r = _invoke(h, [x, y], at);
@@ -440,7 +465,7 @@ final class Lua {
 
   bool _lessEqual(Object? x, Object? y, _Site at) {
     if (x is num && y is num) return x <= y;
-    if (x is String && y is String) return x.compareTo(y) <= 0;
+    if (x is String && y is String) return _compared(x, y) <= 0;
     final h = _meta(x, '__le') ?? _meta(y, '__le');
     if (h is LuaFunction) {
       final r = _invoke(h, [x, y], at);

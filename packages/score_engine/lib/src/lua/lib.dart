@@ -38,7 +38,8 @@ void _openBase(Lua lua) {
     return [n == null ? null : (negative ? -n : n)];
   });
   def('print', (a) {
-    lua.print?.call(a.map(lua.tostring).join('\t'));
+    final line = lua.line(a);
+    lua.print?.call(line);
     return _none;
   });
   def('assert', (a) {
@@ -462,6 +463,7 @@ void _openOs(Lua lua) {
           continue;
         }
         final hour12 = at.hour % 12 == 0 ? 12 : at.hour % 12;
+        if (out.length > Lua.maxLength) throw lua._tooBig();
         out.write(switch (format[++i]) {
           'Y' => at.year,
           'y' => two(at.year % 100),
@@ -484,7 +486,7 @@ void _openOs(Lua lua) {
           final other => throw LuaError("bad argument #1 to 'date' (invalid conversion specifier '%$other')"),
         });
       }
-      return [out.toString()];
+      return [lua._made(out.toString())];
     },
   });
 }

@@ -68,6 +68,9 @@ final class LuaClosure extends LuaFunction {
   @override
   String get name => _code.proto.name;
 
+  @override
+  Iterable<Object?> get held => [for (final c in _upvals) c.value];
+
   /// The file it is written in, and the line it starts at.
   String get chunk => _code.proto.chunk;
   int get line => _code.proto.line;
@@ -826,12 +829,12 @@ final class _Compiler {
       case '==':
         return (f) {
           final x = a(f), y = b(f);
-          return x == y || lua._equals(x, y);
+          return lua._same(x, y) || lua._equals(x, y);
         };
       case '~=':
         return (f) {
           final x = a(f), y = b(f);
-          return !(x == y || lua._equals(x, y));
+          return !(lua._same(x, y) || lua._equals(x, y));
         };
       case '<':
         return (f) {

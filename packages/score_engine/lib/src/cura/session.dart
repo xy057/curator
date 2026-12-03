@@ -1,0 +1,345 @@
+/// A conversation with Cura: the user's prompts, turn after turn, and what the model does about
+/// each with Curator's tools, a plan, helpers and questions back to the user.
+library;
+
+import 'dart:async';
+import 'dart:convert';
+
+import 'host.dart';
+import 'tools.dart';
+import 'wire.dart';
+
+/// Sends a request's body ([CuraWire.body]) to the model the user chose and gives the JSON it
+/// answers: the app's AiClient (the key, headers, custom body and errors stay there). Throws what
+/// the app throws.
+typedef CuraPost = Future<Object?> Function(Map<String, Object?> body);
+
+/// How a prompt ended: the model's last words, and why the run ended.
+typedef CuraReply = ({String text, CuraEnd end});
+
+/// What a run says as it goes: the model's words, a call made (in a line), its plan, a question
+/// to the user, a helper's report.
+enum CuraEventKind { said, called, plan, asked, report }
+
+/// Something a run says as it goes: its [kind], [text], and [depth] (0 for Cura, 1 for a
+/// helper).
+typedef CuraEvent = ({CuraEventKind kind, String text, int depth});
+
+/// A conversation with Cura over [host]: the user's prompts, turn after turn ([send]), and what
+/// the model does about them with Curator's tools, a plan, helpers and questions back.
+class CuraSession {
+  CuraSession(this.host, {required this.wire, required this.model, required this.post, this.budget = 24000, this.onEvent})
+      : tools = CuraTools(host),
+        system = CuraTools.system(host.areas);
+
+  final CuraHost host;
+  final CuraWire wire;
+  final String model;
+  final CuraPost post;
+
+  /// The tokens the history may take before a prompt makes room (the app may set it from the
+  /// model's context).
+  final int budget;
+  final void Function(CuraEvent event)? onEvent;
+
+  final CuraTools tools;
+
+  /// The system text, the same in every request.
+  final String system;
+
+  /// Requests a prompt may take, and a helper; helpers a prompt, and at once; calls a turn run;
+  /// characters of a helper's report and of the plan; of the status line.
+  static const steps = 24, helperSteps = 12, helpers = 6, together = 3, callsPerTurn = 8, report = 1500, planChars = 1000, statusChars = 200;
+
+  late var _main = _Agent(this);
+  var _busy = false, _helpers = 0;
+  Completer<void>? _halt;
+  CuraUsage _used = (input: 0, cached: 0, output: 0);
+
+  /// The conversation so far.
+  List<CuraTurn> get turns => List.unmodifiable(_main.turns);
+
+  /// The plan as the model last set it; '' for none.
+  String get plan => _main.plan;
+
+  /// Tokens over the session, helpers' included.
+  CuraUsage get used => _used;
+
+  bool get busy => _busy;
+
+  bool get _halted => _halt?.isCompleted ?? false;
+
+  /// Runs [prompt] until the model answers without a call, or the run ends ([CuraEnd]). Throws
+  /// what [post] throws (the history stays one the next prompt carries on from), a
+  /// FormatException for an answer that isn't one, and a StateError while [busy].
+  Future<CuraReply> send(String prompt) async {
+    if (_busy) throw StateError('Cura is busy');
+    // A run that ended early may have told the model it had a request or two left: not this one.
+    if (_main.turns.lastOrNull case final last? when last.role == CuraRole.results && last.text.isNotEmpty) {
+      _main.turns.last = CuraTurn.results(last.results);
+    }
+    _main.makeRoom();
+    _main.turns.add(CuraTurn.user('[now] ${_cut(host.status, statusChars)}\n\n$prompt'));
+    host.begin();
+    _busy = true;
+    _helpers = 0;
+    _halt = Completer();
+    try {
+      return await _main.run(steps);
+    } finally {
+      _busy = false;
+      host.end();
+    }
+  }
+
+  /// Ends the run under way: no more requests or calls; what it changed stays.
+  void stop() {
+    if (_halt case final halt? when !halt.isCompleted) halt.complete();
+  }
+
+  /// Forgets the conversation, the plan and Lua's globals (not what changed in the project); a
+  /// StateError while [busy].
+  void clear() {
+    if (_busy) throw StateError('Cura is busy');
+    _main = _Agent(this);
+  }
+
+  /// Tells [onEvent]; what it throws is the zone's, never the run's, so that every call still has
+  /// its result.
+  void _emit(CuraEventKind kind, String text, int depth) {
+    try {
+      onEvent?.call((kind: kind, text: text, depth: depth));
+    } catch (e, stack) {
+      Zone.current.handleUncaughtError(e, stack);
+    }
+  }
+
+  /// [future], or null as soon as the run is stopped.
+  Future<T?> _unlessHalted<T>(Future<T> future) => Future.any<T?>([future, _halt!.future.then((_) => null)]);
+
+  static String _cut(String text, int most) => text.length <= most ? text : '${text.substring(0, most - 1)}…';
+
+  static final _fixed = CuraTools.tools.fold<int>(0, (n, t) => n + t.name.length + t.description.length + jsonEncode(t.parameters).length);
+}
+
+/// One agent's turns and loop: Cura's own, which the session keeps, or a helper's, for one task.
+class _Agent {
+  _Agent(this.session, {this.depth = 0, this.writes = true});
+  final CuraSession session;
+  final int depth;
+
+  /// Whether it may change anything: a helper not asked to may only read.
+  final bool writes;
+
+  final turns = <CuraTurn>[];
+
+  /// What a helper changed: the areas, `lanes`, the commands run.
+  final changed = <String>{};
+  var plan = '';
+
+  /// What runs made room for took: a line each, before the first turn.
+  var earlier = '';
+
+  /// The tokens the provider counted for the turns up to [at]; null: none since room was made.
+  ({int tokens, int at})? measured;
+
+  bool get helper => depth > 0;
+
+  List<CuraTurn> get _sent => [if (earlier.isNotEmpty) CuraTurn.user(earlier), ...turns];
+
+  /// The history's tokens: as the provider counted them, and about one in four characters since.
+  int get estimate {
+    final m = measured;
+    var chars = m == null ? earlier.length : 0; // (what the provider counted held it)
+    for (var i = m?.at ?? 0; i < turns.length; i++) {
+      chars += turns[i].size;
+    }
+    return (m?.tokens ?? (session.system.length + CuraSession._fixed) ~/ 4) + chars ~/ 4;
+  }
+
+  Future<CuraReply> run(int steps) async {
+    final s = session;
+    var words = '';
+    for (var step = 1; step <= steps; step++) {
+      if (s._halted) return (text: words, end: CuraEnd.stopped);
+      if (step > 1 && estimate > 2 * s.budget) return (text: words, end: CuraEnd.room);
+      final json = await s._unlessHalted(s.post(s.wire.body(s.model, s.system, CuraTools.tools, _sent)));
+      if (s._halted) return (text: words, end: CuraEnd.stopped);
+      final (:turn, :usage, :end) = s.wire.reply(json);
+      s._used = (input: s._used.input + usage.input, cached: s._used.cached + usage.cached, output: s._used.output + usage.output);
+      // Cut off or refused, its turn isn't kept: the history ends on the user's side, as before.
+      if (end != null) return (text: turn.text.isEmpty ? words : turn.text, end: end);
+      turns.add(turn);
+      if (usage.input > 0) measured = (tokens: usage.input + usage.output, at: turns.length);
+      if (turn.text.trim().isNotEmpty) s._emit(CuraEventKind.said, words = turn.text, depth);
+      if (turn.calls.isEmpty) return (text: words, end: CuraEnd.done);
+      final results = await _dispatch(turn.calls), left = steps - step;
+      turns.add(CuraTurn.results(results, text: left == 1 || left == 2 ? '[$left request${left == 1 ? '' : 's'} left: finish, or say what is left.]' : ''));
+    }
+    return (text: words, end: CuraEnd.steps);
+  }
+
+  /// [calls] run, each given its result in order: one at a time, so that there is never more
+  /// than one writer, but for helpers that only read, [CuraSession.together] at once.
+  Future<List<CuraResult>> _dispatch(List<CuraCall> calls) async {
+    final results = <CuraResult>[];
+    for (var i = 0; i < calls.length;) {
+      var j = i;
+      while (j < calls.length && j < CuraSession.callsPerTurn && calls[j].name == 'agent' && calls[j].args?['writes'] != true) {
+        j++;
+      }
+      if (j > i + 1) {
+        for (var k = i; k < j; k += CuraSession.together) {
+          results.addAll(await Future.wait([for (final c in calls.sublist(k, j < k + CuraSession.together ? j : k + CuraSession.together)) _call(c)]));
+        }
+        i = j;
+      } else {
+        final c = calls[i++];
+        results.add(i > CuraSession.callsPerTurn ? _result(c, 'at most ${CuraSession.callsPerTurn} calls a turn: make the rest again', true) : await _call(c));
+      }
+    }
+    return results;
+  }
+
+  static CuraResult _result(CuraCall c, String content, bool error) =>
+      (id: c.id, name: c.name, content: CuraSession._cut(content, CuraTools.most), error: error);
+
+  Future<CuraResult> _call(CuraCall c) async {
+    final s = session, a = c.args;
+    if (s._halted) return _result(c, 'stopped by the user', true);
+    if (a == null) return _result(c, "its arguments aren't JSON (cut off?)", true);
+    T need<T>(String name, String type) => a[name] is T ? a[name] as T : throw FormatException('${c.name} needs $name ($type)');
+    T? may<T>(String name, String type) => a[name] == null ? null : need<T>(name, type);
+    void mayChange() {
+      if (!writes) throw const FormatException('this helper changes nothing: report what to change');
+    }
+
+    try {
+      s._emit(CuraEventKind.called, '${c.name} ${a['at'] ?? a['lang'] ?? ''}'.trim(), depth);
+      switch (c.name) {
+        case 'read':
+          return _result(c, s.tools.read(need<String>('at', 'text'), from: may<num>('from', 'number')?.toInt() ?? 1), false);
+        case 'write':
+          mayChange();
+          final at = need<String>('at', 'text'), done = await s.tools.write(at, need<String>('data', 'text'));
+          if (helper && done == 'ok') changed.add(at.split('/').first.trim());
+          return _result(c, done, false);
+        case 'run':
+          final lang = need<String>('lang', 'text'), check = may<bool>('check', 'true or false') ?? false;
+          if (lang != 'lua' && !check) mayChange();
+          final done = await s.tools.run(lang, need<String>('code', 'text'), check: check, owner: this);
+          if (helper && !check && done.startsWith('ok')) {
+            if (lang == 'cmd') changed.addAll(done.split('\n').map((l) => l.substring(4)));
+            if (lang != 'cmd' && lang != 'lua' && done == 'ok') changed.add('lanes');
+          }
+          return _result(c, done, false);
+        case 'plan':
+          plan = CuraSession._cut(need<String>('steps', 'text').trim(), CuraSession.planChars);
+          s._emit(CuraEventKind.plan, plan, depth);
+          return _result(c, 'ok', false);
+        case 'agent':
+          return _result(c, await _helper(need<String>('task', 'text'), may<bool>('writes', 'true or false') ?? false), false);
+        case 'ask':
+          if (helper) throw const FormatException("a helper can't ask: put the question in your report");
+          final question = need<String>('question', 'text'), choices = [for (final x in may<List>('choices', 'a list of texts') ?? const []) '$x'];
+          s._emit(CuraEventKind.asked, question, depth);
+          final answer = await s._unlessHalted(s.host.ask(question, choices));
+          return _result(c, answer == null || answer.trim().isEmpty ? 'no answer' : 'answer: $answer', false);
+      }
+      throw FormatException('there is no tool ${c.name}');
+    } on FormatException catch (e) {
+      // Commands run before one the app refused were run all the same.
+      if (helper && c.name == 'run' && a['lang'] == 'cmd' && a['check'] != true) {
+        changed.addAll([for (final l in e.message.split('\n')) if (l.startsWith('ok: ')) l.substring(4)]);
+      }
+      return _result(c, e.message, true);
+    } on StateError catch (e) {
+      return _result(c, e.message, true);
+    } on ArgumentError catch (e) {
+      return _result(c, '${e.message}', true);
+    } on Object catch (e) {
+      return _result(c, '$e', true);
+    }
+  }
+
+  /// [task] done by a helper with a fresh context: its report, and what it changed.
+  Future<String> _helper(String task, bool writes) async {
+    final s = session;
+    if (helper) throw const FormatException("a helper can't hand work on");
+    if (++s._helpers > CuraSession.helpers) throw const FormatException('at most ${CuraSession.helpers} helpers a prompt');
+    final h = _Agent(s, depth: 1, writes: writes)
+      ..turns.add(CuraTurn.user('[helper] Do this task, then report in a few lines, under ${CuraSession.report} characters, what you found or '
+          "changed and what you couldn't do. You can't ask the user or hand work on: say what is theirs to decide in your report."
+          '${writes ? '' : ' Change nothing.'}\n[now] ${CuraSession._cut(s.host.status, CuraSession.statusChars)}\n\n$task'));
+    final CuraReply r;
+    try {
+      r = await h.run(CuraSession.helperSteps);
+    } on Object catch (e) {
+      throw FormatException('the helper failed: $e');
+    }
+    final report = '${r.end == CuraEnd.done ? '' : '[stopped: ${r.end.name}] '}${CuraSession._cut(r.text, CuraSession.report)}'
+        '${h.changed.isEmpty ? '' : '\nchanged: ${h.changed.join(', ')}'}';
+    s._emit(CuraEventKind.report, report, 1);
+    return report;
+  }
+
+  /// Before a prompt, while the history is past the budget: results spent (over 200 characters,
+  /// a stub each), what the server gave as it was (thinking) dropped, then the oldest runs, a line
+  /// each, until it is under half the budget or one run is left. Done only as a prompt starts,
+  /// never within a run, so that a run's turns are sent as they were (the cache, thinking).
+  void makeRoom() {
+    final s = session;
+    if (estimate <= s.budget) return;
+    // A run that didn't end (stopped, out of requests or room, a request failed) has calls whose
+    // results the model hasn't read, and a turn that would want its thinking back with them: its
+    // work goes, a line saying what it did in its place.
+    final open = turns.lastIndexWhere((t) => t.role == CuraRole.user);
+    if (open >= 0 && turns.last.role == CuraRole.results) {
+      final got = {for (final t in turns.skip(open + 1)) for (final r in t.results) r.id: r};
+      final calls = [
+        for (final t in turns.skip(open + 1))
+          for (final c in t.calls)
+            '${c.name} ${c.args?['at'] ?? c.args?['lang'] ?? ''}'.trim() +
+                switch (got[c.id]) {
+                  null => ' (not done)',
+                  final r when r.error => ' (not done)',
+                  final r when c.name == 'ask' || c.name == 'agent' => ': ${CuraSession._cut(r.content.replaceAll('\n', ' '), 80)}',
+                  _ => '',
+                },
+      ];
+      final note = CuraSession._cut('[that run stopped after: ${calls.join(', ')}]', 600);
+      turns
+        ..removeRange(open + 1, turns.length)
+        ..[open] = CuraTurn.user('${turns[open].text}\n$note');
+    }
+    for (final (i, t) in turns.indexed) {
+      if (t.role == CuraRole.results && t.results.any((r) => r.content.length > 200)) {
+        turns[i] = CuraTurn.results([
+          for (final r in t.results)
+            r.content.length > 200 ? (id: r.id, name: r.name, content: '[spent: ${r.name}, ${r.content.length} characters: call again if needed]', error: r.error) : r,
+        ], text: t.text);
+      } else if (t.role == CuraRole.model && t.native != null) {
+        // Thinking dropped; but DeepSeek, offered tools, wants every turn's reasoning back.
+        final n = t.native, reasoning = {
+          if (s.wire == CuraWire.openai && n is Map)
+            for (final k in const ['reasoning_content', 'reasoning_details']) if (n[k] != null) k: n[k],
+        };
+        turns[i] = CuraTurn.model(t.text, calls: t.calls, native: reasoning.isEmpty ? null : reasoning);
+      }
+    }
+    measured = null;
+    while (estimate > s.budget ~/ 2) {
+      final next = turns.indexWhere((t) => t.role == CuraRole.user, 1);
+      if (next < 0) break;
+      final prompt = turns.first.text, at = prompt.indexOf('\n\n');
+      final last = turns.take(next).lastWhere((t) => t.role == CuraRole.model && t.text.isNotEmpty, orElse: () => const CuraTurn.model('')).text;
+      earlier = '${earlier.isEmpty ? '' : '$earlier\n'}[earlier: "${CuraSession._cut(prompt.substring(at < 0 ? 0 : at + 2).trim(), 80)}" -> '
+          '"${CuraSession._cut(last.trim(), 160)}"]';
+      turns.removeRange(0, next);
+    }
+    // The oldest lines go too, whole, past the budget's characters (a quarter of it in tokens).
+    while (earlier.length > s.budget && earlier.contains('\n[earlier: ')) {
+      earlier = earlier.substring(earlier.indexOf('\n[earlier: ') + 1);
+    }
+  }
+}

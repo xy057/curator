@@ -20,6 +20,7 @@ changing how a score is engraved, what a project stores, or how edits are made.
 | `beat_grid.dart` | Where the beats fall in every bar (see *Beats*), and `bar.beat` positions |
 | `curation.dart`, `auto_curate.dart` | When each instrument is shown: one lane of regions per part |
 | `lane_script.dart`, `lane_script_api.dart` | The lanes written in CuraScript (see *The lanes can be written*): a script read (`LaneScript.parse`), run or only checked over a `LaneScriptHost` (the project's lanes by name, `ScriptLane`), what is wrong with it by line (`LaneScriptProblem`), and the lanes as they are written as one (`LaneScript.write`); the language as a list (`LaneScriptApi`: its statements and words, plain Dart) |
+| `cura/wire.dart`, `cura/host.dart`, `cura/tools.dart`, `cura/session.dart` | Cura, the assistant (see *Cura reaches Curator through its tools alone*): its turns as the three chat formats take them (`CuraWire`: a request's body, the model's turn read back), what it stands on (`CuraHost`: the areas it reads and writes, lanes, commands, macros, questions to the user), its six tools and the system text (`CuraTools`, with Lua that changes nothing), and a conversation (`CuraSession`: the loop, a plan, helpers, a stop, room made). Not yet in the app |
 | `cura_data.dart` | CuraScript's data (see *A project is saved in CuraScript*): JSON's values written a field a line (`CuraData.write`: fields, `-` items, `\|` lines of text, a module under its `module <id> version <n>` heading) and read back the same (`CuraData.read`, what doesn't read said by its line) |
 | `lane_macro.dart` | Curating without writing (see *The lanes can be written*): a macro (`LaneMacro`) is steps put together from choices (`MacroStep`: a `MacroAction`, its `MacroLanes`, its `MacroRange`, a number, where its node is) wired into a graph (`MacroWire`, `LaneMacro.wires`: what is done after what; `order`, `stages`, `grid`), written as a script for the moment (`LaneMacro.script` over a `MacroContext`: the lanes selected, the playhead, bars asked for), what keeps a step from being written (`MacroProblem`, `MacroFault`), and the app's list of them as JSON |
 | `condensing.dart` | Pairs of players (Flute 1 + 2) that can share a staff, and the shared part written for each |
@@ -45,7 +46,7 @@ changing how a score is engraved, what a project stores, or how edits are made.
 | `spacers.dart` | Spacers (Attach Image): `VerticalSpacer`, an empty part of its own (`Spacers.write`), and `HorizontalSpacer`, a stretch of the score made wider (`Spacers.verovioOption`) |
 | `score_caption.dart` | Captions (`Caption`), their markup (`captionRuns`), when each shows (`captionSpans`) and the bar they show in (`CaptionBar`) |
 | `score_chapter.dart` | A video's or page's chapters (`ChapterCue`, which an extension gives) as the times a description takes (`chapterTimestamps`) and as FFmpeg reads them (`chapterMetadata`) |
-| `lua.dart`, `lua/` | Lua, run in Dart (`Lua`): the language extensions are written in. Lua 5.4 as written, read into a tree and turned into Dart closures; no io, os.execute or debug; a script is stopped past a number of steps (`LuaLimit`), and a string or a list made takes steps by its length, however it is made (`Lua.spend`; `Lua.made` for what a host hands a script, which `ExtensionRuntime.library` charges for every function it adds), so the steps bound what a script holds too. One kind of number, strings as text, no coroutines |
+| `lua.dart`, `lua/` | Lua, run in Dart (`Lua`): the language extensions are written in. Lua 5.4 as written, read into a tree and turned into Dart closures; no io, os.execute or debug; a script is stopped past a number of steps (`LuaLimit`), and a string or a list made takes steps by its length, however it is made, and so do a search, a comparison or a `%b` scan by what they go through (`Lua.spend`; `print`'s line too, `Lua.line`; `Lua.made` for what a host hands a script, which `ExtensionRuntime.library` charges for every function it adds), so the steps bound what a script holds too. One kind of number, strings as text, no coroutines |
 | `extension/package.dart` | `ExtensionPackage`: a `.cpe` (a zip: extension.json, connect.json, src/*.lua, locales/, assets/), read as it is and written back as it was, and its connector (`ConnectorGraph`: Curator's sockets as nodes, wired to functions of its files) |
 | `extension/runtime.dart` | `ExtensionRuntime`: one extension running over an `ExtensionHost` (the project and app it stands on): its files as modules, its wires called (`fire`, `ask`, `invoke`), what goes wrong listed, and the `curator`, `score` and `text` libraries its Lua gets |
 | `extension/api.dart` | `ExtensionApi`: every socket and function of the extension API with what it does and the level it came with; it only grows. `curator.has`, the extension editor's reference and docs are made from it |
@@ -2049,6 +2050,47 @@ ticked; over 65 once a warning is confirmed; over 50 both, Use in red; no more, 
 are kept by model (`AppSettings.pdfAiExam`, with `PdfAiExam.version`: a new key or prompt bumps
 it, and every model is examined again).
 
+**Cura reaches Curator through its tools alone** (`cura/`, in the engine; not yet in the app: no
+host, no window, no setting). A `CuraSession` takes the user's prompts turn after turn and sends
+the model the same system text and six tools every time (`CuraTools.system`, `CuraTools.tools`:
+read, write, run, plan, agent, ask; about 1.3k tokens, the part a provider caches: Anthropic by
+its two marks, `CuraWire.body`, OpenAI and Gemini by themselves), so nothing in them changes from
+one request to the next: no date, project or plan. What is open goes before each prompt instead
+(`[now]`, `CuraHost.status`). Curator is a list of areas (`CuraArea`), the host's: each read as
+CuraScript's data (or text: the lanes as a script), a path into one (`display/firstBar`), a page of
+150 lines and 4,000 characters at most with where to go on; a write is CuraScript's fields merged
+into what was read (`none` takes one out) and put back whole by the host, all or nothing, its
+problem said for the model. `run` runs a lanes script, a macro, app commands or Lua. Commands are
+only those of `CuraTools.commands` (`read help commands` lists them), every one checked before any
+runs, then each as the host allows, in order until one is refused: none that opens a file, a dialog
+or a window, reaches the clipboard or is Undo's, and those that move the playback
+(`CuraTools.transport`) not while Curator drives a DAW's (`CuraHost.drivesDaw`). Lua is Curator's
+own, with `curator`, `text`, `score` and `cura` (which reads the areas) and no `app`, `project` or
+`ui`, so it changes nothing; each agent has a world of its own, whose globals are kept for its next
+run while they hold no more than 4M characters (`CuraTools.keep`: what its tables, the strings'
+table and its functions keep, counted), else cleared, said first; and what a run prints or returns
+is kept to 4,000 characters as it is made, its error first. There is no tool for files, a shell, the network or a web address, and
+the host takes none from the model: the only way off the computer is the app's `AiClient`, to the
+provider the user chose. A plan is set whole (`plan`, an event for the window to show); a
+self-contained task goes to a helper (`agent`): a fresh history of one turn, the same tools but
+`agent` and `ask`, read only unless it `writes`, 12 requests, and only its report (1,500
+characters) and what it changed come back; helpers that only read run three at a time, anything
+else one call after another, so there is never more than one writer. `ask` waits for the user
+(`CuraHost.ask`), a helper can't. A run only adds to its history, so the cache stays warm and a
+model's thinking (Anthropic's blocks, Gemini's signatures, `CuraTurn.native`) goes back as it came;
+when a prompt starts past `CuraSession.budget` tokens, room is made then: results over 200
+characters become a stub, thinking is dropped (DeepSeek's reasoning kept: it wants it back), and
+the oldest runs a line each, the latest kept;
+the lines themselves no more than the budget's characters, the oldest going first.
+`CuraSession.stop` ends a run at once: a request or a question still waiting is let go (the host
+closes its question at `end`), a call under way finishes, and none after it is made. A run that
+didn't end (stopped, out of requests or room, a request failed) is closed when room is made: its
+calls and results go, a line saying what it did in their place (each call, and whether it was
+done; a question's answer, a helper's report, cut short), so no call is left unanswered and
+no thinking is sent back without its results. Whether a prompt is one Undo step is the host's
+(`begin`, `end`). Its check is a section of the extensions test: a host of three areas and a
+model that answers as Anthropic's does, each wire's turns by hand.
+
 **A LilyPond score is LilyPond's engraving, read as Curator's own.** A `.ly` (or `.ily`) is
 imported as a PDF is (File ▸ Import… ⌘I or Open… ⌘O, a drop, the Finder, Open Recent; Project Info ▸ Score ▸
 Replace… takes one too): read with the files it includes (`LilySource.read`: each `\include "…"`
@@ -2590,7 +2632,7 @@ The suite is kept to 15 tests at most, `make smoke`'s among them, and only what 
 project's file, Undo, what is kept in step and the updater (an update can't put right an updater that fails). One
 per area, on its main path, what else there is of the area folded into it as sections. The engine's: the engraving
 (parts, scroll map, phrase search, video frame), curation (regions, auto-curate, the script language, macros as
-scripts), tapping, takes and tempo maps, Align, the score editor, PDF import, LilyPond's engraving, Lua, extensions.
+scripts), tapping, takes and tempo maps, Align, the score editor, PDF import, LilyPond's engraving, Lua, extensions (and plugins, and Cura's harness).
 The app's: save and open (safe save, recordings), older formats, Undo, what is kept in step (the translations,
 docs/extension-api.md, docs/plugin-api.md, docs/lane-script.md and docs/web-plugin-api.md, what is built from
 TypeScript, the commands plugins are told of, the licence), the updater's URLs, and `make smoke`. The app's
