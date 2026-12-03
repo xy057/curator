@@ -348,8 +348,10 @@ How to work:
       case 'problems':
         final now = await code.check(), ran = code.ran;
         return _page([
-          if (now.isEmpty) 'check: no problems' else 'check:\n${_listed(now)}',
-          if (ran != null) 'as it last ran${ran.stale ? ', before the latest changes' : ''}: ${ran.problems.isEmpty ? 'no problems' : '\n${_listed(ran.problems)}'}',
+          if (now.isEmpty) 'check: no problems' else 'check:\n${_listed(now, now.length)}',
+          if (ran != null)
+            'as it last ran${ran.stale ? ', before the latest changes' : ''}: '
+                '${ran.problems.isEmpty ? 'no problems' : '\n${_listed(ran.problems, ran.problems.length)}'}',
         ].join('\n'), from ?? 1);
       case 'log':
         final text = code.log.join('\n');
@@ -395,7 +397,8 @@ How to work:
     return '${where.isEmpty ? '' : p.path == null ? 'line $where: ' : '$where: '}${p.warning ? 'warning: ' : ''}${p.message}';
   }
 
-  /// [problems], errors first, [most] of them at most.
+  /// [problems], errors first, [most] of them at most (the rest: read problems, which lists them
+  /// all, a page at a time).
   static String _listed(List<CuraProblem> problems, [int most = 30]) {
     final sorted = [...problems.where((p) => !p.warning), ...problems.where((p) => p.warning)];
     return [for (final p in sorted.take(most)) _problem(p), if (sorted.length > most) '[${sorted.length - most} more: read problems]'].join('\n');

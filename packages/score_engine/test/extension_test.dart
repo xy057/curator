@@ -937,6 +937,11 @@ void main() {
       final tail = await edits.read('log');
       expect([tail.endsWith('line 200 ${'·' * 36}'), tail.contains('read from'), tail.length > 3000], [true, false, true]);
       code.printed.length = 1;
+      // Every problem read, however many.
+      code.texts['src/main.lua'] = 'oops\n' * 45;
+      final problems = await edits.read('problems');
+      expect([problems.contains('src/main.lua:45:1:'), problems.contains('more')], [true, false]);
+      code.texts['src/main.lua'] = '-- todo\n';
       await expectLater(edits.run('lanes', 'show all', owner: me), throwsA(isA<FormatException>().having((e) => e.message, 'message', 'there is no lang "lanes": lua or code')));
       code.open = false;
       expect([await edits.read('files'), await refused(edits.edit('src/main.lua', text: 'x'))], ['(none: its editor is closed)', 'there is no file src/main.lua: read files (a new one is named src/<name>.lua)']);
