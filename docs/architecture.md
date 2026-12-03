@@ -2145,8 +2145,12 @@ editor opens while one waits), the keyboard left where it is. A change is set wh
 of the file's Undo, nothing scrolled to (`putText`): the lines both texts keep are found (what
 they begin and end with, and between them the most in the same order, `_kept`, up to a million
 pairs), the user's caret and selection kept on their line, one in a changed part with what that
-part begins and ends with, else at its end; a fold whose lines are kept stays folded. The typing
-right after it is a step of its own (`CuraCodeController`, which re_editor would otherwise join to
+part begins and ends with, else at its end; a fold whose lines are kept stays folded, one in a
+fold that opens too, where re_editor keeps it: as the code changes it reads the chunks of the
+lines shown (`CodeChunkController`, brackets alone, the one unmatched popped) and opens a fold on
+a line where none begins or one that ends past the next line, again till none is, so `putText`
+does so first (the default analyzer, every Cura editor's) and the line it returns (where tapping
+Cura's edit goes, the first where the texts part) is where it is shown. The typing right after it is a step of its own (`CuraCodeController`, which re_editor would otherwise join to
 Cura's while the same line is typed on). Cancel and Done ask to stop Cura first while it works.
 What each editor gives:
 
@@ -2158,7 +2162,8 @@ What each editor gives:
   it on is the user's); the log only the package's own lines (`PackageLog`); the docs the
   guide and the API, Curator's own as examples (`examples/<id>/<file>`). The wiring's and the
   manifest's changes have no Undo of their own: Cancel puts them back. Leaving the plugin editor
-  without keeping anything puts the plugin back on or off as it was, whatever Run did.
+  without keeping anything puts the plugin back on or off as it was, whatever Run did (off first,
+  so the one there was doesn't run as it comes back).
 - **LilyPond** (`lilypond_editor.dart`): the score's files, none added or taken out; never
   engraved by Cura (the kind doesn't run): what LilyPond said as the user last engraved it is
   read instead. LilyPond runs a score's Scheme as it engraves, with nothing to stop it, so what
@@ -2167,14 +2172,26 @@ What each editor gives:
   comments and strings, and ends a `%{` there at the first `%`; a `%` inside a lyric is no
   comment), so every `#` and `$` in the text is read as Scheme wherever it is: what Cura adds
   must read, token for token as Guile reads it (`_Strict`), as only numbers, strings, `#t`, `#f`,
-  what is quoted, grob callbacks and `curaScheme`'s words; anything else only as text the user's
-  had (a multiset of what Guile would read from each, `_end`: the user's text, its Scheme with it,
-  may stay, move or go). Beside that, wherever it is in the text: an `\include` only of the
-  score's own files; none of `\epsfile`, `\image`, `\verbatim-file`, `\postscript`,
-  `\bookOutputName`, `\bookOutputSuffix`, `output-filename` or `output-suffix`; no word of
-  `curaScheme` given a value (`list = \system` would have Cura's `#(list …)` call it); and no
-  change at all while a file of the score includes one by a variable or by Scheme, which any
-  string could point elsewhere. Check: braces, `<<` `>>`, strings and comments closed
+  what is quoted, grob callbacks and `curaScheme`'s words (a bare `t` or `f`, what the second `#`
+  of `##t` reads, only as all a `#` reads, never called; `set-paper-size` and
+  `set-default-paper-size` only a string and a quoted word, LilyPond evaluating a pair given
+  them); anything else only as text the user's had (a multiset of what Guile would read from
+  each, `_end`: the user's text, its Scheme with it, may stay, move or go). Beside that, wherever
+  it is in the text: an `\include` only of the score's own files (its file read past blanks and
+  comments, as LilyPond's lexer does, a `%` comment ending at a carriage return too: `_includes`);
+  `\epsfile`, `\image`, `\verbatim-file`, `\postscript`, `\bookOutputName`, `\bookOutputSuffix`,
+  `output-filename` and `output-suffix` only as the user's text had them, with the file each names
+  (or writes) read the same way (`_reached`, a multiset: one may stay, move or be resized, none
+  added or pointed elsewhere); no name Cura's Scheme may use (a word of `curaScheme`, a grob callback, `t`,
+  `f`, `true`, `false`) given what could be called (a `\name`, any of Guile's by its name, or
+  Scheme not Cura's to add: `list = \system` would have Cura's `#(list …)` call it) unless the
+  user's text gave it the same (each assignment read past comments, with its value's first word,
+  `_given`); and no change at all while a file of the score includes one, or names the file one of
+  those reaches (`\verbatim-file \notes`), by a variable or by Scheme, which any string could
+  point elsewhere. The guard's time grows with the text, whatever it is: where each comment ends
+  found once per text (`_Gaps`), each place read once, words and depth capped, and at most 16
+  times the text and 1 MB of Scheme read (Scheme in Scheme read again for each `#` in it), past
+  which the score's Scheme is the user's. Check: braces, `<<` `>>`, strings and comments closed
   (`curaLilyPondShape`); the docs what Curator reads of a score, `curator.ly`, the Scheme Cura may
   add, LilyPond's words. A New LilyPond Score's conversation, and a score's put right as it
   opens, end with the editor.
@@ -2184,8 +2201,8 @@ What each editor gives:
   the panel shows (`ScriptSite`, where its Undo is): an edit a step of the panel's Undo, `run
   code` its Run (Stop reaching it while it hears the recording), one step of the project's with
   the rest of the prompt. ⌘\ in the panel opens the bar; what is selected in the script goes with
-  a prompt, the bar's With the selection hearing the panel (`ScriptCode` a `ChangeNotifier`: the
-  panel opening or closing, a selection beginning or ending).
+  a prompt (not blanks alone), the bar's With the selection hearing the panel (`ScriptCode` a
+  `ChangeNotifier`: the panel opening or closing, a selection beginning or ending, by that rule).
 
 The score editor's MusicXML has none. Its check is a section of the extensions test (each host's
 tools and text, edit, find, read (the log's last page, every problem), run, the docs' topics),
