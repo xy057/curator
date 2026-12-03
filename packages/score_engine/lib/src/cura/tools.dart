@@ -425,8 +425,6 @@ How to work:
         for (final f in l.functions) '${f.signature}: ${f.summary.split('. ').first.replaceFirst(RegExp(r'\.$'), '')}',
   ].join('\n');
 
-  /// [text]'s lines [from] on: [page] at most, and no more than [most] characters, a line longer
-  /// than that cut; then where to go on from, while there is more.
   /// Where [text]'s last page begins, as [_page] fills one: its latest lines, as many as it holds.
   static int _tail(String text) {
     final lines = text.trimRight().split('\n');
@@ -437,6 +435,8 @@ How to work:
     return from;
   }
 
+  /// [text]'s lines [from] on: [page] at most, and no more than [most] characters, a line longer
+  /// than that cut; then where to go on from, while there is more.
   static String _page(String text, int from) {
     final lines = text.trimRight().split('\n'), n = lines.length;
     from = math.max(1, from);
