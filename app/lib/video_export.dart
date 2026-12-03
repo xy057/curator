@@ -863,19 +863,30 @@ class VideoExport {
     final cues = chapters && !codec.isSequence ? _chaptersIn(start, end) : const <ChapterCue>[];
     final chapterFile = cues.isEmpty ? null : File('$partial.chapters');
     await chapterFile?.writeAsString(chapterMetadata(cues));
-    final socket = await FrameSocket.listen(ffmpeg);
-    final process = _process = await Process.start(
-      ffmpeg,
-      VideoEncoder.arguments(
-          encoder: encoder,
-          format: format,
-          seconds: frames / format.fps,
-          output: codec.isSequence ? VideoEncoder.framePattern(partial, name, frames) : partial,
-          sounds: _soundsIn(start, end),
-          fadeOut: fadeOut,
-          chapters: chapterFile?.path,
-          frames: socket?.input ?? '-'),
-    );
+    FrameSocket? listening;
+    final Process process;
+    try {
+      listening = await FrameSocket.listen(ffmpeg);
+      process = _process = await Process.start(
+        ffmpeg,
+        VideoEncoder.arguments(
+            encoder: encoder,
+            format: format,
+            seconds: frames / format.fps,
+            output: codec.isSequence ? VideoEncoder.framePattern(partial, name, frames) : partial,
+            sounds: _soundsIn(start, end),
+            fadeOut: fadeOut,
+            chapters: chapterFile?.path,
+            frames: listening?.input ?? '-'),
+      );
+    } catch (_) {
+      // FFmpeg didn't start (gone since it said its encoders): what was made ready for it goes.
+      await listening?.close();
+      if (chapterFile != null && chapterFile.existsSync()) chapterFile.deleteSync();
+      if (codec.isSequence && Directory(partial).existsSync()) Directory(partial).deleteSync(recursive: true);
+      rethrow;
+    }
+    final socket = listening;
     final errors = StringBuffer();
     final stderr = process.stderr.transform(const Utf8Decoder(allowMalformed: true)).forEach(errors.write);
     unawaited(process.stdout.drain<void>());
