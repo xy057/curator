@@ -5,16 +5,20 @@
 // and docs/web-plugin-api.md are the guides and the APIs as they are (`make extension-docs`,
 // `make plugin-docs`, `make script-docs`, `make web-plugin-docs`), what is built from TypeScript is built from it
 // as it is (`make web-plugins`), docs/project-format.md names every module a project is saved in,
-// the commands plugins are told of are the app's, and the licence the app carries is the repository's.
+// the commands plugins are told of are the app's, the licence the app carries is the repository's,
+// and Hide AI features leaves out what asks a remote model.
 
 import 'dart:io';
 
 import 'package:crypto/crypto.dart';
 
+import 'package:curated_score/ai_providers.dart';
 import 'package:curated_score/key_bindings.dart';
 import 'package:curated_score/l10n/l10n.dart';
 import 'package:curated_score/l10n/po.dart';
 import 'package:curated_score/project_modules.dart';
+import 'package:curated_score/remote_ai.dart';
+import 'package:curated_score/settings_dialog.dart' show settingsPages;
 import 'package:curated_score/web_player/player.dart' show pageIcons;
 import 'package:flutter_test/flutter_test.dart';
 
@@ -26,7 +30,7 @@ import '../tool/script_docs.dart';
 import '../tool/web_plugin_docs.dart';
 
 void main() {
-  test('in step: the translations’ template and every language, the shortcuts’ names, the API docs, the file format’s modules, plugins’ commands, the licence', () {
+  test('in step: the translations’ template and every language, the shortcuts’ names, the API docs, the file format’s modules, plugins’ commands, the licence, what Hide AI features leaves out', () async {
     PoFile read(String path) => PoFile.parse(File(path).readAsStringSync());
     final template = read('assets/l10n/curator.pot');
     final keys = {for (final e in template.entries) e.key};
@@ -152,6 +156,18 @@ void main() {
     final soloud = File('assets/licenses/flutter_soloud.txt').readAsStringSync();
     for (final library in ['SoLoud', 'libogg', 'libvorbis', 'libopus', 'libFLAC', 'PFFFT', 'Signalsmith Stretch', 'Signalsmith Linear']) {
       expect(soloud, contains('\n$library'), reason: library);
+    }
+
+    // Hide AI features: no page of remote AI in Settings, and nothing asked of one, whatever asks.
+    expect(settingsPages(aiHidden: false), contains('Remote AI Provider'));
+    expect(settingsPages(aiHidden: true), isNot(contains('Remote AI Provider')));
+    RemoteAi.hidden = true;
+    try {
+      final client = AiClient(AiProvider.builtIns.first.copyWith(apiKey: 'k'));
+      await expectLater(client.test('m'), throwsA(isA<AiError>()));
+      await expectLater(client.models(), throwsA(isA<AiError>()));
+    } finally {
+      RemoteAi.hidden = false;
     }
   });
 }

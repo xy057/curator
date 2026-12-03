@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'package:flutter/foundation.dart';
 
 import 'l10n/l10n.dart';
+import 'remote_ai.dart';
 import 'updater.dart' show appVersion;
 
 /// The API a provider speaks: how a request is made, how its models are listed, where its key
@@ -746,6 +747,8 @@ class AiClient {
   /// server's message when it refuses.
   Future<Object?> _send(String? model, String method, Uri uri, [Object? body]) async {
     if (_closed) throw StateError('closed');
+    // Nothing leaves while AI is hidden, whatever asked: before a key is read or a socket opened.
+    if (RemoteAi.hidden) throw AiError('AI features are hidden'.tr);
     final headers = _headersFor(model); // before anything is opened: a key that can't be sent
     var connected = false;
     final client = HttpClient()

@@ -53,6 +53,7 @@ import 'project_document.dart';
 import 'project_file.dart';
 import 'project_state.dart' show LilyPondProject;
 import 'project_tabs.dart';
+import 'remote_ai.dart';
 import 'score_editor.dart';
 import 'score_replacement.dart';
 import 'score_view.dart';
@@ -81,6 +82,7 @@ Future<void> main(List<String> arguments) async {
   FontResources.workDirectory = ScratchSpace.folder('fonts').path; // metrics of fonts not bundled
   LicenseRegistry.addLicense(bundledLicenses);
   final (settings, _, _, _) = await (AppSettings.load(), _loadStrings(), BundledExtensions.load(rootBundle), BundledPlugins.load(rootBundle)).wait;
+  RemoteAi.hidden = settings.aiHidden;
   final plugins = await Plugins.load(settings);
   if (settings.rememberWindow) await WindowChrome.restoreFrame(settings.windowFrame);
   final updater = Updater(channel: settings.updateChannel);

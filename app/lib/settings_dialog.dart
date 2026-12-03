@@ -145,8 +145,15 @@ enum _Window {
   app,
   project;
 
-  List<_Category> get categories => this == app ? _categories : _projectCategories;
+  /// Its pages: the app's without those of remote AI while it is hidden ([_Category.remoteAi]).
+  List<_Category> categoriesFor({required bool aiHidden}) =>
+      this == app ? [for (final c in _categories) if (!aiHidden || !c.remoteAi) c] : _projectCategories;
 }
+
+/// The app's Settings pages, by label, with AI [aiHidden] or not: what the in-step test checks
+/// Hide AI features leaves out.
+@visibleForTesting
+List<String> settingsPages({required bool aiHidden}) => [for (final c in _Window.app.categoriesFor(aiHidden: aiHidden)) c.label];
 
 /// One setting: a title and help on the left, its control on the right.
 class _Item {
@@ -182,13 +189,14 @@ class _Item {
 
 class _Category {
   const _Category(this.label, this.icon, this.items,
-      {this.page, this.preview = false, this.saveDefault, this.title, this.dense = false, this.buttons, this.enabled})
+      {this.page, this.preview = false, this.saveDefault, this.title, this.dense = false, this.buttons, this.enabled, this.remoteAi = false})
       : tabs = null;
 
   /// One sidebar entry for several pages, chosen by a switch under its title; each can open in a
   /// window of its own ([_EngravingWindow]). Its items, every tab's, answer the search.
   _Category.tabbed(this.label, this.icon, List<_Category> this.tabs)
-      : items = [for (final t in tabs) ...t.items],
+      : remoteAi = false,
+        items = [for (final t in tabs) ...t.items],
         page = null,
         preview = false,
         saveDefault = null,
@@ -196,6 +204,10 @@ class _Category {
         dense = false,
         buttons = null,
         enabled = null;
+
+  /// Whether it is about AI reached over the internet: not there at all while AI is hidden
+  /// ([RemoteAi.hidden]), in the sidebar or the search.
+  final bool remoteAi;
 
   /// Whether it has anything for the project open; null: always. Else it is greyed out in the
   /// sidebar, and the search finds nothing of it.
@@ -288,7 +300,7 @@ final _categories = <_Category>[
       'Hide AI features',
       (c) => c.settings.aiRestartPending ? 'Restart to apply.' : null,
       (c) => AppSwitch(value: c.settings.hideAi, onChanged: (v) => c.settings.hideAi = v),
-      keywords: 'ai hide disable turn off remove artificial intelligence llm model read pdf providers privacy',
+      keywords: 'ai hide disable turn off remove artificial intelligence llm model read pdf providers privacy cura assistant statistics tokens',
     ),
     _Item(
       'Autosave',
@@ -513,7 +525,7 @@ final _categories = <_Category>[
   ]),
   // AI services reached over the internet. The page is AiSettingsPage; this row is what the
   // search finds.
-  _Category('Remote AI Provider', AppIcon.ai, page: (c) => AiSettingsPage(settings: c.settings, groupColor: _groupColor), [
+  _Category('Remote AI Provider', AppIcon.ai, remoteAi: true, page: (c) => AiSettingsPage(settings: c.settings, groupColor: _groupColor), [
     _Item('Providers', null, (_) => const SizedBox.shrink(),
         keywords: 'ai api key keys credentials token provider providers model models llm openai chatgpt gpt anthropic '
             'claude openrouter gemini google deepseek base url endpoint'),
@@ -1117,9 +1129,9 @@ class _SettingsWindow extends StatefulWidget {
 }
 
 class _SettingsWindowState extends State<_SettingsWindow> {
-  static final _lastPages = <_Window, int>{}; // each window reopens where it was left
+  static final _lastPages = <_Window, String>{}; // each window reopens where it was left, by its label
   static final _lastTabs = <String, int>{}; // a tabbed page's tab, by its label
-  late final _categories = widget.kind.categories;
+  late final _categories = widget.kind.categoriesFor(aiHidden: widget.settings.aiHidden);
   late int _page = _lastPage = _open(widget.page) ?? _lastPage;
 
   /// The page named [name] (a page's label, or a tab's label or title, choosing the tab); none
@@ -1189,8 +1201,8 @@ class _SettingsWindowState extends State<_SettingsWindow> {
   bool _thenDownloadHub = false;
   late final _search = TextEditingController(text: widget.search);
 
-  int get _lastPage => _lastPages[widget.kind] ?? 0;
-  set _lastPage(int page) => _lastPages[widget.kind] = page;
+  int get _lastPage => math.max(0, _categories.indexWhere((c) => c.label == _lastPages[widget.kind]));
+  set _lastPage(int page) => _lastPages[widget.kind] = _categories[page].label;
 
   @override
   void dispose() {
