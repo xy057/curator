@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
@@ -10,7 +11,9 @@ import 'package:score_engine/score_engine.dart';
 import 'app_colors.dart';
 import 'app_icons.dart';
 import 'code_view.dart';
+import 'cura_code.dart';
 import 'dialog_kit.dart';
+import 'key_bindings.dart' show KeyCommand;
 import 'lilypond_dialog.dart' show monospace;
 import 'lua_language.dart';
 import 'markdown_text.dart';
@@ -19,7 +22,7 @@ import 'ui_kit.dart';
 import 'l10n/l10n.dart';
 
 /// What a script editor shows at its right.
-enum ScriptSide { none, reference, help }
+enum ScriptSide { none, reference, help, cura }
 
 /// What a script editor shows that isn't one of the package's Lua files.
 const scriptAbout = '\u0000about', scriptReadme = '\u0000readme';
@@ -27,7 +30,7 @@ const scriptAbout = '\u0000about', scriptReadme = '\u0000readme';
 /// A script editor's page, as the extension and plugin editors are opened: the package, and
 /// what is done with it.
 abstract class ScriptEditor<P extends PackageManifest> extends StatefulWidget {
-  const ScriptEditor({super.key, required this.package, this.readOnly = false, this.onRun, this.problems, this.log});
+  const ScriptEditor({super.key, required this.package, this.readOnly = false, this.onRun, this.problems, this.log, this.packageLog, this.cura});
 
   /// The package as it was opened.
   final P package;
@@ -36,9 +39,14 @@ abstract class ScriptEditor<P extends PackageManifest> extends StatefulWidget {
   /// Run (⌘R): the package as it stands handed to what runs it, the editor staying open.
   final void Function(P package)? onRun;
 
-  /// What went wrong as it ran, and what it printed.
+  /// What went wrong as it ran, and what it printed: every package's, and each one's apart.
   final ValueListenable<List<ScriptProblem>>? problems;
   final ValueListenable<List<String>>? log;
+  final PackageLog? packageLog;
+
+  /// Cura's conversation over the package, in the panel at the right ([CuraPanel]); null: none
+  /// (AI hidden).
+  final CuraCodeRun? cura;
 }
 
 /// What the extension and plugin editors share: a package's Lua files edited together
@@ -54,6 +62,8 @@ abstract class ScriptEditorState<W extends ScriptEditor<P>, P extends PackageMan
   void Function(P package)? get onRun => widget.onRun;
   ValueListenable<List<ScriptProblem>>? get ranProblems => widget.problems;
   ValueListenable<List<String>>? get log => widget.log;
+  PackageLog? get packageLog => widget.packageLog;
+  CuraCodeRun? get cura => widget.cura;
 
   // MARK: What each editor has of its own
 
@@ -103,6 +113,19 @@ abstract class ScriptEditorState<W extends ScriptEditor<P>, P extends PackageMan
   List<Widget> leadingTiles(BuildContext context) => const [];
   Widget? ownBody(BuildContext context) => null;
 
+  /// Files of its own as Cura has them that aren't Lua, the manifest or the README
+  /// ("connect.json"), each one's text, and one put in its place: null when done, else why not.
+  List<String> get ownFiles => const [];
+  String? ownText(String path) => null;
+  String? putOwn(String path, String text) => 'there is no file $path';
+
+  /// Its docs as Cura reads them: the guide's and the API's, and Curator's own as examples.
+  String docsOf(String guide);
+  List<PackageManifest> get examples;
+
+  /// After Cura's Run: why it ran nothing; null: it ran.
+  String? afterRun() => null;
+
   // MARK: State
 
   late Map<String, Object?> manifest = {...original.manifest};
@@ -135,10 +158,15 @@ abstract class ScriptEditorState<W extends ScriptEditor<P>, P extends PackageMan
     _problems = check(original);
     ranProblems?.addListener(_repaint);
     log?.addListener(_repaint);
+    if (cura case final cura?) {
+      cura.attach(_site);
+      _ScriptSite.load(guideAsset, docsOf, examples);
+    }
   }
 
   @override
   void dispose() {
+    cura?.detach(_site);
     _checking?.cancel();
     ranProblems?.removeListener(_repaint);
     log?.removeListener(_repaint);
@@ -196,18 +224,27 @@ abstract class ScriptEditorState<W extends ScriptEditor<P>, P extends PackageMan
   String get discardContent => discardText;
 
   Future<void> _cancel() async {
-    if (left) return;
+    if (left || !await _curaMayClose()) return;
     if (!losesWork) return leave();
     if (await askToDiscard() && mounted) discard();
   }
 
-  void _done() => leave(_edited ? package : null);
+  Future<void> _done() async {
+    if (!left && await _curaMayClose()) leave(_edited ? package : null);
+  }
+
+  /// Cura's run asked to stop first, while there is one.
+  Future<bool> _curaMayClose() async => await cura?.mayClose() ?? true;
 
   void _run() {
     if (readOnly) return;
     setState(() => _problems = check(package));
+    _ran = package;
     onRun?.call(package);
   }
+
+  /// The package as it was last run; null: it hasn't been.
+  P? _ran;
 
   // MARK: Files
 
@@ -276,12 +313,163 @@ abstract class ScriptEditorState<W extends ScriptEditor<P>, P extends PackageMan
     focus.requestFocus();
   }
 
+  // MARK: Cura
+
+  late final _site = _ScriptSite(this);
+
+  /// The line (from 0) Cura last changed each file at, to show it there.
+  final _curaChanged = <String, int>{};
+
+  /// The package as Cura has it: its own files, the manifest, the Lua, the README; its
+  /// translations to read.
+  List<CuraFile> get _curaFiles => [
+        for (final p in ownFiles) (path: p, writes: !readOnly),
+        (path: manifestFile, writes: !readOnly),
+        for (final p in sortedPaths) (path: 'src/$p', writes: !readOnly),
+        (path: 'README.md', writes: !readOnly),
+        for (final l in original.locales.keys.toList()..sort()) (path: 'locales/$l.json', writes: false),
+      ];
+
+  static const _json = JsonEncoder.withIndent('  ');
+
+  String? _curaText(String path) {
+    if (path.startsWith('src/')) return switch (code[path.substring(4)]) { final c? => codeText(c), null => null };
+    if (path == 'README.md') return codeText(_readme);
+    if (path == manifestFile) return '${_json.convert(manifest)}\n';
+    if (ownFiles.contains(path)) return ownText(path);
+    if (path.startsWith('locales/') && path.endsWith('.json')) {
+      if (original.locales[path.substring(8, path.length - 5)] case final texts?) return '${_json.convert(texts)}\n';
+    }
+    return null;
+  }
+
+  /// [text] in [path]'s place (null: the file taken out), a Lua file's and the README's a step of
+  /// their Undo, the wiring's and the manifest's undone by Cancel: null when done, else why not.
+  String? _curaPut(String path, String? text) {
+    if (readOnly) return "it is Curator's own, to read: Duplicate makes a copy to change";
+    if (path.startsWith('src/')) {
+      final file = path.substring(4), c = code[file];
+      if (text == null) {
+        if (c == null) return 'there is no file $path';
+        if (!canChangeFile(file)) return '$path stays: it is the file that runs';
+        _removeFile(file);
+        return null;
+      }
+      if (c == null) {
+        if (!_luaFileName.hasMatch(file)) return 'a new file is named src/<name>.lua';
+        setState(() => code[file] = _file(text));
+        _curaChanged[path] = 0;
+        changed();
+        return null;
+      }
+      _curaChanged[path] = putText(c, text) ?? _curaChanged[path] ?? 0;
+      return null;
+    }
+    if (text == null) return "$path can't be taken out";
+    if (path == 'README.md') {
+      _curaChanged[path] = putText(_readme, text) ?? _curaChanged[path] ?? 0;
+      return null;
+    }
+    if (path == manifestFile) return _putManifest(text);
+    if (ownFiles.contains(path)) return putOwn(path, text);
+    return 'there is no file $path';
+  }
+
+  /// The manifest as Cura wrote it: what About shows may change (and the API level); its id, its
+  /// format and the rest stay.
+  String? _putManifest(String text) {
+    final Object? json;
+    try {
+      json = jsonDecode(text);
+    } on FormatException catch (e) {
+      return '$manifestFile: ${e.message}';
+    }
+    if (json is! Map<String, Object?>) return '$manifestFile holds an object';
+    final next = json;
+    const free = {'name', 'version', 'summary', 'author', 'url', 'keywords', 'api'};
+    final kept = [
+      for (final key in {...manifest.keys, ...json.keys})
+        if (!free.contains(key) && jsonEncode(manifest[key]) != jsonEncode(json[key])) key,
+    ];
+    if (kept.isNotEmpty) return "$manifestFile: ${kept.join(', ')} can't be changed";
+    setState(() {
+      manifest = next;
+      for (final MapEntry(key: key, value: field) in fields.entries) {
+        final value = switch (next[key]) { final String s => s, _ => '' };
+        if (field.text != value) field.text = value;
+      }
+    });
+    changed();
+    return null;
+  }
+
+  CuraProblem _curaProblem(ScriptProblem p) {
+    final file = p.file;
+    return (
+      path: file == null ? null : code.containsKey(file) ? 'src/$file' : file,
+      line: p.line,
+      column: null,
+      message: p.where != null && file == null ? '${p.message} (${p.where})' : p.message,
+      warning: p.warning,
+    );
+  }
+
+  ({String path, int from, int to, String text})? get _curaSelection {
+    final c = code[shown] ?? (shown == scriptReadme ? _readme : null);
+    if (c == null || c.selection.isCollapsed) return null;
+    return (path: shown == scriptReadme ? 'README.md' : 'src/$shown', from: c.selection.startIndex + 1, to: c.selection.endIndex + 1, text: c.selectedText);
+  }
+
+  String get _curaStatus {
+    final showing = code.containsKey(shown)
+        ? 'src/$shown'
+        : shown == scriptReadme
+            ? 'README.md'
+            : shown == scriptAbout
+                ? manifestFile
+                : ownFiles.firstOrNull ?? '';
+    final errors = _problems.where((p) => !p.warning).length;
+    return '${cura?.host.code.kind.name ?? 'package'} "${package.name}" (${original.id})${readOnly ? ', read only' : ''} · showing $showing'
+        '${errors == 0 ? '' : ' · $errors problem${errors == 1 ? '' : 's'}'}';
+  }
+
+  /// Shows [path] where Cura last changed it.
+  void _curaReveal(String path) {
+    final line = _curaChanged[path] ?? 0;
+    if (path.startsWith('src/')) return goTo(path, line + 1);
+    if (path == 'README.md') {
+      setState(() => shown = scriptReadme);
+      _readme.selection = CodeLineSelection.collapsed(index: line.clamp(0, _readme.codeLines.length - 1), offset: 0);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _readme.makeCursorCenterIfInvisible();
+        focus.requestFocus();
+      });
+      return;
+    }
+    if (shownFor(path) case final other?) setState(() => shown = other);
+  }
+
+  /// Run as its button does, given a moment to start (what it prints, what goes wrong); then
+  /// why it ran nothing, if it didn't.
+  Future<String?> _curaRun() async {
+    if (readOnly || onRun == null) return "it doesn't run here: it is Curator's own, to read";
+    _run();
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+    return mounted ? afterRun() : null;
+  }
+
+  /// ⌘\: Cura's panel shown and its prompt given the keyboard; from the prompt, the code.
+  void _curaKey() => cura?.key(shown: _side == ScriptSide.cura, show: () => setState(() => _side = ScriptSide.cura));
+
   // MARK: The window
 
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    return PopScope(
+    return DialogKeys(
+      keys: {if (cura != null) for (final k in KeyCommand.codeCura.defaults) k.activator: _curaKey},
+      child: PopScope(
       canPop: false,
       onPopInvokedWithResult: (popped, _) {
         if (!popped) _cancel();
@@ -310,15 +498,18 @@ abstract class ScriptEditorState<W extends ScriptEditor<P>, P extends PackageMan
                 if (_side != ScriptSide.none) ...[
                   VerticalDivider(width: 1, color: colors.line),
                   SizedBox(
-                    width: 340,
-                    child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                      docsBar((_side == ScriptSide.reference ? 'Reference' : 'Help').tr),
-                      Expanded(
-                        child: _side == ScriptSide.reference
-                            ? reference(code.containsKey(shown) && !readOnly ? _insert : null)
-                            : ScriptGuide(guideAsset),
-                      ),
-                    ]),
+                    width: CuraPanel.width,
+                    child: switch ((_side, cura)) {
+                      (ScriptSide.cura, final cura?) => CuraPanel(run: cura, onClose: () => setState(() => _side = ScriptSide.none)),
+                      _ => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                          docsBar((_side == ScriptSide.reference ? 'Reference' : 'Help').tr),
+                          Expanded(
+                            child: _side == ScriptSide.reference
+                                ? reference(code.containsKey(shown) && !readOnly ? _insert : null)
+                                : ScriptGuide(guideAsset),
+                          ),
+                        ]),
+                    },
                   ),
                 ],
               ]),
@@ -326,6 +517,7 @@ abstract class ScriptEditorState<W extends ScriptEditor<P>, P extends PackageMan
           ]),
         ),
       ),
+    ),
     );
   }
 
@@ -362,6 +554,13 @@ abstract class ScriptEditorState<W extends ScriptEditor<P>, P extends PackageMan
           selected: _side == ScriptSide.help,
           onPressed: () => setState(() => _side = _side == ScriptSide.help ? ScriptSide.none : ScriptSide.help),
         ),
+        if (cura != null)
+          ToolbarButton(
+            icon: AppIcon.cura.of(context),
+            tooltip: 'Cura ({key})'.fill({'key': shortcut('⌘\\')}),
+            selected: _side == ScriptSide.cura,
+            onPressed: () => _side == ScriptSide.cura ? setState(() => _side = ScriptSide.none) : _curaKey(),
+          ),
         const ToolbarDivider(),
         if (readOnly)
           FilledButton(onPressed: () => Navigator.of(context).pop(), child: Text('Close'.tr))
@@ -742,4 +941,69 @@ class _ExtensionReferenceState extends State<ExtensionReference> {
       ]),
     );
   }
+}
+
+/// What a script editor gives Cura ([CodeSite]): the package as its files, put through the
+/// editor; its docs, the guide's and the API's in topics, Curator's own as examples.
+class _ScriptSite extends CodeSite {
+  _ScriptSite(this.s);
+  final ScriptEditorState s;
+
+  /// The docs of each guide, made once.
+  static final _docs = <String, List<({String topic, String text})>>{};
+
+  /// [guide]'s docs made, if they aren't: [docsOf] its text, and [examples]' files.
+  static void load(String guide, String Function(String guide) docsOf, List<PackageManifest> examples) {
+    if (_docs.containsKey(guide)) return;
+    _docs[guide] = const [];
+    unawaited(rootBundle.loadString(guide).then((text) => _docs[guide] = [
+          ...CuraTools.sections(docsOf(text)),
+          for (final p in examples)
+            for (final MapEntry(key: path, value: bytes) in p.files.entries)
+              if (!path.startsWith('assets/')) (topic: 'examples/${p.id}/$path', text: utf8.decode(bytes, allowMalformed: true)),
+        ]).catchError((Object _) => _docs.remove(guide) ?? const []));
+  }
+
+  List<({String topic, String text})> get _topics => _docs[s.guideAsset] ?? const [];
+
+  @override
+  BuildContext get context => s.context;
+  @override
+  String get status => s._curaStatus;
+  @override
+  void reveal(String path) => s._curaReveal(path);
+  @override
+  void focusCode() {
+    // No code shown (the wiring, About): the prompt lets go, and the page has the keys.
+    s.code.containsKey(s.shown) || s.shown == scriptReadme ? s.focus.requestFocus() : s.cura?.field.unfocus();
+  }
+
+  @override
+  List<CuraFile> get files => s._curaFiles;
+  @override
+  String? get newFiles => s.readOnly ? null : 'src/<name>.lua';
+  @override
+  bool isNewFile(String path) => !s.readOnly && path.startsWith('src/') && _luaFileName.hasMatch(path.substring(4)) && !s.code.containsKey(path.substring(4));
+  @override
+  String? text(String path) => s._curaText(path);
+  @override
+  Future<String?> put(String path, String? text) async => s._curaPut(path, text);
+  @override
+  ({String path, int from, int to, String text})? get selection => s._curaSelection;
+  @override
+  Future<List<CuraProblem>> check() async => [for (final p in s.check(s.package)) s._curaProblem(p)];
+  @override
+  ({List<CuraProblem> problems, bool stale})? get ran => s._ran == null
+      ? null
+      : (problems: [for (final p in s.ranProblems?.value ?? const <ScriptProblem>[]) if (p.extension == s.original.id) s._curaProblem(p)], stale: s.package != s._ran);
+  @override
+  List<String> get log => s.packageLog?.of(s.original.id) ?? const [];
+  @override
+  int get logged => s.packageLog?.printed(s.original.id) ?? 0;
+  @override
+  Future<String?> run() => s._curaRun();
+  @override
+  List<String> get topics => [for (final d in _topics) d.topic];
+  @override
+  Future<String?> doc(String topic) async => [for (final d in _topics) if (d.topic == topic) d.text].firstOrNull;
 }

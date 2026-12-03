@@ -280,8 +280,18 @@ class CuraCodeRun extends CuraChat {
   void detach(CodeSite site) {
     if (host.code.site != site) return;
     host.code.site = null;
+    if (_ending) return dispose();
     if (!_disposed) notifyListeners();
   }
+
+  /// What it is over gone: it ends, once its editor has closed too (its panel is still drawn as
+  /// the editor fades out).
+  void end() {
+    if (_disposed) return;
+    site == null ? dispose() : _ending = true;
+  }
+
+  var _ending = false;
 
   /// Asked over its editor; none open, stopped.
   @override
@@ -337,10 +347,10 @@ abstract final class CuraCodeRuns {
     return (_runs[owner] ??= {})[key] ??= CuraCodeRun(kind, settings: settings, controller: controller);
   }
 
-  /// [owner] gone: its conversations end.
+  /// [owner] gone: its conversations end ([CuraCodeRun.end]).
   static void forget(Object owner) {
     for (final run in _runs[owner]?.values ?? const <CuraCodeRun>[]) {
-      run.dispose();
+      run.end();
     }
     _runs[owner] = null;
   }

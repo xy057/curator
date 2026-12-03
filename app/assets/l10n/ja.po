@@ -6782,7 +6782,7 @@ msgstr "「設定 ▸ Cura」で Cura のモデルを選んでください。"
 msgid "With the selection"
 msgstr "選択範囲付き"
 
-#: lib/custom_bar.dart
+#: lib/custom_bar.dart lib/script_editor.dart
 msgid "Cura ({key})"
 msgstr "Cura（{key}）"
 

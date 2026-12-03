@@ -2,17 +2,20 @@ import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:score_engine/score_engine.dart';
 
+import '../cura_code.dart' show CuraCodeRun;
 import '../extensions/extension_docs.dart';
 import '../remote_ai.dart';
 import '../script_editor.dart';
 import '../ui_kit.dart';
 import '../l10n/l10n.dart';
+import 'bundled.dart';
 import 'plugin_docs.dart';
 
 /// Opens the plugin editor on [package], over the whole window. Returns the plugin as edited
 /// (Done); null when it was left as it is. With [onRun], Run (⌘R) hands the plugin as it stands
 /// to the app without closing: it starts again, and what it then prints and what goes wrong in
-/// it ([log], [problems]) show under the code. [readOnly]: one of Curator's own, to read.
+/// it ([log], [problems]) show under the code. [readOnly]: one of Curator's own, to read. With
+/// [cura], Cura works on it beside the code.
 Future<PluginPackage?> showPluginEditor(
   BuildContext context,
   PluginPackage package, {
@@ -20,12 +23,15 @@ Future<PluginPackage?> showPluginEditor(
   void Function(PluginPackage package)? onRun,
   ValueListenable<List<ScriptProblem>>? problems,
   ValueListenable<List<String>>? log,
+  PackageLog? packageLog,
+  CuraCodeRun? cura,
 }) =>
     Navigator.of(context, rootNavigator: true).push<PluginPackage>(PageRouteBuilder(
       fullscreenDialog: true,
       transitionDuration: motion(context, 200),
       reverseTransitionDuration: motion(context, 160),
-      pageBuilder: (_, _, _) => PluginEditor(package: package, readOnly: readOnly, onRun: onRun, problems: problems, log: log),
+      pageBuilder: (_, _, _) =>
+          PluginEditor(package: package, readOnly: readOnly, onRun: onRun, problems: problems, log: log, packageLog: packageLog, cura: cura),
       transitionsBuilder: (_, animation, _, child) => FadeTransition(opacity: CurvedAnimation(parent: animation, curve: Curves.easeOutCubic), child: child),
     ));
 
@@ -58,7 +64,7 @@ final List<ReferenceSection> pluginReferenceSections = [
 /// A plugin's files edited together ([ScriptEditorState]), main.lua first: the file that runs,
 /// which keeps its name and stays.
 class PluginEditor extends ScriptEditor<PluginPackage> {
-  const PluginEditor({super.key, required super.package, super.readOnly, super.onRun, super.problems, super.log});
+  const PluginEditor({super.key, required super.package, super.readOnly, super.onRun, super.problems, super.log, super.packageLog, super.cura});
 
   @override
   State<PluginEditor> createState() => _PluginEditorState();
@@ -95,6 +101,11 @@ class _PluginEditorState extends ScriptEditorState<PluginEditor, PluginPackage> 
       ExtensionReference(onInsert: onInsert, sockets: const [], libraries: PluginApi.libraries, sections: pluginReferenceSections);
   @override
   List<ApiLibrary> get libraries => PluginApi.libraries;
+
+  @override
+  String docsOf(String guide) => PluginApi.docs(guide);
+  @override
+  List<PackageManifest> get examples => BundledPlugins.packages;
 
   @override
   String get aboutLine => '${'API level'.tr}: ${package.api}';

@@ -243,6 +243,14 @@ class Plugins extends ChangeNotifier {
   final problems = ValueNotifier<List<ScriptProblem>>(const []);
   final log = ValueNotifier<List<String>>(const []);
 
+  /// [log]'s lines with the id of the plugin that printed each, and how many each has ever
+  /// printed: what Cura reads of one's own ([PackageLog]).
+  final _printed = <({String id, String line})>[], _printedBy = <String, int>{};
+  late final PackageLog packageLog = (
+    of: (id) => [for (final p in _printed) if (p.id == id) p.line],
+    printed: (id) => _printedBy[id] ?? 0,
+  );
+
   /// What is wrong with plugin [id] now: the last thing that went wrong in it.
   ScriptProblem? problemOf(String id) => problems.value.where((p) => p.extension == id && !p.warning).lastOrNull;
 
@@ -273,6 +281,9 @@ class Plugins extends ChangeNotifier {
     _later(() {
       final all = [...log.value, line];
       log.value = all.length > 500 ? all.sublist(all.length - 500) : all;
+      _printed.add((id: id, line: line));
+      if (_printed.length > 500) _printed.removeRange(0, _printed.length - 500);
+      _printedBy[id] = (_printedBy[id] ?? 0) + 1;
     });
   }
 

@@ -1,18 +1,23 @@
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:score_engine/score_engine.dart';
 
 import '../app_icons.dart';
+import '../cura_code.dart' show CuraCodeRun;
 import '../script_editor.dart';
 import '../ui_kit.dart';
 import '../l10n/l10n.dart';
+import 'bundled.dart';
 import 'connector_view.dart';
 import 'extension_docs.dart';
 
 /// Opens the extension editor on [package], over the whole window. Returns the extension as
 /// edited (Done); null when it was left as it is. With [onRun], Run (⌘R) hands the extension
 /// as it stands to the project without closing, and what it then prints and what goes wrong in
-/// it ([log], [problems]) show under the code. [readOnly]: one of Curator's own, to read.
+/// it ([log], [problems]) show under the code. [readOnly]: one of Curator's own, to read. With
+/// [cura], Cura works on it beside the code.
 Future<ExtensionPackage?> showExtensionEditor(
   BuildContext context,
   ExtensionPackage package, {
@@ -22,20 +27,33 @@ Future<ExtensionPackage?> showExtensionEditor(
   Map<String, int>? Function()? calls,
   ValueListenable<List<ExtensionProblem>>? problems,
   ValueListenable<List<String>>? log,
+  PackageLog? packageLog,
+  CuraCodeRun? cura,
 }) =>
     Navigator.of(context, rootNavigator: true).push<ExtensionPackage>(PageRouteBuilder(
       fullscreenDialog: true,
       transitionDuration: motion(context, 200),
       reverseTransitionDuration: motion(context, 160),
-      pageBuilder: (_, _, _) => ExtensionEditor(package: package, readOnly: readOnly, unsaved: unsaved, onRun: onRun, calls: calls, problems: problems, log: log),
+      pageBuilder: (_, _, _) => ExtensionEditor(
+          package: package, readOnly: readOnly, unsaved: unsaved, onRun: onRun, calls: calls, problems: problems, log: log, packageLog: packageLog, cura: cura),
       transitionsBuilder: (_, animation, _, child) => FadeTransition(opacity: CurvedAnimation(parent: animation, curve: Curves.easeOutCubic), child: child),
     ));
 
 /// An extension's files edited together ([ScriptEditorState]), its connector first, as a
 /// picture ([ConnectorView]): what Curator calls in it, wired to its functions.
 class ExtensionEditor extends ScriptEditor<ExtensionPackage> {
-  const ExtensionEditor(
-      {super.key, required super.package, super.readOnly, this.unsaved = false, super.onRun, this.calls, super.problems, super.log});
+  const ExtensionEditor({
+    super.key,
+    required super.package,
+    super.readOnly,
+    this.unsaved = false,
+    super.onRun,
+    this.calls,
+    super.problems,
+    super.log,
+    super.packageLog,
+    super.cura,
+  });
 
   /// One of Curator's own: edited and run as any, and never saved (it says so by its name).
   final bool unsaved;
@@ -83,6 +101,32 @@ class _ExtensionEditorState extends ScriptEditorState<ExtensionEditor, Extension
   Widget reference(ValueChanged<String>? onInsert) => ExtensionReference(onInsert: onInsert);
   @override
   List<ApiLibrary> get libraries => ExtensionApi.libraries;
+
+  @override
+  List<String> get ownFiles => const ['connect.json'];
+  @override
+  String? ownText(String path) => path == 'connect.json' ? '${_graph.toText()}\n' : null;
+  @override
+  String? putOwn(String path, String text) {
+    if (path != 'connect.json') return super.putOwn(path, text);
+    try {
+      final graph = ConnectorGraph.fromJson(jsonDecode(text));
+      setState(() => _graph = graph);
+      changed();
+      return null;
+    } on FormatException catch (e) {
+      return 'connect.json: ${e.message}';
+    }
+  }
+
+  @override
+  String docsOf(String guide) => ExtensionApi.docs(guide);
+  @override
+  List<PackageManifest> get examples => BundledExtensions.packages;
+  @override
+  String? afterRun() => widget.calls?.call() == null
+      ? 'Run started nothing: the extension is off in this project, or no score is open (turning it on is the user’s)'
+      : null;
 
   @override
   String? get idHelper =>

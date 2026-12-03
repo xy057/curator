@@ -25,7 +25,7 @@ import 'package:curated_score/toolbar_layout.dart' show BarItem;
 import 'package:curated_score/web_player/player.dart' show pageIcons;
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:score_engine/score_engine.dart' show CuraWire, PluginApi;
+import 'package:score_engine/score_engine.dart' show CuraTools, CuraWire, ExtensionApi, PluginApi;
 
 import '../tool/extension_docs.dart';
 import '../tool/plugin_docs.dart';
@@ -104,6 +104,11 @@ void main() {
     expect(File('../docs/extension-api.md').readAsStringSync(), extensionDocs(guide), reason: 'run `make extension-docs`');
     expect(File('../docs/plugin-api.md').readAsStringSync(), pluginDocs(File('assets/help/plugins.md').readAsStringSync()), reason: 'run `make plugin-docs`');
     expect(File('../docs/lane-script.md').readAsStringSync(), laneScriptDocs(File('assets/help/script.md').readAsStringSync()), reason: 'run `make script-docs`');
+    // Cura reads an editor's docs a topic at a time: together, each named once, they are the docs.
+    for (final docs in [ExtensionApi.docs(guide), PluginApi.docs(File('assets/help/plugins.md').readAsStringSync())]) {
+      final topics = CuraTools.sections(docs);
+      expect([topics.map((t) => t.text).join(), topics.map((t) => t.topic).toSet().length], [docs, topics.length]);
+    }
 
     // docs/project-format.md's table of modules is ProjectModules.all, in its order: each one's id,
     // version, whether it may go unread and whether a settings file has it.

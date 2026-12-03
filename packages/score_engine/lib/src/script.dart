@@ -246,6 +246,11 @@ class ScriptProblem {
   String toString() => message;
 }
 
+/// What packages printed as they ran, each one's told apart: package [of] id's lines kept, the
+/// latest last, and how many it has [printed] ever (so that a run's own are told from the last
+/// ones kept).
+typedef PackageLog = ({List<String> Function(String id) of, int Function(String id) printed});
+
 /// What running Lua stands on, whoever's it is: the score showing, the interface's language,
 /// what it keeps for every project, and where what it says and gets wrong goes.
 abstract class ScriptHost {

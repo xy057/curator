@@ -6757,7 +6757,7 @@ msgstr ""
 msgid "With the selection"
 msgstr ""
 
-#: lib/custom_bar.dart
+#: lib/custom_bar.dart lib/script_editor.dart
 msgid "Cura ({key})"
 msgstr ""
 

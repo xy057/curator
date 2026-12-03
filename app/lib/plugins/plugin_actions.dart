@@ -6,6 +6,7 @@ import 'package:score_engine/score_engine.dart';
 
 import '../app_colors.dart';
 import '../app_icons.dart';
+import '../cura_code.dart' show CuraCodeKinds, CuraCodeRuns;
 import '../dialog_kit.dart';
 import '../edit_dialogs.dart' show saveFileAs;
 import '../error_text.dart';
@@ -119,6 +120,8 @@ abstract final class PluginActions {
             },
       problems: plugins.problems,
       log: plugins.log,
+      packageLog: plugins.packageLog,
+      cura: CuraCodeRuns.of(plugins, 'plugin ${package.id}', CuraCodeKinds.plugin),
     );
     if (!context.mounted) return;
     if (edited != null) {

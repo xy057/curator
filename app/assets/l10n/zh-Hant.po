@@ -6782,7 +6782,7 @@ msgstr "請在「設定 ▸ Cura」中選擇 Cura 的模型。"
 msgid "With the selection"
 msgstr "附帶所選內容"
 
-#: lib/custom_bar.dart
+#: lib/custom_bar.dart lib/script_editor.dart
 msgid "Cura ({key})"
 msgstr "Cura（{key}）"
 
