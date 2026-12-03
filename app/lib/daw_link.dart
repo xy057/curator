@@ -837,8 +837,42 @@ abstract final class AttaccaPlugIns {
   static List<String> _staged(String folder, String part) => [
         for (final kind in const ['VST3', 'Components'])
           if (Directory('$folder/$_staging/$part/$kind') case final dir when dir.existsSync())
-            for (final bundle in dir.listSync().whereType<Directory>()) '$kind/${bundle.path.split(RegExp(r'[/\\]')).last}',
+            for (final bundle in dir.listSync().whereType<Directory>())
+              if (bundle.path.split(RegExp(r'[/\\]')).last case final name when !name.startsWith('.')) '$kind/$name', // (not one [_move] was copying)
       ];
+
+  /// A bundle's folder [from] moved to [to]: one rename where that can be. Where [to] is on
+  /// another volume, which no rename crosses (the VST3 folder a link to another disk, where
+  /// some keep their plug-ins), it is copied beside its place under a name no DAW reads, then
+  /// renamed there: [to] is a whole bundle or none still.
+  static Future<void> _move(Directory from, String to) async {
+    try {
+      await from.rename(to);
+      return;
+    } on FileSystemException catch (e) {
+      // EXDEV, and Windows's ERROR_NOT_SAME_DEVICE.
+      if (e.osError?.errorCode != (Platform.isWindows ? 17 : 18)) rethrow;
+    }
+    final at = Directory(to);
+    final beside = Directory('${at.parent.path}/.${at.path.split(RegExp(r'[/\\]')).last} moving');
+    try {
+      if (beside.existsSync()) await beside.delete(recursive: true); // one stopped part way
+      await for (final entry in from.list(recursive: true, followLinks: false)) {
+        final copy = '${beside.path}${entry.path.substring(from.path.length)}';
+        if (entry is Directory) {
+          Directory(copy).createSync(recursive: true);
+        } else if (entry is File) {
+          File(copy).parent.createSync(recursive: true);
+          await entry.copy(copy); // (its program still executable: a copy keeps a file's mode)
+        }
+      }
+      await beside.rename(to);
+    } catch (_) {
+      if (beside.existsSync()) await beside.delete(recursive: true);
+      rethrow;
+    }
+    await from.delete(recursive: true);
+  }
 
   /// What a change stopped part way left in [folder]'s [_staging], put right: when a bundle
   /// moved out of its place has nothing in it (Curator quit between its two moves, or one
@@ -853,7 +887,7 @@ abstract final class AttaccaPlugIns {
       for (final bundle in old) {
         final to = Directory('$folder/$bundle');
         if (to.existsSync()) await to.delete(recursive: true);
-        await Directory('${staging.path}/old/$bundle').rename(to.path);
+        await _move(Directory('${staging.path}/old/$bundle'), to.path);
       }
     }
     await staging.delete(recursive: true);
@@ -897,11 +931,11 @@ abstract final class AttaccaPlugIns {
         const told = 'VST3/$vst3';
         for (final bundle in [...bundles.where((b) => b != told), ...bundles.where((b) => b == told)]) {
           final to = Directory('$folder/$bundle');
-          if (to.existsSync()) await to.rename((Directory('${staging.path}/old/$bundle')..parent.createSync(recursive: true)).path);
+          if (to.existsSync()) await _move(to, (Directory('${staging.path}/old/$bundle')..parent.createSync(recursive: true)).path);
           moved.add(bundle);
           to.parent.createSync(recursive: true);
           moving?.call(bundle);
-          await Directory('${staging.path}/new/$bundle').rename(to.path);
+          await _move(Directory('${staging.path}/new/$bundle'), to.path);
         }
       } catch (_) {
         // Undone, the last first: the new one out of the place, the one before back in it.
@@ -909,7 +943,7 @@ abstract final class AttaccaPlugIns {
           final to = Directory('$folder/$bundle'), old = Directory('${staging.path}/old/$bundle');
           try {
             if (to.existsSync()) await to.delete(recursive: true);
-            if (old.existsSync()) await old.rename(to.path);
+            if (old.existsSync()) await _move(old, to.path);
           } on FileSystemException {
             kept = kept || old.existsSync();
           }
