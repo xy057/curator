@@ -4,6 +4,7 @@
 library;
 
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 
@@ -67,6 +68,40 @@ enum CuraWire {
   static const maxTokens = 16000;
 
   static const _mark = {'type': 'ephemeral'};
+
+  /// No tokens: what a reply that says none took.
+  static const CuraUsage none = (input: 0, cached: 0, output: 0);
+
+  /// The tokens the server's answer [json] says the request took; [none] for what it doesn't
+  /// say. Never throws: a count that is no whole number from 0 to 2^53 is 0, and what was read
+  /// from the cache is no more than the input.
+  CuraUsage usageOf(Object? json) {
+    int n(Object? v) => switch (v) {
+          final int i when i >= 0 => i,
+          final double d when d.isFinite && d >= 0 && d <= 9007199254740992 => d.toInt(),
+          _ => 0,
+        };
+    final CuraUsage used = switch ((this, json)) {
+      (openai, {'usage': final Map u}) => (
+          input: n(u['prompt_tokens']),
+          // DeepSeek says what it read from its cache in a way of its own.
+          cached: max(n(switch (u['prompt_tokens_details']) { {'cached_tokens': final c} => c, _ => 0 }), n(u['prompt_cache_hit_tokens'])),
+          output: n(u['completion_tokens']),
+        ),
+      (anthropic, {'usage': final Map u}) => (
+          input: n(u['input_tokens']) + n(u['cache_read_input_tokens']) + n(u['cache_creation_input_tokens']),
+          cached: n(u['cache_read_input_tokens']),
+          output: n(u['output_tokens']),
+        ),
+      (gemini, {'usageMetadata': final Map u}) => (
+          input: n(u['promptTokenCount']),
+          cached: n(u['cachedContentTokenCount']),
+          output: n(u['candidatesTokenCount']) + n(u['thoughtsTokenCount']),
+        ),
+      _ => none,
+    };
+    return used.cached <= used.input ? used : (input: used.input, cached: used.input, output: used.output);
+  }
 
   /// The request's body: [system] and [tools] first, the same each time (the part a provider
   /// caches), then [turns], neighbours of one side joined into one message; [model] in it for
@@ -239,11 +274,10 @@ enum CuraWire {
   /// FormatException for anything else.
   ({CuraTurn turn, CuraUsage usage, CuraEnd? end}) reply(Object? json) {
     const notOne = FormatException('The answer isn’t a chat reply.');
-    int count(Object? n) => n is num ? n.toInt() : 0;
+    final usage = usageOf(json);
     switch (this) {
       case openai:
         if (json case {'choices': [{'message': final Map message} && final Map choice, ...]}) {
-          final usage = json['usage'];
           final text = switch (message['content']) {
             final String s => s,
             final List parts => [for (final p in parts) if (p case {'text': final String s}) s].join(),
@@ -255,16 +289,12 @@ enum CuraWire {
                 if (c case {'function': {'name': final String name} && final Map f})
                   (id: c['id'] is String ? c['id'] as String : '#$i', name: name, args: _args(f['arguments'])),
             ], native: message),
-            usage: usage is Map
-                ? (input: count(usage['prompt_tokens']), cached: count(switch (usage['prompt_tokens_details']) { {'cached_tokens': final n} => n, _ => 0 }), output: count(usage['completion_tokens']))
-                : (input: 0, cached: 0, output: 0),
+            usage: usage,
             end: switch (choice['finish_reason']) { 'length' => CuraEnd.cut, 'content_filter' => CuraEnd.refused, _ => null },
           );
         }
       case anthropic:
         if (json case {'content': final List blocks}) {
-          final usage = json['usage'];
-          final read = usage is Map ? count(usage['cache_read_input_tokens']) : 0;
           return (
             turn: CuraTurn.model(
               [for (final b in blocks) if (b case {'type': 'text', 'text': final String s}) s].join(),
@@ -274,9 +304,7 @@ enum CuraWire {
               ],
               native: blocks,
             ),
-            usage: usage is Map
-                ? (input: count(usage['input_tokens']) + read + count(usage['cache_creation_input_tokens']), cached: read, output: count(usage['output_tokens']))
-                : (input: 0, cached: 0, output: 0),
+            usage: usage,
             end: switch (json['stop_reason']) {
               'max_tokens' => CuraEnd.cut,
               'model_context_window_exceeded' => CuraEnd.room,
@@ -287,10 +315,6 @@ enum CuraWire {
         }
       case gemini:
         if (json is! Map) break;
-        final usage = json['usageMetadata'];
-        final used = usage is Map
-            ? (input: count(usage['promptTokenCount']), cached: count(usage['cachedContentTokenCount']), output: count(usage['candidatesTokenCount']) + count(usage['thoughtsTokenCount']))
-            : (input: 0, cached: 0, output: 0);
         if (json case {'candidates': [final Map candidate, ...]}) {
           final content = candidate['content'];
           final parts = content is Map && content['parts'] is List ? content['parts'] as List : const [];
@@ -303,7 +327,7 @@ enum CuraWire {
               ],
               native: parts.isEmpty ? null : content,
             ),
-            usage: used,
+            usage: usage,
             // Anything else (a call it couldn't make, one it wasn't offered…) is no turn to keep.
             end: switch (candidate['finishReason']) {
               null || 'STOP' => null,
@@ -313,7 +337,7 @@ enum CuraWire {
             },
           );
         }
-        if (json case {'promptFeedback': {'blockReason': _}}) return (turn: const CuraTurn.model(''), usage: used, end: CuraEnd.refused);
+        if (json case {'promptFeedback': {'blockReason': _}}) return (turn: const CuraTurn.model(''), usage: usage, end: CuraEnd.refused);
     }
     throw notOne;
   }

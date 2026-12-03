@@ -866,6 +866,13 @@ void main() {
       expect(() => CuraWire.gemini.reply({'candidates': [{'finishReason': 'MALFORMED_FUNCTION_CALL'}]}), throwsFormatException);
       expect(CuraWire.gemini.reply({'candidates': [{'content': {'parts': [{'functionCall': {'name': 'plan'}}]}}]}).turn.calls.single.args, isEmpty);
       expect(CuraWire.anthropic.reply({'content': [], 'stop_reason': 'model_context_window_exceeded'}).end, CuraEnd.room);
+      // The tokens any answer says it took, every request's (the app counts them all), never a throw.
+      expect(CuraWire.openai.usageOf({'usage': {'prompt_tokens': 90, 'prompt_cache_hit_tokens': 60, 'completion_tokens': 4}}), (input: 90, cached: 60, output: 4));
+      expect(CuraWire.anthropic.usageOf({'usage': {'input_tokens': 5, 'cache_read_input_tokens': 900, 'output_tokens': 1}}), (input: 905, cached: 900, output: 1));
+      for (final odd in [null, 'x', {'usage': 'x'}, jsonDecode('{"usage":{"prompt_tokens":1e400,"completion_tokens":-3}}')]) {
+        expect(CuraWire.openai.usageOf(odd), CuraWire.none);
+      }
+      expect(CuraWire.gemini.usageOf({'usageMetadata': {'promptTokenCount': 3, 'cachedContentTokenCount': 9}}), (input: 3, cached: 3, output: 0));
       // What an OpenAI-format server needs back within a tool loop goes back.
       read = CuraWire.openai.reply({
         'choices': [
