@@ -56,25 +56,51 @@ String codeText(CodeLineEditingController code) {
 
 /// [text] in [code]'s place as one step of its Undo, the user's caret and selection kept where
 /// they were in the text: on a line Cura's change keeps, on it as it is now; in what it changed,
-/// with what both begin and end with there, else at the change's end. Nothing focused, nothing
-/// scrolled to; the typing after it a step of its own ([CuraCodeController]). The line (from 0)
-/// the change begins on; null: nothing changed.
+/// with what both begin and end with there, else at the change's end. A fold whose lines it keeps
+/// stays folded; nothing focused, nothing scrolled to; the typing after it a step of its own
+/// ([CuraCodeController]). The line (from 0, as shown) the change begins on; null: nothing
+/// changed.
 int? putText(CodeLineEditingController code, String text) {
   text = text.replaceAll('\r\n', '\n');
-  final before = codeText(code);
-  if (before == text) return null;
-  final lines = code.codeLines;
-  var folded = false;
-  for (var i = 0; i < lines.length && !folded; i++) {
-    folded = lines[i].chunkParent;
+  // The lines as the text has them, folds open: where each line shown is in them, and each fold
+  // (a line shown, those under it hidden) where it begins and how many lines it takes.
+  final lines = code.codeLines, was = <String>[], shown = <int>[], folds = <({int at, int length, CodeLine line})>[];
+  void open(CodeLine line) {
+    was.add(line.text);
+    for (final under in line.chunks) {
+      open(under);
+    }
   }
-  if (folded) {
-    // Folded lines aren't the text's: put whole.
-    code.text = text;
-    if (code is CuraCodeController) code._split = true;
-    return 0;
+  for (var i = 0; i < lines.length; i++) {
+    final at = was.length;
+    shown.add(at);
+    open(lines[i]);
+    if (lines[i].chunkParent) folds.add((at: at, length: was.length - at, line: lines[i]));
   }
-  final was = before.split('\n'), now = text.split('\n'), kept = _kept(was, now);
+  if (was.join('\n') == text) return null;
+  final now = text.split('\n'), kept = _kept(was, now);
+  bool whole(({int at, int length, CodeLine line}) fold) {
+    for (var k = 0; k < fold.length; k++) {
+      if (kept[fold.at + k] < 0 || kept[fold.at + k] != kept[fold.at] + k) return false;
+    }
+    return true;
+  }
+  final folding = {for (final f in folds) if (whole(f)) kept[f.at]: f.line};
+  // Each line of the text's place among those shown.
+  final out = <CodeLine>[], row = List.filled(now.length, 0);
+  for (var j = 0; j < now.length;) {
+    row[j] = out.length;
+    if (folding[j] case final fold?) {
+      final length = 1 + _under(fold);
+      for (var k = 1; k < length; k++) {
+        row[j + k] = out.length;
+      }
+      out.add(fold);
+      j += length;
+    } else {
+      out.add(CodeLine(now[j++]));
+    }
+  }
   (int, int) moved(int line, int offset) {
     if (kept[line] >= 0) return (kept[line], math.min(offset, now[kept[line]].length));
     // In what changed: from the line kept before it to the one after.
@@ -99,21 +125,24 @@ int? putText(CodeLineEditingController code, String text) {
     }
     return (l, at);
   }
-  final keep = code.selection, base = moved(keep.baseIndex, keep.baseOffset), extent = moved(keep.extentIndex, keep.extentOffset);
+  final keep = code.selection, base = moved(shown[keep.baseIndex], keep.baseOffset), extent = moved(shown[keep.extentIndex], keep.extentOffset);
   // Set whole, one step: replaceSelection would scroll to where it ends.
   code.runRevocableOp(() => code.value = CodeLineEditingValue(
-        codeLines: CodeLines.of(now.map(CodeLine.new)),
-        selection: keep.copyWith(baseIndex: base.$1, baseOffset: base.$2, extentIndex: extent.$1, extentOffset: extent.$2),
+        codeLines: CodeLines.of(out),
+        selection: keep.copyWith(baseIndex: row[base.$1], baseOffset: base.$2, extentIndex: row[extent.$1], extentOffset: extent.$2),
       ));
   if (code is CuraCodeController) code._split = true;
   final keeping = {for (final k in kept) if (k >= 0) k};
   for (var j = 0; j < now.length; j++) {
-    if (!keeping.contains(j)) return j;
+    if (!keeping.contains(j)) return row[j];
   }
   // Only lines taken out: where they were.
   final gone = kept.indexOf(-1);
-  return math.min(gone <= 0 ? 0 : kept[gone - 1] + 1, now.length - 1);
+  return row[math.min(gone <= 0 ? 0 : kept[gone - 1] + 1, now.length - 1)];
 }
+
+/// How many lines [line] hides, folds in it with theirs.
+int _under(CodeLine line) => line.chunks.fold(0, (n, under) => n + 1 + _under(under));
 
 /// [at] in [old] where [put] took its place: what both begin and end with kept, so in it the
 /// same; in what changed, its end (a character of two units kept whole).

@@ -1163,6 +1163,14 @@ void main() {
       lua.undo();
       expect(codeText(lua), 'local a = 1\nlocal b = 23\n');
       expect(await refused(coding.edit('main.lua', old: 'local a = 10', text: 'x')), "old isn't in main.lua as it is now: read it again (spaces and indents count)");
+      // A fold elsewhere kept folded, the caret where it was.
+      final folds = luaCode('function f()\n  return 1\nend\nlocal x = 1\n')
+        ..collapseChunk(0, 3)
+        ..selection = const CodeLineSelection.collapsed(index: 1, offset: 5);
+      putText(folds, 'function f()\n  return 1\nend\nlocal x = 2\n');
+      expect([folds.codeLines.length, folds.codeLines[0].chunkParent, folds.selection, codeText(folds)],
+          [3, true, const CodeLineSelection.collapsed(index: 1, offset: 5), 'function f()\n  return 1\nend\nlocal x = 2\n']);
+      folds.dispose();
       // The file written whole, changed at both ends: the caret on a line between them stays there, a selection with it.
       putText(lua, 'local a = 1\nlocal b = 23\n-- c\n-- d\n');
       lua.selection = const CodeLineSelection(baseIndex: 2, baseOffset: 1, extentIndex: 2, extentOffset: 4);
