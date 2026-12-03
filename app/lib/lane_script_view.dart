@@ -113,11 +113,12 @@ class _LaneScriptViewState extends State<LaneScriptView> {
     _checkSoon();
   }
 
-  /// Whether text is selected, as Cura's bar last heard ([ScriptCode.selected]).
+  /// Whether what is selected goes with Cura's prompt ([_Site.selection]: not blanks alone), as
+  /// its bar last heard ([ScriptCode.selected]).
   bool _selecting = false;
 
   void _moved() {
-    final selecting = !_code.selection.isCollapsed;
+    final selecting = _site.selection != null;
     if (selecting == _selecting) return;
     _selecting = selecting;
     _script?.selected();
@@ -306,11 +307,13 @@ class _Site implements ScriptSite {
     return null;
   }
 
+  /// What is selected, none while it is only blanks.
   @override
   ({String path, int from, int to, String text})? get selection {
     final c = s._code;
     if (c.selection.isCollapsed) return null;
-    return (path: 'script', from: c.selection.startIndex + 1, to: c.selection.endIndex + 1, text: c.selectedText);
+    final text = c.selectedText;
+    return text.trim().isEmpty ? null : (path: 'script', from: c.selection.startIndex + 1, to: c.selection.endIndex + 1, text: text);
   }
 
   @override
