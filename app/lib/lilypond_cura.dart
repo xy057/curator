@@ -3,6 +3,7 @@
 // and the words curaScheme lists (curaLilyPondGuard); and the docs Cura reads of it.
 
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'lilypond_language.dart';
 
@@ -46,28 +47,33 @@ const _reaching = <String, ({String shown, int before, bool assigned})>{
   'output-suffix': (shown: 'output-suffix', before: 0, assigned: true),
 };
 
-/// Each of [_reaching]'s words in [s], wherever it is, with the file it names (or the name it
+/// Each of [_reaching]'s words in [gaps]' text, wherever it is, with the file it names (or the name it
 /// writes) as LilyPond reads it past blanks and comments: `epsfile #"a.eps"` of `\epsfile #X #10
 /// #"a.eps"`; [named] where a variable or Scheme names that (`\verbatim-file \notes`,
 /// `output-filename = #(string-append …)`), which any change could point elsewhere.
-Iterable<({String key, String shown, bool named})> _reached(String s) sync* {
+Iterable<({(String, String) key, String shown, bool named})> _reached(_Gaps gaps) sync* {
+  final s = gaps.s, tokens = <int, ({_Kind kind, String text, int end})>{};
+  ({_Kind kind, String text, int end}) token(int from) {
+    final i = gaps.skip(from);
+    return tokens.putIfAbsent(i, () => _token(s, i)); // read once, however many words are skipped to it
+  }
   for (final MapEntry(key: w, value: (:shown, :before, :assigned)) in _reaching.entries) {
     for (final m in w.allMatches(s)) {
       var i = m.end, named = false;
       for (var k = 0; k < before && !named; k++) {
-        final arg = _token(s, _skip(s, i));
+        final arg = token(i);
         named = arg.kind == _Kind.other;
         i = arg.end;
       }
-      var file = _token(s, _skip(s, i));
+      var file = token(i);
       if (assigned) {
         if (file.kind != _Kind.equals) {
-          yield (key: '$w ${file.text}', shown: shown, named: false); // not given here: in Scheme, or in words
+          yield (key: (w, file.text), shown: shown, named: false); // not given here: in Scheme, or in words
           continue;
         }
-        file = _token(s, _skip(s, file.end));
+        file = token(file.end);
       }
-      yield (key: '$w ${file.text}', shown: shown, named: named || file.kind != _Kind.string && file.kind != _Kind.word);
+      yield (key: (w, file.text), shown: shown, named: named || file.kind != _Kind.string && file.kind != _Kind.word);
     }
   }
 }
@@ -104,37 +110,45 @@ enum _Kind { string, word, atom, equals, other }
 final _named = RegExp('(?<![A-Za-z0-9_:>./*+-])"?(ly:[a-z][a-z0-9-]*::[a-z][a-z0-9-]*|'
     '${([...curaScheme, ..._Strict._bare]..sort((a, b) => b.length - a.length)).map(RegExp.escape).join('|')})"?');
 
-/// Each of [_named]'s names [s] gives a value, past blanks and comments as LilyPond reads them
-/// (`list = …`, `"list" %{ %} = …`, `list.x = …`), wherever it is: the name, and the assignment
-/// to the value's first word (`list = \system`) with where that word is.
-Iterable<({String name, String given, int at})> _given(String s) sync* {
-  for (final m in _named.allMatches(s)) {
-    var i = _skip(s, m.end);
+/// Each of [_named]'s names [gaps]' text gives a value, past blanks and comments as LilyPond reads them
+/// (`list = …`, `"list" %{ %} = …`, `list.x = …`), wherever it is: the name, the assignment to
+/// the value's first word (`list = \system`), and whether that could be what Cura's Scheme calls
+/// ([_naming]; a path or a word of more than 256 characters: yes, and an assignment of its own).
+Iterable<({String name, (String, String) given, bool calls})> _given(_Gaps gaps) sync* {
+  final s = gaps.s, read = <int, ({String given, bool calls})?>{};
+  // What follows a name from [i]: read once, however many names are skipped to it.
+  ({String given, bool calls})? assignment(int i) {
     final path = StringBuffer();
     while (i < s.length && s[i] == '.') {
-      final from = i = _skip(s, i + 1);
+      final from = i = gaps.skip(i + 1);
       if (i < s.length && s[i] == '"') {
         final end = s.indexOf('"', i + 1);
         i = end < 0 ? s.length : end + 1;
       } else {
-        while (i < s.length && _pathWord.hasMatch(s[i])) {
+        while (i < s.length && i - from <= 256 && _pathWord.hasMatch(s[i])) {
           i++;
         }
       }
+      if (i - from > 256) return (given: '…@$i', calls: true);
       path.write('.${s.substring(from, i)}');
-      i = _skip(s, i);
+      i = gaps.skip(i);
     }
-    if (i >= s.length || s[i] != '=' || s.startsWith('==', i)) continue;
-    final at = _skip(s, i + 1);
-    yield (name: m[1]!, given: '${m[1]}$path = ${_first(s, at)}', at: at);
+    if (i >= s.length || s[i] != '=' || s.startsWith('==', i)) return null;
+    final at = gaps.skip(i + 1), first = _first(s, at);
+    return first == null ? (given: '…@$at', calls: true) : (given: '$path = $first', calls: _naming(s, at));
+  }
+  for (final m in _named.allMatches(s)) {
+    final i = gaps.skip(m.end);
+    if (read.putIfAbsent(i, () => assignment(i)) case final a?) yield (name: m[1]!, given: (m[1]!, a.given), calls: a.calls);
   }
 }
 
 final _pathWord = RegExp(r'[A-Za-z0-9_-]');
 
 /// The first word of the value at [i] of [s]: its Scheme (`#…`, `$…`) whole, a string, or what
-/// runs up to a blank, a brace, a comment, a string or Scheme (`\name`, `{`, `3`).
-String _first(String s, int i) {
+/// runs up to a blank, a brace, a comment, a string or Scheme (`\name`, `{`, `3`); null: a word
+/// of more than 256 characters.
+String? _first(String s, int i) {
   if (i >= s.length) return '';
   if (s[i] == '#' || s[i] == r'$') return s.substring(i, _end(s, i));
   var end = i + 1;
@@ -144,47 +158,77 @@ String _first(String s, int i) {
     }
     return s.substring(i, (end + 1).clamp(i, s.length));
   }
-  while (end < s.length && !' \t\r\n\f{}<>"#\$%'.contains(s[end])) {
+  while (end < s.length && end - i <= 256 && !' \t\r\n\f{}<>"#\$%'.contains(s[end])) {
     end++;
   }
-  return s.substring(i, end);
+  return end - i > 256 ? null : s.substring(i, end);
 }
 
 final _include = RegExp(r'\\include(?![A-Za-z]|[-_][A-Za-z])');
 
-/// Each `\include` of [s], wherever it is, its file past blanks and comments as LilyPond reads it:
+/// Each `\include` of [gaps]' text, wherever it is, its file past blanks and comments as LilyPond reads it:
 /// `"name"` its file (the name), `\name`, `#…` or `$…` one named by a variable or by Scheme (null).
-Iterable<String?> _includes(String s) sync* {
+Iterable<String?> _includes(_Gaps gaps) sync* {
+  final s = gaps.s, names = <int, String?>{};
   for (final m in _include.allMatches(s)) {
-    final i = _skip(s, m.end);
+    final i = gaps.skip(m.end);
     if (i >= s.length) continue;
     if (s[i] == '"') {
-      final end = s.indexOf('"', i + 1);
-      if (end >= 0) yield s.substring(i + 1, end);
+      // read once, however many are skipped to it
+      final name = names.putIfAbsent(i, () => switch (s.indexOf('"', i + 1)) { < 0 => null, final end => s.substring(i + 1, end) });
+      if (name != null) yield name;
     } else if (r'\#$'.contains(s[i])) {
       yield null;
     }
   }
 }
 
-/// Where [s]'s next word from [i] starts, past blanks and comments (`% …`, `%{ … %}`).
-int _skip(String s, int i) {
-  while (i < s.length) {
-    if (s.startsWith('%{', i)) {
-      final end = s.indexOf('%}', i + 2);
-      i = end < 0 ? s.length : end + 2;
-    } else if (s[i] == '%') {
-      // to the line's end, which a carriage return alone is to LilyPond too
-      while (i < s.length && s[i] != '\n' && s[i] != '\r') {
-        i++;
-      }
-    } else if (' \t\r\n\f'.contains(s[i])) {
-      i++;
-    } else {
-      break;
+/// [s] as LilyPond's lexer skips blanks and comments (`% …`, `%{ … %}`) in it: from any place
+/// where the next word starts ([skip]), in a time that grows with [s] alone however many words
+/// lie in a comment and skip it again, where each comment ends found once, as is where a skip from
+/// each place it passed ends.
+class _Gaps {
+  _Gaps(this.s) : _close = Int32List(s.length + 1), _line = Int32List(s.length + 1), _to = Int32List(s.length + 1) {
+    var close = s.length, line = s.length;
+    _close[s.length] = _line[s.length] = s.length;
+    for (var i = s.length - 1; i >= 0; i--) {
+      final c = s.codeUnitAt(i);
+      if (c == 0x25 && i + 1 < s.length && s.codeUnitAt(i + 1) == 0x7D) close = i + 2;
+      if (c == 0x0A || c == 0x0D) line = i;
+      _close[i] = close;
+      _line[i] = line;
     }
   }
-  return i;
+
+  final String s;
+
+  /// From each place: past the first `%}` from it; the first line's end from it (`\n`, or a
+  /// carriage return alone, which ends a `%` comment to LilyPond too); where a skip from it ends,
+  /// plus one (0: not yet known).
+  final Int32List _close, _line, _to;
+
+  int skip(int i) {
+    final passed = <int>[];
+    while (i < s.length) {
+      if (_to[i] > 0) {
+        i = _to[i] - 1;
+        break;
+      }
+      passed.add(i);
+      final c = s.codeUnitAt(i);
+      if (c == 0x25) {
+        i = i + 1 < s.length && s.codeUnitAt(i + 1) == 0x7B ? _close[i + 2] : _line[i];
+      } else if (c == 0x20 || c == 0x09 || c == 0x0A || c == 0x0D || c == 0x0C) {
+        i++;
+      } else {
+        break;
+      }
+    }
+    for (final p in passed) {
+      _to[p] = i + 1;
+    }
+    return i;
+  }
 }
 
 /// Why [after] can't take [before]'s place in [path] as Cura wrote it; null: it can. [files]: the
@@ -199,31 +243,46 @@ int _skip(String s, int i) {
 /// call ([_given]); and nothing at all while a file includes one, or names what one of
 /// [_reaching] reaches, by a variable or by Scheme, which any string could point elsewhere.
 String? curaLilyPondGuard(String before, String after, {required String path, required Set<String> files, Iterable<String> others = const []}) {
+  // Each text's comments and blanks found once, for all that reads past them.
+  final gaps = <String, _Gaps>{};
+  _Gaps of(String text) => gaps.putIfAbsent(text, () => _Gaps(text));
   for (final text in [before, after, ...others]) {
-    if (_includes(text).contains(null)) {
+    if (_includes(of(text)).contains(null)) {
       return '$path: the score includes a file by a variable or by Scheme, which any change could point elsewhere, so '
           'changing it is the user’s';
     }
-    if (_reached(text).where((r) => r.named).firstOrNull case final r?) {
+    if (_reached(of(text)).where((r) => r.named).firstOrNull case final r?) {
       return '$path: the score names the file ${r.shown} reaches by a variable or by Scheme, which any change could point '
           'elsewhere, so changing it is the user’s';
     }
   }
+  // How much of the Scheme is read, at most, each # and $ read to where its datum ends: Scheme in
+  // Scheme is read again for each # in it, so a score nested past any real one's depth is the user's.
+  var left = 16 * (before.length + after.length) + (1 << 20);
+  final deep = '$path: the score’s Scheme is too long or nested too deep to check, so changing it is the user’s';
   final was = <String, int>{};
   for (final at in _sigils(before)) {
-    final text = before.substring(at, _end(before, at));
+    final end = _end(before, at);
+    if ((left -= end - at) < 0) return deep;
+    final text = before.substring(at, end);
     was[text] = (was[text] ?? 0) + 1;
   }
   final bad = <String>{};
+  var refused = 0;
   for (final at in _sigils(after)) {
-    final word = (_Strict(after, at)).bad;
+    final strict = _Strict(after, at);
+    if ((left -= strict.i - at) < 0) return deep;
+    final word = strict.bad;
     if (word == null) continue;
-    final text = after.substring(at, _end(after, at));
+    final end = _end(after, at);
+    if ((left -= end - at) < 0) return deep;
+    final text = after.substring(at, end);
     final n = was[text] ?? 0;
     if (n > 0) {
       was[text] = n - 1;
     } else {
       bad.add(word);
+      if (++refused == 6) break; // enough to say; each more could be read to the text's end
     }
   }
   if (bad.isNotEmpty) {
@@ -231,33 +290,33 @@ String? curaLilyPondGuard(String before, String after, {required String path, re
     return '$path: the Scheme you add may use only plain values and the words docs/scheme lists, not $listed (a # or \$ '
         'anywhere, even in a string or a comment, is read as Scheme)';
   }
-  final reached = <String, int>{};
-  for (final r in _reached(before)) {
+  final reached = <(String, String), int>{};
+  for (final r in _reached(of(before))) {
     reached[r.key] = (reached[r.key] ?? 0) + 1;
   }
-  for (final r in _reached(after)) {
+  for (final r in _reached(of(after))) {
     final n = reached[r.key] ?? 0;
     if (n == 0) return '$path: ${r.shown} reaches outside the score, so it is the user’s to add or point elsewhere';
     reached[r.key] = n - 1;
   }
-  final given = <String, int>{};
-  for (final g in _given(before)) {
+  final given = <(String, String), int>{};
+  for (final g in _given(of(before))) {
     given[g.given] = (given[g.given] ?? 0) + 1;
   }
-  for (final g in _given(after)) {
+  for (final g in _given(of(after))) {
     final n = given[g.given] ?? 0;
     if (n > 0) {
       given[g.given] = n - 1;
-    } else if (_naming(after, g.at)) {
+    } else if (g.calls) {
       return '$path: "${g.name} =" gives a word the Scheme you add may use a value of its own: name it otherwise';
     }
   }
   final wasIncluded = <String, int>{};
-  for (final i in _includes(before)) {
+  for (final i in _includes(of(before))) {
     wasIncluded[i!] = (wasIncluded[i] ?? 0) + 1;
   }
   final folder = path.contains('/') ? path.substring(0, path.lastIndexOf('/') + 1) : '';
-  for (final i in _includes(after)) {
+  for (final i in _includes(of(after))) {
     final n = wasIncluded[i!] ?? 0;
     if (n > 0) {
       wasIncluded[i] = n - 1;
@@ -303,6 +362,10 @@ class _Strict {
   late final String? bad;
 
   static const _blank = ' \t\r\n', _delimiters = ' \t\r\n()[]";';
+
+  /// How deep lists and quotes go, and how long a word is, at most: past them nothing is Cura's.
+  static const _deepest = 256, _longest = 256;
+  var _depth = 0;
   static final _plain = RegExp(r'^[A-Za-z0-9_:?!<>=*/+.-]+$');
   static const _truth = {'#t', '#f', '#true', '#false'};
 
@@ -327,6 +390,16 @@ class _Strict {
   }
 
   String? _datum({required bool quoted}) {
+    if (_depth == _deepest) return i < s.length ? s[i] : s[at];
+    _depth++;
+    try {
+      return _read(quoted: quoted);
+    } finally {
+      _depth--;
+    }
+  }
+
+  String? _read({required bool quoted}) {
     if (i >= s.length) return s[at];
     final c = s[i];
     if (c == '(') {
@@ -344,7 +417,7 @@ class _Strict {
         } else if (_datum(quoted: quoted) case final bad?) {
           return bad;
         }
-        head ??= s.substring(from, i);
+        head ??= i - from <= _longest ? s.substring(from, i) : '';
       }
       i++;
       return null;
@@ -363,9 +436,10 @@ class _Strict {
       return null;
     }
     final from = i;
-    while (i < s.length && !_delimiters.contains(s[i])) {
+    while (i < s.length && i - from <= _longest && !_delimiters.contains(s[i])) {
       i++;
     }
+    if (i - from > _longest) return '${s.substring(from, from + 24)}…';
     final word = s.substring(from, i);
     if (word.isEmpty) return from == at + 1 ? s[at] : c;
     if (_number.hasMatch(word) || _truth.contains(word) || from == at + 1 && _bare.contains(word)) return null;
@@ -435,7 +509,21 @@ class _Reader {
   var i = 0;
   final shape = <({int line, String message})>[];
 
-  int _line(int at) => '\n'.allMatches(s.substring(0, at.clamp(0, s.length))).length + 1;
+  /// Where each line after the first starts.
+  late final _starts = [for (var k = 0; k < s.length; k++) if (s.codeUnitAt(k) == 0x0A) k + 1];
+
+  int _line(int at) {
+    var lo = 0, hi = _starts.length; // lines starting at or before at
+    while (lo < hi) {
+      final mid = (lo + hi) >> 1;
+      if (_starts[mid] <= at) {
+        lo = mid + 1;
+      } else {
+        hi = mid;
+      }
+    }
+    return lo + 1;
+  }
 
   void read() {
     final open = <(String, int)>[];
@@ -532,8 +620,25 @@ class _Reader {
     }
   }
 
+  /// How deep a datum goes at most; one deeper is taken to the text's end (never less).
+  static const _deepest = 1000;
+  var _depth = 0;
+
   /// One Scheme datum, as Guile's reader takes it (never less).
   void _datum() {
+    if (_depth == _deepest) {
+      i = s.length;
+      return;
+    }
+    _depth++;
+    try {
+      _read();
+    } finally {
+      _depth--;
+    }
+  }
+
+  void _read() {
     _space();
     if (i >= s.length) return;
     final c = s[i];

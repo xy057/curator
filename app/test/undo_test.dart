@@ -1335,6 +1335,26 @@ void main() {
         (line: 4, message: 'a string is never ended'),
         (line: 4, message: '{ is never closed'),
       ]);
+      // the guard's cost grows with the text, whatever it is (each, quadratic, took 30 s and more): Cura's or the user's
+      final clock = Stopwatch()..start();
+      for (final text in [
+        '#a' * 50000,
+        '#(' * 50000,
+        "#${"'" * 100000}",
+        '\\include %{ ' * 10000 + '%} "x.ly"',
+        '\\markup \\verbatim-file %{ ' * 10000 + '%} "${'a' * 100000}"',
+        'list %{ ' * 10000 + "%} = #'(${'1 ' * 50000})",
+        '#{ ' * 50000,
+        '#(' * 999 + 'x' * 100000 + ')' * 999,
+      ]) {
+        curaLilyPondGuard('', text, path: 'main.ly', files: {'main.ly'});
+        curaLilyPondGuard(text, '$text ', path: 'main.ly', files: {'main.ly'});
+      }
+      final deep = '#(' * 999 + 'x' * 100000 + ')' * 999;
+      expect(curaLilyPondGuard(deep, '$deep ', path: 'main.ly', files: {'main.ly'}),
+          'main.ly: the score’s Scheme is too long or nested too deep to check, so changing it is the user’s');
+      curaLilyPondShape('{' * 200000);
+      expect(clock.elapsed, lessThan(const Duration(seconds: 10)));
     }
   });
 }
