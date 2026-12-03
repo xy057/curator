@@ -1110,6 +1110,9 @@ void main() {
       expect(codeText(panel.code), 'hide all from 2\n', reason: "an edit a step of the panel's Undo");
       panel.code.redo();
       expect(await tools.run('code', '', owner: Object()), 'ok: ran\nit printed:\nthe lanes changed');
+      expect(panel.cancelled?.call(), isFalse);
+      host.stop();
+      expect(panel.cancelled?.call(), isTrue, reason: 'Stop reaches a run hearing the recording');
       expect(await tools.edit('script', old: 'from 2', text: 'frm 2'), contains('problems'));
       expect(await said(tools.run('code', '', owner: Object())), startsWith('not run: fix these first'));
       host.end();
@@ -1258,9 +1261,13 @@ class _ScriptPanel implements ScriptSite {
       code.selection.isCollapsed ? null : (path: 'script', from: code.selection.startIndex + 1, to: code.selection.endIndex + 1, text: code.selectedText);
   @override
   ({List<LaneScriptProblem> problems, bool stale})? get ran => null;
+  /// What the latest run was told to stop by.
+  bool Function()? cancelled;
+
   @override
-  Future<({String? refused, String said})> run() async {
-    final (:problems, :changed) = await c.lanes.runScriptReady(code.text);
+  Future<({String? refused, String said})> run({bool Function()? cancelled}) async {
+    this.cancelled = cancelled;
+    final (:problems, :changed) = await c.lanes.runScriptReady(code.text, cancelled: cancelled);
     return (refused: null, said: problems.isNotEmpty ? 'it found problems' : changed ? 'the lanes changed' : 'nothing changed');
   }
 }

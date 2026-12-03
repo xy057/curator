@@ -232,7 +232,8 @@ class AppCuraHost extends CuraHost {
   /// the user's own meanwhile ([EditorController.countingSteps]).
   T _counted<T>(T Function() change) => EditorController.countingSteps(_steps, change);
 
-  /// Stopped (Stop): a lanes script or macro still hearing the recording then changes nothing.
+  /// Stopped (Stop): a lanes script or macro still hearing the recording then changes nothing,
+  /// the Script panel's run by Cura too.
   void stop() => _stopped = true;
   var _stopped = false;
 
@@ -266,8 +267,9 @@ abstract class ScriptSite {
   /// What its last Run found wrong, and whether the script has changed since; null: not run.
   ({List<LaneScriptProblem> problems, bool stale})? get ran;
 
-  /// Run as its Run does: why it didn't (null: it ran), and what came of it.
-  Future<({String? refused, String said})> run();
+  /// Run as its Run does: why it didn't (null: it ran), and what came of it; nothing changed
+  /// once [cancelled] says so (Cura stopped while it heard the recording).
+  Future<({String? refused, String said})> run({bool Function()? cancelled});
 }
 
 /// The project's lanes script as Cura has it beside the project ([AppCuraHost.code]): read
@@ -337,7 +339,7 @@ class ScriptCode extends CuraCode {
     await host.c.betweenGestures(); // not inside the user's drag
     if (site != s) return _closed;
     if (!host.free()) return AppCuraHost._covered;
-    final (:refused, :said) = await host._counted(s.run);
+    final (:refused, :said) = await host._counted(() => s.run(cancelled: () => host._stopped));
     if (refused != null) return refused;
     _runs++;
     _said.add(said);

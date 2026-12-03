@@ -139,8 +139,9 @@ class _LaneScriptViewState extends State<LaneScriptView> {
 
   /// (A script that hears the recording waits for it, with Align's progress in the Audio tab:
   /// where this is left for that by the time it ends, what went wrong is said in the window.)
-  /// Why it didn't run (null: it did), and what came of it, for Cura.
-  Future<({String? refused, String said})> _run() async {
+  /// Why it didn't run (null: it did), and what came of it, for Cura; nothing changed once
+  /// [cancelled] says so (Cura stopped while it heard the recording).
+  Future<({String? refused, String said})> _run({bool Function()? cancelled}) async {
     if (_running) return (refused: 'not now: it is running already', said: '');
     _checking?.cancel();
     // (Checked as it is now, ⌘R as Run: what was listed may be out of date by a moment.)
@@ -152,7 +153,7 @@ class _LaneScriptViewState extends State<LaneScriptView> {
     final messenger = ScaffoldMessenger.maybeOf(context);
     setState(() => _running = true);
     try {
-      final (:problems, :changed) = await _c.lanes.runScriptReady(text);
+      final (:problems, :changed) = await _c.lanes.runScriptReady(text, cancelled: cancelled);
       _ranText = text;
       _ranProblems = problems;
       final said = problems.isNotEmpty ? 'it found problems' : changed ? 'the lanes changed' : 'nothing changed';
@@ -305,7 +306,7 @@ class _Site implements ScriptSite {
   ({List<LaneScriptProblem> problems, bool stale})? get ran =>
       s._ranText == null ? null : (problems: s._ranProblems, stale: s._code.text != s._ranText);
   @override
-  Future<({String? refused, String said})> run() => s._run();
+  Future<({String? refused, String said})> run({bool Function()? cancelled}) => s._run(cancelled: cancelled);
 }
 
 /// The guide to writing a script, then its statements.
