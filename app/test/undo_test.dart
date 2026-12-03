@@ -1041,6 +1041,19 @@ void main() {
       host.end();
       c.undo();
       expect(c.curation!.transition, 2, reason: "the user's edit undone alone");
+      // A write waits for the user's drag to end; the drag's step stays the user's.
+      host.begin();
+      c.beginEdit();
+      final written = tools.write('display', 'transition 2.5');
+      c.setTransition(0.6);
+      c.endEdit();
+      await written;
+      await tools.write('display', 'scrollFollow 0.25');
+      host.end();
+      c.undo();
+      expect(c.curation!.transition, 2.5, reason: 'the steps stay apart');
+      c.undo();
+      expect(c.curation!.transition, 0.6, reason: "the drag's step the user's own");
       expect(curaSelection(c), isNull);
       c.tab = BottomTab.instruments;
       expect(await tools.run('cmd', 'selectAll', owner: Object()), 'ok: selectAll');

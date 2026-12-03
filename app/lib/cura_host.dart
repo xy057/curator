@@ -196,30 +196,25 @@ class AppCuraHost extends CuraHost {
   // MARK: One Undo step a prompt
 
   HistoryMark? _from;
-  var _own = 0;
 
-  /// [change] made, the Undo steps it records counted as Cura's.
-  T _counted<T>(T Function() change) {
-    final before = c.historyMark.recorded;
-    final result = change();
-    if (result is Future) {
-      unawaited(result.whenComplete(() => _own += c.historyMark.recorded - before));
-    } else {
-      _own += c.historyMark.recorded - before;
-    }
-    return result;
-  }
+  /// The Undo steps Cura's changes recorded, ever (its first); and as a prompt began.
+  final _steps = [0];
+  var _stepsFrom = 0;
+
+  /// [change] made, the Undo steps it records (after its awaits too) counted as Cura's, not
+  /// the user's own meanwhile ([EditorController.countingSteps]).
+  T _counted<T>(T Function() change) => EditorController.countingSteps(_steps, change);
 
   @override
   void begin() {
     _from = c.historyMark;
-    _own = 0;
+    _stepsFrom = _steps[0];
   }
 
   @override
   void end() {
     // Only Cura's steps since it began: the user's own edits meanwhile keep theirs.
-    if (_from case final from? when c.historyMark.recorded - from.recorded == _own) c.joinSteps(from);
+    if (_from case final from? when c.historyMark.recorded - from.recorded == _steps[0] - _stepsFrom) c.joinSteps(from);
     _from = null;
     onEnd?.call();
   }

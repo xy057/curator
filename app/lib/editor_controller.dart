@@ -2695,8 +2695,16 @@ class EditorController extends ChangeNotifier {
     if (before == null || now == before) return false;
     _history.record(before);
     _committed = now;
+    if (Zone.current[_stepsKey] case final List<int> steps) steps[0]++;
     return true;
   }
+
+  static final _stepsKey = Object();
+
+  /// [work] done, the Undo steps it records counted into [steps] (its first): those recorded
+  /// after its awaits too, never the user's own meanwhile (a drag ending, an edit while it
+  /// waits), which aren't done in its zone. Cura's, so that a prompt's steps are told from them.
+  static T countingSteps<T>(List<int> steps, T Function() work) => runZoned(work, zoneValues: {_stepsKey: steps});
 
   /// Where Undo stands now, for [joinSteps]; its [HistoryMark.recorded] counts every step.
   HistoryMark get historyMark => _history.mark;
