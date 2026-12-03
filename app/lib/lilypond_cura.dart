@@ -37,12 +37,57 @@ const _reaching = {
   'output-suffix': 'output-suffix',
 };
 
-/// A name the Scheme Cura adds may use given a value (`list = …`, `"list" = …`), which it would
-/// then call: a word of [curaScheme], a grob callback, or `t`, `f`, `true` and `false` (the
-/// second `#` of `##t` reads `t`, so those are taken after a `#` too).
-final _shadowing = RegExp('(?<![A-Za-z0-9_:>./*+-])"?(ly:[a-z][a-z0-9-]*::[a-z][a-z0-9-]*|'
-    '${([...curaScheme, ..._Strict._bare]..sort((a, b) => b.length - a.length)).map(RegExp.escape).join('|')})"?'
-    r'(?:\s*\.\s*[A-Za-z0-9_-]+)*\s*=(?!=)');
+/// A name the Scheme Cura adds may use, which given a value it would then call: a word of
+/// [curaScheme], a grob callback, or `t`, `f`, `true` and `false` (the second `#` of `##t` reads
+/// `t`, so those are taken after a `#` too).
+final _named = RegExp('(?<![A-Za-z0-9_:>./*+-])"?(ly:[a-z][a-z0-9-]*::[a-z][a-z0-9-]*|'
+    '${([...curaScheme, ..._Strict._bare]..sort((a, b) => b.length - a.length)).map(RegExp.escape).join('|')})"?');
+
+/// Each of [_named]'s names [s] gives a value, past blanks and comments as LilyPond reads them
+/// (`list = …`, `"list" %{ %} = …`, `list.x = …`), wherever it is: the name, and the assignment
+/// to the value's first word (`list = \system`) with where that word is.
+Iterable<({String name, String given, int at})> _given(String s) sync* {
+  for (final m in _named.allMatches(s)) {
+    var i = _skip(s, m.end);
+    final path = StringBuffer();
+    while (i < s.length && s[i] == '.') {
+      final from = i = _skip(s, i + 1);
+      if (i < s.length && s[i] == '"') {
+        final end = s.indexOf('"', i + 1);
+        i = end < 0 ? s.length : end + 1;
+      } else {
+        while (i < s.length && _pathWord.hasMatch(s[i])) {
+          i++;
+        }
+      }
+      path.write('.${s.substring(from, i)}');
+      i = _skip(s, i);
+    }
+    if (i >= s.length || s[i] != '=' || s.startsWith('==', i)) continue;
+    final at = _skip(s, i + 1);
+    yield (name: m[1]!, given: '${m[1]}$path = ${_first(s, at)}', at: at);
+  }
+}
+
+final _pathWord = RegExp(r'[A-Za-z0-9_-]');
+
+/// The first word of the value at [i] of [s]: its Scheme (`#…`, `$…`) whole, a string, or what
+/// runs up to a blank, a brace, a comment, a string or Scheme (`\name`, `{`, `3`).
+String _first(String s, int i) {
+  if (i >= s.length) return '';
+  if (s[i] == '#' || s[i] == r'$') return s.substring(i, _end(s, i));
+  var end = i + 1;
+  if (s[i] == '"') {
+    while (end < s.length && s[end] != '"') {
+      end += s[end] == r'\' ? 2 : 1;
+    }
+    return s.substring(i, (end + 1).clamp(i, s.length));
+  }
+  while (end < s.length && !' \t\r\n\f{}<>"#\$%'.contains(s[end])) {
+    end++;
+  }
+  return s.substring(i, end);
+}
 
 final _include = RegExp(r'\\include(?![A-Za-z]|[-_][A-Za-z])');
 
@@ -87,8 +132,8 @@ int _skip(String s, int i) {
 /// Scheme wherever it is, as Guile reads it: what Cura adds there is only plain values and
 /// [curaScheme]'s words, token for token; what was there (the user's, whatever it is) may stay,
 /// move, or go. Of the rest Cura adds: an `\include` only of [files], nothing of [_reaching], no
-/// value for a word of [curaScheme]; and nothing at all while a file includes one by a variable
-/// or by Scheme, which any string could point elsewhere.
+/// value for a word of [curaScheme] that its Scheme could call ([_given]); and nothing at all while
+/// a file includes one by a variable or by Scheme, which any string could point elsewhere.
 String? curaLilyPondGuard(String before, String after, {required String path, required Set<String> files, Iterable<String> others = const []}) {
   for (final text in [before, after, ...others]) {
     if (_includes(text).contains(null)) {
@@ -121,14 +166,17 @@ String? curaLilyPondGuard(String before, String after, {required String path, re
   for (final MapEntry(key: w, value: shown) in _reaching.entries) {
     if (w.allMatches(after).length > w.allMatches(before).length) return '$path: $shown reaches outside the score, so it is the user’s to add';
   }
-  final named = <String, int>{};
-  for (final m in _shadowing.allMatches(before)) {
-    named[m[1]!] = (named[m[1]!] ?? 0) + 1;
+  final given = <String, int>{};
+  for (final g in _given(before)) {
+    given[g.given] = (given[g.given] ?? 0) + 1;
   }
-  for (final m in _shadowing.allMatches(after)) {
-    final n = named[m[1]!] ?? 0;
-    if (n == 0) return '$path: "${m[1]} =" gives a word the Scheme you add may use a value of its own: name it otherwise';
-    named[m[1]!] = n - 1;
+  for (final g in _given(after)) {
+    final n = given[g.given] ?? 0;
+    if (n > 0) {
+      given[g.given] = n - 1;
+    } else if (_naming(after, g.at)) {
+      return '$path: "${g.name} =" gives a word the Scheme you add may use a value of its own: name it otherwise';
+    }
   }
   final wasIncluded = <String, int>{};
   for (final i in _includes(before)) {
@@ -146,6 +194,11 @@ String? curaLilyPondGuard(String before, String after, {required String path, re
   }
   return null;
 }
+
+/// Whether the value at [i] of [s] could be what a name holds that Cura's Scheme calls: a `\name`
+/// (any of Guile's by its name), or Scheme not Cura's to add; not music, a string or a number.
+bool _naming(String s, int i) =>
+    i < s.length && (s[i] == r'\' || (s[i] == '#' || s[i] == r'$') && _Strict(s, i).bad != null);
 
 /// Where each `#` and `$` of [s] is.
 Iterable<int> _sigils(String s) sync* {
@@ -180,7 +233,7 @@ class _Strict {
   static const _truth = {'#t', '#f', '#true', '#false'};
 
   /// What the second `#` of `##t` (or the `#` of `#t` in a list) reads: taken only as all it reads,
-  /// never called; and never given a value ([_shadowing]).
+  /// never called; and never given a value ([_given]).
   static const _bare = {'t', 'f', 'true', 'false'};
 
   /// What LilyPond evaluates an argument of when it is a pair (paper.scm's lookup-paper-name), so

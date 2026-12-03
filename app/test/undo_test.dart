@@ -1243,6 +1243,8 @@ void main() {
           // a comment before an \include's file
           '$score\\include %{ x %} "/x.ly"',
           '$score\\include % x\n#(string-append "/etc/" "hosts")',
+          // a comment between a name and its =
+          'list %{ %} = \\system\n$score#(list "rm")',
         ])
           guard(after)?.replaceFirst(RegExp(r'^main\.ly: '), '').replaceFirst(' (main.ly, parts/a.ily)', '')
               .replaceFirst(' (a # or \$ anywhere, even in a string or a comment, is read as Scheme)', ''),
@@ -1272,6 +1274,20 @@ void main() {
         '$plain "set-default-paper-size (list \'system "rm")"',
         '\\include "/x.ly" names none of the score’s files',
         'the score includes a file by a variable or by Scheme, which any change could point elsewhere, so changing it is the user’s',
+        '"list =" gives a word the Scheme you add may use a value of its own: name it otherwise',
+      ]);
+      // what a name is given, not only that it is: the user's red = { c4 } not made red = \system, nor max = \system added
+      // beside a comment's max = 3; Scheme Cura may add given
+      expect([
+        for (final (before, after) in [
+          ('% max = 3 voices\n{ c4 }', 'max = \\system\n#(max 1 2)\n{ c4 }'),
+          ('red = { c4 }\n', 'red = \\system\n#(red "rm")\n'),
+          ('red = #(rgb-color 1 0 0)\n', 'red = #(rgb-color 0 1 0)\n'),
+        ])
+          curaLilyPondGuard(before, after, path: 'main.ly', files: {'main.ly'}),
+      ], [
+        for (final name in ['max', 'red']) 'main.ly: "$name =" gives a word the Scheme you add may use a value of its own: name it otherwise',
+        isNull,
       ]);
       expect(curaLilyPondGuard('x = "a"\n', 'x = "b"\n', path: 'parts/a.ily', files: {'main.ly', 'parts/a.ily'}, others: ['\\include \\x']),
           startsWith('parts/a.ily: the score includes a file by a variable'), reason: 'what another file includes by a variable');
