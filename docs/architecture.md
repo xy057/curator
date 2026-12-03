@@ -2078,7 +2078,9 @@ characters) and what it changed come back; helpers that only read run three at a
 else one call after another, so there is never more than one writer. The user's settings are fixed for a session, as
 the cached text is: no helpers (`useHelpers`: no `agent` offered, nor its line in the system
 text), helpers that change nothing (`helpersWrite`: `agent` without `writes`), and their own
-instructions at the system text's end (2,000 characters at most); `CuraTools.toolsFor`. `ask` waits for the user
+instructions at the system text's end (2,000 characters at most); `CuraTools.toolsFor`. Each
+call's event says the tool and what it was on (`CuraUse`, `CuraTools.useOf`: an area the host has,
+`help`, run's language; nothing the model made up), what the app counts as Cura's most used. `ask` waits for the user
 (`CuraHost.ask`), a helper can't. A run only adds to its history, so the cache stays warm and a
 model's thinking (Anthropic's blocks, Gemini's signatures, `CuraTurn.native`) goes back as it came;
 when a prompt starts past `CuraSession.budget` tokens, room is made then: results over 200

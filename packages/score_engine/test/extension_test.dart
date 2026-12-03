@@ -691,6 +691,11 @@ void main() {
       expect((host.begun, host.ended), (1, 1));
       expect({for (final e in events) e.kind}, containsAll([CuraEventKind.said, CuraEventKind.called, CuraEventKind.plan, CuraEventKind.asked, CuraEventKind.report]));
       expect(events.firstWhere((e) => e.kind == CuraEventKind.report).depth, 1);
+      // What each call used, as the app counts Cura's most used: areas the host has, help, run's languages.
+      expect({for (final e in events) if (e.use case (:final tool, :final area)) '$tool ${area ?? ''}'.trim()},
+          {'read display', 'read help', 'plan', 'write display', 'write pdf', 'run lanes', 'run lua', 'run cmd', 'agent', 'ask'});
+      expect(CuraTools(host).useOf((id: 'x', name: 'read', args: {'at': 'nowhere/x'})), (tool: 'read', area: null));
+      expect(CuraTools(host).useOf((id: 'x', name: 'shell', args: const {})), isNull);
       expect([session.used.input > 3000, session.used.cached, session.busy], [isTrue, 8, isFalse]);
 
       // The next prompt makes room: results spent, thinking dropped; Lua's globals still there.

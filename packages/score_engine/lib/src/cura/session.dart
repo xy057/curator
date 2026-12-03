@@ -23,7 +23,10 @@ enum CuraEventKind { said, called, plan, asked, report }
 
 /// Something a run says as it goes: its [kind], [text], and [depth] (0 for Cura, 1 for a
 /// helper).
-typedef CuraEvent = ({CuraEventKind kind, String text, int depth});
+///
+/// A call's event also says the tool it used and on what ([use]): what the app counts as Cura's
+/// most used.
+typedef CuraEvent = ({CuraEventKind kind, String text, int depth, CuraUse? use});
 
 /// A conversation with Cura over [host]: the user's prompts, turn after turn ([send]), and what
 /// the model does about them with Curator's tools, a plan, helpers and questions back.
@@ -124,9 +127,9 @@ class CuraSession {
 
   /// Tells [onEvent]; what it throws is the zone's, never the run's, so that every call still has
   /// its result.
-  void _emit(CuraEventKind kind, String text, int depth) {
+  void _emit(CuraEventKind kind, String text, int depth, [CuraUse? use]) {
     try {
-      onEvent?.call((kind: kind, text: text, depth: depth));
+      onEvent?.call((kind: kind, text: text, depth: depth, use: use));
     } catch (e, stack) {
       Zone.current.handleUncaughtError(e, stack);
     }
@@ -233,7 +236,8 @@ class _Agent {
     }
 
     try {
-      s._emit(CuraEventKind.called, '${c.name} ${a['at'] ?? a['lang'] ?? ''}'.trim(), depth);
+      final offered = s.offered.any((t) => t.name == c.name);
+      s._emit(CuraEventKind.called, '${c.name} ${a['at'] ?? a['lang'] ?? ''}'.trim(), depth, offered ? s.tools.useOf(c) : null);
       switch (c.name) {
         case 'read':
           return _result(c, s.tools.read(need<String>('at', 'text'), from: may<num>('from', 'number')?.toInt() ?? 1), false);

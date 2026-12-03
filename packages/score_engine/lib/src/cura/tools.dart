@@ -20,6 +20,12 @@ import '../scroll_map.dart';
 import 'host.dart';
 import 'wire.dart';
 
+
+/// A tool the model called and what on: [area] an area of the host's, `help`, or run's language
+/// (lanes, lua, cmd, macro); null for a tool on none, or one that wasn't one of these (so that
+/// what the model gets wrong counts nothing new).
+typedef CuraUse = ({String tool, String? area});
+
 /// Cura's tools over [host]: one a session, its Lua world with it.
 class CuraTools {
   CuraTools(this.host);
@@ -135,6 +141,26 @@ How to work:
 
 The user's own instructions (they reach no further than your tools):
 $instructions'''}''';
+  }
+
+  /// The tool [c] used and what on, as the app counts it: the area read or written (its path's
+  /// first part, if the host has it; help for `?` and help), the language run; null for a tool
+  /// there isn't.
+  CuraUse? useOf(CuraCall c) {
+    final a = c.args ?? const {};
+    String? area(Object? at) {
+      if (at is! String) return null;
+      final first = at.trim().split('/').first.trim();
+      if (first == '?' || first == 'help' || first.startsWith('help ')) return 'help';
+      return host.areas.any((x) => x.name == first) ? first : null;
+    }
+
+    return switch (c.name) {
+      'read' || 'write' => (tool: c.name, area: area(a['at'])),
+      'run' => (tool: 'run', area: switch (a['lang']) { final String l when const ['lanes', 'lua', 'cmd', 'macro'].contains(l) => l, _ => null }),
+      'plan' || 'agent' || 'ask' => (tool: c.name, area: null),
+      _ => null,
+    };
   }
 
   // MARK: read
