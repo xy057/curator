@@ -4,6 +4,7 @@
 library;
 
 import 'dart:async';
+import 'dart:collection';
 import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
@@ -81,7 +82,7 @@ class CuraRun extends ChangeNotifier {
   ({String question, List<String> choices})? _question;
   Completer<String?>? _answer;
 
-  List<CuraLine> get lines => List.unmodifiable(_lines);
+  late final List<CuraLine> lines = UnmodifiableListView(_lines);
   bool get busy => _busy;
 
   /// What Cura asks now, waiting for the answer.
@@ -360,15 +361,14 @@ class _CuraBarState extends State<CuraBar> {
     _listen(_run);
   }
 
-  /// [run]'s lines and draft heard, and its project for what is selected ("With the selection").
+  /// [run]'s lines heard, and its project for what is selected ("With the selection"); not what
+  /// is typed, which its field shows by itself.
   void _listen(CuraRun run, {bool on = true}) {
     if (on) {
       run.addListener(_changed);
-      run.draft.addListener(_changed);
       run.controller.addListener(_selected);
     } else {
       run.removeListener(_changed);
-      run.draft.removeListener(_changed);
       run.controller.removeListener(_selected);
     }
   }
@@ -395,10 +395,16 @@ class _CuraBarState extends State<CuraBar> {
     if (has != _hasSelection && mounted) setState(() => _hasSelection = has);
   }
 
+  /// The lines as last seen: one added (or a plan said again) brings the latest in sight, and
+  /// nothing else does (a question, Stop), so what the user scrolled back to read stays.
+  (int, CuraLine?)? _seen;
+
   void _changed() {
     if (!mounted) return;
     setState(() {});
-    // The latest line in sight.
+    final seen = (_run.lines.length, _run.lines.lastOrNull);
+    if (seen == _seen) return;
+    _seen = seen;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (_scroll.hasClients) _scroll.jumpTo(_scroll.position.maxScrollExtent);
     });
