@@ -209,11 +209,25 @@ abstract final class VideoEncoder {
     return r.exitCode == 0 ? listed('${r.stdout}') : const {};
   }
 
-  /// Asks [ffmpeg] which encoder for [codec] it has.
-  static Future<String?> probe(String ffmpeg, [VideoCodec codec = VideoCodec.h264]) async {
-    final have = await probeAll(ffmpeg);
-    return codec.encoders.where(have.contains).firstOrNull;
+  /// Asks [ffmpeg] which encoder for [codec] it has, to write frames of [width] × [height]
+  /// ([choose]).
+  static Future<String?> probe(String ffmpeg, [VideoCodec codec = VideoCodec.h264, int? width, int? height]) async =>
+      choose(codec, await probeAll(ffmpeg), width, height);
+
+  /// The encoder for [codec] among those FFmpeg [has]: the first in the codec's order that
+  /// writes a frame of [width] × [height] ([takes]); when none of them does, the first it has,
+  /// whose own words then say why. Null when it has none.
+  static String? choose(VideoCodec codec, Set<String> has, [int? width, int? height]) {
+    final had = codec.encoders.where(has.contains);
+    return had.where((e) => width == null || height == null || takes(e, width, height)).firstOrNull ?? had.firstOrNull;
   }
+
+  /// Whether [encoder] writes a frame of [width] × [height]. OpenH264 stops at 36,864
+  /// macroblocks (9,437,184 pixels, level 5.2's: its `MAX_MBS_PER_FRAME`): 3840 × 2160 fits,
+  /// a 2160p frame wider than about 2:1 doesn't (21:9 is 5040 × 2160), which VideoToolbox, next
+  /// in an FFmpeg without libx264, writes. The others write every size a video has.
+  static bool takes(String encoder, int width, int height) =>
+      encoder != 'libopenh264' || ((width + 15) & ~15) * ((height + 15) & ~15) <= 36864 << 8;
 
   /// Whether [ffmpeg] reads from a Unix socket (`unix:` among its input protocols).
   static Future<bool> readsSockets(String ffmpeg) async {
@@ -824,7 +838,7 @@ class VideoExport {
     ffmpeg ??= MediaConverter.findFfmpeg();
     if (ffmpeg == null) throw VideoExportException(missingFfmpegForVideo());
     final codec = format.codec;
-    final encoder = await VideoEncoder.probe(ffmpeg, codec);
+    final encoder = await VideoEncoder.probe(ffmpeg, codec, format.width, format.height);
     if (encoder == null) {
       throw VideoExportException(
           'This FFmpeg can’t write {format}. Install a full build (with {encoder}).'.fill({'format': codec.label.tr, 'encoder': codec.encoders.first}));

@@ -186,8 +186,10 @@ sound, written as `<name>.part` and renamed; an existing folder is replaced only
 nothing but frames of that name (`VideoEncoder.onlyFrames`; `.DS_Store`, `Thumbs.db` and the like aside), never anything else; one that gains other files while it is written keeps them, and the frames go beside it ("Take 2", `write` returns where). Sizes run 480p
 to 2160p (4K, `VideoResolution.uhd2160`; no 8K), 1 to 240 frames a second (`VideoFormat.maxFps`): at
 4:1, 2160p is 8640 × 2160, which FFmpeg's own encoders and its libraries write at 240 (libx264,
-libx265, ProRes, VP9, PNG; VideoToolbox too) and a GPU draws (16384 pixels a side); OpenH264 and
-Media Foundation may refuse the widest, which FFmpeg's error then says.
+libx265, ProRes, VP9, PNG; VideoToolbox too) and a GPU draws (16384 pixels a side). OpenH264 stops
+at 9,437,184 pixels (3840 × 2160 fits; 2160p wider than about 2:1 doesn't), so a frame past that
+goes to the next encoder FFmpeg has that writes it (`VideoEncoder.choose`, `takes`: VideoToolbox,
+in an FFmpeg without libx264); Media Foundation may refuse the widest, which FFmpeg's error then says.
 A transparent video (`AppSettings.videoTransparent`, only where `VideoCodec.alpha`:
 ProRes 4444, VP9 with alpha, RGBA PNG) is drawn on paper of alpha 0 (`VideoFormat.paperColor`),
 the paper choosing the ink. The renderer can't hide the music under the names by painting paper
