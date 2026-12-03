@@ -4,6 +4,7 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
@@ -103,6 +104,23 @@ class AppCuraHost extends CuraHost {
   /// told stay the same as it opens and closes.
   @override
   late final ScriptCode code = ScriptCode(this);
+
+  /// Each module's area is the project's source: `<area>.cura`, read only where the area is.
+  @override
+  Set<String> get sources => _sources;
+  static final _sources = _modules.keys.toSet();
+
+  /// Instruments' names are only those renamed: the score's own said, by part id; engraving's
+  /// options only those set apart from the app's.
+  @override
+  List<String> note(String area) => switch (area) {
+        'instruments' when _open => [
+            "names: [name, abbreviation] by part id, only those renamed. The score's own:",
+            for (final p in c.score!.metadata.parts) '${p.id} ${jsonEncode(p.name)} ${jsonEncode(p.abbreviation)}',
+          ],
+        'engraving' => const ["options: only those set apart from the app's (help engraving: each one, its default and range)"],
+        _ => const [],
+      };
 
   EditorController get c => controller;
   bool get _open => c.score != null && c.curation != null && c.sync != null;

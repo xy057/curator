@@ -1100,7 +1100,8 @@ void main() {
       // the panel's own Undo, a run one step of the project's; what is selected in it told with a prompt.
       Future<String> said(Future<String> call) => call.then((r) => r, onError: (Object e) => (e as FormatException).message);
       c.lanes.script = 'hide all from 2\n';
-      expect([await tools.read('files'), await tools.read('script')], ['script: 1 line', contains('1\thide all from 2')]);
+      expect([await tools.read('files'), await tools.read('script')],
+          [allOf(startsWith('instruments.cura: '), contains('\nfonts.cura: '), contains(', read only'), endsWith('\nscript: 1 line')), contains('1\thide all from 2')]);
       expect(await said(tools.edit('script', old: 'from 2', text: 'from 3')), startsWith('the Script panel is closed'));
       final panel = _ScriptPanel(laneScriptCode(c.lanes.script), c), was = c.curation!.lanes;
       host.code.site = panel;
@@ -1121,6 +1122,21 @@ void main() {
       expect(host.status, endsWith(' · Script panel open'));
       host.code.site = null;
       expect(await said(tools.run('code', '', owner: Object())), startsWith('the Script panel is closed'));
+      // The project's source: an area a file, the score's own names under instruments; found in and edited as text, an edit put
+      // as a write is (what a prompt changes one Undo step), what doesn't read refused by its line, a read-only area's refused.
+      final part = c.score!.metadata.parts.first, shown = await tools.read('display.cura');
+      final transitionLine = RegExp(r'^\d+\t(transition .*)$', multiLine: true).firstMatch(shown)![1]!;
+      expect(await tools.find(part.name), contains('instruments.cura:'));
+      expect(await said(tools.edit('display.cura', old: transitionLine, text: '$transitionLine\n$transitionLine')), endsWith('“transition” is here twice: nothing changed'));
+      expect(await said(tools.edit('fonts.cura', text: 'x 1')), "fonts.cura can't be changed: it is read only");
+      expect(await said(CuraTools(covered).edit('display.cura', old: transitionLine, text: 'transition 1')), startsWith('not now'));
+      host.begin();
+      expect(await tools.edit('instruments.cura', old: 'names {}', text: 'names\n  ${part.id} ["Renamed", "Rn."]'), startsWith('ok: instruments.cura'));
+      expect(await tools.edit('display.cura', old: transitionLine, text: 'transition 0.75'), startsWith('ok: display.cura'));
+      host.end();
+      expect([c.partName(part), c.partAbbreviation(part), c.curation!.transition], ['Renamed', 'Rn.', 0.75]);
+      c.undo();
+      expect([c.partName(part), c.curation!.transition], [part.name, 3], reason: 'the prompt one step');
       // Cura asks twice in a prompt: each answered.
       final run = CuraRun(c, settings: settings, title: () => 'Demo', commandOf: (_) => null, confirmStop: ({required closing}) async => true);
       var told = 0;
