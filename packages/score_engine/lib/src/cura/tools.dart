@@ -353,7 +353,7 @@ How to work:
         ].join('\n'), from ?? 1);
       case 'log':
         final text = code.log.join('\n');
-        return text.trim().isEmpty ? '(nothing printed)' : _page(text, from ?? math.max(1, _lines(text) - page + 1));
+        return text.trim().isEmpty ? '(nothing printed)' : _page(text, from ?? _tail(text));
       case 'docs':
         final topics = code.topics;
         return topics.isEmpty ? '(no docs)' : _page(topics.join('\n'), from ?? 1);
@@ -424,6 +424,16 @@ How to work:
 
   /// [text]'s lines [from] on: [page] at most, and no more than [most] characters, a line longer
   /// than that cut; then where to go on from, while there is more.
+  /// Where [text]'s last page begins, as [_page] fills one: its latest lines, as many as it holds.
+  static int _tail(String text) {
+    final lines = text.trimRight().split('\n');
+    var from = lines.length, size = lines.last.length;
+    while (from > 1 && lines.length - from + 1 < page && size + 1 + lines[from - 2].length <= most - 60) {
+      size += 1 + lines[--from - 1].length;
+    }
+    return from;
+  }
+
   static String _page(String text, int from) {
     final lines = text.trimRight().split('\n'), n = lines.length;
     from = math.max(1, from);

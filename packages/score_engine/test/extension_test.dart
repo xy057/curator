@@ -932,6 +932,11 @@ void main() {
       code.texts['src/main.lua'] = '-- todo\n';
       expect(await edits.run('code', '', owner: me), 'ok: ran\nit printed:\nhi');
       expect(code.ranTimes, 1);
+      // The log read from its latest lines, as many as a page holds.
+      code.printed.addAll([for (var i = 1; i <= 200; i++) 'line $i ${'·' * 36}']);
+      final tail = await edits.read('log');
+      expect([tail.endsWith('line 200 ${'·' * 36}'), tail.contains('read from'), tail.length > 3000], [true, false, true]);
+      code.printed.length = 1;
       await expectLater(edits.run('lanes', 'show all', owner: me), throwsA(isA<FormatException>().having((e) => e.message, 'message', 'there is no lang "lanes": lua or code')));
       code.open = false;
       expect([await edits.read('files'), await refused(edits.edit('src/main.lua', text: 'x'))], ['(none: its editor is closed)', 'there is no file src/main.lua: read files (a new one is named src/<name>.lua)']);
