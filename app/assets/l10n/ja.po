@@ -6789,3 +6789,27 @@ msgstr "Cura（{key}）"
 #: lib/main.dart
 msgid "Cura: {said}"
 msgstr "Cura：{said}"
+
+#: lib/main.dart
+msgid "“{name}” changed on disk."
+msgstr "「{name}」がディスク上で変更されました。"
+
+#: lib/main.dart
+msgid "Reload it? What you haven’t saved here would be lost."
+msgstr "再読み込みしますか？ ここで保存していない変更は失われます。"
+
+#: lib/main.dart
+msgid "Keep Mine"
+msgstr "こちらを残す"
+
+#: lib/main.dart
+msgid "Reload"
+msgstr "再読み込み"
+
+#: lib/main.dart
+msgid "Couldn’t reload “{name}”. {error}"
+msgstr "「{name}」を再読み込みできませんでした。{error}"
+
+#: lib/main.dart
+msgid "Reloaded “{name}”: it changed on disk."
+msgstr "ディスク上で変更されたため、「{name}」を再読み込みしました。"

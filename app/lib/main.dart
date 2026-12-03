@@ -1369,6 +1369,8 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
     controller.takeSettings(settings);
     controller.showsMidiView = settings.midiView;
     controller.showsPlayerMap = settings.playerMap;
+    document.onChangedOnDisk = _changedOnDisk;
+    _resumed = AppLifecycleListener(onResume: _lookAtDisk);
     unawaited(_load());
     // Home had the keyboard: it comes here, as it does when the tab is shown again.
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -1381,6 +1383,7 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
     super.didUpdateWidget(old);
     if (widget.showing == old.showing) return;
     if (widget.showing) {
+      if (document.changedOnDisk) unawaited(_changedOnDisk()); // asked once its tab shows
       _updateWindowTitle();
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && widget.showing) _keys.requestFocus();
@@ -1451,6 +1454,8 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
 
   @override
   void dispose() {
+    _resumed.dispose();
+    _diskLater?.cancel();
     FocusManager.instance.removeListener(_focusChanged);
     document.removeListener(_updateWindowTitle);
     document.removeListener(_sampleChanged);
@@ -1515,15 +1520,7 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
         if (problem != null && mounted) _recordingProblem(problem);
       }, title: 'Couldn’t Open Sample'.tr);
     } else if (path.toLowerCase().endsWith('.${ProjectFile.extension}')) {
-      await _guard(() async {
-        final problem = await document.open(path);
-        // First: a notice waits for the one before it to be dismissed, and edits made meanwhile would be lost unwarned.
-        if (document.keepsNewerModules && mounted) _newerModules();
-        if (controller.fonts.music.isMissing && mounted) _fontMissing(controller.fonts.music.name);
-        if (problem != null && mounted) _recordingProblem(problem);
-        if (document.isOlderFormat && mounted) _olderFormat();
-        if (mounted) await promptForExtensions(context, controller);
-      }, title: 'Couldn’t Open Project'.tr);
+      await _guard(() async => _told(await document.open(path)), title: 'Couldn’t Open Project'.tr);
     } else if (path.toLowerCase().endsWith('.pdf')) {
       await _guard(() => _importPdf(path), title: 'Couldn’t Import PDF'.tr);
     } else if (LilyPond.isLilyPond(path)) {
@@ -1542,6 +1539,114 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
     if (_letGo) return widget.onDiscarded();
     if (controller.score == null) return widget.onFailed();
     widget.plugins?.emit('project.opened', [Plugins.projectTable(_asPlugins)]);
+  }
+
+  /// What opening a project (or reading it again) says: [problem] with its recording, and what it
+  /// keeps, lacks or carries.
+  Future<void> _told(String? problem) async {
+    // First: a notice waits for the one before it to be dismissed, and edits made meanwhile would be lost unwarned.
+    if (document.keepsNewerModules && mounted) _newerModules();
+    if (controller.fonts.music.isMissing && mounted) _fontMissing(controller.fonts.music.name);
+    if (problem != null && mounted) _recordingProblem(problem);
+    if (document.isOlderFormat && mounted) _olderFormat();
+    if (mounted) await promptForExtensions(context, controller);
+  }
+
+  // MARK: Changed on disk
+
+  late final AppLifecycleListener _resumed;
+
+  /// The project's file looked at as Curator comes back to the front.
+  void _lookAtDisk() {
+    if (document.path == null) return;
+    unawaited(document.checkDisk().then((changed) {
+      if (changed) unawaited(_changedOnDisk());
+    }, onError: (Object _) {}));
+  }
+
+  /// Whether the project is the page's to read again now: nothing over it (a dialog or an editor,
+  /// whose copy of what it edits would put back the project as it was), and nothing under way that
+  /// reads or changes it (Cura, an editor's work on its way, an align, recordings loading, a save,
+  /// a DAW writing a file for Curator).
+  bool get _mayReload =>
+      mounted &&
+      !widget.closing &&
+      _closeAsked == null &&
+      (ModalRoute.of(context)?.isCurrent ?? true) &&
+      !_curaRun.busy &&
+      _ways.isEmpty &&
+      !_readingScore &&
+      !document.isSaving &&
+      !controller.isLoading &&
+      !controller.isLoadingAudio &&
+      controller.anchors.aligning == null &&
+      !DawLink.shared.busy;
+
+  /// Looks again a second later while the project isn't the page's to read again ([_mayReload]).
+  Timer? _diskLater;
+
+  /// Whether the change is being read or asked about; whether Reload was chosen before a save, to
+  /// be done once it may be.
+  var _diskAsked = false, _reloadChosen = false;
+
+  /// The project's file changed elsewhere ([ProjectDocument.changedOnDisk]): read again in place
+  /// when nothing here is unsaved, else asked (once its tab shows); once it may be ([_mayReload]).
+  Future<void> _changedOnDisk() async {
+    if (_diskAsked || !mounted || !document.changedOnDisk) return;
+    if (!_mayReload) {
+      _diskLater ??= Timer(const Duration(seconds: 1), () {
+        _diskLater = null;
+        unawaited(_changedOnDisk());
+      });
+      return;
+    }
+    if (document.isDirty && !_reloadChosen && !widget.showing) return; // asked once its tab shows
+    _diskAsked = true;
+    try {
+      if (document.isDirty && !_reloadChosen) {
+        final reload = await _askReload();
+        if (!mounted || reload == null) return;
+        if (!reload) return await document.keepMine();
+      }
+      await _reload();
+    } finally {
+      _diskAsked = false;
+    }
+  }
+
+  /// Reload, or Keep Mine (null: neither yet), when the project's file has changed elsewhere and
+  /// there are unsaved changes here.
+  Future<bool?> _askReload() => showAppDialog<bool>(
+        context: context,
+        builder: (context) => AppDialog(
+          title: Text('“{name}” changed on disk.'.fill({'name': document.title ?? ''})),
+          content: Text('Reload it? What you haven’t saved here would be lost.'.tr),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context, false), child: Text('Keep Mine'.tr)),
+            FilledButton(onPressed: () => Navigator.pop(context, true), child: Text('Reload'.tr)),
+          ],
+        ),
+      );
+
+  /// The project read again in place ([ProjectDocument.reload]), said; one that doesn't read left
+  /// as it is here (set aside: the next save writes over it).
+  Future<void> _reload() async {
+    _reloadChosen = false;
+    final name = document.title ?? '';
+    final String? problem;
+    try {
+      problem = await document.reload();
+    } on Object catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Couldn’t reload “{name}”. {error}'.fill({'name': name, 'error': describeError(e)}))));
+      }
+      return document.keepMine();
+    }
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Reloaded “{name}”: it changed on disk.'.fill({'name': name}))));
+    await _told(problem);
+    if (mounted) widget.plugins?.emit('project.opened', [Plugins.projectTable(_asPlugins)]);
   }
 
   /// The project as plugins are told of it.
@@ -1692,6 +1797,24 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
   /// without changes.
   Future<bool> _save() async {
     if (!_canSave()) return false;
+    // Changed elsewhere since: asked before it is written over.
+    if (document.path != null && await document.checkDisk()) {
+      if (!mounted || _diskAsked) return false;
+      _diskAsked = true;
+      final bool? reload;
+      try {
+        reload = await _askReload();
+      } finally {
+        _diskAsked = false;
+      }
+      if (!mounted || reload == null) return false;
+      if (reload) {
+        _reloadChosen = true;
+        await _changedOnDisk(); // once it may be
+        return false;
+      }
+      await document.keepMine();
+    }
     return document.path == null ? _saveAs() : _write(null);
   }
 

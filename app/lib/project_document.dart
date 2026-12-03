@@ -12,6 +12,7 @@ import 'file_names.dart';
 import 'project_file.dart';
 import 'project_modules.dart';
 import 'project_state.dart';
+import 'project_watch.dart';
 import 'score_replacement.dart';
 import 'scratch_space.dart';
 import 'l10n/l10n.dart';
@@ -50,9 +51,19 @@ class ProjectDocument extends ChangeNotifier {
   /// Called when an autosave fails (a manual save reports its error to the caller).
   void Function(Object error)? onAutosaveError;
 
-  /// Where the project is saved; null until it has been saved once.
+  /// Where the project is saved; null until it has been saved once. Watched while it is
+  /// ([changedOnDisk]).
   String? get path => _path;
-  String? _path;
+  String? __path;
+  String? get _path => __path;
+  set _path(String? path) {
+    __path = path;
+    _watch.watch(path);
+    if (path == null) {
+      _known = null;
+      _outside = false;
+    }
+  }
 
   int _savedRevision = 0;
   bool _dirty = false;
@@ -87,6 +98,95 @@ class ProjectDocument extends ChangeNotifier {
   bool _isSample = false;
   Future<void>? _saving;
 
+  // MARK: Changed elsewhere
+
+  /// The project's file watched for changes made elsewhere: each looked at in turn ([checkDisk]).
+  late final _watch = ProjectWatch(_looked);
+
+  /// The project's file as this document last read or wrote it (or set aside: [keepMine]).
+  FileMark? _known;
+
+  /// Whether the file has changed elsewhere since ([changedOnDisk]); whether a look is waiting.
+  var _outside = false, _looking = false;
+
+  /// Told when the project's file has been found changed elsewhere (by its folder's watch, or a
+  /// save that wouldn't write over it), until it is reloaded or set aside.
+  VoidCallback? onChangedOnDisk;
+
+  /// True while the project's file has changed elsewhere since this document last read or wrote
+  /// it, not yet reloaded ([reload]) or set aside ([keepMine]): an autosave doesn't write over it.
+  bool get changedOnDisk => _outside;
+
+  void _looked() {
+    if (_looking) return;
+    _looking = true;
+    unawaited(checkDisk().then((changed) {
+      if (changed) onChangedOnDisk?.call();
+    }, onError: (Object _) {}).whenComplete(() => _looking = false));
+  }
+
+  /// How long a file found changed must stay as it is before it is taken as written.
+  @visibleForTesting
+  static var settling = const Duration(milliseconds: 250);
+
+  /// Whether the project's file has changed elsewhere ([changedOnDisk]), looked at in turn with
+  /// opening and saving (so that this document's own save is never taken for a change).
+  Future<bool> checkDisk() => _oneAtATime(() async {
+        if (!_outside && await _differs()) {
+          _outside = true;
+          notifyListeners();
+        }
+        return _outside;
+      });
+
+  /// Whether the file differs from [_known]: its size or time, then its contents' digest (a file
+  /// written back the same is the same, and taken as known). One gone (moved away, or about to
+  /// be put back) isn't a change; one still being written is looked at again once it settles.
+  Future<bool> _differs() async {
+    final path = _path, known = _known;
+    if (path == null || known == null || _isSample) return false;
+    final now = await fileMarkOf(path, print: false);
+    if (now == null || sameStat(now, known)) return false;
+    await Future<void>.delayed(settling);
+    final settled = await fileMarkOf(path);
+    if (settled == null) return false;
+    if (!sameStat(settled, now)) {
+      _watch.soon();
+      return false;
+    }
+    if (settled.print != null && settled.print == known.print) {
+      _known = settled;
+      return false;
+    }
+    return true;
+  }
+
+  /// The file as it is now set aside, the project kept as it is here (Keep Mine): the next save
+  /// writes over it.
+  Future<void> keepMine() => _oneAtATime(() async {
+        if (_path case final path?) _known = await fileMarkOf(path) ?? _known;
+        _outside = false;
+        notifyListeners();
+      });
+
+  /// Reads the project's file again in place ([changedOnDisk]): the tab, the playhead, the
+  /// score's and the timeline's zoom and whether it plays kept; its Undo history and what is
+  /// selected go, as opening's do. Either it reloads, or (it throws and) nothing changes. Returns
+  /// what went wrong with the recording, as [open].
+  Future<String?> reload() => _oneAtATime(() async {
+        final path = _path;
+        if (path == null || _isSample) return null;
+        final c = controller;
+        await c.betweenGestures();
+        final tab = c.tab, time = c.playback.time.value, timeline = c.viewport.view, playing = c.playback.isPlaying && !c.playback.followsDaw;
+        final problem = await _open(path, reloading: true);
+        c.tab = tab;
+        c.viewport.keep(timeline);
+        if ((c.playback.time.value - time).abs() > 1e-6) c.playback.seek(time);
+        if (playing) c.playback.play();
+        return problem;
+      });
+
   // MARK: One at a time
 
   /// Opening, importing, closing, saving (autosaves too) and loading a recording
@@ -110,18 +210,22 @@ class ProjectDocument extends ChangeNotifier {
   /// still opens without it.
   Future<String?> open(String path) => _oneAtATime(() => _open(path));
 
-  Future<String?> _open(String path) async {
+  /// [reloading]: the file read again in place ([reload]): the view as it is here, not as saved,
+  /// and not counted as opened again among the recent.
+  Future<String?> _open(String path, {bool reloading = false}) async {
     final String? recordingProblem;
     final Map<String, String>? unreadTakes, unreadStems;
     final MissingMedia? missingMedia;
     final previousMedia = _mediaDirectory;
     final mediaDirectory = ScratchSpace.folder('project');
+    // Marked before it is read: a change meanwhile is a change since.
+    final mark = await fileMarkOf(path);
     try {
       final project = await ProjectFile.read(path, mediaDirectory: mediaDirectory.path);
       final problem = await controller.openProject(
         name: project.scoreName,
         scoreBytes: project.scoreBytes,
-        state: project.state,
+        state: reloading ? project.state.copyWith(view: controller.projectState.view) : project.state,
         mediaPath: project.media?.path,
         takePaths: project.takes,
         stemPaths: project.stems,
@@ -142,9 +246,11 @@ class ProjectDocument extends ChangeNotifier {
     _missingMedia = missingMedia;
     ScratchSpace.release(previousMedia);
     _path = path;
+    _known = mark;
+    _outside = false;
     _isSample = false;
     _markSaved(controller.editRevision.value);
-    settings.addRecent(path);
+    if (!reloading) settings.addRecent(path);
     return recordingProblem;
   }
 
@@ -286,6 +392,8 @@ class ProjectDocument extends ChangeNotifier {
       await ProjectFile.write(target, contents);
       if (contents.media != null) _missingMedia = null; // it has a recording now: the one it couldn't find is forgotten
       _path = target;
+      _known = await fileMarkOf(target);
+      _outside = false;
       _olderFormat = false;
       _markSaved(revision);
       if (path != null) settings.addRecent(target);
@@ -364,6 +472,13 @@ class ProjectDocument extends ChangeNotifier {
   Future<void> autosave() => _oneAtATime(() async {
     // Asked after whatever ran before it: an open may have changed the answers.
     if (_path == null || !_dirty || _isSample) return;
+    // Never over a change made elsewhere: that is asked first.
+    if (_outside || await _differs()) {
+      _outside = true;
+      notifyListeners();
+      onChangedOnDisk?.call();
+      return;
+    }
     try {
       await _save(null);
     } catch (e) {
@@ -390,6 +505,7 @@ class ProjectDocument extends ChangeNotifier {
 
   @override
   void dispose() {
+    _watch.dispose();
     _autosaveTimer?.cancel();
     controller.editRevision.removeListener(_edited);
     settings.removeListener(_settingsChanged);

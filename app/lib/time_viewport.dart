@@ -40,6 +40,24 @@ class TimeViewport extends ChangeNotifier {
     }
   }
 
+  /// How it is now, to be put back ([keep]).
+  ({double pxPerSec, double origin, bool fitted}) get view => (pxPerSec: _pxPerSec, origin: _origin, fitted: _fitted);
+
+  /// [view] put back in place of a fit asked for meanwhile (a project read again in place): fitted,
+  /// it fits again; else as it was, within the piece.
+  void keep(({double pxPerSec, double origin, bool fitted}) view) {
+    _fitPending = false;
+    _fitted = view.fitted;
+    if (_fitted) {
+      _pxPerSec = (_width / _duration).clamp(4.0, 1200.0);
+      _origin = 0;
+    } else {
+      _pxPerSec = view.pxPerSec;
+      _origin = view.origin;
+    }
+    notifyListeners();
+  }
+
   void fit() {
     _pxPerSec = (_width / _duration).clamp(4.0, 1200.0);
     _origin = 0;

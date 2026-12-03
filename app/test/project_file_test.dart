@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -283,6 +284,36 @@ void main() {
       final loud = PlayerPulses.strengthOf(ScoreDynamics.read(xml, tl.measureStarts).at(link.part, first.start));
       expect(pulses.level(link, on + PlayerPulses.attack), closeTo(loud, 1e-9), reason: 'as far as its dynamic says');
       expect(pulses.level(link, on + 0.1), greaterThan(pulses.level(link, on + 0.2)));
+
+      // Changed elsewhere (another window saves it): told by its folder's watch, and read again in place, the tab, the
+      // playhead and the timeline's zoom kept; a document's own save, or the file written back the same, no change. With
+      // unsaved changes an autosave doesn't write over it; set aside (Keep Mine), the next save does.
+      final told = Completer<void>();
+      doc2.onChangedOnDisk = () {
+        if (!told.isCompleted) told.complete();
+      };
+      expect(await doc2.checkDisk(), isFalse, reason: 'as it was opened');
+      c2.tab = BottomTab.audio;
+      c2.playback.seek(3);
+      c2.viewport.zoom(2);
+      final timeline = c2.viewport.view;
+      c.renamePart(part, name: 'Flauto piccolo', abbreviation: 'Ottavino');
+      await doc.save();
+      await told.future.timeout(const Duration(seconds: 20));
+      expect([doc2.changedOnDisk, await doc.checkDisk()], [true, false], reason: "a document's own save is no change to it");
+      expect(await doc2.reload(), isNull);
+      expect([c2.partName(part), c2.tab, c2.playback.time.value, c2.viewport.view, doc2.isDirty, doc2.changedOnDisk, await doc2.checkDisk()],
+          ['Flauto piccolo', BottomTab.audio, 3.0, timeline, false, false, false]);
+      File(path).setLastModifiedSync(DateTime(2001));
+      expect(await doc2.checkDisk(), isFalse, reason: 'written back the same');
+      c.renamePart(part, name: 'Piccolo', abbreviation: 'Picc.');
+      await doc.save();
+      c2.renamePart(part, name: 'Mine', abbreviation: 'M.');
+      await doc2.autosave();
+      expect([doc2.changedOnDisk, (module(path, 'instruments')['names'] as Map)[part.id]], [true, ['Piccolo', 'Picc.']]);
+      await doc2.keepMine();
+      await doc2.autosave();
+      expect([doc2.changedOnDisk, (module(path, 'instruments')['names'] as Map)[part.id]], [false, ['Mine', 'M.']]);
     }
 
     // A failed save leaves the previous file untouched.

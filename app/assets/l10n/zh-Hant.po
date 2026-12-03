@@ -6789,3 +6789,27 @@ msgstr "Cura（{key}）"
 #: lib/main.dart
 msgid "Cura: {said}"
 msgstr "Cura：{said}"
+
+#: lib/main.dart
+msgid "“{name}” changed on disk."
+msgstr "「{name}」在磁碟上已變更。"
+
+#: lib/main.dart
+msgid "Reload it? What you haven’t saved here would be lost."
+msgstr "要重新載入嗎？這裡未儲存的更動將會遺失。"
+
+#: lib/main.dart
+msgid "Keep Mine"
+msgstr "保留我的"
+
+#: lib/main.dart
+msgid "Reload"
+msgstr "重新載入"
+
+#: lib/main.dart
+msgid "Couldn’t reload “{name}”. {error}"
+msgstr "無法重新載入「{name}」。{error}"
+
+#: lib/main.dart
+msgid "Reloaded “{name}”: it changed on disk."
+msgstr "「{name}」在磁碟上已變更，已重新載入。"
