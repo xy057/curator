@@ -216,6 +216,9 @@ abstract class CodeSite extends CuraCode {
 
   /// Gives the code the keyboard.
   void focusCode();
+
+  /// Shows Cura's panel, the keyboard left where it is: a question asked.
+  void showCura();
 }
 
 /// What each code Cura works on is, as its system text says it.
@@ -356,9 +359,10 @@ class CuraCodeRun extends CuraChat {
 
   CodeSite? get site => host.site;
 
-  /// [site] open on the code: the one Cura reaches.
+  /// [site] open on the code: the one Cura reaches; its panel shown while a question waits.
   void attach(CodeSite site) {
     host.code.site = site;
+    if (question != null) site.showCura();
     notifyListeners();
   }
 
@@ -378,6 +382,15 @@ class CuraCodeRun extends CuraChat {
   }
 
   var _ending = false;
+
+  /// A question shown where its editor is, its panel opened (closed, the question would wait
+  /// unseen).
+  @override
+  Future<String?> ask(String question, List<String> choices) {
+    final answer = super.ask(question, choices);
+    site?.showCura();
+    return answer;
+  }
 
   /// Asked over its editor; none open, stopped.
   @override

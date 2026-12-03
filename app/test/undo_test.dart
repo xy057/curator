@@ -1149,6 +1149,10 @@ void main() {
       void type(String line, int caret) => lua.edit(TextEditingValue(text: line, selection: TextSelection.collapsed(offset: caret)));
       expect(await refused(coding.edit('main.lua', old: 'a', text: 'b')), 'there is no file main.lua: read files');
       coder.attach(site);
+      final asked = coder.host.ask('Which?', const []);
+      expect(site.shown, 1, reason: 'a question opens the panel');
+      await coder.send('this');
+      expect(await asked, 'this');
       lua.selection = const CodeLineSelection.collapsed(index: 1, offset: 11);
       type('local b = 23', 12);
       expect(await coding.edit('main.lua', old: 'local a = 1', text: 'local a = 10'), 'ok: main.lua\n1\tlocal a = 10\n2\tlocal b = 23\nno problems');
@@ -1309,6 +1313,11 @@ class _CodeSite extends CodeSite {
   void reveal(String path) {}
   @override
   void focusCode() {}
+
+  /// How often Cura's panel was shown.
+  var shown = 0;
+  @override
+  void showCura() => shown++;
   @override
   List<CuraFile> get files => const [(path: 'main.lua', writes: true)];
   @override

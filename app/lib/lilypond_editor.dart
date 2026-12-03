@@ -345,7 +345,11 @@ class _LilyPondEditorState extends State<LilyPondEditor> with DiscardGuard<LilyP
   CuraProblem _curaProblem(LilyProblem p) => (path: p.file, line: p.line, column: p.column, message: p.message, warning: !p.error);
 
   /// ⌘\: Cura's panel shown and its prompt given the keyboard; from the prompt, the code.
-  void _curaKey() => widget.cura?.key(shown: _curaShown, show: () => setState(() => _curaShown = true));
+  void _curaKey() => widget.cura?.key(shown: _curaShown, show: _showCura);
+
+  void _showCura() {
+    if (!_curaShown) setState(() => _curaShown = true);
+  }
 
   // MARK: Building
 
@@ -660,6 +664,8 @@ class _LilyPondSite extends CodeSite {
   void reveal(String path) => s._goTo(path, (s._curaChanged[path] ?? 0) + 1, 0);
   @override
   void focusCode() => s._editorFocus.requestFocus();
+  @override
+  void showCura() => s._showCura();
 
   @override
   List<CuraFile> get files => [for (final p in s._paths) (path: p, writes: true)];

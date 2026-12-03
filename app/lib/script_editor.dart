@@ -460,7 +460,11 @@ abstract class ScriptEditorState<W extends ScriptEditor<P>, P extends PackageMan
   }
 
   /// ⌘\: Cura's panel shown and its prompt given the keyboard; from the prompt, the code.
-  void _curaKey() => cura?.key(shown: _side == ScriptSide.cura, show: () => setState(() => _side = ScriptSide.cura));
+  void _curaKey() => cura?.key(shown: _side == ScriptSide.cura, show: _showCura);
+
+  void _showCura() {
+    if (_side != ScriptSide.cura) setState(() => _side = ScriptSide.cura);
+  }
 
   // MARK: The window
 
@@ -972,6 +976,9 @@ class _ScriptSite extends CodeSite {
   String get status => s._curaStatus;
   @override
   void reveal(String path) => s._curaReveal(path);
+  @override
+  void showCura() => s._showCura();
+
   @override
   void focusCode() {
     // No code shown (the wiring, About): the prompt lets go, and the page has the keys.
