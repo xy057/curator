@@ -11,6 +11,7 @@ import 'ai_providers.dart';
 import 'app_colors.dart';
 import 'key_bindings.dart';
 import 'l10n/l10n.dart';
+import 'remote_ai.dart';
 import 'toolbar_layout.dart';
 import 'updater.dart' show UpdateChannel;
 import 'video_export.dart';
@@ -94,7 +95,11 @@ class AppSettings extends ChangeNotifier {
 
   static Future<AppSettings> load() async {
     try {
-      return AppSettings._(await SharedPreferences.getInstance());
+      final prefs = await SharedPreferences.getInstance();
+      // Before the keys are read: whether a command that asks a remote model is there (and has
+      // its key) is this run's, the same while they are read as after.
+      RemoteAi.hidden = prefs.getBool(_hideAiKey) ?? false;
+      return AppSettings._(prefs);
     } catch (_) {
       return AppSettings.memory();
     }

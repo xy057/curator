@@ -84,7 +84,7 @@ Future<void> main(List<String> arguments) async {
   LicenseRegistry.addLicense(bundledLicenses);
   final (settings, usage, _, _, _) =
       await (AppSettings.load(), AiUsage.load(), _loadStrings(), BundledExtensions.load(rootBundle), BundledPlugins.load(rootBundle)).wait;
-  RemoteAi.hidden = settings.aiHidden;
+  RemoteAi.hidden = settings.aiHidden; // as AppSettings.load set it, before the keys were read
   AiUsage.shared = usage;
   AiClient.onUse = usage.add; // every request asking a model, counted where it leaves
   final plugins = await Plugins.load(settings);
