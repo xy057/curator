@@ -185,7 +185,8 @@ class CuraRun extends ChangeNotifier {
   }
 
   Future<String?> _ask(String question, List<String> choices) {
-    _answer?.complete(null);
+    // One asked before and not answered is let go (one answered stays so until the run ends).
+    if (_answer case final before? when !before.isCompleted) before.complete(null);
     final answer = _answer = Completer<String?>();
     _question = (question: question, choices: choices);
     notifyListeners();

@@ -10,6 +10,7 @@ import 'package:curated_score/attacca_version.dart';
 import 'package:curated_score/audio_format.dart';
 import 'package:curated_score/audio_track.dart';
 import 'package:curated_score/channel_order.dart';
+import 'package:curated_score/cura_bar.dart' show CuraRun;
 import 'package:curated_score/cura_host.dart';
 import 'package:curated_score/daw_follow_dialog.dart' show attaccaMissing;
 import 'package:curated_score/daw_link.dart';
@@ -1085,6 +1086,15 @@ void main() {
       c.undo();
       expect(c.curation!.transition, 3, reason: 'one step in a full history too');
       c.undoLimit = 200;
+      // Cura asks twice in a prompt: each answered.
+      final run = CuraRun(c, settings: settings, title: () => 'Demo', commandOf: (_) => null, confirmStop: ({required closing}) async => true);
+      final first = run.host.ask('Which?', ['a', 'b']);
+      await run.send('a');
+      expect([await first, run.question], ['a', null]);
+      final second = run.host.ask('And?', const []);
+      await run.send('b');
+      expect(await second, 'b');
+      run.dispose();
     }
   });
 }
