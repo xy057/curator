@@ -2,6 +2,8 @@
 // Scheme runs as it does, with nothing to stop it, so what Cura adds of it is only plain values
 // and the words curaScheme lists (curaLilyPondGuard); and the docs Cura reads of it.
 
+import 'dart:math' as math;
+
 import 'lilypond_language.dart';
 
 /// The Scheme words Cura may add to a score (after `#` or `$`): values, and functions that only
@@ -28,14 +30,73 @@ const curaScheme = {
 final _callback = RegExp(r'^ly:[a-z][a-z0-9-]*::[a-z][a-z0-9-]*$');
 final _number = RegExp(r'^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$|^[+-]?\d+/\d+$|^[+-]inf\.0$');
 
-/// What reaches outside the score, wherever it is in the text, as it shows: files read
-/// (`\epsfile`, `\image`, `\verbatim-file`), PostScript run, where the engraving is written
-/// (`\bookOutputName`, the `output-filename` it sets, their suffixes). Cura adds none of them.
-const _reaching = {
-  'epsfile': r'\epsfile', r'\image': r'\image', 'verbatim-file': r'\verbatim-file', 'postscript': r'\postscript',
-  'bookOutputName': r'\bookOutputName', 'bookOutputSuffix': r'\bookOutputSuffix', 'output-filename': 'output-filename',
-  'output-suffix': 'output-suffix',
+/// What reaches outside the score, wherever it is in the text: files read (`\epsfile`, `\image`,
+/// `\verbatim-file`), PostScript run, where the engraving is written (`\bookOutputName`, the
+/// `output-filename` it sets, their suffixes); as it shows, how many words come before the file it
+/// names (or the name it writes), and whether that is given with `=`. Cura adds none of them and
+/// points none elsewhere ([_reached]).
+const _reaching = <String, ({String shown, int before, bool assigned})>{
+  'epsfile': (shown: r'\epsfile', before: 2, assigned: false),
+  r'\image': (shown: r'\image', before: 2, assigned: false),
+  'verbatim-file': (shown: r'\verbatim-file', before: 0, assigned: false),
+  'postscript': (shown: r'\postscript', before: 0, assigned: false),
+  'bookOutputName': (shown: r'\bookOutputName', before: 0, assigned: false),
+  'bookOutputSuffix': (shown: r'\bookOutputSuffix', before: 0, assigned: false),
+  'output-filename': (shown: 'output-filename', before: 0, assigned: true),
+  'output-suffix': (shown: 'output-suffix', before: 0, assigned: true),
 };
+
+/// Each of [_reaching]'s words in [s], wherever it is, with the file it names (or the name it
+/// writes) as LilyPond reads it past blanks and comments: `epsfile #"a.eps"` of `\epsfile #X #10
+/// #"a.eps"`; [named] where a variable or Scheme names that (`\verbatim-file \notes`,
+/// `output-filename = #(string-append …)`), which any change could point elsewhere.
+Iterable<({String key, String shown, bool named})> _reached(String s) sync* {
+  for (final MapEntry(key: w, value: (:shown, :before, :assigned)) in _reaching.entries) {
+    for (final m in w.allMatches(s)) {
+      var i = m.end, named = false;
+      for (var k = 0; k < before && !named; k++) {
+        final arg = _token(s, _skip(s, i));
+        named = arg.kind == _Kind.other;
+        i = arg.end;
+      }
+      var file = _token(s, _skip(s, i));
+      if (assigned) {
+        if (file.kind != _Kind.equals) {
+          yield (key: '$w ${file.text}', shown: shown, named: false); // not given here: in Scheme, or in words
+          continue;
+        }
+        file = _token(s, _skip(s, file.end));
+      }
+      yield (key: '$w ${file.text}', shown: shown, named: named || file.kind != _Kind.string && file.kind != _Kind.word);
+    }
+  }
+}
+
+enum _Kind { string, word, atom, equals, other }
+
+/// What of [s] starts at [i] as far as a file named goes: a string (`"a"`, `#"a"` and `$"a"` as
+/// `"a"`), a word (`a.eps`, as markup has it), a plain value of Scheme's (`#X`, `#10`), `=`, or
+/// else (`\name`, Scheme of more, a brace, a word of more than 256 characters).
+({_Kind kind, String text, int end}) _token(String s, int i) {
+  if (i >= s.length) return (kind: _Kind.word, text: '', end: i);
+  if (s[i] == '=') return (kind: _Kind.equals, text: '=', end: i + 1);
+  final sigil = s[i] == '#' || s[i] == r'$', at = sigil ? i + 1 : i;
+  if (at < s.length && s[at] == '"') {
+    var end = at + 1;
+    while (end < s.length && s[end] != '"') {
+      end += s[end] == r'\' ? 2 : 1;
+    }
+    end = math.min(end + 1, s.length);
+    return (kind: _Kind.string, text: s.substring(at, end), end: end); // #"a" the same as "a"
+  }
+  final stops = sigil ? _Strict._delimiters : ' \t\r\n\f{}"#\$%\\=';
+  var end = at;
+  while (end < s.length && end - at <= 256 && !stops.contains(s[end])) {
+    end++;
+  }
+  if (end == at || end - at > 256 || sigil && "'`,#".contains(s[at])) return (kind: _Kind.other, text: s.substring(i, end), end: end);
+  return (kind: sigil ? _Kind.atom : _Kind.word, text: s.substring(i, end), end: end);
+}
 
 /// A name the Scheme Cura adds may use, which given a value it would then call: a word of
 /// [curaScheme], a grob callback, or `t`, `f`, `true` and `false` (the second `#` of `##t` reads
@@ -133,14 +194,19 @@ int _skip(String s, int i) {
 /// even inside comments, and a `%` in a lyric is no comment), so each one in the text is read as
 /// Scheme wherever it is, as Guile reads it: what Cura adds there is only plain values and
 /// [curaScheme]'s words, token for token; what was there (the user's, whatever it is) may stay,
-/// move, or go. Of the rest Cura adds: an `\include` only of [files], nothing of [_reaching], no
-/// value for a word of [curaScheme] that its Scheme could call ([_given]); and nothing at all while
-/// a file includes one by a variable or by Scheme, which any string could point elsewhere.
+/// move, or go. Of the rest Cura adds: an `\include` only of [files], nothing of [_reaching] (nor
+/// another file for one of the user's), no value for a word of [curaScheme] that its Scheme could
+/// call ([_given]); and nothing at all while a file includes one, or names what one of
+/// [_reaching] reaches, by a variable or by Scheme, which any string could point elsewhere.
 String? curaLilyPondGuard(String before, String after, {required String path, required Set<String> files, Iterable<String> others = const []}) {
   for (final text in [before, after, ...others]) {
     if (_includes(text).contains(null)) {
       return '$path: the score includes a file by a variable or by Scheme, which any change could point elsewhere, so '
           'changing it is the user’s';
+    }
+    if (_reached(text).where((r) => r.named).firstOrNull case final r?) {
+      return '$path: the score names the file ${r.shown} reaches by a variable or by Scheme, which any change could point '
+          'elsewhere, so changing it is the user’s';
     }
   }
   final was = <String, int>{};
@@ -165,8 +231,14 @@ String? curaLilyPondGuard(String before, String after, {required String path, re
     return '$path: the Scheme you add may use only plain values and the words docs/scheme lists, not $listed (a # or \$ '
         'anywhere, even in a string or a comment, is read as Scheme)';
   }
-  for (final MapEntry(key: w, value: shown) in _reaching.entries) {
-    if (w.allMatches(after).length > w.allMatches(before).length) return '$path: $shown reaches outside the score, so it is the user’s to add';
+  final reached = <String, int>{};
+  for (final r in _reached(before)) {
+    reached[r.key] = (reached[r.key] ?? 0) + 1;
+  }
+  for (final r in _reached(after)) {
+    final n = reached[r.key] ?? 0;
+    if (n == 0) return '$path: ${r.shown} reaches outside the score, so it is the user’s to add or point elsewhere';
+    reached[r.key] = n - 1;
   }
   final given = <String, int>{};
   for (final g in _given(before)) {
@@ -338,8 +410,8 @@ List<({String topic, String text})> curaLilyPondDocs(String settings) => [
             'writes files, runs programs or loads code; none of these words, a callback, t, f, true or false given a value '
             '(list = …). The user’s own text, its Scheme with it, may stay where it is, move, or go. \\include names only the '
             'score’s own files; \\epsfile, \\image, \\verbatim-file, \\postscript, \\bookOutputName, \\bookOutputSuffix, '
-            'output-filename and output-suffix are the user’s to add. A score that includes a file by a variable or by Scheme '
-            'is the user’s to change.\n',
+            'output-filename and output-suffix are the user’s to add or point elsewhere. A score that includes a file, or names '
+            'the file one of these reaches, by a variable or by Scheme is the user’s to change.\n',
       ),
       for (final (name, words) in [
         ('commands', LilyPondPrompts.commands),

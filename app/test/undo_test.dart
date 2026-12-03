@@ -1272,7 +1272,7 @@ void main() {
         '$plain "color"',
         '$plain "color"',
         '$plain "`"',
-        '\\epsfile reaches outside the score, so it is the user’s to add',
+        '\\epsfile reaches outside the score, so it is the user’s to add or point elsewhere',
         '$plain "define"',
         '$plain "#{", "{", "getenv", "}"',
         '$plain "#"',
@@ -1282,8 +1282,8 @@ void main() {
         '$plain "system"',
         '"list =" gives a word the Scheme you add may use a value of its own: name it otherwise',
         '$plain "markup", ":verbatim-file"',
-        '\\image reaches outside the score, so it is the user’s to add',
-        'output-filename reaches outside the score, so it is the user’s to add',
+        '\\image reaches outside the score, so it is the user’s to add or point elsewhere',
+        'output-filename reaches outside the score, so it is the user’s to add or point elsewhere',
         'the score includes a file by a variable or by Scheme, which any change could point elsewhere, so changing it is the user’s',
         '$plain "t"',
         for (final name in ['true', 'ly:text-interface::print']) '"$name =" gives a word the Scheme you add may use a value of its own: name it otherwise',
@@ -1294,6 +1294,26 @@ void main() {
         '"list =" gives a word the Scheme you add may use a value of its own: name it otherwise',
         '\\include "/x.ly" names none of the score’s files',
         '"list =" gives a word the Scheme you add may use a value of its own: name it otherwise',
+      ]);
+      // what reaches outside the score by the file it names: one of the user's pointed elsewhere refused, moved or resized
+      // taken; one named by a variable (here \notes, which a change could point elsewhere) stops every change
+      expect([
+        for (final (before, after) in [
+          ('\\markup \\verbatim-file #"notes.txt"\n', '\\markup \\verbatim-file #"/etc/hosts"\n'),
+          ('\\bookOutputName "score"\n', '\\bookOutputName "/tmp/x"\n'),
+          ('\\paper { output-filename = "a" }\n', '\\paper { output-filename = %{ x %} "../a" }\n'),
+          ('\\markup \\verbatim-file #"notes.txt"\n{ c4 }\n', '{ c4 }\n\\markup \\verbatim-file "notes.txt"\n'),
+          ('\\markup \\epsfile #X #10 #"a.eps"\n', '\\markup \\epsfile #X #20 #"a.eps"\n'),
+          ('notes = "a.txt"\n\\markup \\verbatim-file \\notes\n', 'notes = "/etc/hosts"\n\\markup \\verbatim-file \\notes\n'),
+        ])
+          curaLilyPondGuard(before, after, path: 'main.ly', files: {'main.ly'}),
+      ], [
+        for (final shown in ['\\verbatim-file', '\\bookOutputName', 'output-filename'])
+          'main.ly: $shown reaches outside the score, so it is the user’s to add or point elsewhere',
+        isNull,
+        isNull,
+        'main.ly: the score names the file \\verbatim-file reaches by a variable or by Scheme, which any change could point elsewhere, so '
+            'changing it is the user’s',
       ]);
       // what a name is given, not only that it is: the user's red = { c4 } not made red = \system, nor max = \system added
       // beside a comment's max = 3; Scheme Cura may add given
