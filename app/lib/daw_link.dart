@@ -890,7 +890,18 @@ abstract final class AttaccaPlugIns {
         await _move(Directory('${staging.path}/old/$bundle'), to.path);
       }
     }
-    await staging.delete(recursive: true);
+    await _clear(staging);
+  }
+
+  /// [left] removed, a staging folder or what is no longer needed of one. If it can't be now
+  /// (on Windows something still reading a file in it), it stays for the next change to clear:
+  /// what was installed is installed, and isn't said to have failed for it.
+  static Future<void> _clear(Directory left) async {
+    try {
+      if (left.existsSync()) await left.delete(recursive: true);
+    } on FileSystemException {
+      // the next change's
+    }
   }
 
   /// Unpacked beside the bundles first ([_staging]), then each moved into place whole, the one
@@ -956,8 +967,7 @@ abstract final class AttaccaPlugIns {
         if (!bundles.any((b) => bundle == '$folder/$b') && dir.existsSync()) await dir.delete(recursive: true);
       }
     } finally {
-      final left = kept ? Directory('${staging.path}/new') : staging;
-      if (left.existsSync()) await left.delete(recursive: true);
+      await _clear(kept ? Directory('${staging.path}/new') : staging);
     }
   }
 }
