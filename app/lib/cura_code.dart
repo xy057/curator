@@ -5,6 +5,8 @@
 library;
 
 import 'dart:async';
+import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -52,10 +54,11 @@ String codeText(CodeLineEditingController code) {
   return [for (var i = 0; i < lines.length; i++) lines[i].text].join('\n');
 }
 
-/// [text] in [code]'s place as one step of its Undo: the least that makes it (what both begin and
-/// end with kept), the user's caret and selection kept with the text around them, nothing
-/// focused; the typing after it a step of its own ([CuraCodeController]). The line (from 0) the
-/// change begins on; null: nothing changed.
+/// [text] in [code]'s place as one step of its Undo, the user's caret and selection kept where
+/// they were in the text: on a line Cura's change keeps, on it as it is now; in what it changed,
+/// with what both begin and end with there, else at the change's end. Nothing focused, nothing
+/// scrolled to; the typing after it a step of its own ([CuraCodeController]). The line (from 0)
+/// the change begins on; null: nothing changed.
 int? putText(CodeLineEditingController code, String text) {
   text = text.replaceAll('\r\n', '\n');
   final before = codeText(code);
@@ -71,41 +74,94 @@ int? putText(CodeLineEditingController code, String text) {
     if (code is CuraCodeController) code._split = true;
     return 0;
   }
-  bool low(String s, int i) => i >= 0 && i < s.length && (s.codeUnitAt(i) & 0xFC00) == 0xDC00;
-  var start = 0, end = 0;
-  while (start < before.length && start < text.length && before.codeUnitAt(start) == text.codeUnitAt(start)) {
-    start++;
+  final was = before.split('\n'), now = text.split('\n'), kept = _kept(was, now);
+  (int, int) moved(int line, int offset) {
+    if (kept[line] >= 0) return (kept[line], math.min(offset, now[kept[line]].length));
+    // In what changed: from the line kept before it to the one after.
+    var lo = line, hi = line;
+    while (lo >= 0 && kept[lo] < 0) {
+      lo--;
+    }
+    while (hi < was.length && kept[hi] < 0) {
+      hi++;
+    }
+    final newLo = lo < 0 ? 0 : kept[lo] + 1, newHi = hi < was.length ? kept[hi] : now.length;
+    if (newLo == newHi) return newHi < now.length ? (newHi, 0) : (now.length - 1, now.last.length);
+    final old = was.sublist(lo + 1, hi).join('\n'), put = now.sublist(newLo, newHi).join('\n');
+    var at = offset;
+    for (var i = lo + 1; i < line; i++) {
+      at += was[i].length + 1;
+    }
+    at = _across(old, put, at);
+    var l = newLo;
+    while (l < newHi - 1 && at > now[l].length) {
+      at -= now[l++].length + 1;
+    }
+    return (l, at);
   }
-  if (low(before, start) || low(text, start)) start--; // a character of two units kept whole
-  while (end < before.length - start && end < text.length - start && before.codeUnitAt(before.length - 1 - end) == text.codeUnitAt(text.length - 1 - end)) {
-    end++;
-  }
-  if (end > 0 && (low(before, before.length - end) || low(text, text.length - end))) end--;
-  final put = text.substring(start, text.length - end), grows = text.length - before.length;
-  // The user's selection, its ends moved with the text around them.
-  final starts = _starts(before), keep = code.selection;
-  int at(int index, int offset) => (index < starts.length ? starts[index] : before.length) + offset;
-  int moved(int i) => i <= start ? i : i >= before.length - end ? i + grows : start + put.length;
-  final base = moved(at(keep.baseIndex, keep.baseOffset)), extent = moved(at(keep.extentIndex, keep.extentOffset));
-  final from = _position(starts, start), to = _position(starts, before.length - end);
-  code.replaceSelection(put, CodeLineSelection(baseIndex: from.$1, baseOffset: from.$2, extentIndex: to.$1, extentOffset: to.$2));
-  final after = _starts(text), b = _position(after, base), e = _position(after, extent);
-  code.selection = CodeLineSelection(baseIndex: b.$1, baseOffset: b.$2, extentIndex: e.$1, extentOffset: e.$2);
+  final keep = code.selection, base = moved(keep.baseIndex, keep.baseOffset), extent = moved(keep.extentIndex, keep.extentOffset);
+  // Set whole, one step: replaceSelection would scroll to where it ends.
+  code.runRevocableOp(() => code.value = CodeLineEditingValue(
+        codeLines: CodeLines.of(now.map(CodeLine.new)),
+        selection: keep.copyWith(baseIndex: base.$1, baseOffset: base.$2, extentIndex: extent.$1, extentOffset: extent.$2),
+      ));
   if (code is CuraCodeController) code._split = true;
-  return from.$1;
+  final keeping = {for (final k in kept) if (k >= 0) k};
+  for (var j = 0; j < now.length; j++) {
+    if (!keeping.contains(j)) return j;
+  }
+  // Only lines taken out: where they were.
+  final gone = kept.indexOf(-1);
+  return math.min(gone <= 0 ? 0 : kept[gone - 1] + 1, now.length - 1);
 }
 
-/// Where each line of [text] starts.
-List<int> _starts(String text) => [0, for (var i = 0; i < text.length; i++) if (text.codeUnitAt(i) == 10) i + 1];
-
-/// [at] as a line and an offset in it.
-(int, int) _position(List<int> starts, int at) {
-  var lo = 0, hi = starts.length - 1;
-  while (lo < hi) {
-    final mid = (lo + hi + 1) >> 1;
-    starts[mid] <= at ? lo = mid : hi = mid - 1;
+/// [at] in [old] where [put] took its place: what both begin and end with kept, so in it the
+/// same; in what changed, its end (a character of two units kept whole).
+int _across(String old, String put, int at) {
+  bool low(String s, int i) => i >= 0 && i < s.length && (s.codeUnitAt(i) & 0xFC00) == 0xDC00;
+  var start = 0, end = 0;
+  while (start < old.length && start < put.length && old.codeUnitAt(start) == put.codeUnitAt(start)) {
+    start++;
   }
-  return (lo, at - starts[lo]);
+  if (low(old, start) || low(put, start)) start--;
+  while (end < old.length - start && end < put.length - start && old.codeUnitAt(old.length - 1 - end) == put.codeUnitAt(put.length - 1 - end)) {
+    end++;
+  }
+  if (end > 0 && (low(old, old.length - end) || low(put, put.length - end))) end--;
+  return at <= start ? at : at >= old.length - end ? at + put.length - old.length : put.length - end;
+}
+
+/// Each of [was]'s lines' place in [now], -1 where it changed: what both begin and end with,
+/// and between them the most lines both have in the same order (where that is worth finding).
+List<int> _kept(List<String> was, List<String> now) {
+  final kept = List.filled(was.length, -1);
+  var p = 0, q = 0;
+  while (p < was.length && p < now.length && was[p] == now[p]) {
+    kept[p] = p;
+    p++;
+  }
+  while (q < was.length - p && q < now.length - p && was[was.length - 1 - q] == now[now.length - 1 - q]) {
+    kept[was.length - 1 - q] = now.length - 1 - q;
+    q++;
+  }
+  final n = was.length - p - q, m = now.length - p - q, w = m + 1;
+  if (n == 0 || m == 0 || n * m > 1 << 20) return kept;
+  final most = Uint32List((n + 1) * w); // most[i * w + j]: lines kept of was[p + i…] and now[p + j…]
+  for (var i = n - 1; i >= 0; i--) {
+    for (var j = m - 1; j >= 0; j--) {
+      most[i * w + j] = was[p + i] == now[p + j] ? most[(i + 1) * w + j + 1] + 1 : math.max(most[(i + 1) * w + j], most[i * w + j + 1]);
+    }
+  }
+  for (var i = 0, j = 0; i < n && j < m;) {
+    if (was[p + i] == now[p + j]) {
+      kept[p + i++] = p + j++;
+    } else if (most[(i + 1) * w + j] >= most[i * w + j + 1]) {
+      i++;
+    } else {
+      j++;
+    }
+  }
+  return kept;
 }
 
 // MARK: What an editor gives

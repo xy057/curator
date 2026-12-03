@@ -1163,6 +1163,14 @@ void main() {
       lua.undo();
       expect(codeText(lua), 'local a = 1\nlocal b = 23\n');
       expect(await refused(coding.edit('main.lua', old: 'local a = 10', text: 'x')), "old isn't in main.lua as it is now: read it again (spaces and indents count)");
+      // The file written whole, changed at both ends: the caret on a line between them stays there, a selection with it.
+      putText(lua, 'local a = 1\nlocal b = 23\n-- c\n-- d\n');
+      lua.selection = const CodeLineSelection(baseIndex: 2, baseOffset: 1, extentIndex: 2, extentOffset: 4);
+      putText(lua, '-- new\nlocal a = 2\nlocal b = 23\n-- c\n-- e\n');
+      expect(lua.selection, const CodeLineSelection(baseIndex: 3, baseOffset: 1, extentIndex: 3, extentOffset: 4));
+      lua.undo();
+      expect(codeText(lua), 'local a = 1\nlocal b = 23\n-- c\n-- d\n', reason: 'one step');
+      lua.undo();
       expect([coder.selection, coder.host.status], [isNull, 'main.lua']);
       lua.selection = const CodeLineSelection(baseIndex: 0, baseOffset: 0, extentIndex: 1, extentOffset: 5);
       expect(coder.selection, 'main.lua lines 1-2:\nlocal a = 1\nlocal');
