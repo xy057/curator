@@ -25,6 +25,7 @@ import 'image_patch.dart';
 import 'lanes_common.dart' show beatInLanes, snapInLanes;
 import 'latest.dart';
 import 'lilypond.dart' show LilyPond, LilySource;
+import 'project_modules.dart';
 import 'project_state.dart';
 import 'score_replacement.dart';
 import 'time_viewport.dart';
@@ -697,6 +698,22 @@ class EditorController extends ChangeNotifier {
     if (replacement.pages != _pdfPages) replacement.pages?.close();
   }
 
+  /// [edits] as they are kept for [score], what of them it hasn't got left out: as a project
+  /// opens, and as a module is put in place ([applyModule]).
+  static EditState _fitted(EditState edits, LoadedScore score) => edits.copyWith(
+        partNames: Map.unmodifiable(edits.partNames),
+        textEdits: Map.unmodifiable(edits.textEdits),
+        pairs: List.unmodifiable({for (final p in edits.pairs) ?score.condensing.pair(p.first, p.second)}),
+        partOrder: _orderedPartIds(score, edits.partOrder, edits.spacers),
+        sections: Map.unmodifiable(edits.sections),
+        spacing: Map.unmodifiable(edits.spacing),
+        split: Set.unmodifiable({
+          for (final id in edits.split)
+            if ((score.metadata.parts.where((p) => p.id == id).firstOrNull?.staffNumbers.length ?? 0) > 1) id,
+        }),
+        gaps: Spacers.fitted(edits.gaps, score.timeline.measureStarts),
+      );
+
   /// Engraves a score (the slow part, and the one that can fail) without touching what is open.
   /// [measure]: what each bar plays worked out too ([LoadedScore.salience]), for a new score's
   /// auto-curation.
@@ -755,19 +772,7 @@ class EditorController extends ChangeNotifier {
     }
     _source = (name: name, bytes: bytes);
     _staffSpace = (view.staffSpace ?? _staffSpace).clamp(minStaffSpace, maxStaffSpace);
-    _doc = edits.copyWith(
-      partNames: Map.unmodifiable(edits.partNames),
-      textEdits: Map.unmodifiable(edits.textEdits),
-      pairs: List.unmodifiable({for (final p in edits.pairs) ?score.condensing.pair(p.first, p.second)}),
-      partOrder: _orderedPartIds(score, edits.partOrder, edits.spacers),
-      sections: Map.unmodifiable(edits.sections),
-      spacing: Map.unmodifiable(edits.spacing),
-      split: Set.unmodifiable({
-        for (final id in edits.split)
-          if ((score.metadata.parts.where((p) => p.id == id).firstOrNull?.staffNumbers.length ?? 0) > 1) id,
-      }),
-      gaps: Spacers.fitted(edits.gaps, score.timeline.measureStarts),
-    );
+    _doc = _fitted(edits, score);
     // The pairs that can condense follow the score and the pairs just taken on.
     _doc = _doc.copyWith(condensed: Set.unmodifiable({for (final g in condensable) if (edits.condensed.contains(g.id)) g.id}));
     if (_doc.fonts.music case final music when music.isAdded && !_addedFonts.contains(music)) _addedFonts = [..._addedFonts, music];
@@ -2691,6 +2696,43 @@ class EditorController extends ChangeNotifier {
     _history.record(before);
     _committed = now;
     return true;
+  }
+
+  /// Where Undo stands now, for [joinSteps]; its [HistoryMark.recorded] counts every step.
+  HistoryMark get historyMark => _history.mark;
+
+  /// The steps recorded since [from] made one Undo step (Cura's, a prompt's), unless Undo moved
+  /// otherwise meanwhile.
+  void joinSteps(HistoryMark from) {
+    if (_history.join(from)) notifyListeners();
+  }
+
+  /// [json] in place of what [module] holds, as [ProjectModules.toJson] gives it: put in place
+  /// once no gesture lasts, all or nothing, one Undo step; null when done (or it changed
+  /// nothing), else what is wrong with it, in English. For a module of the project's edits
+  /// alone: none with files of its own (fonts, images, packages), nor the PDF's layout, the
+  /// view or the script.
+  Future<String?> applyModule(ProjectModule module, Object? json) async {
+    await _betweenGestures();
+    final score = _score;
+    if (score == null || _disposed) return 'No score is open.';
+    final committed = _committed, now = _editState;
+    final EditState next;
+    try {
+      next = _fitted(module.read(JsonReader(json, module.id), projectState.copyWith(edits: now), (_, {required limit}) => null).edits, score);
+    } on FormatException catch (e) {
+      return e.message;
+    }
+    if (next == now) return null;
+    // Restored as Undo restores, then recorded as one step from where Undo stood.
+    beginEdit();
+    try {
+      _restore(next);
+      _committed = committed;
+    } finally {
+      endEdit();
+    }
+    return null;
   }
 
   // Nothing open (⌘Z on the start screen) has no state to step from.

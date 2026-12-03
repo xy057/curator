@@ -654,6 +654,12 @@ class AiClient {
     }));
   }
 
+  /// [body], a request made whole elsewhere (Cura's, `CuraWire.body`), sent to [model] through
+  /// the provider's API path with its custom body merged in: the JSON it answers. Throws an
+  /// [AiError] when it doesn't answer.
+  Future<Object?> post(String model, Map<String, Object?> body) =>
+      _send(model, 'POST', _at(_chatPath.replaceAll('{model}', Uri.encodeComponent(model))), _bodyFor(model, body));
+
   /// Asks [model] [prompt] about [images] (PNG pictures, put before the words), through the
   /// provider's API path; the text it answers. Throws an [AiError] when it doesn't answer.
   Future<String> ask(String model, String prompt, {List<Uint8List> images = const []}) async {

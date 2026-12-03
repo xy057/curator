@@ -657,6 +657,29 @@ class Plugins extends ChangeNotifier {
     });
   }
 
+  /// The app's settings as [PluginApi.settings] names them, each as it is now (as Lua has it):
+  /// Cura's `settings`.
+  static Map<String, Object?> settingsOf(AppSettings settings) => {for (final MapEntry(:key, :value) in _settings.entries) key: value.get(settings)};
+
+  /// Those of [values] that differ from [settingsOf]'s set, all or nothing: null when done, else
+  /// what is wrong (a setting there isn't, a value it can't be), in English.
+  static String? setSettings(AppSettings settings, Map<String, Object?> values) {
+    final was = settingsOf(settings), set = <String>[];
+    for (final MapEntry(:key, :value) in values.entries) {
+      if (value == was[key]) continue;
+      final setting = _settings[key];
+      final wrong = setting == null ? 'there is no setting "$key"' : setting.set(settings, value) ? null : '$key is ${PluginApi.setting(key)!.values}';
+      if (wrong != null) {
+        for (final name in set) {
+          _settings[name]!.set(settings, was[name]);
+        }
+        return wrong;
+      }
+      set.add(key);
+    }
+    return null;
+  }
+
   /// The app's settings a plugin reads and sets (`app.setting`, [PluginApi.settings]): each
   /// given as Lua has it, and set from a Lua value (false: not one it can be).
   static final _settings = <String, ({Object? Function(AppSettings) get, bool Function(AppSettings, Object?) set})>{

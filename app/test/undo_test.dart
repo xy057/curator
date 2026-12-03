@@ -10,6 +10,7 @@ import 'package:curated_score/attacca_version.dart';
 import 'package:curated_score/audio_format.dart';
 import 'package:curated_score/audio_track.dart';
 import 'package:curated_score/channel_order.dart';
+import 'package:curated_score/cura_host.dart';
 import 'package:curated_score/daw_follow_dialog.dart' show attaccaMissing;
 import 'package:curated_score/daw_link.dart';
 import 'package:curated_score/editor_controller.dart';
@@ -17,6 +18,7 @@ import 'package:curated_score/file_names.dart';
 import 'package:curated_score/l10n/l10n.dart';
 import 'package:curated_score/macros.dart' show macroRanText;
 import 'package:curated_score/media_converter.dart';
+import 'package:curated_score/plugins/plugins.dart' show Plugins;
 import 'package:curated_score/project_file.dart';
 import 'package:curated_score/project_modules.dart';
 import 'package:curated_score/project_state.dart';
@@ -57,7 +59,7 @@ void main() {
   });
   tearDown(() => c.dispose());
 
-  test('Undo: one history through every kind of edit, whichever tab; anchors to a tempo map and back; recordings in lanes, each read from every channel; a DAW followed through Attacca, its recording marked and one a project, its tracks kept as stems, the mix recorded through an Attacca Capturer', () async {
+  test('Undo: one history through every kind of edit, whichever tab; anchors to a tempo map and back; recordings in lanes, each read from every channel; a DAW followed through Attacca, its recording marked and one a project, its tracks kept as stems, the mix recorded through an Attacca Capturer; a Cura prompt one step', () async {
     // One history steps back through every kind of edit, in order, whichever tab is showing; a new edit drops the redo; nothing open, nothing to undo.
     {
       expect(c.canUndo, isFalse, reason: 'opening is not an edit');
@@ -1009,6 +1011,41 @@ void main() {
       expect(cache.listSync(), isEmpty);
       expect(await AttaccaCache.size(folder: Directory('${folder.path}/none')), 0, reason: 'no cache yet: nothing');
       await folder.delete(recursive: true);
+    }
+
+    // Cura over the project: an area read as it is saved; what a prompt changes (a write, a lanes script) one Undo step; a write that
+    // doesn't read changes nothing and says where; an edit of the user's meanwhile keeps the steps apart; what is selected told with a prompt.
+    {
+      await open();
+      final settings = AppSettings.memory();
+      var ended = 0;
+      final host = AppCuraHost(c,
+          settings: settings, title: () => 'Demo', commandOf: (id) => id == 'selectAll' ? c.commands.selectAll : null, onAsk: (_, _) async => null, onEnd: () => ended++);
+      final tools = CuraTools(host), lanes = c.curation!.lanes, transition = c.curation!.transition;
+      expect(host.read('display'), ProjectModules.toJson(c.projectState, [ProjectModules.display])['display']);
+      expect(host.status, startsWith('"Demo" · MusicXML · '));
+      expect(await host.write('fonts', const {}), "fonts can't be written");
+      host.begin();
+      expect(await tools.write('display', 'transition 1.5'), 'ok');
+      expect(await tools.run('lanes', 'hide all from 2', owner: Object()), 'ok');
+      await expectLater(tools.write('display', 'transition "slow"'), throwsA(isA<FormatException>().having((e) => e.message, 'says where', contains('display.transition'))));
+      host.end();
+      expect((c.curation!.transition, ended), (1.5, 1));
+      c.undo();
+      expect(c.curation!.transition, transition, reason: 'the prompt is one step');
+      expect(c.curation!.lanes, lanes);
+      expect(c.canUndo, isFalse);
+      host.begin();
+      await tools.write('display', 'transition 2');
+      c.setTransition(0.4); // the user's own
+      host.end();
+      c.undo();
+      expect(c.curation!.transition, 2, reason: "the user's edit undone alone");
+      expect(curaSelection(c), isNull);
+      c.tab = BottomTab.instruments;
+      expect(await tools.run('cmd', 'selectAll', owner: Object()), 'ok: selectAll');
+      expect(curaSelection(c), startsWith('regions: "'));
+      expect(Plugins.setSettings(settings, {'theme': 'dusk'}), 'theme is ${PluginApi.setting('theme')!.values}');
     }
   });
 }
