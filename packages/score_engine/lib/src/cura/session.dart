@@ -138,7 +138,16 @@ class CuraSession {
   /// [future], or null as soon as the run is stopped.
   Future<T?> _unlessHalted<T>(Future<T> future) => Future.any<T?>([future, _halt!.future.then((_) => null)]);
 
-  static String _cut(String text, int most) => text.length <= most ? text : '${text.substring(0, most - 1)}…';
+  /// [text] in [most] UTF-16 units at most, an ellipsis for the rest; a character of two units
+  /// kept whole or not at all.
+  static String _cut(String text, int most) {
+    if (text.length <= most) return text;
+    var end = most - 1;
+    if (end > 0 && _high(text.codeUnitAt(end - 1))) end--;
+    return '${text.substring(0, end)}…';
+  }
+
+  static bool _high(int unit) => unit >= 0xD800 && unit <= 0xDBFF;
 
   static final _fixed = CuraTools.tools.fold<int>(0, (n, t) => n + t.name.length + t.description.length + jsonEncode(t.parameters).length);
 }

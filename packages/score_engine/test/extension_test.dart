@@ -777,6 +777,8 @@ void main() {
       expect([for (final t in plain[0]['tools'] as List) t['name']], ['read', 'write', 'run', 'plan', 'ask']);
       expect([alone.system.endsWith('\nAnswer in French.'), alone.system.contains('(agent)'), system.contains('(agent)')], [true, false, true]);
       expect(results(plain[1]).single['content'], 'there is no tool agent');
+      // Instructions past the most cut there, a character of two UTF-16 units kept whole or not at all.
+      expect(CuraSession(host, wire: CuraWire.anthropic, model: 'm', post: (_) async => null, instructions: '${'a' * 1998}😀x').system, endsWith('\n${'a' * 1998}…'));
       final looking = <Map<String, dynamic>>[];
       final careful = CuraSession(host, wire: CuraWire.anthropic, model: 'claude-test', helpersWrite: false, post: scripted([
         using([

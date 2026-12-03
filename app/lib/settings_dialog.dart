@@ -2292,7 +2292,11 @@ class _InstructionsDialogState extends State<_InstructionsDialog> {
         confirmsOnReturn: false,
         content: SizedBox(
           width: dialogWidth(context, 440),
-          child: AppTextField(controller: _text, label: '', lines: 8, autofocus: true, maxLength: CuraSession.instructionsChars),
+          // Counted as the session cuts them (UTF-16 units: an emoji is two), not as the field
+          // would by itself (characters), so that nothing typed is cut off later.
+          child: AppTextField(controller: _text, label: '', lines: 8, autofocus: true, inputFormatters: [
+            TextInputFormatter.withFunction((before, after) => after.text.length <= CuraSession.instructionsChars ? after : before),
+          ]),
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context), child: Text('Cancel'.tr)),

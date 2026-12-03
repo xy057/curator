@@ -726,9 +726,14 @@ class AppSettings extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// [text] trimmed, in [CuraSession.instructionsChars] UTF-16 units at most (as the session cuts
+  /// it), a character of two kept whole or not at all.
   static String _capped(String text) {
     final t = text.trim();
-    return t.length <= CuraSession.instructionsChars ? t : t.substring(0, CuraSession.instructionsChars);
+    if (t.length <= CuraSession.instructionsChars) return t;
+    var end = CuraSession.instructionsChars;
+    if (t.codeUnitAt(end - 1) >= 0xD800 && t.codeUnitAt(end - 1) <= 0xDBFF) end--;
+    return t.substring(0, end);
   }
 
   /// The model the PDF import reads with, while it is there to ask.
