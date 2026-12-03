@@ -74,7 +74,7 @@ class AiUsage extends ChangeNotifier {
     _features[use.feature] = _plus(_features[use.feature] ?? zero, one);
     final key = AiModels.keyOf((provider: use.provider, model: use.model));
     _models[key] = (provider: use.provider.name, tally: _plus(_models[key]?.tally ?? zero, one));
-    _trim(_models, mostModels, (v) => v.tally.input + v.tally.output);
+    _trim(_models, mostModels, (v) => v.tally.input + v.tally.output, keep: key);
     _changed();
   }
 
@@ -82,7 +82,7 @@ class AiUsage extends ChangeNotifier {
   void called(CuraUse use) {
     final key = use.area == null ? use.tool : '${use.tool} ${use.area}';
     _tools[key] = (_tools[key] ?? 0) + 1;
-    _trim(_tools, mostTools, (n) => n);
+    _trim(_tools, mostTools, (n) => n, keep: key);
     _changed();
   }
 
@@ -103,10 +103,11 @@ class AiUsage extends ChangeNotifier {
     await _prefs?.setString(_key, write());
   }
 
-  /// [map] down to [most], the least of [weight] going first.
-  static void _trim<V>(Map<String, V> map, int most, int Function(V) weight) {
+  /// [map] down to [most], the least of [weight] going first, never [keep] (the one just counted:
+  /// one new, however little it took, takes the place of the least).
+  static void _trim<V>(Map<String, V> map, int most, int Function(V) weight, {String? keep}) {
     while (map.length > most) {
-      final least = map.entries.reduce((a, b) => weight(b.value) < weight(a.value) ? b : a).key;
+      final least = map.entries.where((e) => e.key != keep).reduce((a, b) => weight(b.value) < weight(a.value) ? b : a).key;
       map.remove(least);
     }
   }

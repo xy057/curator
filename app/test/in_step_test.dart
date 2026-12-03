@@ -195,6 +195,12 @@ void main() {
       expect([again.total, again.features[AiFeature.cura], again.models['${local.id}/m']?.provider, again.tools],
           [(requests: 2, input: 103, cached: 60, output: 10), (requests: 1, input: 100, cached: 60, output: 9), local.name, {'read lanes': 2, 'plan': 1}]);
       expect([AiUsage.parse('{"features":{"cura":[1,-2,0,0],"x":[1,1,1,1]},"tools":{"a":"b"}}').isEmpty, AiUsage.parse('[').isEmpty], [true, true]);
+      // A model new past the most kept is counted, in the least one's place.
+      final full = AiUsage.memory();
+      for (var i = 0; i <= AiUsage.mostModels; i++) {
+        full.add((feature: AiFeature.cura, provider: local, model: 'm$i', tokens: (input: i == AiUsage.mostModels ? 1 : 1000 + i, cached: 0, output: 0)));
+      }
+      expect([full.models.length, full.models.containsKey('${local.id}/m${AiUsage.mostModels}'), full.models.containsKey('${local.id}/m0')], [AiUsage.mostModels, true, false]);
       expect((count..reset()).isEmpty, isTrue);
     } finally {
       AiClient.onUse = null;
