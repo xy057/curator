@@ -17,6 +17,7 @@ import '../extensions/extension_form.dart';
 import '../extensions/extension_sheet.dart';
 import '../key_bindings.dart';
 import '../l10n/l10n.dart';
+import '../remote_ai.dart';
 import '../updater.dart' show appBuild, appRelease, appVersion;
 import 'bundled.dart';
 
@@ -426,7 +427,7 @@ class Plugins extends ChangeNotifier {
   /// Does the command [name] names, the app's or a plugin's (`app.run`): false when it can't
   /// be chosen now; null when there is none.
   bool? run(String name, [List<Object?> args = const []]) {
-    if (PluginApi.command(name) case final own?) {
+    if (PluginApi.command(name) case final own? when !RemoteAi.leaves(own.id)) {
       final action = _window?.commands[own.id];
       if (action == null) return false;
       invoke(own.id, action);
@@ -524,7 +525,7 @@ class Plugins extends ChangeNotifier {
         final all = KeyCommand.values.asNameMap();
         return [
           LuaTable.list([
-            for (final c in PluginApi.commands)
+            for (final c in PluginApi.commands.where((c) => !RemoteAi.leaves(c.id)))
               LuaTable.map({
                 'id': c.id,
                 'title': c.title,

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 
 import 'l10n/l10n.dart';
+import 'remote_ai.dart';
 
 /// The app's toolbars, each with items and a layout of its own: the one above the score
 /// ([editor]) and the timeline's, one for each of its tabs.
@@ -158,6 +159,10 @@ enum BarItem {
   /// The app's command it does, by its id; null for a control of a toolbar's own.
   final String? command;
 
+  /// Whether it isn't there this run: its command asks a remote model while AI is hidden
+  /// ([RemoteAi.leaves]); in no palette, and where a layout has it, nothing.
+  bool get leftOut => command != null && RemoteAi.leaves(command!);
+
   /// The macro it runs, by its place in the app's list (0 the first); null for any other item.
   final int? macro;
 
@@ -247,7 +252,7 @@ class ToolbarLayout {
   /// several of.
   List<BarItem> get palette => [
         for (final item in BarItem.values)
-          if (item.on.contains(kind) && (item.repeats || !(bar.contains(item) || menu.contains(item)))) item,
+          if (item.on.contains(kind) && !item.leftOut && (item.repeats || !(bar.contains(item) || menu.contains(item)))) item,
       ];
 
   /// [item] taken from [from] (null: from the palette) and put at [to] (null: back to the

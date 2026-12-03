@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:score_engine/score_engine.dart';
 
 import '../extensions/extension_docs.dart';
+import '../remote_ai.dart';
 import '../script_editor.dart';
 import '../ui_kit.dart';
 import '../l10n/l10n.dart';
@@ -42,7 +43,7 @@ final List<ReferenceSection> pluginReferenceSections = [
     title: 'Commands',
     summary: 'The app’s own, as app.run, app.hide, app.rename, app.rebind and app.wrap take them.',
     rows: [
-      for (final c in PluginApi.commands) (signature: '"${c.id}"', summary: c.menu == null ? c.title : '${c.menu} ▸ ${c.title}', insert: '"${c.id}"'),
+      for (final c in PluginApi.commands.where((c) => !RemoteAi.leaves(c.id))) (signature: '"${c.id}"', summary: c.menu == null ? c.title : '${c.menu} ▸ ${c.title}', insert: '"${c.id}"'),
     ],
   ),
   (

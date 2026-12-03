@@ -165,7 +165,9 @@ class _CustomBarState extends State<CustomBar> {
           )
         // What isn't there now (no images, nothing selected) still has its place, a toolbar
         // button's (compact: 8 px under the control).
-        : widget.items.item(context, item) ??
+        : item.leftOut
+            ? const SizedBox.shrink()
+            : widget.items.item(context, item) ??
             SizedBox.square(
               dimension: AppStyle.of(context).control - 8,
               child: Center(child: Opacity(opacity: 0.45, child: BarItemIcon(item, size: 16))),
@@ -243,6 +245,7 @@ class BarItems {
   /// [item] as it is on the bar; null while it has nothing to show. [first] is the bar's first
   /// space, where a toolbar says what it has to say.
   Widget? item(BuildContext context, BarItem item, {bool first = false}) {
+    if (item.leftOut) return null;
     switch (item) {
       case BarItem.goToStart:
         return ToolbarButton(
@@ -305,6 +308,7 @@ class BarItems {
 
   /// [item] as rows of the menu at the bar's end; none while it has nothing to show.
   List<PopupMenuEntry<VoidCallback>> entries(BuildContext context, BarItem item) => switch (item) {
+        _ when item.leftOut => const [],
         BarItem.space => const [],
         BarItem.divider => [menuDivider(context)],
         _ when item.macro != null => [

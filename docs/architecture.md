@@ -2730,6 +2730,13 @@ on Windows wherever the registry says that folder now is): it never replaces the
   an `_Item` on Settings ▸ Download Hub, the one place it is downloaded; what takes it is offered
   without it and asks for it there (as `ensureLilyPond` does). Local AI is never hidden by Hide AI
   features, which hides remote AI only.
+- **Something that asks a remote model**: its requests through an `AiClient`, which refuses them
+  while AI is hidden; a command of it `ApiCommand(..., ai: true)`, which `RemoteAi.leaves` then
+  leaves out of the menus (`AppMenus._own`), the keys and Settings ▸ Shortcuts (`KeyCommand.shown`),
+  the toolbars (`BarItem.leftOut`: no palette, nothing where a layout has it), the commands a menu or
+  plugin runs (main's map, `Plugins.run`, `app.commands`, the plugin editor's list), the user's key
+  and toolbar kept for when it is shown again; a Settings page of it `_Category(remoteAi: true)`.
+  Nothing of it is greyed out: it isn't there.
 - **A statement of the script**: a `ScriptStatement` in `LaneScriptApi.statements` (its syntax, what
   it does, an example that reads), its words in `keywords`, what it does in `_Parser.statement`
   (`lane_script.dart`) as one of the tab's own edits, never a new one; then `make script-docs`.

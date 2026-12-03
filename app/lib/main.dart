@@ -1035,7 +1035,7 @@ class _AppWindowState extends State<AppWindow> implements PluginWindow {
           'nextTab': tabs.isEmpty || !free ? null : () => _step(1),
           // The editor's keys, in no menu.
           if (open && free) ...page._editorCommands,
-        };
+        }..removeWhere((id, _) => RemoteAi.leaves(id)); // none that asks a remote model while AI is hidden
         return AppMenus(
           keys: KeyMap.of(context),
           plugins: plugins,

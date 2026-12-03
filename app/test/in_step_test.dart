@@ -19,10 +19,11 @@ import 'package:curated_score/l10n/po.dart';
 import 'package:curated_score/project_modules.dart';
 import 'package:curated_score/remote_ai.dart';
 import 'package:curated_score/settings_dialog.dart' show settingsPages;
+import 'package:curated_score/toolbar_layout.dart' show BarItem;
 import 'package:curated_score/web_player/player.dart' show pageIcons;
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:score_engine/score_engine.dart' show PluginApi;
+import 'package:score_engine/score_engine.dart' show CuraWire, PluginApi;
 
 import '../tool/extension_docs.dart';
 import '../tool/plugin_docs.dart';
@@ -158,6 +159,9 @@ void main() {
       expect(soloud, contains('\n$library'), reason: library);
     }
 
+    // Cura's wire is the provider's format, by name.
+    expect({for (final f in AiFormat.values) f.name}, {for (final w in CuraWire.values) w.name});
+
     // Hide AI features: no page of remote AI in Settings, and nothing asked of one, whatever asks.
     expect(settingsPages(aiHidden: false), contains('Remote AI Provider'));
     expect(settingsPages(aiHidden: true), isNot(contains('Remote AI Provider')));
@@ -166,6 +170,10 @@ void main() {
       final client = AiClient(AiProvider.builtIns.first.copyWith(apiKey: 'k'));
       await expectLater(client.test('m'), throwsA(isA<AiError>()));
       await expectLater(client.models(), throwsA(isA<AiError>()));
+      // A command that asks one is left out, not greyed out: no key, no menu item, no toolbar button.
+      expect(RemoteAi.leaves('open'), isFalse);
+      expect([for (final c in KeyCommand.values) if (c.shown && (PluginApi.command(c.name)?.ai ?? false)) c], isEmpty);
+      expect([for (final b in BarItem.values) if (b.leftOut != (b.command != null && (PluginApi.command(b.command!)?.ai ?? false))) b], isEmpty);
     } finally {
       RemoteAi.hidden = false;
     }

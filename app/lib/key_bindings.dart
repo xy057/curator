@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 import 'package:score_engine/score_engine.dart' show PluginKey;
 
 import 'l10n/l10n.dart';
+import 'remote_ai.dart';
 import 'ui_kit.dart' show windowsKeys;
 
 bool get _mac => defaultTargetPlatform == TargetPlatform.macOS;
@@ -380,8 +381,9 @@ enum KeyCommand {
   /// The macros' keys: the first's, the second's… as Edit ▸ Macros… lists them.
   static const macros = [runMacro1, runMacro2, runMacro3, runMacro4, runMacro5, runMacro6, runMacro7, runMacro8, runMacro9];
 
-  /// Whether this system has it.
-  bool get shown => !macOnly || _mac;
+  /// Whether this system has it, and this run (one that asks a remote model isn't there while AI
+  /// is hidden).
+  bool get shown => (!macOnly || _mac) && !RemoteAi.leaves(name);
 
   /// The heading it is listed under: the menu it is in, or its window or the editor's tab.
   String get group => this == previousTab || this == nextTab ? (_mac ? 'Window' : 'View') : _group;
