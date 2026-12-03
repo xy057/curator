@@ -14,8 +14,9 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:score_engine/score_engine.dart';
 
-import 'ai_providers.dart' show AiModel;
+import 'ai_providers.dart' show AiClient, AiModel;
 import 'ai_settings.dart' show AiSettingsPage;
+import 'ai_usage.dart';
 import 'app_colors.dart';
 import 'app_icons.dart';
 import 'app_menus.dart';
@@ -81,8 +82,11 @@ Future<void> main(List<String> arguments) async {
   unawaited(Isolate.run(() => ScratchSpace.sweep(keep: keep)).catchError((_) {}));
   FontResources.workDirectory = ScratchSpace.folder('fonts').path; // metrics of fonts not bundled
   LicenseRegistry.addLicense(bundledLicenses);
-  final (settings, _, _, _) = await (AppSettings.load(), _loadStrings(), BundledExtensions.load(rootBundle), BundledPlugins.load(rootBundle)).wait;
+  final (settings, usage, _, _, _) =
+      await (AppSettings.load(), AiUsage.load(), _loadStrings(), BundledExtensions.load(rootBundle), BundledPlugins.load(rootBundle)).wait;
   RemoteAi.hidden = settings.aiHidden;
+  AiUsage.shared = usage;
+  AiClient.onUse = usage.add; // every request asking a model, counted where it leaves
   final plugins = await Plugins.load(settings);
   if (settings.rememberWindow) await WindowChrome.restoreFrame(settings.windowFrame);
   final updater = Updater(channel: settings.updateChannel);
@@ -926,6 +930,7 @@ class _AppWindowState extends State<AppWindow> implements PluginWindow {
     await step(() async => widget.dawLink?.stop()); // its discovery file goes: no plug-in knocks at a port no longer ours
     // An Attacca being updated (by itself, at launch) is let finish: a few hundred milliseconds.
     await step(() => AttaccaPlugIns.idle.timeout(const Duration(seconds: 10)));
+    await step(() => AiUsage.shared.flush()); // what remote AI took, if not saved yet
     await step(() async {
       final frame = await WindowChrome.currentFrame(previous: settings.windowFrame);
       if (frame != null) await settings.saveWindowFrame(frame);

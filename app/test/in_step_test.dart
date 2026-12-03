@@ -13,6 +13,7 @@ import 'dart:io';
 import 'package:crypto/crypto.dart';
 
 import 'package:curated_score/ai_providers.dart';
+import 'package:curated_score/ai_usage.dart';
 import 'package:curated_score/key_bindings.dart';
 import 'package:curated_score/l10n/l10n.dart';
 import 'package:curated_score/l10n/po.dart';
@@ -183,6 +184,18 @@ void main() {
       await AiClient(local, AiFeature.test).models();
       await expectLater(AiClient(local.copyWith(path: '/wrong'), AiFeature.pdfRead).test('m'), throwsA(isA<AiError>()));
       expect([for (final u in uses) (u.feature, u.provider.id, u.model, u.tokens)], [(AiFeature.test, local.id, 'm', (input: 3, cached: 0, output: 1))]);
+      // And kept as Statistics shows it: by what asked, by model with its provider's name as it was, Cura's most used; read back as written.
+      final count = AiUsage.memory()
+        ..add(uses.single)
+        ..add((feature: AiFeature.cura, provider: local, model: 'm', tokens: (input: 100, cached: 60, output: 9)))
+        ..called((tool: 'read', area: 'lanes'))
+        ..called((tool: 'read', area: 'lanes'))
+        ..called((tool: 'plan', area: null));
+      final again = AiUsage.parse(count.write());
+      expect([again.total, again.features[AiFeature.cura], again.models['${local.id}/m']?.provider, again.tools],
+          [(requests: 2, input: 103, cached: 60, output: 10), (requests: 1, input: 100, cached: 60, output: 9), local.name, {'read lanes': 2, 'plan': 1}]);
+      expect([AiUsage.parse('{"features":{"cura":[1,-2,0,0],"x":[1,1,1,1]},"tools":{"a":"b"}}').isEmpty, AiUsage.parse('[').isEmpty], [true, true]);
+      expect((count..reset()).isEmpty, isTrue);
     } finally {
       AiClient.onUse = null;
       await server.close(force: true);
