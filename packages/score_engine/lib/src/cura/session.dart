@@ -28,9 +28,18 @@ typedef CuraEvent = ({CuraEventKind kind, String text, int depth});
 /// A conversation with Cura over [host]: the user's prompts, turn after turn ([send]), and what
 /// the model does about them with Curator's tools, a plan, helpers and questions back.
 class CuraSession {
-  CuraSession(this.host, {required this.wire, required this.model, required this.post, this.budget = 24000, this.onEvent})
+  CuraSession(this.host,
+      {required this.wire,
+      required this.model,
+      required this.post,
+      this.budget = 24000,
+      this.useHelpers = true,
+      this.helpersWrite = true,
+      String instructions = '',
+      this.onEvent})
       : tools = CuraTools(host),
-        system = CuraTools.system(host.areas);
+        offered = CuraTools.toolsFor(helpers: useHelpers, helpersWrite: helpersWrite),
+        system = CuraTools.system(host.areas, helpers: useHelpers, instructions: _cut(instructions.trim(), instructionsChars));
 
   final CuraHost host;
   final CuraWire wire;
@@ -42,14 +51,23 @@ class CuraSession {
   final int budget;
   final void Function(CuraEvent event)? onEvent;
 
+  /// Whether the model may hand work to helpers ([useHelpers]), and they change things when it
+  /// asks ([helpersWrite]): the user's settings, fixed for the session (the system text and the
+  /// tools are cached).
+  final bool useHelpers, helpersWrite;
+
   final CuraTools tools;
 
-  /// The system text, the same in every request.
+  /// The tools sent, the same in every request.
+  final List<CuraTool> offered;
+
+  /// The system text, the same in every request: the user's instructions at its end, at most
+  /// [instructionsChars].
   final String system;
 
   /// Requests a prompt may take, and a helper; helpers a prompt, and at once; calls a turn run;
   /// characters of a helper's report and of the plan; of the status line.
-  static const steps = 24, helperSteps = 12, helpers = 6, together = 3, callsPerTurn = 8, report = 1500, planChars = 1000, statusChars = 200;
+  static const steps = 24, helperSteps = 12, helpers = 6, together = 3, callsPerTurn = 8, report = 1500, planChars = 1000, statusChars = 200, instructionsChars = 2000;
 
   late var _main = _Agent(this);
   var _busy = false, _helpers = 0;
@@ -163,7 +181,7 @@ class _Agent {
     for (var step = 1; step <= steps; step++) {
       if (s._halted) return (text: words, end: CuraEnd.stopped);
       if (step > 1 && estimate > 2 * s.budget) return (text: words, end: CuraEnd.room);
-      final json = await s._unlessHalted(s.post(s.wire.body(s.model, s.system, CuraTools.tools, _sent)));
+      final json = await s._unlessHalted(s.post(s.wire.body(s.model, s.system, s.offered, _sent)));
       if (s._halted) return (text: words, end: CuraEnd.stopped);
       final (:turn, :usage, :end) = s.wire.reply(json);
       s._used = (input: s._used.input + usage.input, cached: s._used.cached + usage.cached, output: s._used.output + usage.output);
@@ -185,7 +203,7 @@ class _Agent {
     final results = <CuraResult>[];
     for (var i = 0; i < calls.length;) {
       var j = i;
-      while (j < calls.length && j < CuraSession.callsPerTurn && calls[j].name == 'agent' && calls[j].args?['writes'] != true) {
+      while (j < calls.length && j < CuraSession.callsPerTurn && calls[j].name == 'agent' && (!session.helpersWrite || calls[j].args?['writes'] != true)) {
         j++;
       }
       if (j > i + 1) {
@@ -237,8 +255,9 @@ class _Agent {
           plan = CuraSession._cut(need<String>('steps', 'text').trim(), CuraSession.planChars);
           s._emit(CuraEventKind.plan, plan, depth);
           return _result(c, 'ok', false);
-        case 'agent':
-          return _result(c, await _helper(need<String>('task', 'text'), may<bool>('writes', 'true or false') ?? false), false);
+        case 'agent' when s.useHelpers:
+          final writes = s.helpersWrite && (may<bool>('writes', 'true or false') ?? false);
+          return _result(c, await _helper(need<String>('task', 'text'), writes), false);
         case 'ask':
           if (helper) throw const FormatException("a helper can't ask: put the question in your report");
           final question = need<String>('question', 'text'), choices = [for (final x in may<List>('choices', 'a list of texts') ?? const []) '$x'];

@@ -2075,7 +2075,10 @@ provider the user chose. A plan is set whole (`plan`, an event for the window to
 self-contained task goes to a helper (`agent`): a fresh history of one turn, the same tools but
 `agent` and `ask`, read only unless it `writes`, 12 requests, and only its report (1,500
 characters) and what it changed come back; helpers that only read run three at a time, anything
-else one call after another, so there is never more than one writer. `ask` waits for the user
+else one call after another, so there is never more than one writer. The user's settings are fixed for a session, as
+the cached text is: no helpers (`useHelpers`: no `agent` offered, nor its line in the system
+text), helpers that change nothing (`helpersWrite`: `agent` without `writes`), and their own
+instructions at the system text's end (2,000 characters at most); `CuraTools.toolsFor`. `ask` waits for the user
 (`CuraHost.ask`), a helper can't. A run only adds to its history, so the cache stays warm and a
 model's thinking (Anthropic's blocks, Gemini's signatures, `CuraTurn.native`) goes back as it came;
 when a prompt starts past `CuraSession.budget` tokens, room is made then: results over 200

@@ -760,6 +760,30 @@ void main() {
       expect(await tight.send('Go on'), (text: 'ok', end: CuraEnd.done));
       expect(jsonEncode(roomy[1]), allOf(isNot(contains('tool_use')), isNot(contains('signature')), contains('[that run stopped after: read lanes]')));
 
+      // The user's settings: no helpers (no agent offered, none run), helpers that change nothing, their own instructions last.
+      final plain = <Map<String, dynamic>>[];
+      final alone = CuraSession(host, wire: CuraWire.anthropic, model: 'claude-test', useHelpers: false, instructions: ' Answer in French. ', post: scripted([
+        using([
+          ('agent', {'task': 'x'}),
+        ]),
+        said('Non.'),
+      ], plain));
+      expect(await alone.send('Go'), (text: 'Non.', end: CuraEnd.done));
+      expect([for (final t in plain[0]['tools'] as List) t['name']], ['read', 'write', 'run', 'plan', 'ask']);
+      expect([alone.system.endsWith('\nAnswer in French.'), alone.system.contains('(agent)'), system.contains('(agent)')], [true, false, true]);
+      expect(results(plain[1]).single['content'], 'there is no tool agent');
+      final looking = <Map<String, dynamic>>[];
+      final careful = CuraSession(host, wire: CuraWire.anthropic, model: 'claude-test', helpersWrite: false, post: scripted([
+        using([
+          ('agent', {'task': 'Fix it', 'writes': true}),
+        ]),
+        said('Looked.'),
+        said('Done.'),
+      ], looking));
+      await careful.send('Go');
+      expect((looking[0]['tools'] as List).firstWhere((t) => t['name'] == 'agent')['input_schema']['properties'], {'task': {'type': 'string'}});
+      expect(jsonEncode(looking[1]['messages']), contains(' Change nothing.'));
+
       // Lua: what it gives cut short, its error first, what it keeps bounded; commands that would move a DAW refused while it is driven.
       final tools = CuraTools(host), me = Object();
       expect((await tools.run('lua', 'local s = string.rep("x", 1 << 20) local t = {} for i = 1, 100 do t[i] = s print(s) end return t', owner: me)).length,
