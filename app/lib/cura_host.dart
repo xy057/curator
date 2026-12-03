@@ -160,7 +160,12 @@ class AppCuraHost extends CuraHost {
   Future<({List<LaneScriptProblem> problems, bool changed})> lanes(String script, {bool check = false}) async {
     if (!_open) throw const FormatException('No score is open.');
     if (check) return (problems: c.lanes.checkScript(script), changed: false);
-    return _counted(() => c.lanes.runScriptReady(script));
+    // Not inside the user's drag, whose next move would put the lanes back.
+    return _counted(() async {
+      await c.betweenGestures();
+      if (!_open) throw const FormatException('No score is open.');
+      return c.lanes.runScriptReady(script);
+    });
   }
 
   @override
@@ -170,12 +175,15 @@ class AppCuraHost extends CuraHost {
         (throw ArgumentError('there is no macro "$name": read macros'));
     if (!_open) throw ArgumentError('no score is open');
     if (check) return (problems: c.lanes.checkMacro(macro, asked: asked), changed: false);
+    await c.betweenGestures(); // not inside the user's drag
+    if (!_open) throw ArgumentError('no score is open');
     if (macro.onRecording && (c.anchors.aligning != null || c.isLoadingAudio)) throw ArgumentError('not now: an Align is under way, or a recording loads');
     return _counted(() => c.lanes.runMacroReady(macro, asked: asked));
   }
 
   @override
   Future<String?> command(String id) async {
+    await c.betweenGestures(); // not inside the user's drag
     final action = _open ? commandOf(id) : null;
     if (action == null) return 'not now';
     _counted(() => action());

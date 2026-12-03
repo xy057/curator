@@ -1054,6 +1054,15 @@ void main() {
       expect(c.curation!.transition, 2.5, reason: 'the steps stay apart');
       c.undo();
       expect(c.curation!.transition, 0.6, reason: "the drag's step the user's own");
+      // A lanes script waits for the drag to end too.
+      c.beginEdit();
+      var ran = false;
+      final running = tools.run('lanes', 'hide all from 3', owner: Object()).then((_) => ran = true);
+      await Future<void>.delayed(Duration.zero);
+      expect(ran, isFalse, reason: 'not inside the drag');
+      c.endEdit();
+      await running;
+      expect(ran, isTrue);
       expect(curaSelection(c), isNull);
       c.tab = BottomTab.instruments;
       expect(await tools.run('cmd', 'selectAll', owner: Object()), 'ok: selectAll');
