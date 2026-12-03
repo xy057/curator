@@ -1,0 +1,18 @@
+diff --git a/src/waveform/waveform.cpp b/src/waveform/waveform.cpp
+index 9ef4148..927ad04 100644
+--- a/src/waveform/waveform.cpp
++++ b/src/waveform/waveform.cpp
+@@ -135,7 +135,12 @@ namespace Waveform
+             // Point-sampling mode: read 1 frame per bar and seek directly to
+             // the next bar's start frame instead of decoding and discarding
+             // (stepFrames - 1) frames per bar.
+-            bool seekSupported = true;
++            // [curated-score patch] Only for a step longer than a chunk: a shorter one is read
++            // through, as before 5.4. A seek for every sample costs more than decoding the few
++            // frames between two of them, and far more in an Ogg Vorbis, whose every seek
++            // searches the file: a waveform of 3000 samples a second (a step of 15 frames) took
++            // 5 s for 20 s of one and 77 s for 5 minutes, read through 0.02 s and 0.3 s.
++            bool seekSupported = stepFrames > kMaxChunkFrames;
+             unsigned long id = 0;
+             for (ma_uint64 i = 0; i < totalFrames && id < numSamplesNeeded; i += stepFrames, id++)
+             {

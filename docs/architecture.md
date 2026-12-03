@@ -2267,6 +2267,9 @@ the first of the voice's, the rest silent), `open-rf64` (a WAV past 4 GB),
 `read-samples-every-channel` (`readSamplesFromFile` reads a frame's channels mixed to one, their
 mean: released, it reads the first channel alone, so what was only on the right went unheard by
 the waveform, its onsets and Align; a mono file reads as it did, to the bit),
+`read-samples-in-order` (samples a step of 4096 frames or less apart are read through, as before
+5.4, which seeks to each: a waveform's are 15 frames apart, and an Ogg Vorbis's every seek
+searches the file, so 5 minutes of one took 77 s to read, 0.3 s read through),
 `wav-what-the-file-holds` (no more frames than the file holds, whatever its header says), and
 `wave-channel-masks` (each channel heard where its file's channel mask puts it). Since 5.4
 flutter_soloud itself reads a chained Ogg Opus by its first link's channels and a WAV of more
