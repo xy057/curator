@@ -2704,7 +2704,7 @@ class EditorController extends ChangeNotifier {
   /// The steps recorded since [from] made one Undo step (Cura's, a prompt's), unless Undo moved
   /// otherwise meanwhile.
   void joinSteps(HistoryMark from) {
-    if (_history.join(from)) notifyListeners();
+    if (!_disposed && _history.join(from)) notifyListeners(); // (a run let go as its tab closed)
   }
 
   /// [json] in place of what [module] holds, as [ProjectModules.toJson] gives it: put in place

@@ -203,6 +203,7 @@ class AppMenus extends StatelessWidget {
           ]),
           PlatformMenuItemGroup(members: [
             ?_own('findPhrase', 'Find Phrase…'.tr, shortcut: _keyOf(KeyCommand.findPhrase)),
+            ?_own('cura', 'Cura…'.tr, shortcut: _keyOf(KeyCommand.cura)),
           ]),
           PlatformMenuItemGroup(members: [
             ?_own('editMacros', 'Macros…'.tr, shortcut: _keyOf(KeyCommand.editMacros)),

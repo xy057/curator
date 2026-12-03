@@ -193,7 +193,7 @@ msgstr "发布网页"
 msgid "Recordings"
 msgstr "录音"
 
-#: lib/macros.dart lib/web_player/player.dart
+#: lib/macros.dart lib/main.dart lib/web_player/player.dart
 msgid "Show"
 msgstr "显示"
 
@@ -657,7 +657,7 @@ msgstr "谱号"
 msgid "Clefs"
 msgstr "谱号"
 
-#: lib/app_menus.dart lib/code_view.dart lib/export_dialog.dart lib/phrase_search_window.dart lib/script_editor.dart lib/settings_dialog.dart lib/update_dialog.dart lib/web_export_dialog.dart
+#: lib/app_menus.dart lib/code_view.dart lib/cura_bar.dart lib/export_dialog.dart lib/phrase_search_window.dart lib/script_editor.dart lib/settings_dialog.dart lib/update_dialog.dart lib/web_export_dialog.dart
 msgid "Close"
 msgstr "关闭"
 
@@ -678,7 +678,7 @@ msgstr "收拢歌词段落"
 msgid "Closing barlines"
 msgstr "结束小节线"
 
-#: lib/phrase_search_window.dart
+#: lib/cura_bar.dart lib/phrase_search_window.dart
 msgid "Collapse"
 msgstr "折叠"
 
@@ -1042,7 +1042,7 @@ msgstr "每 {n} 秒"
 msgid "Exact"
 msgstr "精确"
 
-#: lib/phrase_search_window.dart
+#: lib/cura_bar.dart lib/phrase_search_window.dart
 msgid "Expand"
 msgstr "展开"
 
@@ -2021,7 +2021,7 @@ msgstr "设置"
 msgid "Settings Imported"
 msgstr "已导入设置"
 
-#: lib/app_menus.dart lib/extensions/extension_actions.dart lib/plugins/plugin_actions.dart lib/web_export_dialog.dart
+#: lib/app_menus.dart lib/cura_bar.dart lib/extensions/extension_actions.dart lib/plugins/plugin_actions.dart lib/web_export_dialog.dart
 msgid "Settings…"
 msgstr "设置…"
 
@@ -3749,6 +3749,7 @@ msgstr "远程 AI 供应商"
 msgid "Providers"
 msgstr "供应商"
 
+#: lib/cura_bar.dart lib/custom_bar.dart
 msgid "Cura"
 msgstr "Cura"
 
@@ -3907,7 +3908,7 @@ msgstr "使用"
 msgid "Taking the exam… {n} of {count} pages"
 msgstr "正在测试… 第 {n} 页，共 {count} 页"
 
-#: lib/pdf_ai_model_dialog.dart
+#: lib/cura_bar.dart lib/pdf_ai_model_dialog.dart
 msgid "Stop"
 msgstr "停止"
 
@@ -6610,7 +6611,7 @@ msgstr "停止导出并退出？"
 msgid "Keep Exporting"
 msgstr "继续导出"
 
-#: lib/dialog_kit.dart
+#: lib/cura_bar.dart lib/dialog_kit.dart
 msgid "Stop and Quit"
 msgstr "停止并退出"
 
@@ -6709,3 +6710,79 @@ msgstr "还原…"
 #: lib/settings_dialog.dart
 msgid "1 request"
 msgstr "1 次请求"
+
+#: lib/app_menus.dart
+msgid "Cura…"
+msgstr "Cura…"
+
+#: lib/cura_bar.dart
+msgid "New conversation: Cura’s settings changed."
+msgstr "Cura 的设置已更改，已开始新对话。"
+
+#: lib/cura_bar.dart
+msgid "Stopped."
+msgstr "已停止。"
+
+#: lib/cura_bar.dart
+msgid "The answer was cut off."
+msgstr "回答被截断了。"
+
+#: lib/cura_bar.dart
+msgid "The model refused."
+msgstr "模型拒绝了请求。"
+
+#: lib/cura_bar.dart
+msgid "Out of requests for this prompt."
+msgstr "本次提示的请求次数已用完。"
+
+#: lib/cura_bar.dart
+msgid "Out of room: start a new conversation."
+msgstr "上下文已满，请开始新对话。"
+
+#: lib/cura_bar.dart
+msgid "Cura’s model changed: send the prompt again."
+msgstr "Cura 的模型已更改，请重新发送。"
+
+#: lib/cura_bar.dart
+msgid "Stop Cura and Close?"
+msgstr "停止 Cura 并关闭？"
+
+#: lib/cura_bar.dart
+msgid "Stop Cura and Quit?"
+msgstr "停止 Cura 并退出？"
+
+#: lib/cura_bar.dart
+msgid "Keep Working"
+msgstr "继续工作"
+
+#: lib/cura_bar.dart
+msgid "Stop and Close"
+msgstr "停止并关闭"
+
+#: lib/cura_bar.dart
+msgid "New Conversation"
+msgstr "新对话"
+
+#: lib/cura_bar.dart
+msgid "Answer Cura"
+msgstr "回答 Cura"
+
+#: lib/cura_bar.dart
+msgid "Ask Cura"
+msgstr "让 Cura 来做"
+
+#: lib/cura_bar.dart
+msgid "Choose Cura’s model in Settings ▸ Cura."
+msgstr "请在“设置 ▸ Cura”中选择 Cura 的模型。"
+
+#: lib/cura_bar.dart
+msgid "With the selection"
+msgstr "附带所选内容"
+
+#: lib/custom_bar.dart
+msgid "Cura ({key})"
+msgstr "Cura（{key}）"
+
+#: lib/main.dart
+msgid "Cura: {said}"
+msgstr "Cura：{said}"

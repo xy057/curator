@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'app_colors.dart';
 import 'app_icons.dart';
+import 'cura_bar.dart';
 import 'editor_controller.dart';
 import 'key_bindings.dart';
 import 'macros.dart';
@@ -231,6 +232,8 @@ class BarItems {
       BarItem.undo => c.canUndo ? () => Plugins.doOwn(context, 'undo', c.undo) : null,
       BarItem.redo => c.canRedo ? () => Plugins.doOwn(context, 'redo', c.redo) : null,
       BarItem.findPhrase => !c.hasNotes ? null : () => Plugins.doOwn(context, 'findPhrase', () => PhraseSearchWindow.toggle(Overlay.of(context), c)),
+      // Its bar opened or closed whatever has the keyboard (the menu's key not while a field has it).
+      BarItem.cura => switch (CuraRun.of(c)) { final run? => () => Plugins.doOwn(context, 'cura', () => CuraBar.toggle(Overlay.of(context), run)), null => null },
       _ => does(context, item.command!),
     };
   }
@@ -267,6 +270,17 @@ class BarItems {
           tooltip: keyed(context, KeyCommand.metronome, (key) => 'Metronome ({key})'.fill({'key': key}), 'Metronome'.tr),
           selected: _selected(item),
           onPressed: _action(context, item),
+        );
+      case BarItem.cura:
+        final run = CuraRun.of(controller);
+        return ListenableBuilder(
+          listenable: Listenable.merge([CuraBar.shown, ?run]),
+          builder: (context, _) => ToolbarButton(
+            icon: AppIcon.cura.of(context),
+            tooltip: keyed(context, KeyCommand.cura, (key) => 'Cura ({key})'.fill({'key': key}), 'Cura'.tr),
+            selected: run != null && (CuraBar.shown.value == run || run.busy),
+            onPressed: _action(context, item),
+          ),
         );
       case BarItem.findPhrase:
         return ValueListenableBuilder(
@@ -414,6 +428,7 @@ class BarItemIcon extends StatelessWidget {
     BarItem.playPause: AppIcon.play,
     BarItem.goToEnd: AppIcon.toEnd,
     BarItem.findPhrase: AppIcon.search,
+    BarItem.cura: AppIcon.cura,
     BarItem.viewSwitch: AppIcon.score,
     BarItem.undo: AppIcon.undo,
     BarItem.redo: AppIcon.redo,

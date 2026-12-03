@@ -27,6 +27,7 @@ import 'bottom_panel.dart';
 import 'controller_settings.dart';
 import 'daw_follow_dialog.dart';
 import 'daw_link.dart';
+import 'cura_bar.dart';
 import 'dialog_kit.dart';
 import 'edit_dialogs.dart';
 import 'editor_controller.dart';
@@ -845,6 +846,8 @@ class _AppWindowState extends State<AppWindow> implements PluginWindow {
       for (final way in [if (asking) ...?page?._ways.reversed]) {
         if (!await way.ask() || !mounted || project.closing) return false;
       }
+      // Cura working on it: asked to stop first.
+      if (asking && page != null && (!await page._curaRun.mayClose() || !mounted || project.closing)) return false;
       if (asking && page != null && page.document.isDirty) {
         _show(project);
         if (!await page._confirmDiscard() || !mounted || project.closing) return false;
@@ -1012,6 +1015,8 @@ class _AppWindowState extends State<AppWindow> implements PluginWindow {
           'delete': edit != null && edit.delete ? commands!.delete : null,
           'selectAll': edit != null && commands!.canSelectAll ? commands.selectAll : null,
           'findPhrase': open && !_typing.value && free && page.controller.hasNotes ? page._findPhrase : null,
+          // Its key has no ⌘: not while a field has the keyboard, which types it (Cura's own too).
+          'cura': open && !_typing.value && free ? page._cura : null,
           'editMacros': open && free ? page._editMacros : null,
           'projectSettings': open ? page._projectSettings : null,
           'showPreview': open ? () => page._showPreview(!page._previewShown) : null,
@@ -1262,6 +1267,10 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
   late final controller = EditorController(vsync: this);
   AppSettings get settings => widget.settings;
   late final document = ProjectDocument(controller, settings)..onAutosaveError = _autosaveFailed;
+
+  /// Cura's conversation over this tab's project (Edit ▸ Cura…, `\`), made with the page so the
+  /// toolbar's button finds it ([CuraRun.of]).
+  late final CuraRun _curaRun;
   /// Where a file being dragged over the window would go; null: none is.
   _DropArea? _drop;
   _DropArea _lastDrop = _DropArea.home; // the hint's text while it fades out
@@ -1332,6 +1341,15 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
   void initState() {
     super.initState();
     controller.extensions.window = () => mounted ? context : null;
+    _curaRun = CuraRun(controller,
+        settings: settings,
+        title: () => document.title ?? '',
+        commandOf: _curaCommand,
+        confirmStop: ({required closing}) async => !mounted || await confirmStopCura(context, closing: closing),
+        onAsked: () {
+          if (mounted && widget.showing) CuraBar.show(Overlay.of(context), _curaRun);
+        },
+        onFinished: _curaFinished);
     controller.extensionSettings = settings.extensionSettings;
     controller.saveExtensionSettings = settings.setExtensionSettings;
     FocusManager.instance.addListener(_focusChanged);
@@ -1369,6 +1387,7 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
     controller.playback.pause();
     PhraseSearchWindow.close();
     closeEngravingWindow();
+    CuraBar.close(); // the run goes on
   }
 
   void _menusChanged() {
@@ -1441,6 +1460,8 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
     _edit.dispose();
     _shown.dispose();
     _keys.dispose();
+    if (CuraBar.shown.value == _curaRun) CuraBar.close();
+    _curaRun.dispose();
     document.dispose();
     controller.dispose();
     super.dispose();
@@ -1769,6 +1790,61 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
   void _findPhrase() {
     if (controller.score == null) return;
     PhraseSearchWindow.show(Overlay.of(context), controller);
+  }
+
+  /// Edit ▸ Cura… (`\`): its bar over the editor, the prompt given the keyboard.
+  void _cura() {
+    if (controller.score == null) return;
+    CuraBar.show(Overlay.of(context), _curaRun);
+  }
+
+  /// A prompt's run ended with Cura's bar closed: what it came to, said under the tab while it
+  /// shows, Show opening the bar.
+  void _curaFinished() {
+    final last = _curaRun.lines.lastOrNull;
+    if (!mounted || !widget.showing || CuraBar.shown.value == _curaRun || last == null) return;
+    ScaffoldMessenger.maybeOf(context)
+      ?..clearSnackBars()
+      ..showSnackBar(SnackBar(
+        content: Text('Cura: {said}'.fill({'said': last.text.trim().split('\n').first}), maxLines: 2, overflow: TextOverflow.ellipsis),
+        action: SnackBarAction(label: 'Show'.tr, onPressed: () => mounted && widget.showing ? CuraBar.show(Overlay.of(context), _curaRun) : null),
+      ));
+  }
+
+  /// What app command [id] does now in this tab, for Cura ([CuraTools.commands]): as the menus and
+  /// keys do it; null while it can't be done, or a dialog is up over the tab.
+  VoidCallback? _curaCommand(String id) {
+    if (!mounted || !_hasScore.value || !(ModalRoute.of(context)?.isCurrent ?? true)) return null;
+    final midi = _midi.value;
+    VoidCallback? look(MidiLook Function(MidiLook) change) {
+      final now = midi?.look, next = now == null ? null : change(now);
+      return next == null || next == now ? null : () => unawaited(controller.setMidiLook(next));
+    }
+
+    return switch (id) {
+      'showPreview' => () => _showPreview(!_previewShown),
+      'showTimeline' => () => _showTimeline(!_timelineShown),
+      'maximizePreview' => () => _maximize(timeline: false),
+      'maximizeTimeline' => () => _maximize(timeline: true),
+      'showPlayerMap' => () => settings.playerMap = !settings.playerMap,
+      'showMidiView' => _hasMidiView.value
+          ? () {
+              settings.midiView = !settings.midiView;
+              settings.playerMap = false;
+            }
+          : null,
+      'showTabBar' => () => settings.tabBar = !settings.tabBar,
+      'midiVelocity' => look((l) => l.copyWith(velocity: !l.velocity)),
+      'midiSharedRange' => look((l) => l.copyWith(sharedRange: !l.sharedRange)),
+      'midiTallerRows' => look((l) => l.rows(1)),
+      'midiShorterRows' => look((l) => l.rows(-1)),
+      'midiWiderBeats' => look((l) => l.beats(1)),
+      'midiNarrowerBeats' => look((l) => l.beats(-1)),
+      'midiFileTempo' => midi == null || !midi.file || midi.fileTempo ? null : controller.useFileTempo,
+      'selectAll' => _commands.canSelectAll ? _commands.selectAll : null,
+      'delete' => _edit.value.delete ? _commands.delete : null,
+      _ => _editorCommands[id],
+    };
   }
 
   /// Paste: regions copied in the Instruments tab, while it shows; else Attach Image's image.

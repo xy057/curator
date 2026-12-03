@@ -49,6 +49,9 @@ enum BarItem {
   readout('Go to bar or time', on: _editor),
   findPhrase('Find Phrase…', command: 'findPhrase'),
 
+  /// Cura's bar over the editor, lit while it shows or Cura works.
+  cura('Cura…', command: 'cura'),
+
   /// The score, its MIDI view or the player map in its place.
   viewSwitch('Score / Player Map', on: _editor),
   undo('Undo', command: 'undo'),
@@ -231,8 +234,8 @@ class ToolbarLayout {
     ], []),
   };
 
-  /// The end of the timeline's bar in every tab: its zoom, then Project Settings….
-  static const _panelEnd = [BarItem.zoomOut, BarItem.zoomIn, BarItem.fit, BarItem.divider, BarItem.projectSettings];
+  /// The end of the timeline's bar in every tab: its zoom, then Project Settings…, then Cura.
+  static const _panelEnd = [BarItem.zoomOut, BarItem.zoomIn, BarItem.fit, BarItem.divider, BarItem.projectSettings, BarItem.cura];
 
   /// [kind]'s toolbar as the app comes.
   static ToolbarLayout standard(BarKind kind) => _standard[kind]!;

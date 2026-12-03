@@ -192,6 +192,8 @@ enum KeyCommand {
   selectAll('Select All', 'Edit', KeyPlace.menus, [_K(_L.keyA, command: true)], also: [_K(_L.keyA, control: true)]),
   deselect('Deselect', 'Edit', KeyPlace.editor, [_K(_L.escape)], help: 'Stops tapping, or goes back to Select, first.'),
   findPhrase('Find Phrase…', 'Edit', KeyPlace.menus, [_K(_L.keyF, command: true)], editable: true),
+  // A key of its own, as Delete's: greyed out while a field has the keyboard, so `\` types there.
+  cura('Cura…', 'Edit', KeyPlace.menus, [_K(_L.backslash)], editable: true),
   editMacros('Macros…', 'Edit', KeyPlace.menus, [], editable: true),
   projectSettings('Project Settings…', 'Edit', KeyPlace.menus, [_K(_L.comma, command: true, shift: true)], editable: true),
   settings('Settings…', 'Edit', KeyPlace.menus, [_K(_L.comma, command: true)]),

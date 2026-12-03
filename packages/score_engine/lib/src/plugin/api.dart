@@ -125,6 +125,7 @@ abstract final class PluginApi {
     ApiCommand('delete', 'Delete', 'Edit', rebind: false),
     ApiCommand('selectAll', 'Select All', 'Edit', rebind: false),
     ApiCommand('findPhrase', 'Find Phrase…', 'Edit'),
+    ApiCommand('cura', 'Cura…', 'Edit', ai: true),
     ApiCommand('editMacros', 'Macros…', 'Edit'),
     ApiCommand('projectSettings', 'Project Settings…', 'Edit'),
     ApiCommand('showPreview', 'Hide / Show Preview', 'View'),
