@@ -1074,6 +1074,14 @@ void main() {
       expect(c.projectState.edits.midiLook.velocity, isFalse);
       await host.write('midi', const {});
       expect(c.projectState.edits.midiLook, const MidiLook(), reason: 'what a write leaves out is taken away');
+      c.undoLimit = 2; // full: each step forgets the oldest
+      host.begin();
+      await tools.write('display', 'transition 4');
+      await tools.write('display', 'scrollFollow 0.5');
+      host.end();
+      c.undo();
+      expect(c.curation!.transition, 3, reason: 'one step in a full history too');
+      c.undoLimit = 200;
     }
   });
 }

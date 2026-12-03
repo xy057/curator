@@ -3,28 +3,30 @@ import 'dart:math' as math;
 import 'project_state.dart';
 
 /// Where the history stood ([EditHistory.mark]): the steps Undo had, how many had been recorded,
-/// and how many times it had moved otherwise (Undo, Redo, a step forgotten).
-typedef HistoryMark = ({int depth, int recorded, int moved});
+/// how many of the oldest had been forgotten past [EditHistory.limit], and how many times it had
+/// moved otherwise (Undo, Redo, a rewrite).
+typedef HistoryMark = ({int depth, int recorded, int trimmed, int moved});
 
 /// Undo and Redo: the states the document was in before each edit, as many as [limit].
 class EditHistory {
   final _undo = <EditState>[];
   final _redo = <EditState>[];
-  var _recorded = 0, _moved = 0;
+  var _recorded = 0, _trimmed = 0, _moved = 0;
 
   /// Steps recorded since the history began.
   int get recorded => _recorded;
 
   /// Where it stands now, for [join].
-  HistoryMark get mark => (depth: _undo.length, recorded: _recorded, moved: _moved);
+  HistoryMark get mark => (depth: _undo.length, recorded: _recorded, trimmed: _trimmed, moved: _moved);
 
   /// The steps recorded since [from] made one, the state before the first kept: only while
-  /// nothing else happened to the history meanwhile (no Undo, Redo or step forgotten). Whether
+  /// nothing else happened to the history meanwhile (no Undo, Redo or rewrite; the oldest steps
+  /// forgotten only as long as that state is still kept, as it is in a full history). Whether
   /// there were two or more, so joined.
   bool join(HistoryMark from) {
-    final steps = _recorded - from.recorded;
-    if (_moved != from.moved || steps < 2 || _undo.length - from.depth != steps) return false;
-    _undo.removeRange(from.depth + 1, _undo.length);
+    final steps = _recorded - from.recorded, start = from.depth - (_trimmed - from.trimmed);
+    if (_moved != from.moved || steps < 2 || start < 0 || _undo.length - start != steps) return false;
+    _undo.removeRange(start + 1, _undo.length);
     return true;
   }
 
@@ -34,8 +36,8 @@ class EditHistory {
   set limit(int value) {
     _limit = math.max(1, value);
     if (_undo.length > _limit) {
+      _trimmed += _undo.length - _limit;
       _undo.removeRange(0, _undo.length - _limit);
-      _moved++;
     }
   }
 
@@ -48,7 +50,7 @@ class EditHistory {
     _recorded++;
     if (_undo.length > _limit) {
       _undo.removeAt(0);
-      _moved++;
+      _trimmed++;
     }
     _redo.clear();
   }
