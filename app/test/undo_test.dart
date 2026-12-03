@@ -1204,9 +1204,10 @@ void main() {
           '{ c4 }',
           '$score\\include "parts/a.ily"\n#(set-default-paper-size "a4") \\markup \\with-color #(x11-color \'navy) #"x"',
           '$score{ \\override TextScript.stencil = #ly:text-interface::print \\override Stem.color = \\color }',
+          '\\paper { #(set-paper-size "a5" \'landscape) }\n$score',
         ])
           guard(after),
-      ], List.filled(6, isNull), reason: 'values, the user\'s own moved, an own file');
+      ], List.filled(7, isNull), reason: 'values, the user\'s own moved, an own file');
       const plain = 'the Scheme you add may use only plain values and the words docs/scheme lists, not';
       expect([
         for (final after in [
@@ -1236,6 +1237,9 @@ void main() {
           't = \\system\n$score#(t "rm")',
           'true = \\system\n$score{ \\override Stem.stencil = #true }',
           '"ly:text-interface::print" = \\system\n$score#(ly:text-interface::print "rm")',
+          // a pair given to set-paper-size, which LilyPond evaluates
+          '\\paper { #(set-paper-size \'(system "rm")) }\n$score',
+          '$score#(set-default-paper-size (list \'system "rm"))',
         ])
           guard(after)?.replaceFirst(RegExp(r'^main\.ly: '), '').replaceFirst(' (main.ly, parts/a.ily)', '')
               .replaceFirst(' (a # or \$ anywhere, even in a string or a comment, is read as Scheme)', ''),
@@ -1261,6 +1265,8 @@ void main() {
         'the score includes a file by a variable or by Scheme, which any change could point elsewhere, so changing it is the user’s',
         '$plain "t"',
         for (final name in ['true', 'ly:text-interface::print']) '"$name =" gives a word the Scheme you add may use a value of its own: name it otherwise',
+        '$plain "set-paper-size \'(system "rm")"',
+        '$plain "set-default-paper-size (list \'system "rm")"',
       ]);
       expect(curaLilyPondGuard('x = "a"\n', 'x = "b"\n', path: 'parts/a.ily', files: {'main.ly', 'parts/a.ily'}, others: ['\\include \\x']),
           startsWith('parts/a.ily: the score includes a file by a variable'), reason: 'what another file includes by a variable');

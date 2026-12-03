@@ -152,18 +152,41 @@ class _Strict {
   /// never called; and never given a value ([_shadowing]).
   static const _bare = {'t', 'f', 'true', 'false'};
 
+  /// What LilyPond evaluates an argument of when it is a pair (paper.scm's lookup-paper-name), so
+  /// only a size's name and a quoted word are theirs ([_paperArgument]).
+  static const _paperSize = {'set-paper-size', 'set-default-paper-size'};
+
+  /// An argument of [_paperSize]'s: a string or a quoted word (`'landscape`); else what it is, cut.
+  String? _paperArgument() {
+    final from = i;
+    if (s[i] == '"') return _datum(quoted: false);
+    if (s[i] == "'" && i + 1 < s.length && !_delimiters.contains(s[i + 1]) && s[i + 1] != "'") {
+      i++;
+      return _datum(quoted: true);
+    }
+    final end = _end(s, from - 1);
+    return end - from > 24 ? '${s.substring(from, from + 24)}…' : s.substring(from, end);
+  }
+
   String? _datum({required bool quoted}) {
     if (i >= s.length) return s[at];
     final c = s[i];
     if (c == '(') {
       i++;
+      String? head;
       while (true) {
         while (i < s.length && _blank.contains(s[i])) {
           i++;
         }
         if (i >= s.length) return '(';
         if (s[i] == ')') break;
-        if (_datum(quoted: quoted) case final bad?) return bad;
+        final from = i;
+        if (!quoted && _paperSize.contains(head)) {
+          if (_paperArgument() case final bad?) return '$head $bad';
+        } else if (_datum(quoted: quoted) case final bad?) {
+          return bad;
+        }
+        head ??= s.substring(from, i);
       }
       i++;
       return null;
@@ -223,14 +246,14 @@ List<({String topic, String text})> curaLilyPondDocs(String settings) => [
             'or \$ may use only plain values (numbers, strings, #t, #f, what is quoted: \'up, \'(1 . 2)), grob callbacks '
             '(ly:<name>::<name>) and these words:\n\n'
             '${curaScheme.join(' ')}\n\n'
-            'Every # and \$ you add is read so, even in a string or a comment: write ♯ or \\sharp in text. No define, lambda, '
-            'let, ` or ,; no markup in Scheme (write \\markup) and no variable of the score’s (write \\name); nothing that '
-            'reads or writes files, runs programs or loads code; none of these words, a callback, t, f, true or false given a '
-            'value (list = …). The user’s '
-            'own text, its Scheme with it, may stay where it is, move, or go. \\include names only the score’s own files; '
-            '\\epsfile, \\image, \\verbatim-file, \\postscript, \\bookOutputName, \\bookOutputSuffix, output-filename and '
-            'output-suffix are the user’s to add. A score that includes a file by a variable or by Scheme is the user’s to '
-            'change.\n',
+            'set-paper-size and set-default-paper-size take a size’s name and \'landscape only ("a4", not a pair). Every # '
+            'and \$ you add is read so, even in a string or a comment: write ♯ or \\sharp in text. No define, lambda, let, ` '
+            'or ,; no markup in Scheme (write \\markup) and no variable of the score’s (write \\name); nothing that reads or '
+            'writes files, runs programs or loads code; none of these words, a callback, t, f, true or false given a value '
+            '(list = …). The user’s own text, its Scheme with it, may stay where it is, move, or go. \\include names only the '
+            'score’s own files; \\epsfile, \\image, \\verbatim-file, \\postscript, \\bookOutputName, \\bookOutputSuffix, '
+            'output-filename and output-suffix are the user’s to add. A score that includes a file by a variable or by Scheme '
+            'is the user’s to change.\n',
       ),
       for (final (name, words) in [
         ('commands', LilyPondPrompts.commands),
