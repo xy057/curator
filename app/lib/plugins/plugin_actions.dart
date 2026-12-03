@@ -127,8 +127,10 @@ abstract final class PluginActions {
     if (edited != null) {
       await _keep(context, plugins, edited);
     } else if (!own) {
-      // Left without keeping it: the one there was is back (Run kept another), on or off as it
-      // was (Run turned it on: one added from a file stays off until the user turns it on).
+      // Left without keeping it: off first if it was (Run turned it on: one added from a file
+      // stays off until the user turns it on), so the one there was doesn't run as it comes back
+      // (Run kept another); on again if it was.
+      if (!on && plugins.isOn(package.id)) plugins.turn(package.id, false);
       if (plugins.package(package.id) != package) await _keep(context, plugins, package);
       if (plugins.isOn(package.id) != on) plugins.turn(package.id, on);
     }
