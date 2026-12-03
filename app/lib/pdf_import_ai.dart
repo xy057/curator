@@ -14,7 +14,7 @@ import 'ai_providers.dart';
 /// page's ink ([PdfPages.refine]). The page the instruments were taken from goes first (its answer
 /// names them for the others' questions), then the rest a few at a time.
 class PdfAiReader {
-  PdfAiReader(this.pages, this.model) : _client = AiClient(model.provider, timeout: const Duration(minutes: 8));
+  PdfAiReader(this.pages, this.model) : _client = AiClient(model.provider, AiFeature.pdfRead, timeout: const Duration(minutes: 8));
 
   final PdfPages pages;
   final AiModel model;
@@ -150,7 +150,7 @@ class PdfAiReader {
 /// pages asked as Read with AI asks (the same pictures and question), both at once, and the
 /// answers marked.
 class PdfAiExamRun {
-  PdfAiExamRun(this.model) : _client = AiClient(model.provider, timeout: const Duration(minutes: 8));
+  PdfAiExamRun(this.model) : _client = AiClient(model.provider, AiFeature.pdfExam, timeout: const Duration(minutes: 8));
 
   final AiModel model;
   final AiClient _client;

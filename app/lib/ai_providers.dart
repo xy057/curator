@@ -4,10 +4,18 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
+import 'package:score_engine/score_engine.dart' show CuraUsage, CuraWire;
 
 import 'l10n/l10n.dart';
 import 'remote_ai.dart';
 import 'updater.dart' show appVersion;
+
+/// What asks a remote model, as its tokens are counted: Cura, the PDF import's Read with AI, its
+/// exam of a model, and Settings' Test.
+enum AiFeature { cura, pdfRead, pdfExam, test }
+
+/// A request's tokens: what asked, the provider and model asked, and what the answer says it took.
+typedef AiUse = ({AiFeature feature, AiProvider provider, String model, CuraUsage tokens});
 
 /// The API a provider speaks: how a request is made, how its models are listed, where its key
 /// goes, and the path a chat request takes unless the provider says otherwise.
@@ -412,9 +420,16 @@ class AiError implements Exception {
 /// Talks to one [provider]'s API: its model list ([models]) and a one-word request to a model
 /// ([test]). The key goes only to the provider's own base URL: redirects are not followed.
 class AiClient {
-  AiClient(this.provider, {this.timeout = const Duration(seconds: 30), this.mostBytes = 32 << 20});
+  AiClient(this.provider, this.feature, {this.timeout = const Duration(seconds: 30), this.mostBytes = 32 << 20});
 
   final AiProvider provider;
+
+  /// What asks, as Settings ▸ Cura ▸ Statistics counts its tokens.
+  final AiFeature feature;
+
+  /// Told of each answer to a request asking a model, with the tokens it says it took (the app's
+  /// [AiUsage.add], set at launch): every request's, whatever asked, counted where it leaves.
+  static void Function(AiUse use)? onUse;
 
   /// How long a server may take to answer (a model reading a page: minutes).
   final Duration timeout;
@@ -743,6 +758,18 @@ class AiClient {
     }
   }
 
+  /// [onUse] told of the answer [json] to a request asking [model]: billed, so counted, even one
+  /// its caller then finds cut off. What the hook throws is the zone's, never the request's.
+  void _used(String model, Object? json) {
+    if (onUse case final hook?) {
+      try {
+        hook((feature: feature, provider: provider, model: model, tokens: CuraWire.values.byName(provider.format.name).usageOf(json)));
+      } catch (e, stack) {
+        Zone.current.handleUncaughtError(e, stack);
+      }
+    }
+  }
+
   /// The JSON a request (asking [model], when it does) answers with; an [AiError] with the
   /// server's message when it refuses.
   Future<Object?> _send(String? model, String method, Uri uri, [Object? body]) async {
@@ -800,6 +827,7 @@ class AiClient {
             });
       }
       if (json == null && text.isNotEmpty) throw AiError('The server’s answer isn’t JSON.'.tr);
+      if (method == 'POST' && model != null) _used(model, json);
       return json;
     } on AiError {
       rethrow;

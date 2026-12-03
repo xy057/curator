@@ -162,12 +162,38 @@ void main() {
     // Cura's wire is the provider's format, by name.
     expect({for (final f in AiFormat.values) f.name}, {for (final w in CuraWire.values) w.name});
 
+    // Every request asking a model is counted where it leaves, whatever asked; a model list and a refusal aren't.
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    server.listen((request) async {
+      await request.drain<void>();
+      final asked = request.method == 'POST' && !request.uri.path.contains('wrong');
+      request.response
+        ..statusCode = request.method == 'GET' || asked ? 200 : 500
+        ..headers.contentType = ContentType.json
+        ..write(request.method == 'GET'
+            ? '{"data":[{"id":"m"}]}'
+            : '{"choices":[{"message":{"content":"Hi"}}],"usage":{"prompt_tokens":3,"completion_tokens":1}}');
+      await request.response.close();
+    });
+    final uses = <AiUse>[];
+    AiClient.onUse = uses.add;
+    try {
+      final local = AiProvider.builtIns.first.copyWith(apiKey: 'k', baseUrl: 'http://127.0.0.1:${server.port}');
+      await AiClient(local, AiFeature.test).test('m');
+      await AiClient(local, AiFeature.test).models();
+      await expectLater(AiClient(local.copyWith(path: '/wrong'), AiFeature.pdfRead).test('m'), throwsA(isA<AiError>()));
+      expect([for (final u in uses) (u.feature, u.provider.id, u.model, u.tokens)], [(AiFeature.test, local.id, 'm', (input: 3, cached: 0, output: 1))]);
+    } finally {
+      AiClient.onUse = null;
+      await server.close(force: true);
+    }
+
     // Hide AI features: no page of remote AI in Settings, and nothing asked of one, whatever asks.
     expect(settingsPages(aiHidden: false), contains('Remote AI Provider'));
     expect(settingsPages(aiHidden: true), isNot(contains('Remote AI Provider')));
     RemoteAi.hidden = true;
     try {
-      final client = AiClient(AiProvider.builtIns.first.copyWith(apiKey: 'k'));
+      final client = AiClient(AiProvider.builtIns.first.copyWith(apiKey: 'k'), AiFeature.test);
       await expectLater(client.test('m'), throwsA(isA<AiError>()));
       await expectLater(client.models(), throwsA(isA<AiError>()));
       // A command that asks one is left out, not greyed out: no key, no menu item, no toolbar button.

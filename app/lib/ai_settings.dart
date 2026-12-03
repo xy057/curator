@@ -299,7 +299,7 @@ class _ProviderPaneState extends State<_ProviderPane> {
     final asked = _p;
     _TestResult result;
     try {
-      await AiClient(asked).test(model);
+      await AiClient(asked, AiFeature.test).test(model);
       result = (ok: true, message: 'Connected'.tr);
     } catch (e) {
       result = (ok: false, message: _errorText(e));
@@ -327,7 +327,7 @@ class _ProviderPaneState extends State<_ProviderPane> {
     Map<String, AiModelInfo>? offered;
     Object? error;
     try {
-      offered = await AiClient(provider).models();
+      offered = await AiClient(provider, AiFeature.test).models();
     } catch (e) {
       error = e;
     }
@@ -1016,7 +1016,7 @@ class _ModelDialogState extends State<_ModelDialog> {
     final name = widget.provider.name;
     ({String text, bool bad}) fetched;
     try {
-      final found = (await AiClient(widget.provider).models())[widget.model];
+      final found = (await AiClient(widget.provider, AiFeature.test).models())[widget.model];
       if (!mounted) return;
       if (found == null) {
         fetched = (text: '{provider} doesn’t list this model.'.fill({'provider': name}), bad: true);
