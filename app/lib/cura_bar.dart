@@ -203,6 +203,7 @@ class CuraRun extends ChangeNotifier {
 
   /// Ends the run under way: no more requests or calls; what it changed stays.
   void stop() {
+    host.stop();
     _session?.stop();
     _client?.close();
     _client = null;

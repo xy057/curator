@@ -164,7 +164,7 @@ class AppCuraHost extends CuraHost {
     return _counted(() async {
       await c.betweenGestures();
       if (!_open) throw const FormatException('No score is open.');
-      return c.lanes.runScriptReady(script);
+      return c.lanes.runScriptReady(script, cancelled: () => _stopped);
     });
   }
 
@@ -178,7 +178,7 @@ class AppCuraHost extends CuraHost {
     await c.betweenGestures(); // not inside the user's drag
     if (!_open) throw ArgumentError('no score is open');
     if (macro.onRecording && (c.anchors.aligning != null || c.isLoadingAudio)) throw ArgumentError('not now: an Align is under way, or a recording loads');
-    return _counted(() => c.lanes.runMacroReady(macro, asked: asked));
+    return _counted(() => c.lanes.runMacroReady(macro, asked: asked, cancelled: () => _stopped));
   }
 
   @override
@@ -213,8 +213,13 @@ class AppCuraHost extends CuraHost {
   /// the user's own meanwhile ([EditorController.countingSteps]).
   T _counted<T>(T Function() change) => EditorController.countingSteps(_steps, change);
 
+  /// Stopped (Stop): a lanes script or macro still hearing the recording then changes nothing.
+  void stop() => _stopped = true;
+  var _stopped = false;
+
   @override
   void begin() {
+    _stopped = false;
     _from = c.historyMark;
     _stepsFrom = _steps[0];
   }
