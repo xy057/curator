@@ -19,6 +19,7 @@ import 'package:curated_score/daw_link.dart';
 import 'package:curated_score/editor_controller.dart';
 import 'package:curated_score/file_names.dart';
 import 'package:curated_score/l10n/l10n.dart';
+import 'package:curated_score/lane_script_view.dart' show laneScriptCode;
 import 'package:curated_score/lilypond_cura.dart';
 import 'package:curated_score/lua_language.dart' show luaCode;
 import 'package:curated_score/macros.dart' show macroRanText;
@@ -1095,8 +1096,35 @@ void main() {
       c.undo();
       expect(c.curation!.transition, 3, reason: 'one step in a full history too');
       c.undoLimit = 200;
+      // The lanes script as code beside the project: read whenever; changed and run only while its panel shows, an edit a step of
+      // the panel's own Undo, a run one step of the project's; what is selected in it told with a prompt.
+      Future<String> said(Future<String> call) => call.then((r) => r, onError: (Object e) => (e as FormatException).message);
+      c.lanes.script = 'hide all from 2\n';
+      expect([await tools.read('files'), await tools.read('script')], ['script: 1 line', contains('1\thide all from 2')]);
+      expect(await said(tools.edit('script', old: 'from 2', text: 'from 3')), startsWith('the Script panel is closed'));
+      final panel = _ScriptPanel(laneScriptCode(c.lanes.script), c), was = c.curation!.lanes;
+      host.code.site = panel;
+      host.begin();
+      expect(await tools.edit('script', old: 'hide all from 2', text: 'show all from 2'), startsWith('ok: script'));
+      panel.code.undo();
+      expect(codeText(panel.code), 'hide all from 2\n', reason: "an edit a step of the panel's Undo");
+      panel.code.redo();
+      expect(await tools.run('code', '', owner: Object()), 'ok: ran\nit printed:\nthe lanes changed');
+      expect(await tools.edit('script', old: 'from 2', text: 'frm 2'), contains('problems'));
+      expect(await said(tools.run('code', '', owner: Object())), startsWith('not run: fix these first'));
+      host.end();
+      c.undo();
+      expect(c.curation!.lanes, was, reason: "a run one step of the project's");
+      expect(host.status, endsWith(' · Script panel open'));
+      host.code.site = null;
+      expect(await said(tools.run('code', '', owner: Object())), startsWith('the Script panel is closed'));
       // Cura asks twice in a prompt: each answered.
       final run = CuraRun(c, settings: settings, title: () => 'Demo', commandOf: (_) => null, confirmStop: ({required closing}) async => true);
+      run.host.code.site = panel;
+      panel.code.selection = const CodeLineSelection(baseIndex: 0, baseOffset: 0, extentIndex: 0, extentOffset: 8);
+      expect([curaSelection(c), run.selection], [isNull, 'script line 1:\nshow all']);
+      run.host.code.site = null;
+      panel.code.dispose();
       final first = run.host.ask('Which?', ['a', 'b']);
       await run.send('a');
       expect([await first, run.question], ['a', null]);
@@ -1180,6 +1208,32 @@ void main() {
       ]);
     }
   });
+}
+
+/// The Instruments tab's Script panel as Cura reaches it: [code] put as Cura's changes are, run as its Run does.
+class _ScriptPanel implements ScriptSite {
+  _ScriptPanel(this.code, this.c);
+  final CodeLineEditingController code;
+  final EditorController c;
+
+  @override
+  String get text => codeText(code);
+  @override
+  String? put(String text) {
+    putText(code, text);
+    return null;
+  }
+
+  @override
+  ({String path, int from, int to, String text})? get selection =>
+      code.selection.isCollapsed ? null : (path: 'script', from: code.selection.startIndex + 1, to: code.selection.endIndex + 1, text: code.selectedText);
+  @override
+  ({List<LaneScriptProblem> problems, bool stale})? get ran => null;
+  @override
+  Future<({String? refused, String said})> run() async {
+    final (:problems, :changed) = await c.lanes.runScriptReady(code.text);
+    return (refused: null, said: problems.isNotEmpty ? 'it found problems' : changed ? 'the lanes changed' : 'nothing changed');
+  }
 }
 
 /// A code editor's one file, main.lua, as Cura reaches it: put as Cura's changes are

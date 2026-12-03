@@ -165,9 +165,10 @@ abstract final class CuraCodeKinds {
   );
   static const lanes = (
     name: 'script',
-    language: "a lanes script, in the Instruments tab's Script panel",
-    about: "It says which instruments' staves show when, a statement a line. Run, it changes the project's lanes, one step of "
-        "the project's Undo. The docs are its guide and every statement.",
+    language: 'a lanes script',
+    about: "Its editor is the Instruments tab's Script panel: the script changes and runs only while that is open, where its Undo "
+        "is (run lanes changes the lanes whenever). It says which instruments' staves show when, a statement a line. Run, it "
+        "changes the project's lanes, one step of the project's Undo. The docs are its guide and every statement.",
     runs: true,
   );
 }

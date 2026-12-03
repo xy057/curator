@@ -1,17 +1,20 @@
 /// Curator as Cura reaches it in the app ([AppCuraHost]): the project showing, as its modules and
-/// its lanes, and the app's own settings and macros; and what the user selected, as Cura is told
-/// of it with a prompt ([curaSelection]).
+/// its lanes, its lanes script as code ([ScriptCode]), and the app's own settings and macros; and
+/// what the user selected, as Cura is told of it with a prompt ([curaSelection]).
 library;
 
 import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:score_engine/score_engine.dart';
 
 import 'app_settings.dart';
+import 'cura_code.dart' show CuraCodeKinds;
 import 'edit_history.dart' show HistoryMark;
 import 'editor_controller.dart';
+import 'lane_script_view.dart' show laneScriptGuideAsset;
 import 'macros.dart' show macroName;
 import 'project_modules.dart';
 import 'plugins/plugins.dart';
@@ -96,6 +99,11 @@ class AppCuraHost extends CuraHost {
   @override
   List<CuraArea> get areas => _areas;
 
+  /// The lanes script as code, there whether or not its panel is open: the tools and what Cura is
+  /// told stay the same as it opens and closes.
+  @override
+  late final ScriptCode code = ScriptCode(this);
+
   EditorController get c => controller;
   bool get _open => c.score != null && c.curation != null && c.sync != null;
 
@@ -105,7 +113,7 @@ class AppCuraHost extends CuraHost {
     final kind = c.isPdf ? 'PDF' : c.isMidi ? 'MIDI' : c.isLilyPond ? 'LilyPond' : 'MusicXML';
     final bars = c.timeline.measureStarts.length - 1, t = c.playback.time.value;
     return '"${title()}" · $kind · $bars bars · ${c.laneRows.length} lanes · ${c.tab.name} tab · at ${_beat(c, t)} (${curaClock(t)})'
-        '${c.playback.isPlaying ? ' · playing' : ''}';
+        '${c.playback.isPlaying ? ' · playing' : ''}${code.site != null ? ' · Script panel open' : ''}';
   }
 
   @override
@@ -242,6 +250,115 @@ class AppCuraHost extends CuraHost {
     _from = null;
     onEnd?.call();
   }
+}
+
+// MARK: The script
+
+/// The Instruments tab's Script panel as Cura reaches it ([ScriptCode.site]): its text, put as
+/// Cura's changes are (a step of its own Undo), run as its Run does, what is selected in it.
+abstract class ScriptSite {
+  String get text;
+
+  /// [text] in the script's place: null when done, else why not.
+  String? put(String text);
+  ({String path, int from, int to, String text})? get selection;
+
+  /// What its last Run found wrong, and whether the script has changed since; null: not run.
+  ({List<LaneScriptProblem> problems, bool stale})? get ran;
+
+  /// Run as its Run does: why it didn't (null: it ran), and what came of it.
+  Future<({String? refused, String said})> run();
+}
+
+/// The project's lanes script as Cura has it beside the project ([AppCuraHost.code]): read
+/// whenever, changed and run only while the Script panel is open ([site]), where its Undo is.
+class ScriptCode extends CuraCode {
+  ScriptCode(this.host) {
+    _load();
+  }
+  final AppCuraHost host;
+
+  /// The Script panel, while it is open.
+  ScriptSite? site;
+
+  static const _closed = 'the Script panel is closed: ask the user to open it (Instruments tab, Script), where its Undo is; or run lanes';
+
+  @override
+  CuraCodeKind get kind => CuraCodeKinds.lanes;
+
+  @override
+  List<CuraFile> get files => const [(path: 'script', writes: true)];
+  @override
+  String? get newFiles => null;
+  @override
+  bool isNewFile(String path) => false;
+  @override
+  String? text(String path) => path != 'script' ? null : site?.text ?? (host._open ? host.c.lanes.script : '');
+
+  @override
+  Future<String?> put(String path, String? text) async {
+    if (path != 'script') return 'there is no file $path: the script is the only one';
+    if (text == null) return "the script can't be taken out";
+    final s = site;
+    if (s == null) return _closed;
+    if (!host.free()) return AppCuraHost._covered;
+    return s.put(text);
+  }
+
+  @override
+  ({String path, int from, int to, String text})? get selection => site?.selection;
+
+  @override
+  Future<List<CuraProblem>> check() async => host._open ? _problems(host.c.lanes.checkScript(text('script') ?? '')) : const [];
+
+  static List<CuraProblem> _problems(List<LaneScriptProblem> problems) =>
+      [for (final p in problems) (path: 'script', line: p.line, column: null, message: '${p.message}', warning: false)];
+
+  @override
+  ({List<CuraProblem> problems, bool stale})? get ran => switch (site?.ran) {
+        final r? => (problems: _problems(r.problems), stale: r.stale),
+        null => null,
+      };
+
+  /// What each run came to, the latest last.
+  final _said = <String>[];
+  var _runs = 0;
+
+  @override
+  List<String> get log => _said;
+  @override
+  int get logged => _runs;
+
+  @override
+  Future<String?> run() async {
+    final s = site;
+    if (s == null) return _closed;
+    if (!host._open) return 'No score is open.';
+    await host.c.betweenGestures(); // not inside the user's drag
+    if (site != s) return _closed;
+    if (!host.free()) return AppCuraHost._covered;
+    final (:refused, :said) = await host._counted(s.run);
+    if (refused != null) return refused;
+    _runs++;
+    _said.add(said);
+    if (_said.length > 40) _said.removeAt(0);
+    return null;
+  }
+
+  static List<({String topic, String text})> _docs = const [];
+  static var _loading = false;
+
+  static void _load() {
+    if (_loading) return;
+    _loading = true;
+    unawaited(rootBundle.loadString(laneScriptGuideAsset).then((guide) => _docs = CuraTools.sections(LaneScriptApi.docs(guide)),
+        onError: (Object _) => _loading = false));
+  }
+
+  @override
+  List<String> get topics => [for (final d in _docs) d.topic];
+  @override
+  Future<String?> doc(String topic) async => [for (final d in _docs) if (d.topic == topic) d.text].firstOrNull;
 }
 
 /// [seconds] as a clock: 1:05.3.

@@ -44,8 +44,21 @@ class CuraRun extends CuraChat {
   /// [controller]'s tab's, once it has one.
   static CuraRun? of(EditorController controller) => _runs[controller];
 
+  /// What is selected in the project, and in the script while its panel shows.
   @override
-  String? get selection => curaSelection(controller);
+  String? get selection {
+    final script = host.code.selection;
+    final lines = script == null || script.text.trim().isEmpty
+        ? null
+        : 'script ${script.from == script.to ? 'line ${script.from}' : 'lines ${script.from}-${script.to}'}:\n'
+            '${script.text.length > 4000 ? '${script.text.substring(0, 4000)}…' : script.text}';
+    return switch ((curaSelection(controller), lines)) {
+      (null, null) => null,
+      (final project?, null) => project,
+      (null, final script?) => script,
+      (final project?, final script?) => '$project\n$script',
+    };
+  }
 
   @override
   void stopHost() => host.stop();
@@ -176,7 +189,7 @@ class _CuraBarState extends State<CuraBar> {
   bool _hasSelection = false;
 
   void _selected() {
-    final has = curaSelection(_run.controller) != null;
+    final has = _run.selection != null;
     if (has != _hasSelection && mounted) setState(() => _hasSelection = has);
   }
 
@@ -269,7 +282,7 @@ class _CuraBarState extends State<CuraBar> {
   Widget _prompt(BuildContext context, bool expanded) {
     final colors = context.colors;
     final asking = _run.question != null, ready = _run.ready;
-    final selected = ready && !asking && (_hasSelection = curaSelection(_run.controller) != null);
+    final selected = ready && !asking && (_hasSelection = _run.selection != null);
     return Padding(
       padding: const EdgeInsets.fromLTRB(14, 8, 6, 8),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [

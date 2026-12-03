@@ -8,11 +8,15 @@ import 'package:score_engine/score_engine.dart' show LaneScript, LaneScriptApi, 
 import 'app_colors.dart';
 import 'app_icons.dart';
 import 'code_view.dart';
-import 'cura_code.dart' show CuraCodeController;
+import 'cura_bar.dart' show CuraBar, CuraRun;
+import 'cura_code.dart' show CuraCodeController, codeText, putText;
+import 'cura_host.dart' show ScriptCode, ScriptSite;
 import 'editor_controller.dart';
+import 'key_bindings.dart' show KeyCommand;
 import 'l10n/l10n.dart';
 import 'lilypond_language.dart' show lilyPondTheme;
 import 'markdown_text.dart';
+import 'remote_ai.dart' show RemoteAi;
 import 'ui_kit.dart';
 
 /// The guide to writing a script, which Help shows before the statements ([LaneScriptApi.docs]).
@@ -23,7 +27,8 @@ const laneScriptGuideAsset = 'assets/help/script.md';
 /// time and what can be typed offered as it is; Run (⌘R) does it as one Undo step
 /// ([LaneEditing.runScript]); what is wrong with it is listed under it as it is typed
 /// ([LaneEditing.checkScript]), a click going to its line; From Lanes writes the lanes as they
-/// are ([LaneEditing.asScript]); Help shows the guide beside it.
+/// are ([LaneEditing.asScript]); Help shows the guide beside it. While it shows, Cura reaches the
+/// script through the tab's run ([ScriptCode]), and ⌘\ opens its bar.
 class LaneScriptView extends StatefulWidget {
   const LaneScriptView({super.key, required this.controller});
   final EditorController controller;
@@ -54,6 +59,14 @@ class _LaneScriptViewState extends State<LaneScriptView> {
   bool _help = false, _running = false;
   Timer? _checking;
 
+  /// The script as it last ran, and what that found wrong: for Cura.
+  String? _ranText;
+  List<LaneScriptProblem> _ranProblems = const [];
+
+  /// The tab's script as Cura has it, reaching this while it shows.
+  ScriptCode? _script;
+  late final _site = _Site(this);
+
   EditorController get _c => widget.controller;
 
   @override
@@ -63,6 +76,7 @@ class _LaneScriptViewState extends State<LaneScriptView> {
     _code.addListener(_typed);
     _c.addListener(_projectChanged);
     _focus.addListener(_keyboardMoved);
+    _script = CuraRun.of(_c)?.host.code?..site = _site;
   }
 
   /// The code's editor lets the keyboard go on a click outside it, which leaves it with the
@@ -78,6 +92,7 @@ class _LaneScriptViewState extends State<LaneScriptView> {
 
   @override
   void dispose() {
+    if (_script?.site == _site) _script!.site = null;
     _checking?.cancel();
     _c.removeListener(_projectChanged);
     _code.removeListener(_typed);
@@ -124,35 +139,45 @@ class _LaneScriptViewState extends State<LaneScriptView> {
 
   /// (A script that hears the recording waits for it, with Align's progress in the Audio tab:
   /// where this is left for that by the time it ends, what went wrong is said in the window.)
-  Future<void> _run() async {
-    if (_running) return;
+  /// Why it didn't run (null: it did), and what came of it, for Cura.
+  Future<({String? refused, String said})> _run() async {
+    if (_running) return (refused: 'not now: it is running already', said: '');
     _checking?.cancel();
     // (Checked as it is now, ⌘R as Run: what was listed may be out of date by a moment.)
-    final now = _c.lanes.checkScript(_code.text);
-    if (now.isNotEmpty || _code.text.trim().isEmpty) {
+    final text = _code.text, now = _c.lanes.checkScript(text);
+    if (now.isNotEmpty || text.trim().isEmpty) {
       setState(() => _problems = now);
-      return;
+      return (refused: now.isEmpty ? 'the script is empty' : 'check finds problems', said: '');
     }
     final messenger = ScaffoldMessenger.maybeOf(context);
     setState(() => _running = true);
     try {
-      final (:problems, :changed) = await _c.lanes.runScriptReady(_code.text);
+      final (:problems, :changed) = await _c.lanes.runScriptReady(text);
+      _ranText = text;
+      _ranProblems = problems;
+      final said = problems.isNotEmpty ? 'it found problems' : changed ? 'the lanes changed' : 'nothing changed';
       if (!mounted) {
         if (problems.firstOrNull case final problem?) {
           messenger
             ?..clearSnackBars()
             ..showSnackBar(SnackBar(content: Text('Script: {problem}'.fill({'problem': problem.message.tr}))));
         }
-        return;
+        return (refused: null, said: said);
       }
       setState(() {
         _found = problems.isEmpty ? null : problems;
         _problems = _c.lanes.checkScript(_code.text);
         _said = problems.isNotEmpty ? null : (changed ? 'Done'.trIn('status') : 'Nothing changed'.tr);
       });
+      return (refused: null, said: said);
     } finally {
       if (mounted) setState(() => _running = false);
     }
+  }
+
+  /// ⌘\: the tab's Cura bar, the prompt given the keyboard (what is selected here goes with it).
+  void _cura() {
+    if (CuraRun.of(_c) case final run? when !RemoteAi.hidden && _c.score != null) CuraBar.show(run);
   }
 
   /// The lanes as they are in the script's place, as one step of the code's own Undo.
@@ -177,6 +202,8 @@ class _LaneScriptViewState extends State<LaneScriptView> {
       bindings: {
         const SingleActivator(LogicalKeyboardKey.keyR, meta: true): _run,
         const SingleActivator(LogicalKeyboardKey.keyR, control: true): _run,
+        if (!RemoteAi.hidden)
+          for (final k in KeyCommand.codeCura.defaults) k.activator: _cura,
       },
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         _bar(context),
@@ -250,6 +277,35 @@ class _LaneScriptViewState extends State<LaneScriptView> {
       ]),
     );
   }
+}
+
+/// The panel as Cura reaches it ([ScriptSite]): its text, put as Cura's changes are (a step of
+/// its own Undo, the caret kept), what is selected in it, and its Run.
+class _Site implements ScriptSite {
+  _Site(this.s);
+  final _LaneScriptViewState s;
+
+  @override
+  String get text => codeText(s._code);
+  @override
+  String? put(String text) {
+    if (!s.mounted) return 'the Script panel is closed';
+    putText(s._code, text);
+    return null;
+  }
+
+  @override
+  ({String path, int from, int to, String text})? get selection {
+    final c = s._code;
+    if (c.selection.isCollapsed) return null;
+    return (path: 'script', from: c.selection.startIndex + 1, to: c.selection.endIndex + 1, text: c.selectedText);
+  }
+
+  @override
+  ({List<LaneScriptProblem> problems, bool stale})? get ran =>
+      s._ranText == null ? null : (problems: s._ranProblems, stale: s._code.text != s._ranText);
+  @override
+  Future<({String? refused, String said})> run() => s._run();
 }
 
 /// The guide to writing a script, then its statements.
