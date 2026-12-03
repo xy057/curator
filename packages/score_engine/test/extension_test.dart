@@ -696,6 +696,8 @@ void main() {
           {'read display', 'read help', 'plan', 'write display', 'write pdf', 'run lanes', 'run lua', 'run cmd', 'agent', 'ask'});
       expect(CuraTools(host).useOf((id: 'x', name: 'read', args: {'at': 'nowhere/x'})), (tool: 'read', area: null));
       expect(CuraTools(host).useOf((id: 'x', name: 'shell', args: const {})), isNull);
+      expect([CuraTools(host).useOf((id: 'x', name: 'read', args: {'at': '/display/firstBar'})), CuraTools(host).useOf((id: 'x', name: 'write', args: {'at': '?'}))],
+          [(tool: 'read', area: 'display'), (tool: 'write', area: null)]);
       expect([session.used.input > 3000, session.used.cached, session.busy], [isTrue, 8, isFalse]);
 
       // The next prompt makes room: results spent, thinking dropped; Lua's globals still there.

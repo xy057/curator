@@ -150,8 +150,9 @@ $instructions'''}''';
     final a = c.args ?? const {};
     String? area(Object? at) {
       if (at is! String) return null;
-      final first = at.trim().split('/').first.trim();
-      if (first == '?' || first == 'help' || first.startsWith('help ')) return 'help';
+      // As a path is read: its first part that isn't empty ("/display" is display).
+      final first = at.split('/').map((p) => p.trim()).firstWhere((p) => p.isNotEmpty, orElse: () => '');
+      if (first == '?' || first == 'help' || first.startsWith('help ')) return c.name == 'read' ? 'help' : null;
       return host.areas.any((x) => x.name == first) ? first : null;
     }
 
