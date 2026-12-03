@@ -132,7 +132,7 @@ abstract class ScriptEditorState<W extends ScriptEditor<P>, P extends PackageMan
   late final Map<String, CodeLineEditingController> code = {
     for (final MapEntry(key: path, value: source) in original.sources.entries) path: _file(source),
   };
-  late final _readme = _watched(CodeLineEditingController.fromText(original.readme ?? ''));
+  late final _readme = _watched(CuraCodeController(CodeLineEditingController.fromText(original.readme ?? '')));
   final _finds = <String, CodeFindController>{};
   final focus = FocusNode(debugLabel: 'script code');
 
