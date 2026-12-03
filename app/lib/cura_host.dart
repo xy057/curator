@@ -274,14 +274,26 @@ abstract class ScriptSite {
 
 /// The project's lanes script as Cura has it beside the project ([AppCuraHost.code]): read
 /// whenever, changed and run only while the Script panel is open ([site]), where its Undo is.
-class ScriptCode extends CuraCode {
+/// Heard as the panel opens or closes and as a selection in it begins or ends (the bar's With the
+/// selection).
+class ScriptCode extends CuraCode with ChangeNotifier {
   ScriptCode(this.host) {
     _load();
   }
   final AppCuraHost host;
 
   /// The Script panel, while it is open.
-  ScriptSite? site;
+  ScriptSite? get site => _site;
+  set site(ScriptSite? site) {
+    if (site == _site) return;
+    _site = site;
+    scheduleMicrotask(notifyListeners); // set as the panel is built or goes: told after
+  }
+
+  ScriptSite? _site;
+
+  /// A selection in the Script panel began or ended.
+  void selected() => notifyListeners();
 
   static const _closed = 'the Script panel is closed: ask the user to open it (Instruments tab, Script), where its Undo is; or run lanes';
 

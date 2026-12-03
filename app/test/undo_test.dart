@@ -1123,10 +1123,15 @@ void main() {
       expect(await said(tools.run('code', '', owner: Object())), startsWith('the Script panel is closed'));
       // Cura asks twice in a prompt: each answered.
       final run = CuraRun(c, settings: settings, title: () => 'Demo', commandOf: (_) => null, confirmStop: ({required closing}) async => true);
-      run.host.code.site = panel;
+      var told = 0;
+      run.host.code
+        ..addListener(() => told++)
+        ..site = panel;
       panel.code.selection = const CodeLineSelection(baseIndex: 0, baseOffset: 0, extentIndex: 0, extentOffset: 8);
       expect([curaSelection(c), run.selection], [isNull, 'script line 1:\nshow all']);
       run.host.code.site = null;
+      await null;
+      expect(told, 2, reason: "the bar's With the selection told as the panel opens and closes");
       panel.code.dispose();
       final first = run.host.ask('Which?', ['a', 'b']);
       await run.send('a');

@@ -160,15 +160,17 @@ class _CuraBarState extends State<CuraBar> {
     _listen(_run);
   }
 
-  /// [run]'s lines heard, and its project for what is selected ("With the selection"); not what
-  /// is typed, which its field shows by itself.
+  /// [run]'s lines heard, and its project and Script panel for what is selected ("With the
+  /// selection"); not what is typed, which its field shows by itself.
   void _listen(CuraRun run, {bool on = true}) {
     if (on) {
       run.addListener(_changed);
       run.controller.addListener(_selected);
+      run.host.code.addListener(_selected);
     } else {
       run.removeListener(_changed);
       run.controller.removeListener(_selected);
+      run.host.code.removeListener(_selected);
     }
   }
 

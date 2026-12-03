@@ -105,11 +105,22 @@ class _LaneScriptViewState extends State<LaneScriptView> {
 
   /// Checked a moment after the last key: what is wrong is said once the line is written.
   void _typed() {
+    _moved();
     final text = _code.text;
     if (text == _mine) return; // the caret moved
     _c.lanes.script = _mine = text;
     if (_said != null || _found != null) setState(() => _said = _found = null);
     _checkSoon();
+  }
+
+  /// Whether text is selected, as Cura's bar last heard ([ScriptCode.selected]).
+  bool _selecting = false;
+
+  void _moved() {
+    final selecting = !_code.selection.isCollapsed;
+    if (selecting == _selecting) return;
+    _selecting = selecting;
+    _script?.selected();
   }
 
   void _checkSoon() {
