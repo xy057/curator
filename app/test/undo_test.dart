@@ -1167,13 +1167,16 @@ void main() {
       lua.undo();
       expect(codeText(lua), 'local a = 1\nlocal b = 23\n');
       expect(await refused(coding.edit('main.lua', old: 'local a = 10', text: 'x')), "old isn't in main.lua as it is now: read it again (spaces and indents count)");
-      // A fold elsewhere kept folded, the caret where it was.
-      final folds = luaCode('function f()\n  return 1\nend\nlocal x = 1\n')
+      // A fold elsewhere kept folded, the caret where it was; one whose closing line Cura's change parts from it opened (re_editor
+      // would open it after, the lines below moved down), the line returned where it is shown.
+      final folds = luaCode('local t = {\n  1,\n  2,\n}\nlocal x = 1\n')
         ..collapseChunk(0, 3)
-        ..selection = const CodeLineSelection.collapsed(index: 1, offset: 5);
-      putText(folds, 'function f()\n  return 1\nend\nlocal x = 2\n');
+        ..selection = const CodeLineSelection.collapsed(index: 2, offset: 5);
+      expect(putText(folds, 'local t = {\n  1,\n  2,\n}\nlocal x = 2\n'), 2);
       expect([folds.codeLines.length, folds.codeLines[0].chunkParent, folds.selection, codeText(folds)],
-          [3, true, const CodeLineSelection.collapsed(index: 1, offset: 5), 'function f()\n  return 1\nend\nlocal x = 2\n']);
+          [4, true, const CodeLineSelection.collapsed(index: 2, offset: 5), 'local t = {\n  1,\n  2,\n}\nlocal x = 2\n']);
+      expect(putText(folds, 'local t = {\n  1,\n  2,\n  3,\n}\nlocal x = 2\n'), 3);
+      expect([folds.codeLines.length, folds.codeLines[0].chunkParent, folds.selection], [7, false, const CodeLineSelection.collapsed(index: 5, offset: 5)]);
       folds.dispose();
       // The file written whole, changed at both ends: the caret on a line between them stays there, a selection with it.
       putText(lua, 'local a = 1\nlocal b = 23\n-- c\n-- d\n');

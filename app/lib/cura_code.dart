@@ -56,8 +56,9 @@ String codeText(CodeLineEditingController code) {
 
 /// [text] in [code]'s place as one step of its Undo, the user's caret and selection kept where
 /// they were in the text: on a line Cura's change keeps, on it as it is now; in what it changed,
-/// with what both begin and end with there, else at the change's end. A fold whose lines it keeps
-/// stays folded; nothing focused, nothing scrolled to; the typing after it a step of its own
+/// with what both begin and end with there, else at the change's end. A fold whose lines it keeps,
+/// the one after that closes it with them, stays folded; nothing focused, nothing scrolled to; the
+/// typing after it a step of its own
 /// ([CuraCodeController]). The line (from 0, as shown) the change begins on; null: nothing
 /// changed.
 int? putText(CodeLineEditingController code, String text) {
@@ -80,6 +81,9 @@ int? putText(CodeLineEditingController code, String text) {
   if (was.join('\n') == text) return null;
   final now = text.split('\n'), kept = _kept(was, now);
   bool whole(({int at, int length, CodeLine line}) fold) {
+    // With the line after it that closes it: re_editor opens a fold the next line shown doesn't close.
+    final close = fold.at + fold.length;
+    if (close >= was.length || kept[close] != kept[fold.at] + fold.length) return false;
     for (var k = 0; k < fold.length; k++) {
       if (kept[fold.at + k] < 0 || kept[fold.at + k] != kept[fold.at] + k) return false;
     }
