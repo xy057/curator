@@ -1806,7 +1806,7 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
     ScaffoldMessenger.maybeOf(context)
       ?..clearSnackBars()
       ..showSnackBar(SnackBar(
-        content: Text('Cura: {said}'.fill({'said': last.text.trim().split('\n').first}), maxLines: 2, overflow: TextOverflow.ellipsis),
+        content: Text('Cura: {said}'.fill({'said': curaPlain(last.text)}), maxLines: 2, overflow: TextOverflow.ellipsis),
         action: SnackBarAction(label: 'Show'.tr, onPressed: () => mounted && widget.showing ? CuraBar.show(Overlay.of(context), _curaRun) : null),
       ));
   }

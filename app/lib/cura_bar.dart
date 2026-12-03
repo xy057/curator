@@ -244,6 +244,13 @@ class CuraRun extends ChangeNotifier {
   }
 }
 
+/// [text]'s first line that says something, Markdown's marks taken out: a line of Cura's in
+/// short, where Markdown isn't drawn (the slim bar, under the tab).
+String curaPlain(String text) {
+  final line = text.split('\n').map((l) => l.trim()).firstWhere((l) => l.isNotEmpty && !l.startsWith('```'), orElse: () => '');
+  return line.replaceFirst(RegExp(r'^(#{1,6}\s+|[-*+]\s+|\d+[.)]\s+|>\s*)'), '').replaceAll(RegExp(r'\*\*|__|`'), '').replaceAllMapped(RegExp(r'\[([^\]]*)\]\([^)]*\)'), (m) => m[1]!);
+}
+
 /// Whether to stop Cura's run to quit, or to close its tab ([closing]).
 Future<bool> confirmStopCura(BuildContext context, {required bool closing}) async =>
     await showAppDialog<bool>(
@@ -518,7 +525,7 @@ class _CuraBarState extends State<CuraBar> {
       child: Padding(
         padding: const EdgeInsets.fromLTRB(42, 0, 16, 10),
         child: Text(
-          last.text.trim().split('\n').first,
+          curaPlain(last.text),
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: TextStyle(fontSize: 12.5, color: failed ? Theme.of(context).colorScheme.error : colors.textMuted),
@@ -562,7 +569,7 @@ class _CuraBarState extends State<CuraBar> {
             ),
           ),
         CuraLineKind.said => SelectionArea(child: MarkdownText(line.text)),
-        CuraLineKind.called => Text('· ${line.text}', style: muted.copyWith(fontFamily: 'monospace', fontFamilyFallback: const ['Menlo', 'Consolas'])),
+        CuraLineKind.called => Text('· ${line.text}', style: muted.copyWith(fontFamily: 'Menlo', fontFamilyFallback: const ['Consolas', 'monospace'])),
         CuraLineKind.plan => Container(
             padding: const EdgeInsets.all(8),
             decoration: BoxDecoration(border: Border.all(color: colors.line), borderRadius: BorderRadius.circular(AppStyle.of(context).isCarbon ? 0 : 6)),
