@@ -77,7 +77,7 @@ enum CuraWire {
   /// from the cache is no more than the input.
   CuraUsage usageOf(Object? json) {
     int n(Object? v) => switch (v) {
-          final int i when i >= 0 => i,
+          final int i when i >= 0 && i <= 9007199254740992 => i,
           final double d when d.isFinite && d >= 0 && d <= 9007199254740992 => d.toInt(),
           _ => 0,
         };
