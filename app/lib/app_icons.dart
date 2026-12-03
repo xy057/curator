@@ -349,7 +349,10 @@ enum AppIcon {
   timeline(IconData(0xE071, fontFamily: _refined), IconData(0xE071, fontFamily: _carbon)),
 
   /// A toolbar's menu of what it has no room for. Refined: keyboard_double_arrow_right; Carbon: double-chevron--right.
-  overflow(IconData(0xE072, fontFamily: _refined), IconData(0xE072, fontFamily: _carbon));
+  overflow(IconData(0xE072, fontFamily: _refined), IconData(0xE072, fontFamily: _carbon)),
+
+  /// Cura, the assistant. Refined: chat_bubble; Carbon: chat-bot.
+  cura(IconData(0xE073, fontFamily: _refined), IconData(0xE073, fontFamily: _carbon));
 
   const AppIcon(this.refined, this.carbon);
   final IconData refined;

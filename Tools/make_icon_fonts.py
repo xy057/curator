@@ -174,6 +174,7 @@ ICONS = [
     ('paste', 'Pastes.', 'content_paste', 'paste'),
     ('timeline', 'The timeline, under the preview.', 'bottom_panel_open', 'open-panel--bottom'),
     ('overflow', "A toolbar's menu of what it has no room for.", 'keyboard_double_arrow_right', 'double-chevron--right'),
+    ('cura', 'Cura, the assistant.', 'chat_bubble', 'chat-bot'),
 ]
 
 
