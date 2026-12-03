@@ -657,7 +657,7 @@ msgstr "谱号"
 msgid "Clefs"
 msgstr "谱号"
 
-#: lib/app_menus.dart lib/code_view.dart lib/cura_bar.dart lib/export_dialog.dart lib/phrase_search_window.dart lib/script_editor.dart lib/settings_dialog.dart lib/update_dialog.dart lib/web_export_dialog.dart
+#: lib/app_menus.dart lib/code_view.dart lib/cura_bar.dart lib/cura_code.dart lib/export_dialog.dart lib/phrase_search_window.dart lib/script_editor.dart lib/settings_dialog.dart lib/update_dialog.dart lib/web_export_dialog.dart
 msgid "Close"
 msgstr "关闭"
 
@@ -2021,7 +2021,7 @@ msgstr "设置"
 msgid "Settings Imported"
 msgstr "已导入设置"
 
-#: lib/app_menus.dart lib/cura_bar.dart lib/extensions/extension_actions.dart lib/plugins/plugin_actions.dart lib/web_export_dialog.dart
+#: lib/app_menus.dart lib/cura_bar.dart lib/cura_code.dart lib/extensions/extension_actions.dart lib/plugins/plugin_actions.dart lib/web_export_dialog.dart
 msgid "Settings…"
 msgstr "设置…"
 
@@ -3749,7 +3749,7 @@ msgstr "远程 AI 供应商"
 msgid "Providers"
 msgstr "供应商"
 
-#: lib/cura_bar.dart lib/custom_bar.dart
+#: lib/cura_bar.dart lib/cura_code.dart lib/custom_bar.dart
 msgid "Cura"
 msgstr "Cura"
 
@@ -3908,7 +3908,7 @@ msgstr "使用"
 msgid "Taking the exam… {n} of {count} pages"
 msgstr "正在测试… 第 {n} 页，共 {count} 页"
 
-#: lib/cura_bar.dart lib/pdf_ai_model_dialog.dart
+#: lib/cura_bar.dart lib/cura_code.dart lib/pdf_ai_model_dialog.dart
 msgid "Stop"
 msgstr "停止"
 
@@ -4786,6 +4786,9 @@ msgstr "PDF 导入"
 
 msgid "LilyPond and MusicXML"
 msgstr "LilyPond 与 MusicXML"
+
+msgid "Code Editors"
+msgstr "代码编辑器"
 
 msgid "Shortcuts"
 msgstr "快捷键"
@@ -6611,7 +6614,7 @@ msgstr "停止导出并退出？"
 msgid "Keep Exporting"
 msgstr "继续导出"
 
-#: lib/cura_bar.dart lib/dialog_kit.dart
+#: lib/cura_chat.dart lib/dialog_kit.dart
 msgid "Stop and Quit"
 msgstr "停止并退出"
 
@@ -6715,67 +6718,67 @@ msgstr "1 次请求"
 msgid "Cura…"
 msgstr "Cura…"
 
-#: lib/cura_bar.dart
+#: lib/cura_chat.dart
 msgid "New conversation: Cura’s settings changed."
 msgstr "Cura 的设置已更改，已开始新对话。"
 
-#: lib/cura_bar.dart
+#: lib/cura_chat.dart
 msgid "Stopped."
 msgstr "已停止。"
 
-#: lib/cura_bar.dart
+#: lib/cura_chat.dart
 msgid "The answer was cut off."
 msgstr "回答被截断了。"
 
-#: lib/cura_bar.dart
+#: lib/cura_chat.dart
 msgid "The model refused."
 msgstr "模型拒绝了请求。"
 
-#: lib/cura_bar.dart
+#: lib/cura_chat.dart
 msgid "Out of requests for this prompt."
 msgstr "本次提示的请求次数已用完。"
 
-#: lib/cura_bar.dart
+#: lib/cura_chat.dart
 msgid "Out of room: start a new conversation."
 msgstr "上下文已满，请开始新对话。"
 
-#: lib/cura_bar.dart
+#: lib/cura_chat.dart
 msgid "Cura’s model changed: send the prompt again."
 msgstr "Cura 的模型已更改，请重新发送。"
 
-#: lib/cura_bar.dart
+#: lib/cura_chat.dart
 msgid "Stop Cura and Close?"
 msgstr "停止 Cura 并关闭？"
 
-#: lib/cura_bar.dart
+#: lib/cura_chat.dart
 msgid "Stop Cura and Quit?"
 msgstr "停止 Cura 并退出？"
 
-#: lib/cura_bar.dart
+#: lib/cura_chat.dart
 msgid "Keep Working"
 msgstr "继续工作"
 
-#: lib/cura_bar.dart
+#: lib/cura_chat.dart
 msgid "Stop and Close"
 msgstr "停止并关闭"
 
-#: lib/cura_bar.dart
+#: lib/cura_bar.dart lib/cura_code.dart
 msgid "New Conversation"
 msgstr "新对话"
 
-#: lib/cura_bar.dart
+#: lib/cura_chat.dart
 msgid "Answer Cura"
 msgstr "回答 Cura"
 
-#: lib/cura_bar.dart
+#: lib/cura_chat.dart
 msgid "Ask Cura"
 msgstr "让 Cura 来做"
 
-#: lib/cura_bar.dart
+#: lib/cura_bar.dart lib/cura_code.dart
 msgid "Choose Cura’s model in Settings ▸ Cura."
 msgstr "请在“设置 ▸ Cura”中选择 Cura 的模型。"
 
-#: lib/cura_bar.dart
+#: lib/cura_bar.dart lib/cura_code.dart
 msgid "With the selection"
 msgstr "附带所选内容"
 

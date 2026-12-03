@@ -353,10 +353,14 @@ enum KeyCommand {
   find('Find', 'LilyPond and MusicXML', KeyPlace.code, [_K(_L.keyF, command: true)]),
   replace('Replace', 'LilyPond and MusicXML', KeyPlace.code, [_K(_L.keyF, command: true, alt: true)]),
   codeMatch('Next / previous match', 'LilyPond and MusicXML', KeyPlace.code, [_K(_L.enter), _K(_L.enter, shift: true)]),
-  closeFind('Close Find', 'LilyPond and MusicXML', KeyPlace.code, [_K(_L.escape)]);
+  closeFind('Close Find', 'LilyPond and MusicXML', KeyPlace.code, [_K(_L.escape)]),
+
+  // The code editors' (extensions, plugins, LilyPond): Cura's panel shown, its prompt given the
+  // keyboard, and back to the code.
+  codeCura('Cura', 'Code Editors', KeyPlace.code, [_K(_L.backslash, command: true)], ai: true);
 
   const KeyCommand(this.label, this._group, this.place, this._keys,
-      {this._other, this.also = const [], this.ranges = const [], this.help, this.editable = false, this.macOnly = false});
+      {this._other, this.also = const [], this.ranges = const [], this.help, this.editable = false, this.macOnly = false, this.ai = false});
 
   /// Its name, in English (translated where shown).
   final String label;
@@ -380,12 +384,15 @@ enum KeyCommand {
   /// Whether only macOS has it (the system's menu items).
   final bool macOnly;
 
+  /// Whether it asks a remote model, apart from the app's commands that do ([RemoteAi.leaves]).
+  final bool ai;
+
   /// The macros' keys: the first's, the second's… as Edit ▸ Macros… lists them.
   static const macros = [runMacro1, runMacro2, runMacro3, runMacro4, runMacro5, runMacro6, runMacro7, runMacro8, runMacro9];
 
   /// Whether this system has it, and this run (one that asks a remote model isn't there while AI
   /// is hidden).
-  bool get shown => (!macOnly || _mac) && !RemoteAi.leaves(name);
+  bool get shown => (!macOnly || _mac) && !RemoteAi.leaves(name) && !(ai && RemoteAi.hidden);
 
   /// The heading it is listed under: the menu it is in, or its window or the editor's tab.
   String get group => this == previousTab || this == nextTab ? (_mac ? 'Window' : 'View') : _group;

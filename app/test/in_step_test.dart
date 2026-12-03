@@ -14,6 +14,7 @@ import 'package:crypto/crypto.dart';
 
 import 'package:curated_score/ai_providers.dart';
 import 'package:curated_score/ai_usage.dart';
+import 'package:curated_score/cura_code.dart' show CuraCodeKinds, CuraCodeRuns;
 import 'package:curated_score/key_bindings.dart';
 import 'package:curated_score/l10n/l10n.dart';
 import 'package:curated_score/l10n/po.dart';
@@ -221,7 +222,8 @@ void main() {
       await expectLater(client.models(), throwsA(isA<AiError>()));
       // A command that asks one is left out, not greyed out: no key, no menu item, no toolbar button.
       expect(RemoteAi.leaves('open'), isFalse);
-      expect([for (final c in KeyCommand.values) if (c.shown && (PluginApi.command(c.name)?.ai ?? false)) c], isEmpty);
+      expect([for (final c in KeyCommand.values) if (c.shown && (c.ai || (PluginApi.command(c.name)?.ai ?? false))) c], isEmpty);
+      expect([KeyCommand.codeCura.ai, CuraCodeRuns.of(Object(), 'x', CuraCodeKinds.extension)], [isTrue, isNull], reason: 'no panel, no key');
       expect([for (final b in BarItem.values) if (b.leftOut != (b.command != null && (PluginApi.command(b.command!)?.ai ?? false))) b], isEmpty);
     } finally {
       RemoteAi.hidden = false;

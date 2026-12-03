@@ -12,12 +12,14 @@ import 'package:curated_score/audio_format.dart';
 import 'package:curated_score/audio_track.dart';
 import 'package:curated_score/channel_order.dart';
 import 'package:curated_score/cura_bar.dart' show CuraRun;
+import 'package:curated_score/cura_code.dart';
 import 'package:curated_score/cura_host.dart';
 import 'package:curated_score/daw_follow_dialog.dart' show attaccaMissing;
 import 'package:curated_score/daw_link.dart';
 import 'package:curated_score/editor_controller.dart';
 import 'package:curated_score/file_names.dart';
 import 'package:curated_score/l10n/l10n.dart';
+import 'package:curated_score/lua_language.dart' show luaCode;
 import 'package:curated_score/macros.dart' show macroRanText;
 import 'package:curated_score/media_converter.dart';
 import 'package:curated_score/plugins/plugins.dart' show Plugins;
@@ -27,6 +29,9 @@ import 'package:curated_score/project_state.dart';
 import 'package:curated_score/toolbar_layout.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/painting.dart' show Size;
+import 'package:flutter/services.dart' show TextEditingValue, TextSelection;
+import 'package:flutter/widgets.dart' show BuildContext;
+import 'package:re_editor/re_editor.dart' show CodeLineEditingController, CodeLineSelection;
 import 'package:score_engine/score_engine.dart';
 
 import '../../packages/score_engine/test/demo_score.dart' show flutePianoScore;
@@ -1098,8 +1103,74 @@ void main() {
       await run.send('b');
       expect(await second, 'b');
       run.dispose();
+
+      // Cura over code in an editor: an edit one step of the file's own Undo, the user's caret kept; their typing after it a step of its
+      // own, on the line they were typing on too; an edit of text no longer there refused; nothing while no editor is open.
+      final lua = luaCode('local a = 1\nlocal b = 2\n'), coder = CuraCodeRun(CuraCodeKinds.extension, settings: settings);
+      final site = _CodeSite(lua), coding = CuraTools(coder.host);
+      Future<String> refused(Future<String> edit) => edit.then((_) => 'done', onError: (Object e) => (e as FormatException).message);
+      void type(String line, int caret) => lua.edit(TextEditingValue(text: line, selection: TextSelection.collapsed(offset: caret)));
+      expect(await refused(coding.edit('main.lua', old: 'a', text: 'b')), 'there is no file main.lua: read files');
+      coder.attach(site);
+      lua.selection = const CodeLineSelection.collapsed(index: 1, offset: 11);
+      type('local b = 23', 12);
+      expect(await coding.edit('main.lua', old: 'local a = 1', text: 'local a = 10'), 'ok: main.lua\n1\tlocal a = 10\n2\tlocal b = 23\nno problems');
+      expect([codeText(lua), lua.selection], ['local a = 10\nlocal b = 23\n', const CodeLineSelection.collapsed(index: 1, offset: 12)]);
+      expect(await coding.edit('main.lua', old: 'local b', text: 'local bb'), startsWith('ok: '));
+      expect(lua.selection, const CodeLineSelection.collapsed(index: 1, offset: 13), reason: 'moved with the text before it');
+      type('local bb = 234', 14);
+      lua.undo();
+      expect(codeText(lua), 'local a = 10\nlocal bb = 23\n', reason: 'the typing undone alone');
+      lua.undo();
+      expect(codeText(lua), 'local a = 10\nlocal b = 23\n', reason: "each of Cura's edits a step");
+      lua.undo();
+      expect(codeText(lua), 'local a = 1\nlocal b = 23\n');
+      expect(await refused(coding.edit('main.lua', old: 'local a = 10', text: 'x')), "old isn't in main.lua as it is now: read it again (spaces and indents count)");
+      expect([coder.selection, coder.host.status], [isNull, 'main.lua']);
+      lua.selection = const CodeLineSelection(baseIndex: 0, baseOffset: 0, extentIndex: 1, extentOffset: 5);
+      expect(coder.selection, 'main.lua lines 1-2:\nlocal a = 1\nlocal');
+      coder.detach(site);
+      expect(await coding.read('files'), '(none: its editor is closed)');
+      coder.dispose();
+      lua.dispose();
     }
   });
+}
+
+/// A code editor's one file, main.lua, as Cura reaches it: put as Cura's changes are
+/// ([putText]); what is selected said by its lines.
+class _CodeSite extends CodeSite {
+  _CodeSite(this.code);
+  final CodeLineEditingController code;
+
+  @override
+  BuildContext get context => throw UnimplementedError();
+  @override
+  bool get free => true;
+  @override
+  String get status => 'main.lua';
+  @override
+  void reveal(String path) {}
+  @override
+  void focusCode() {}
+  @override
+  List<CuraFile> get files => const [(path: 'main.lua', writes: true)];
+  @override
+  String? text(String path) => path == 'main.lua' ? codeText(code) : null;
+  @override
+  Future<String?> put(String path, String? text) async {
+    putText(code, text!);
+    return null;
+  }
+
+  @override
+  ({String path, int from, int to, String text})? get selection {
+    final s = code.selection;
+    return s.isCollapsed ? null : (path: 'main.lua', from: s.startIndex + 1, to: s.endIndex + 1, text: code.selectedText);
+  }
+
+  @override
+  Future<List<CuraProblem>> check() async => const [];
 }
 
 /// A CAF of 16-bit [samples] (frames of [channels]), its channel layout's [tag] (and [bitmap]).

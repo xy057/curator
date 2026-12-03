@@ -28,6 +28,7 @@ import 'controller_settings.dart';
 import 'daw_follow_dialog.dart';
 import 'daw_link.dart';
 import 'cura_bar.dart';
+import 'cura_code.dart' show CuraCodeRuns;
 import 'dialog_kit.dart';
 import 'edit_dialogs.dart';
 import 'editor_controller.dart';
@@ -183,6 +184,7 @@ class _CuratedScoreAppState extends State<CuratedScoreApp> with SingleTickerProv
   void initState() {
     super.initState();
     Strings.use(settings.language);
+    CuraCodeRuns.settings = settings;
     _appearance = _currentAppearance;
     settings.addListener(_appearanceChanged);
     WidgetsBinding.instance.addObserver(this);
@@ -1464,6 +1466,7 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
     _keys.dispose();
     if (CuraBar.shown.value == _curaRun) CuraBar.close();
     _curaRun.dispose();
+    CuraCodeRuns.forget(controller); // its code's conversations
     document.dispose();
     controller.dispose();
     super.dispose();

@@ -657,7 +657,7 @@ msgstr "音部記号"
 msgid "Clefs"
 msgstr "音部記号"
 
-#: lib/app_menus.dart lib/code_view.dart lib/cura_bar.dart lib/export_dialog.dart lib/phrase_search_window.dart lib/script_editor.dart lib/settings_dialog.dart lib/update_dialog.dart lib/web_export_dialog.dart
+#: lib/app_menus.dart lib/code_view.dart lib/cura_bar.dart lib/cura_code.dart lib/export_dialog.dart lib/phrase_search_window.dart lib/script_editor.dart lib/settings_dialog.dart lib/update_dialog.dart lib/web_export_dialog.dart
 msgid "Close"
 msgstr "閉じる"
 
@@ -2021,7 +2021,7 @@ msgstr "設定"
 msgid "Settings Imported"
 msgstr "設定を読み込みました"
 
-#: lib/app_menus.dart lib/cura_bar.dart lib/extensions/extension_actions.dart lib/plugins/plugin_actions.dart lib/web_export_dialog.dart
+#: lib/app_menus.dart lib/cura_bar.dart lib/cura_code.dart lib/extensions/extension_actions.dart lib/plugins/plugin_actions.dart lib/web_export_dialog.dart
 msgid "Settings…"
 msgstr "設定…"
 
@@ -3749,7 +3749,7 @@ msgstr "リモート AI プロバイダー"
 msgid "Providers"
 msgstr "プロバイダー"
 
-#: lib/cura_bar.dart lib/custom_bar.dart
+#: lib/cura_bar.dart lib/cura_code.dart lib/custom_bar.dart
 msgid "Cura"
 msgstr "Cura"
 
@@ -3908,7 +3908,7 @@ msgstr "使用"
 msgid "Taking the exam… {n} of {count} pages"
 msgstr "テスト中… {count} ページ中 {n} ページ"
 
-#: lib/cura_bar.dart lib/pdf_ai_model_dialog.dart
+#: lib/cura_bar.dart lib/cura_code.dart lib/pdf_ai_model_dialog.dart
 msgid "Stop"
 msgstr "停止"
 
@@ -4786,6 +4786,9 @@ msgstr "PDF の読み込み"
 
 msgid "LilyPond and MusicXML"
 msgstr "LilyPond と MusicXML"
+
+msgid "Code Editors"
+msgstr "コードエディタ"
 
 msgid "Shortcuts"
 msgstr "ショートカット"
@@ -6611,7 +6614,7 @@ msgstr "書き出しを中止して終了しますか？"
 msgid "Keep Exporting"
 msgstr "書き出しを続ける"
 
-#: lib/cura_bar.dart lib/dialog_kit.dart
+#: lib/cura_chat.dart lib/dialog_kit.dart
 msgid "Stop and Quit"
 msgstr "中止して終了"
 
@@ -6715,67 +6718,67 @@ msgstr "1 件のリクエスト"
 msgid "Cura…"
 msgstr "Cura…"
 
-#: lib/cura_bar.dart
+#: lib/cura_chat.dart
 msgid "New conversation: Cura’s settings changed."
 msgstr "Cura の設定が変わったため、新しい会話を始めました。"
 
-#: lib/cura_bar.dart
+#: lib/cura_chat.dart
 msgid "Stopped."
 msgstr "停止しました。"
 
-#: lib/cura_bar.dart
+#: lib/cura_chat.dart
 msgid "The answer was cut off."
 msgstr "回答が途中で切れました。"
 
-#: lib/cura_bar.dart
+#: lib/cura_chat.dart
 msgid "The model refused."
 msgstr "モデルが応答を拒否しました。"
 
-#: lib/cura_bar.dart
+#: lib/cura_chat.dart
 msgid "Out of requests for this prompt."
 msgstr "このプロンプトのリクエスト数の上限に達しました。"
 
-#: lib/cura_bar.dart
+#: lib/cura_chat.dart
 msgid "Out of room: start a new conversation."
 msgstr "コンテキストが一杯です。新しい会話を始めてください。"
 
-#: lib/cura_bar.dart
+#: lib/cura_chat.dart
 msgid "Cura’s model changed: send the prompt again."
 msgstr "Cura のモデルが変わりました。もう一度送信してください。"
 
-#: lib/cura_bar.dart
+#: lib/cura_chat.dart
 msgid "Stop Cura and Close?"
 msgstr "Cura を中止して閉じますか？"
 
-#: lib/cura_bar.dart
+#: lib/cura_chat.dart
 msgid "Stop Cura and Quit?"
 msgstr "Cura を中止して終了しますか？"
 
-#: lib/cura_bar.dart
+#: lib/cura_chat.dart
 msgid "Keep Working"
 msgstr "続ける"
 
-#: lib/cura_bar.dart
+#: lib/cura_chat.dart
 msgid "Stop and Close"
 msgstr "中止して閉じる"
 
-#: lib/cura_bar.dart
+#: lib/cura_bar.dart lib/cura_code.dart
 msgid "New Conversation"
 msgstr "新しい会話"
 
-#: lib/cura_bar.dart
+#: lib/cura_chat.dart
 msgid "Answer Cura"
 msgstr "Cura に答える"
 
-#: lib/cura_bar.dart
+#: lib/cura_chat.dart
 msgid "Ask Cura"
 msgstr "Cura に頼む"
 
-#: lib/cura_bar.dart
+#: lib/cura_bar.dart lib/cura_code.dart
 msgid "Choose Cura’s model in Settings ▸ Cura."
 msgstr "「設定 ▸ Cura」で Cura のモデルを選んでください。"
 
-#: lib/cura_bar.dart
+#: lib/cura_bar.dart lib/cura_code.dart
 msgid "With the selection"
 msgstr "選択範囲付き"
 

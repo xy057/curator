@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:re_editor/re_editor.dart';
 
+import 'cura_code.dart' show CuraCodeController;
+
 /// LilyPond as the LilyPond editor reads it: its text in a controller that colours each line as it
 /// is drawn ([lilyPondCode]: [lilyPondTokens], in [lilyPondTheme]'s colours) and what is offered as
 /// it is typed ([LilyPondPrompts]).
@@ -14,11 +16,12 @@ import 'package:re_editor/re_editor.dart';
 
 /// The LilyPond editor's text of a file, [text] to begin with: a controller whose lines are
 /// coloured as they are drawn ([lilyPondTokens], each from where [LineStates] says it starts,
-/// in [lilyPondTheme]'s colours for the page's brightness).
+/// in [lilyPondTheme]'s colours for the page's brightness; Cura's changes a step of their own:
+/// [CuraCodeController]).
 CodeLineEditingController lilyPondCode(String text) {
   late final CodeLineEditingController code;
   final states = LineStates(() => code.codeLines, (line, state) => (_LilyPondLine(line, state)..read()).state);
-  return code = CodeLineEditingController(
+  return CuraCodeController(code = CodeLineEditingController(
     codeLines: CodeLines.fromText(text),
     spanBuilder: ({required context, required index, required codeLine, required textSpan, required style}) {
       final brightness = Theme.of(context).brightness;
@@ -28,7 +31,7 @@ CodeLineEditingController lilyPondCode(String text) {
         for (final (scope, text) in tokens.runs) TextSpan(text: text, style: scope == null ? null : theme[scope]),
       ]);
     },
-  );
+  ));
 }
 
 final _themes = <Brightness, Map<String, TextStyle>>{};

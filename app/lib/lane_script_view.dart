@@ -8,6 +8,7 @@ import 'package:score_engine/score_engine.dart' show LaneScript, LaneScriptApi, 
 import 'app_colors.dart';
 import 'app_icons.dart';
 import 'code_view.dart';
+import 'cura_code.dart' show CuraCodeController;
 import 'editor_controller.dart';
 import 'l10n/l10n.dart';
 import 'lilypond_language.dart' show lilyPondTheme;
@@ -279,8 +280,9 @@ class _GuideState extends State<_Guide> {
 final _themes = <Brightness, Map<String, TextStyle>>{};
 
 /// A script's text, [text] to begin with: a controller whose lines are coloured as they are
-/// drawn ([LaneScript.tokens]: nothing runs over a line), in the code editors' colours.
-CodeLineEditingController laneScriptCode(String text) => CodeLineEditingController(
+/// drawn ([LaneScript.tokens]: nothing runs over a line), in the code editors' colours; Cura's
+/// changes a step of their own ([CuraCodeController]).
+CodeLineEditingController laneScriptCode(String text) => CuraCodeController(CodeLineEditingController(
       codeLines: CodeLines.fromText(text),
       options: const CodeLineOptions(indentSize: 2),
       spanBuilder: ({required context, required index, required codeLine, required textSpan, required style}) {
@@ -290,7 +292,7 @@ CodeLineEditingController laneScriptCode(String text) => CodeLineEditingControll
           for (final (scope, text) in LaneScript.tokens(codeLine.text)) TextSpan(text: text, style: scope == null ? null : theme[scope]),
         ]);
       },
-    );
+    ));
 
 /// A word offered as a script is typed; [lane]: a lane's name, closed with its quote.
 class LaneScriptPrompt extends CodePrompt {

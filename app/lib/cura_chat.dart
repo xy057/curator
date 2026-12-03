@@ -216,17 +216,21 @@ abstract class CuraChat extends ChangeNotifier {
   /// Whether what it is of may close: asked first while a run is under way, then stopped.
   Future<bool> mayClose() async {
     if (!_busy) return true;
-    if (!await confirmStop(closing: true)) return false;
+    if (!await confirm(closing: true)) return false;
     stop();
     return true;
   }
 
   Future<bool> _mayQuit() async {
     if (!_busy) return true;
-    if (!await confirmStop(closing: false)) return false;
+    if (!await confirm(closing: false)) return false;
     stop();
     return true;
   }
+
+  /// Asks whether to stop the run under way ([confirmStop], where its kind doesn't ask its own way).
+  @protected
+  Future<bool> confirm({required bool closing}) => confirmStop(closing: closing);
 
   @override
   void dispose() {

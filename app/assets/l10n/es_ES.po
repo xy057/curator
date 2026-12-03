@@ -657,7 +657,7 @@ msgstr "Clave"
 msgid "Clefs"
 msgstr "Claves"
 
-#: lib/app_menus.dart lib/code_view.dart lib/cura_bar.dart lib/export_dialog.dart lib/phrase_search_window.dart lib/script_editor.dart lib/settings_dialog.dart lib/update_dialog.dart lib/web_export_dialog.dart
+#: lib/app_menus.dart lib/code_view.dart lib/cura_bar.dart lib/cura_code.dart lib/export_dialog.dart lib/phrase_search_window.dart lib/script_editor.dart lib/settings_dialog.dart lib/update_dialog.dart lib/web_export_dialog.dart
 msgid "Close"
 msgstr "Cerrar"
 
@@ -2021,7 +2021,7 @@ msgstr "Ajustes"
 msgid "Settings Imported"
 msgstr "Ajustes importados"
 
-#: lib/app_menus.dart lib/cura_bar.dart lib/extensions/extension_actions.dart lib/plugins/plugin_actions.dart lib/web_export_dialog.dart
+#: lib/app_menus.dart lib/cura_bar.dart lib/cura_code.dart lib/extensions/extension_actions.dart lib/plugins/plugin_actions.dart lib/web_export_dialog.dart
 msgid "Settings…"
 msgstr "Ajustes…"
 
@@ -3749,7 +3749,7 @@ msgstr "Proveedor de IA remota"
 msgid "Providers"
 msgstr "Proveedores"
 
-#: lib/cura_bar.dart lib/custom_bar.dart
+#: lib/cura_bar.dart lib/cura_code.dart lib/custom_bar.dart
 msgid "Cura"
 msgstr ""
 
@@ -3908,7 +3908,7 @@ msgstr "Utilice"
 msgid "Taking the exam… {n} of {count} pages"
 msgstr "Realizando el examen… {n} de las páginas {count}"
 
-#: lib/cura_bar.dart lib/pdf_ai_model_dialog.dart
+#: lib/cura_bar.dart lib/cura_code.dart lib/pdf_ai_model_dialog.dart
 msgid "Stop"
 msgstr "Terminar"
 
@@ -4786,6 +4786,9 @@ msgstr "Importación de PDF"
 
 msgid "LilyPond and MusicXML"
 msgstr "LilyPond y MusicXML"
+
+msgid "Code Editors"
+msgstr ""
 
 msgid "Shortcuts"
 msgstr "Atajos de teclado"
@@ -6609,7 +6612,7 @@ msgstr ""
 msgid "Keep Exporting"
 msgstr ""
 
-#: lib/cura_bar.dart lib/dialog_kit.dart
+#: lib/cura_chat.dart lib/dialog_kit.dart
 msgid "Stop and Quit"
 msgstr ""
 
@@ -6713,67 +6716,67 @@ msgstr ""
 msgid "Cura…"
 msgstr ""
 
-#: lib/cura_bar.dart
+#: lib/cura_chat.dart
 msgid "New conversation: Cura’s settings changed."
 msgstr ""
 
-#: lib/cura_bar.dart
+#: lib/cura_chat.dart
 msgid "Stopped."
 msgstr ""
 
-#: lib/cura_bar.dart
+#: lib/cura_chat.dart
 msgid "The answer was cut off."
 msgstr ""
 
-#: lib/cura_bar.dart
+#: lib/cura_chat.dart
 msgid "The model refused."
 msgstr ""
 
-#: lib/cura_bar.dart
+#: lib/cura_chat.dart
 msgid "Out of requests for this prompt."
 msgstr ""
 
-#: lib/cura_bar.dart
+#: lib/cura_chat.dart
 msgid "Out of room: start a new conversation."
 msgstr ""
 
-#: lib/cura_bar.dart
+#: lib/cura_chat.dart
 msgid "Cura’s model changed: send the prompt again."
 msgstr ""
 
-#: lib/cura_bar.dart
+#: lib/cura_chat.dart
 msgid "Stop Cura and Close?"
 msgstr ""
 
-#: lib/cura_bar.dart
+#: lib/cura_chat.dart
 msgid "Stop Cura and Quit?"
 msgstr ""
 
-#: lib/cura_bar.dart
+#: lib/cura_chat.dart
 msgid "Keep Working"
 msgstr ""
 
-#: lib/cura_bar.dart
+#: lib/cura_chat.dart
 msgid "Stop and Close"
 msgstr ""
 
-#: lib/cura_bar.dart
+#: lib/cura_bar.dart lib/cura_code.dart
 msgid "New Conversation"
 msgstr ""
 
-#: lib/cura_bar.dart
+#: lib/cura_chat.dart
 msgid "Answer Cura"
 msgstr ""
 
-#: lib/cura_bar.dart
+#: lib/cura_chat.dart
 msgid "Ask Cura"
 msgstr ""
 
-#: lib/cura_bar.dart
+#: lib/cura_bar.dart lib/cura_code.dart
 msgid "Choose Cura’s model in Settings ▸ Cura."
 msgstr ""
 
-#: lib/cura_bar.dart
+#: lib/cura_bar.dart lib/cura_code.dart
 msgid "With the selection"
 msgstr ""
 
