@@ -113,8 +113,10 @@ int _skip(String s, int i) {
       final end = s.indexOf('%}', i + 2);
       i = end < 0 ? s.length : end + 2;
     } else if (s[i] == '%') {
-      final end = s.indexOf('\n', i);
-      i = end < 0 ? s.length : end + 1;
+      // to the line's end, which a carriage return alone is to LilyPond too
+      while (i < s.length && s[i] != '\n' && s[i] != '\r') {
+        i++;
+      }
     } else if (' \t\r\n\f'.contains(s[i])) {
       i++;
     } else {
@@ -372,8 +374,9 @@ class _Reader {
         if (close < 0) shape.add((line: _line(i), message: '%{ is never closed'));
         i = close < 0 ? s.length : close + 2;
       } else if (c == '%') {
-        final nl = s.indexOf('\n', i);
-        i = nl < 0 ? s.length : nl;
+        while (i < s.length && s[i] != '\n' && s[i] != '\r') {
+          i++;
+        }
       } else if (c == '"') {
         _string();
       } else if (c == '#' || c == r'$') {

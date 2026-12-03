@@ -1259,6 +1259,9 @@ void main() {
           '$score\\include % x\n#(string-append "/etc/" "hosts")',
           // a comment between a name and its =
           'list %{ %} = \\system\n$score#(list "rm")',
+          // a carriage return alone, which ends a % comment to LilyPond
+          '$score\\include %x\r"/x.ly"',
+          'list %x\r= \\system\n$score#(list "rm")',
         ])
           guard(after)?.replaceFirst(RegExp(r'^main\.ly: '), '').replaceFirst(' (main.ly, parts/a.ily)', '')
               .replaceFirst(' (a # or \$ anywhere, even in a string or a comment, is read as Scheme)', ''),
@@ -1288,6 +1291,8 @@ void main() {
         '$plain "set-default-paper-size (list \'system "rm")"',
         '\\include "/x.ly" names none of the score’s files',
         'the score includes a file by a variable or by Scheme, which any change could point elsewhere, so changing it is the user’s',
+        '"list =" gives a word the Scheme you add may use a value of its own: name it otherwise',
+        '\\include "/x.ly" names none of the score’s files',
         '"list =" gives a word the Scheme you add may use a value of its own: name it otherwise',
       ]);
       // what a name is given, not only that it is: the user's red = { c4 } not made red = \system, nor max = \system added
