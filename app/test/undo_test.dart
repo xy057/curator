@@ -1070,6 +1070,10 @@ void main() {
       await tools.write('display', 'transition 3');
       expect(curaSelection(c), startsWith('regions: "'), reason: 'a write keeps what is selected');
       expect(Plugins.setSettings(settings, {'theme': 'dusk'}), 'theme is ${PluginApi.setting('theme')!.values}');
+      expect(await host.write('midi', {'look': const MidiLook(velocity: false).toJson()}), isNull);
+      expect(c.projectState.edits.midiLook.velocity, isFalse);
+      await host.write('midi', const {});
+      expect(c.projectState.edits.midiLook, const MidiLook(), reason: 'what a write leaves out is taken away');
     }
   });
 }

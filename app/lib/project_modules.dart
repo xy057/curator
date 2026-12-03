@@ -904,7 +904,8 @@ final class _PlayerMap extends ProjectModule {
 
   @override
   ProjectState read(JsonReader r, ProjectState state, ModuleFileReader files) {
-    if (r.isAbsent('map')) return state;
+    // None saved: none (a project's starts so; a Cura write that leaves it out takes it away).
+    if (r.isAbsent('map')) return state.copyWith(edits: state.edits.copyWith(playerMap: null));
     try {
       return state.copyWith(edits: state.edits.copyWith(playerMap: PlayerMap.fromJson(r.map('map'), '${r.where}.map')));
     } on FormatException catch (e) {
@@ -927,7 +928,7 @@ final class _Automation extends ProjectModule {
 
   @override
   ProjectState read(JsonReader r, ProjectState state, ModuleFileReader files) {
-    if (r.isAbsent('lanes')) return state;
+    if (r.isAbsent('lanes')) return state.copyWith(edits: state.edits.copyWith(automation: null));
     try {
       final automation = Automation.fromJson(r.map('lanes'), '${r.where}.lanes', targets: automationTargets);
       return state.copyWith(edits: state.edits.copyWith(automation: automation.isEmpty ? null : automation));
@@ -1093,5 +1094,5 @@ final class _Midi extends ProjectModule {
 
   @override
   ProjectState read(JsonReader r, ProjectState state, ModuleFileReader files) =>
-      r.isAbsent('look') ? state : state.copyWith(edits: state.edits.copyWith(midiLook: MidiLook.fromJson(r.map('look'))));
+      state.copyWith(edits: state.edits.copyWith(midiLook: r.isAbsent('look') ? const MidiLook() : MidiLook.fromJson(r.map('look'))));
 }
