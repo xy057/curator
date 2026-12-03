@@ -1232,6 +1232,10 @@ void main() {
           '$score\\markup \\image #X #10 #"/x.png"',
           '$score\\paper { output-filename = "/tmp/x" }',
           '$score\\include \\color',
+          // the second review's: a word given a value that Cura's Scheme then takes
+          't = \\system\n$score#(t "rm")',
+          'true = \\system\n$score{ \\override Stem.stencil = #true }',
+          '"ly:text-interface::print" = \\system\n$score#(ly:text-interface::print "rm")',
         ])
           guard(after)?.replaceFirst(RegExp(r'^main\.ly: '), '').replaceFirst(' (main.ly, parts/a.ily)', '')
               .replaceFirst(' (a # or \$ anywhere, even in a string or a comment, is read as Scheme)', ''),
@@ -1255,6 +1259,8 @@ void main() {
         '\\image reaches outside the score, so it is the user’s to add',
         'output-filename reaches outside the score, so it is the user’s to add',
         'the score includes a file by a variable or by Scheme, which any change could point elsewhere, so changing it is the user’s',
+        '$plain "t"',
+        for (final name in ['true', 'ly:text-interface::print']) '"$name =" gives a word the Scheme you add may use a value of its own: name it otherwise',
       ]);
       expect(curaLilyPondGuard('x = "a"\n', 'x = "b"\n', path: 'parts/a.ily', files: {'main.ly', 'parts/a.ily'}, others: ['\\include \\x']),
           startsWith('parts/a.ily: the score includes a file by a variable'), reason: 'what another file includes by a variable');

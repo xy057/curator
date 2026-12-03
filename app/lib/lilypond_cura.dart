@@ -37,9 +37,11 @@ const _reaching = {
   'output-suffix': 'output-suffix',
 };
 
-/// A word of [curaScheme] given a value (`list = …`, `"list" = …`), which the Scheme Cura adds
-/// would then call.
-final _shadowing = RegExp('(?<![A-Za-z0-9_:>./*+-])"?(${(curaScheme.toList()..sort((a, b) => b.length - a.length)).map(RegExp.escape).join('|')})"?'
+/// A name the Scheme Cura adds may use given a value (`list = …`, `"list" = …`), which it would
+/// then call: a word of [curaScheme], a grob callback, or `t`, `f`, `true` and `false` (the
+/// second `#` of `##t` reads `t`, so those are taken after a `#` too).
+final _shadowing = RegExp('(?<![A-Za-z0-9_:>./*+-])"?(ly:[a-z][a-z0-9-]*::[a-z][a-z0-9-]*|'
+    '${([...curaScheme, ..._Strict._bare]..sort((a, b) => b.length - a.length)).map(RegExp.escape).join('|')})"?'
     r'(?:\s*\.\s*[A-Za-z0-9_-]+)*\s*=(?!=)');
 
 /// Each `\include` of a score's text, wherever it is: `"name"` its file, `\name`, `#…` or `$…`
@@ -132,7 +134,7 @@ int _end(String s, int at) {
 /// What in the Scheme after [s]'s `#` or `$` at [at] isn't Cura's to add ([bad]; null: none),
 /// read token for token as Guile reads it, so what it takes Guile takes the same: lists, `'` at a
 /// token's start, strings, and words up to Guile's delimiters, each a number, `#t`, `#f`, a word of
-/// [curaScheme] or a grob callback (quoted: any plain word).
+/// [curaScheme] or a grob callback (quoted: any plain word); `t` or `f` only as all that is read.
 class _Strict {
   _Strict(this.s, this.at) : i = at + 1 {
     bad = _datum(quoted: false);
@@ -144,7 +146,11 @@ class _Strict {
 
   static const _blank = ' \t\r\n', _delimiters = ' \t\r\n()[]";';
   static final _plain = RegExp(r'^[A-Za-z0-9_:?!<>=*/+.-]+$');
-  static const _truth = {'#t', '#f', '#true', '#false', 't', 'f', 'true', 'false'};
+  static const _truth = {'#t', '#f', '#true', '#false'};
+
+  /// What the second `#` of `##t` (or the `#` of `#t` in a list) reads: taken only as all it reads,
+  /// never called; and never given a value ([_shadowing]).
+  static const _bare = {'t', 'f', 'true', 'false'};
 
   String? _datum({required bool quoted}) {
     if (i >= s.length) return s[at];
@@ -181,7 +187,7 @@ class _Strict {
     }
     final word = s.substring(from, i);
     if (word.isEmpty) return from == at + 1 ? s[at] : c;
-    if (_number.hasMatch(word) || _truth.contains(word)) return null;
+    if (_number.hasMatch(word) || _truth.contains(word) || from == at + 1 && _bare.contains(word)) return null;
     if (quoted ? _plain.hasMatch(word) : curaScheme.contains(word) || _callback.hasMatch(word)) return null;
     return word;
   }
@@ -219,7 +225,8 @@ List<({String topic, String text})> curaLilyPondDocs(String settings) => [
             '${curaScheme.join(' ')}\n\n'
             'Every # and \$ you add is read so, even in a string or a comment: write ♯ or \\sharp in text. No define, lambda, '
             'let, ` or ,; no markup in Scheme (write \\markup) and no variable of the score’s (write \\name); nothing that '
-            'reads or writes files, runs programs or loads code; none of these words given a value (list = …). The user’s '
+            'reads or writes files, runs programs or loads code; none of these words, a callback, t, f, true or false given a '
+            'value (list = …). The user’s '
             'own text, its Scheme with it, may stay where it is, move, or go. \\include names only the score’s own files; '
             '\\epsfile, \\image, \\verbatim-file, \\postscript, \\bookOutputName, \\bookOutputSuffix, output-filename and '
             'output-suffix are the user’s to add. A score that includes a file by a variable or by Scheme is the user’s to '
