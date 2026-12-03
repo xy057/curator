@@ -754,7 +754,10 @@ abstract final class AttaccaPlugIns {
   /// DAW has it).
   static Future<bool> update({String? folder}) => _one(() async {
         final to = folder ?? plugInsFolder;
-        if (!supported || to == null || !outdated(folder: to)) return false;
+        if (!supported || to == null) return false;
+        // A change stopped part way is put right first: what it moved out is what is installed.
+        if (Directory('$to/$_staging').existsSync()) await _locked(to, () => _putBack(to));
+        if (!outdated(folder: to)) return false;
         final bytes = await bundle();
         if (bytes == null) return false;
         // Asked again once it is this Curator's to write: another may have updated it meanwhile.
@@ -780,6 +783,9 @@ abstract final class AttaccaPlugIns {
       final dir = Directory(bundle);
       if (dir.existsSync()) await dir.delete(recursive: true);
     }
+    // And what a change stopped part way kept of them: uninstalled, nothing is put back.
+    final staging = Directory('$folder/$_staging');
+    if (staging.existsSync()) await staging.delete(recursive: true);
   }
 
   /// Windows lets no program replace or remove a plug-in a DAW has loaded (macOS does, the DAW
@@ -812,16 +818,54 @@ abstract final class AttaccaPlugIns {
 
   /// [_install] on another isolate (the bundles are megabytes), from a function of its own: the
   /// closure sent there holds [bytes] and [folder] only, nothing of the change waiting on it.
-  static Future<void> _installApart(Uint8List bytes, String folder) => Isolate.run(() => _install(bytes, folder));
+  static Future<void> _installApart(Uint8List bytes, String folder) {
+    final moving = debugMoving;
+    return Isolate.run(() => _install(bytes, folder, moving));
+  }
 
-  /// Where [_install] unpacks the bundles in [folder] before they are moved into place.
+  /// Called in tests before each bundle ("VST3/Attacca.vst3") is moved into place, the one
+  /// before already out of its way: throwing is a move that fails. A function of the top level
+  /// (it is called on another isolate).
+  @visibleForTesting
+  static void Function(String bundle)? debugMoving;
+
+  /// Where [_install] unpacks the bundles in [folder] (`new`) before they are moved into place,
+  /// and keeps the ones they take the place of (`old`) until all are.
   static const _staging = '.Attacca staging';
 
+  /// The bundles in [folder]'s [_staging] under [part] (`old`, `new`), as "VST3/Attacca.vst3".
+  static List<String> _staged(String folder, String part) => [
+        for (final kind in const ['VST3', 'Components'])
+          if (Directory('$folder/$_staging/$part/$kind') case final dir when dir.existsSync())
+            for (final bundle in dir.listSync().whereType<Directory>()) '$kind/${bundle.path.split(RegExp(r'[/\\]')).last}',
+      ];
+
+  /// What a change stopped part way left in [folder]'s [_staging], put right: when a bundle
+  /// moved out of its place has nothing in it (Curator quit between its two moves, or one
+  /// couldn't be moved back), every bundle moved out goes back, over any already moved in, so
+  /// what is installed is what was. Then the staging folder goes.
+  static Future<void> _putBack(String folder) async {
+    final staging = Directory('$folder/$_staging');
+    if (!staging.existsSync()) return;
+    final old = _staged(folder, 'old');
+    if (old.any((bundle) => !Directory('$folder/$bundle').existsSync())) {
+      _checkFree(folder);
+      for (final bundle in old) {
+        final to = Directory('$folder/$bundle');
+        if (to.existsSync()) await to.delete(recursive: true);
+        await Directory('${staging.path}/old/$bundle').rename(to.path);
+      }
+    }
+    await staging.delete(recursive: true);
+  }
+
   /// Unpacked beside the bundles first ([_staging]), then each moved into place whole, the one
-  /// before moved out of its way: stopped part way (Curator quit, the power cut), what was
-  /// installed is left as it was, never half a bundle a DAW can't load and Curator would take
-  /// for none or for this one.
-  static Future<void> _install(Uint8List bytes, String folder) async {
+  /// before moved out of its way and kept until all are in place: when a move fails, those
+  /// already made are undone, so the bundles are all this zip's or all what was installed,
+  /// never half a bundle or a set of two versions (a DAW can't load the one, and Curator would
+  /// take the other for this one). Stopped part way (Curator quit, the power cut), what was
+  /// moved out is still in staging, and the next change or update puts it back first ([_putBack]).
+  static Future<void> _install(Uint8List bytes, String folder, [void Function(String bundle)? moving]) async {
     _checkFree(folder);
     final files = ZipDecoder().decodeBytes(bytes).files;
     String? target(String name) => name.startsWith('$vst3/') || name.startsWith('$capturerVst3/')
@@ -830,8 +874,10 @@ abstract final class AttaccaPlugIns {
             ? 'Components/$name'
             : null;
     final staging = Directory('$folder/$_staging');
+    await _putBack(folder); // one left by a Curator stopped part way
+    // Whether a bundle moved out couldn't be moved back: staging keeps it then, for [_putBack].
+    var kept = false;
     try {
-      if (staging.existsSync()) await staging.delete(recursive: true); // one left by a Curator stopped part way
       final programs = <String>[], bundles = <String>{};
       for (final f in files) {
         final path = target(f.name);
@@ -840,12 +886,31 @@ abstract final class AttaccaPlugIns {
         bundles.add(path.substring(0, path.indexOf('/', path.indexOf('/') + 1))); // "VST3/Attacca.vst3"
         if (f.name.contains('/Contents/MacOS/')) programs.add('${staging.path}/new/$path');
       }
+      // (A zip with none of them would take away what is installed and put nothing there.)
+      if (bundles.isEmpty) throw const FileSystemException('No Attacca in the zip.');
       if (programs.isNotEmpty) await Process.run('chmod', ['755', ...programs]);
-      for (final bundle in bundles) {
-        final to = Directory('$folder/$bundle');
-        if (to.existsSync()) await to.rename((Directory('${staging.path}/old/$bundle')..parent.createSync(recursive: true)).path);
-        to.parent.createSync(recursive: true);
-        await Directory('${staging.path}/new/$bundle').rename(to.path);
+      final moved = <String>[]; // those whose place has changed, in the order it did
+      try {
+        for (final bundle in bundles) {
+          final to = Directory('$folder/$bundle');
+          if (to.existsSync()) await to.rename((Directory('${staging.path}/old/$bundle')..parent.createSync(recursive: true)).path);
+          moved.add(bundle);
+          to.parent.createSync(recursive: true);
+          moving?.call(bundle);
+          await Directory('${staging.path}/new/$bundle').rename(to.path);
+        }
+      } catch (_) {
+        // Undone, the last first: the new one out of the place, the one before back in it.
+        for (final bundle in moved.reversed) {
+          final to = Directory('$folder/$bundle'), old = Directory('${staging.path}/old/$bundle');
+          try {
+            if (to.existsSync()) await to.delete(recursive: true);
+            if (old.existsSync()) await old.rename(to.path);
+          } on FileSystemException {
+            kept = kept || old.existsSync();
+          }
+        }
+        rethrow;
       }
       // Any it no longer has, and any by its former name.
       for (final bundle in _bundlesIn(folder)) {
@@ -853,7 +918,8 @@ abstract final class AttaccaPlugIns {
         if (!bundles.any((b) => bundle == '$folder/$b') && dir.existsSync()) await dir.delete(recursive: true);
       }
     } finally {
-      if (staging.existsSync()) await staging.delete(recursive: true);
+      final left = kept ? Directory('${staging.path}/new') : staging;
+      if (left.existsSync()) await left.delete(recursive: true);
     }
   }
 }
