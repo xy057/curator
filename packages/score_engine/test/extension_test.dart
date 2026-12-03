@@ -177,6 +177,81 @@ class CuraTestHost extends CuraHost {
   void end() => ended++;
 }
 
+/// Code as Cura's test reaches it: files in memory (a README read only), a check that finds
+/// `oops` (and `todo`, a warning), a run that prints, the plugin docs as topics; [open] while its
+/// editor is.
+class CuraTestCode extends CuraCode {
+  CuraTestCode({this.runs = true});
+  final bool runs;
+  final texts = <String, String>{'src/main.lua': 'function opened()\n  print("hi")\nend\n', 'README.md': '# Notes\n'};
+  final printed = <String>[];
+  var open = true, ranTimes = 0;
+  static final _docs = CuraTools.sections(PluginApi.docs('# Writing a plugin\n'));
+
+  @override
+  CuraCodeKind get kind => (name: 'extension', language: 'Lua: a Curator extension', about: 'It runs in its project.', runs: runs);
+  @override
+  List<CuraFile> get files => open ? [for (final p in texts.keys) (path: p, writes: p != 'README.md')] : const [];
+  @override
+  String? get newFiles => 'src/<name>.lua';
+  @override
+  bool isNewFile(String path) => RegExp(r'^src/\w+\.lua$').hasMatch(path) && !texts.containsKey(path);
+  @override
+  String? text(String path) => open ? texts[path] : null;
+  @override
+  Future<String?> put(String path, String? text) async {
+    if (!open) return 'the editor is closed';
+    text == null ? texts.remove(path) : texts[path] = text;
+    return null;
+  }
+
+  @override
+  Future<List<CuraProblem>> check() async => [
+        for (final MapEntry(key: path, value: t) in texts.entries)
+          for (final (i, line) in t.split('\n').indexed)
+            for (final (word, warning) in const [('oops', false), ('todo', true)])
+              if (line.contains(word)) (path: path, line: i + 1, column: line.indexOf(word) + 1, message: '$word is not a word', warning: warning),
+      ];
+  @override
+  List<String> get log => printed;
+  @override
+  Future<String?> run() async {
+    ranTimes++;
+    printed.add('hi');
+    return null;
+  }
+
+  @override
+  List<String> get topics => [for (final s in _docs) s.topic];
+  @override
+  Future<String?> doc(String topic) async => [for (final s in _docs) if (s.topic == topic) s.text].firstOrNull;
+}
+
+/// An editor's host: [code] alone, or beside a project with no areas ([project]).
+class CuraCodeHost extends CuraHost {
+  CuraCodeHost(this.code, {this.project = false});
+  @override
+  final CuraTestCode code;
+  @override
+  final bool project;
+  @override
+  List<CuraArea> get areas => const [];
+  @override
+  String get status => 'Extension Notes';
+  @override
+  LoadedScore? get score => null;
+  @override
+  ScoreTimeline? get timeline => null;
+  @override
+  BeatGrid? get beats => null;
+  @override
+  Object? read(String area) => null;
+  @override
+  Future<String?> write(String area, Map<String, Object?> data) async => 'no';
+  @override
+  Future<String?> ask(String question, List<String> choices) async => 'yes';
+}
+
 /// A model that answers as Anthropic's API does, each request with the next of [replies], and
 /// keeps a copy of each body it was sent in [bodies].
 CuraPost scripted(List<Map<String, Object?>> replies, List<Map<String, dynamic>> bodies) {
@@ -578,12 +653,13 @@ void main() {
     // Cura reaches Curator through its tools alone: what it reads, merges, runs and is refused, a
     // prompt with a plan, a helper and a question, room made, a stop, each wire's turns.
     {
-      final host = CuraTestHost(), system = CuraTools.system(host.areas);
+      final host = CuraTestHost(), system = CuraTools.system(host);
       expect(system, allOf(contains('- display*: transition'), contains('Also: pdf. '), isNot(contains('- pdf'))));
       for (final s in LaneScriptApi.statements) {
         expect(system, contains(s.syntax));
       }
       expect([for (final t in CuraTools.tools) t.name], ['read', 'write', 'run', 'plan', 'agent', 'ask']);
+      expect(CuraTools.toolsFor(), CuraTools.tools, reason: "a project's without code as they were");
       expect({for (final c in PluginApi.commands) c.id}.containsAll(CuraTools.commands), isTrue);
       expect(CuraTools.commands.intersection({'save', 'open', 'exportVideo', 'paste', 'undo', 'settings'}), isEmpty, reason: 'nothing past the project');
 
@@ -810,6 +886,93 @@ void main() {
       await expectLater(tools.run('cmd', 'metronome\nplayPause', owner: me), throwsA(isA<FormatException>().having((e) => e.message, 'message', "playPause would move the DAW's transport: not while Curator drives it")));
       host.daw = false;
       expect(host.commands, isEmpty, reason: 'checked before any ran');
+
+      // Code in an editor: its own tools and system text, the same however its files change.
+      final code = CuraTestCode(), coder = CuraCodeHost(code), edits = CuraTools(coder);
+      expect([for (final t in CuraTools.toolsFor(project: false, code: true)) t.name], ['read', 'edit', 'find', 'run', 'plan', 'agent', 'ask']);
+      expect([for (final t in CuraTools.toolsFor(code: true)) t.name], ['read', 'write', 'edit', 'find', 'run', 'plan', 'agent', 'ask']);
+      final coding = CuraTools.system(coder);
+      expect(coding, allOf(contains('on Lua: a Curator extension, in its editor. It runs in its project.'), contains('Run it (run code)'), isNot(contains('Areas'))));
+      code.texts['src/other.lua'] = '';
+      expect(CuraTools.system(coder), coding, reason: 'no file in it: cached');
+      code.texts.remove('src/other.lua');
+      expect(CuraTools.system(CuraCodeHost(CuraTestCode(runs: false))), contains("It isn't yours to run"));
+      expect(CuraTools.system(CuraCodeHost(code, project: true)), allOf(contains('\n\nCode: Lua: a Curator extension, in its editor beside the project.'), contains('Areas')));
+      // Read: the files, one numbered, the docs' topics and one, nothing else.
+      expect(await edits.read('files'), 'src/main.lua: 3 lines\nREADME.md: 1 line, read only\nnew files: src/<name>.lua');
+      expect(await edits.read('./src/main.lua'), '1\tfunction opened()\n2\t  print("hi")\n3\tend');
+      expect(await edits.read('docs'), allOf(startsWith('writing-a-plugin\nreference\n'), contains('\nreference/libraries/score\n')));
+      expect(await edits.read('docs/reference/libraries/score'), allOf(startsWith('### `score`'), contains('score.bars()')));
+      await expectLater(edits.read('display'), throwsA(isA<FormatException>().having((e) => e.message, 'message', 'there is no display: read ?')));
+      // Edit: old found once, exactly, a problem it made said; CRLF and pasted line numbers taken as meant.
+      expect(await edits.edit('src/main.lua', old: '  print("hi")', text: '  print("hello")\n  oops'),
+          'ok: src/main.lua\n1\tfunction opened()\n2\t  print("hello")\n3\t  oops\n4\tend\nproblems now:\nsrc/main.lua:3:3: oops is not a word');
+      expect(await edits.edit('src/main.lua', old: '  print("hello")\r\n  oops\r\n', text: '  print("hello")\r\n'), endsWith('\nno problems'));
+      expect(await edits.edit('src/main.lua', old: '3\tend', text: '3\tend -- opened'), startsWith('ok: '));
+      expect(code.texts['src/main.lua'], 'function opened()\n  print("hello")\nend -- opened\n');
+      Future<String> refused(Future<String> edit) => edit.then((_) => 'done', onError: (Object e) => (e as FormatException).message);
+      expect(await refused(edits.edit('src/main.lua', old: 'e', text: 'E')), 'old is in src/main.lua 6 times (lines 1, 2, 3): give more of the text around it');
+      expect(await refused(edits.edit('src/main.lua', old: '    print("hello")', text: 'x')),
+          "old isn't in src/main.lua as it is now (its first line is like line 2): read it again (spaces and indents count)");
+      expect(await refused(edits.edit('README.md', text: '#')), "README.md can't be changed: it is read only");
+      expect(await refused(edits.edit('lib/x.lua', text: 'x')), 'there is no file lib/x.lua: read files (a new one is named src/<name>.lua)');
+      expect(await refused(edits.edit('src/big.lua', text: 'x\n' * 401)), 'a whole file of 401 lines: write at most 400 at once, then the rest with old and new');
+      expect(await edits.edit('src/util.lua', text: 'return {}\n'), 'ok: src/util.lua made, 1 line\nno problems');
+      expect(await edits.edit('src/util.lua', remove: true), 'ok: src/util.lua taken out');
+      expect(code.texts.keys, ['src/main.lua', 'README.md']);
+      // Find: in the files and the docs, a line each.
+      expect(await edits.find('PRINT'), 'src/main.lua:2: print("hello")');
+      expect(await edits.find('score.bars()', where: 'docs'), contains('docs/reference/libraries/score:'));
+      expect(await edits.find('nowhere'), 'no match');
+      // Run: refused before the host where it isn't Cura's, and while check finds errors; then what it printed.
+      await expectLater(CuraTools(CuraCodeHost(CuraTestCode(runs: false))).run('code', '', owner: me), throwsA(isA<FormatException>()));
+      code.texts['src/main.lua'] = 'oops\n-- todo\n';
+      expect(await refused(edits.run('code', '', owner: me)), 'not run: fix these first\nsrc/main.lua:1:1: oops is not a word');
+      expect(await refused(edits.run('code', '', check: true, owner: me)), 'src/main.lua:1:1: oops is not a word\nsrc/main.lua:2:4: warning: todo is not a word');
+      code.texts['src/main.lua'] = '-- todo\n';
+      expect(await edits.run('code', '', owner: me), 'ok: ran\nit printed:\nhi');
+      expect(code.ranTimes, 1);
+      await expectLater(edits.run('lanes', 'show all', owner: me), throwsA(isA<FormatException>().having((e) => e.message, 'message', 'there is no lang "lanes": lua or code')));
+      code.open = false;
+      expect([await edits.read('files'), await refused(edits.edit('src/main.lua', text: 'x'))], ['(none: its editor is closed)', 'there is no file src/main.lua: read files (a new one is named src/<name>.lua)']);
+      code.open = true;
+      // A session over code: its tools, forty requests, a helper that only reads refused an edit; what each call used.
+      final paired = <Map<String, dynamic>>[], seen = <CuraEvent>[];
+      final pair = CuraSession(coder, wire: CuraWire.anthropic, model: 'claude-test', onEvent: seen.add, post: scripted([
+        using([
+          ('read', {'at': 'problems'}),
+          ('find', {'text': 'score.bars', 'in': 'docs'}),
+          ('edit', {'path': 'src/main.lua', 'old': '-- todo', 'new': '-- done'}),
+          ('run', {'lang': 'code'}),
+          ('write', {'at': 'display', 'data': 'x 1'}),
+          ('agent', {'task': 'Tidy main.lua'}),
+        ]),
+        using([
+          ('edit', {'path': 'src/main.lua', 'old': '-- done', 'new': ''}),
+        ]),
+        said('I change nothing.'),
+        said('Done.'),
+      ], paired));
+      expect(await pair.send('Tidy'), (text: 'Done.', end: CuraEnd.done));
+      expect([pair.requests, pair.system, [for (final t in paired[0]['tools'] as List) t['name']]], [40, coding, ['read', 'edit', 'find', 'run', 'plan', 'agent', 'ask']]);
+      expect([for (final x in results(paired[3])) x['content']], [
+        'check:\nsrc/main.lua:1:4: warning: todo is not a word',
+        contains('docs/reference/libraries/score:'),
+        'ok: src/main.lua\n1\t-- done\nno problems',
+        'ok: ran\nit printed:\nhi',
+        'there is no tool write',
+        'I change nothing.',
+      ]);
+      expect(results(paired[2]).single['content'], 'this helper changes nothing: report what to change');
+      expect(code.texts['src/main.lua'], '-- done\n');
+      expect({for (final e in seen) if (e.use case (:final tool, :final area)) '$tool ${area ?? ''}'.trim()}, {'read problems', 'find docs', 'edit extension', 'run code', 'agent'});
+      expect([for (final e in seen) if (e.kind == CuraEventKind.called) e.text].take(3), ['read problems', 'find in docs "score.bars"', 'edit src/main.lua']);
+      // The docs as topics: a heading's path, none in a fenced block, joined the docs whole.
+      const md = 'Intro\n# Guide\nText\n## How it runs\n```lua\n# not a heading\n```\n## How it runs\n# Reference\n## Libraries\n### `score`\nscore.bars()\n#### deeper\n';
+      expect([for (final s in CuraTools.sections(md)) s.topic], ['guide', 'guide/how-it-runs', 'guide/how-it-runs-2', 'reference', 'reference/libraries', 'reference/libraries/score']);
+      for (final docs in [md, PluginApi.docs('# Writing a plugin\n'), LaneScriptApi.docs('# Curating by script\n')]) {
+        expect(CuraTools.sections(docs).map((s) => s.text).join(), docs);
+      }
 
       // Each wire's turns, and its replies read.
       const turns = [

@@ -41,8 +41,9 @@ class CuraSession {
       String instructions = '',
       this.onEvent})
       : tools = CuraTools(host),
-        offered = CuraTools.toolsFor(helpers: useHelpers, helpersWrite: helpersWrite),
-        system = CuraTools.system(host.areas, helpers: useHelpers, instructions: _cut(instructions.trim(), instructionsChars));
+        offered = CuraTools.toolsFor(helpers: useHelpers, helpersWrite: helpersWrite, project: host.project, code: host.code != null),
+        system = CuraTools.system(host, helpers: useHelpers, instructions: _cut(instructions.trim(), instructionsChars)),
+        requests = host.project || host.code == null ? steps : codeSteps;
 
   final CuraHost host;
   final CuraWire wire;
@@ -68,9 +69,13 @@ class CuraSession {
   /// [instructionsChars].
   final String system;
 
-  /// Requests a prompt may take, and a helper; helpers a prompt, and at once; calls a turn run;
-  /// characters of a helper's report and of the plan; of the status line.
-  static const steps = 24, helperSteps = 12, helpers = 6, together = 3, callsPerTurn = 8, report = 1500, planChars = 1000, statusChars = 200, instructionsChars = 2000;
+  /// Requests a prompt may take: [steps], or [codeSteps] where Cura works on code alone.
+  final int requests;
+
+  /// Requests a prompt may take, and one on code alone, and a helper; helpers a prompt, and at
+  /// once; calls a turn run; characters of a helper's report and of the plan; of the status line.
+  static const steps = 24, codeSteps = 40, helperSteps = 12, helpers = 6, together = 3, callsPerTurn = 8, report = 1500, planChars = 1000, statusChars = 200,
+      instructionsChars = 2000;
 
   late var _main = _Agent(this);
   var _busy = false, _helpers = 0;
@@ -106,7 +111,7 @@ class CuraSession {
     _helpers = 0;
     _halt = Completer();
     try {
-      return await _main.run(steps);
+      return await _main.run(requests);
     } finally {
       _busy = false;
       host.end();
@@ -149,7 +154,18 @@ class CuraSession {
 
   static bool _high(int unit) => unit >= 0xD800 && unit <= 0xDBFF;
 
-  static final _fixed = CuraTools.tools.fold<int>(0, (n, t) => n + t.name.length + t.description.length + jsonEncode(t.parameters).length);
+  /// The characters of the tools offered.
+  late final int _fixed = offered.fold<int>(0, (n, t) => n + t.name.length + t.description.length + jsonEncode(t.parameters).length);
+
+  /// Call [c] in a line, as the user sees it and as a run that stopped is told after it.
+  static String line(CuraCall c) {
+    final a = c.args ?? const {};
+    return switch (c.name) {
+      'edit' => 'edit ${a['path'] ?? ''}',
+      'find' => 'find${a['in'] == 'docs' ? ' in docs' : ''} "${_cut('${a['text'] ?? ''}'.replaceAll('\n', ' '), 40)}"',
+      _ => '${c.name} ${a['at'] ?? a['lang'] ?? ''}',
+    }.trim();
+  }
 }
 
 /// One agent's turns and loop: Cura's own, which the session keeps, or a helper's, for one task.
@@ -184,7 +200,7 @@ class _Agent {
     for (var i = m?.at ?? 0; i < turns.length; i++) {
       chars += turns[i].size;
     }
-    return (m?.tokens ?? (session.system.length + CuraSession._fixed) ~/ 4) + chars ~/ 4;
+    return (m?.tokens ?? (session.system.length + session._fixed) ~/ 4) + chars ~/ 4;
   }
 
   Future<CuraReply> run(int steps) async {
@@ -246,10 +262,19 @@ class _Agent {
 
     try {
       final offered = s.offered.any((t) => t.name == c.name);
-      s._emit(CuraEventKind.called, '${c.name} ${a['at'] ?? a['lang'] ?? ''}'.trim(), depth, offered ? s.tools.useOf(c) : null);
+      s._emit(CuraEventKind.called, CuraSession.line(c), depth, offered ? s.tools.useOf(c) : null);
+      if (!offered) throw FormatException('there is no tool ${c.name}');
       switch (c.name) {
         case 'read':
-          return _result(c, s.tools.read(need<String>('at', 'text'), from: may<num>('from', 'number')?.toInt() ?? 1), false);
+          return _result(c, await s.tools.read(need<String>('at', 'text'), from: may<num>('from', 'number')?.toInt()), false);
+        case 'edit':
+          mayChange();
+          final path = need<String>('path', 'text');
+          final done = await s.tools.edit(path, old: may<String>('old', 'text'), text: may<String>('new', 'text'), remove: may<bool>('remove', 'true or false') ?? false);
+          if (helper && done.startsWith('ok: ') && !done.startsWith('ok: nothing')) changed.add(path.trim());
+          return _result(c, done, false);
+        case 'find':
+          return _result(c, await s.tools.find(need<String>('text', 'text'), where: may<String>('in', 'code or docs') ?? 'code', path: may<String>('path', 'text')), false);
         case 'write':
           mayChange();
           final at = need<String>('at', 'text'), done = await s.tools.write(at, need<String>('data', 'text'));
@@ -258,10 +283,11 @@ class _Agent {
         case 'run':
           final lang = need<String>('lang', 'text'), check = may<bool>('check', 'true or false') ?? false;
           if (lang != 'lua' && !check) mayChange();
-          final done = await s.tools.run(lang, need<String>('code', 'text'), check: check, owner: this);
+          final done = await s.tools.run(lang, lang == 'code' ? may<String>('code', 'text') ?? '' : need<String>('code', 'text'), check: check, owner: this);
           if (helper && !check && done.startsWith('ok')) {
             if (lang == 'cmd') changed.addAll(done.split('\n').map((l) => l.substring(4)));
-            if (lang != 'cmd' && lang != 'lua' && done == 'ok') changed.add('lanes');
+            if (lang == 'code') changed.add('ran the code');
+            if (const {'lanes', 'macro'}.contains(lang) && done == 'ok') changed.add('lanes');
           }
           return _result(c, done, false);
         case 'plan':
@@ -331,7 +357,7 @@ class _Agent {
       final calls = [
         for (final t in turns.skip(open + 1))
           for (final c in t.calls)
-            '${c.name} ${c.args?['at'] ?? c.args?['lang'] ?? ''}'.trim() +
+            CuraSession.line(c) +
                 switch (got[c.id]) {
                   null => ' (not done)',
                   final r when r.error => ' (not done)',

@@ -13,10 +13,71 @@ import '../scroll_map.dart';
 /// rest by name, `read ?` saying what each holds).
 typedef CuraArea = ({String name, String about, bool writes, bool core});
 
+/// A file of a host's code ([CuraCode]): its [path] as the tools take it ("src/main.lua"), and
+/// whether Cura may change it.
+typedef CuraFile = ({String path, bool writes});
+
+/// What is wrong in code: its file, line and column (from 1) where known, what, and whether it is
+/// only a warning.
+typedef CuraProblem = ({String? path, int? line, int? column, String message, bool warning});
+
+/// What a host's code is, the same in every session of a build (the cached system text says it):
+/// its [name] as Curator's statistics count it ("extension"), its [language] as the user knows it
+/// ("Lua: a Curator extension"), [about] it in a paragraph (what it is, how it runs, what the docs
+/// hold, what is the user's to do), and whether Cura may run it ([runs]).
+typedef CuraCodeKind = ({String name, String language, String about, bool runs});
+
+/// Code a host has Cura work on, as its editor holds it (not yet saved): the same object for a
+/// session's life, the editor behind it coming and going (while it is closed, no files, and
+/// [put] and [run] refuse). It reaches no file but its own, and no shell or network.
+abstract class CuraCode {
+  CuraCodeKind get kind;
+
+  /// The files, in the order the editor lists them.
+  List<CuraFile> get files;
+
+  /// How a new file is named, for the model (`src/<name>.lua`); null: none can be made.
+  String? get newFiles => null;
+
+  /// Whether [path] is a free name a new file may take.
+  bool isNewFile(String path) => false;
+
+  /// [path]'s text, lines between \n; null: no such file.
+  String? text(String path);
+
+  /// [text] in [path]'s place (a new path: a file made; null: the file taken out), a step of the
+  /// editor's own Undo where it has one: null when done, else why not (in English, for the model).
+  Future<String?> put(String path, String? text);
+
+  /// What the user selected in the code, said with a prompt; null: nothing.
+  ({String path, int from, int to, String text})? get selection => null;
+
+  /// What is wrong with the code as it stands, found without running anything.
+  Future<List<CuraProblem>> check();
+
+  /// What running it found, as it last ran (engraved, was read in); [stale]: the code changed
+  /// since. Null: it hasn't.
+  ({List<CuraProblem> problems, bool stale})? get ran => null;
+
+  /// What running printed, the latest last; [logged]: lines ever printed (so that a run's own are
+  /// told apart from the log's last ones).
+  List<String> get log => const [];
+  int get logged => log.length;
+
+  /// Runs it as the editor's Run does (only asked where [CuraCodeKind.runs]): null when done,
+  /// else why not.
+  Future<String?> run() async => "it doesn't run here";
+
+  /// The docs' topics ("reference/libraries/score", "examples/chapters/src/main.lua"), and each.
+  List<String> get topics => const [];
+  Future<String?> doc(String topic) async => null;
+}
+
 /// Curator as Cura reaches it, and the only way it reaches anything: a host takes no path, web
-/// address, process or DAW from the model, never gives a key or a file's path, and refuses what
-/// would reach past the project showing and the app's own settings. Each change it makes is all or
-/// nothing.
+/// address, process or DAW from the model (a path only when it names one of its own [code]'s
+/// files), never gives a key or a file's path on the disk, and refuses what would reach past the
+/// project showing, the app's own settings and the code in the editor. Each change it makes is all
+/// or nothing.
 abstract class CuraHost {
   /// The areas, the same in every session of a build: they are in the system text, which is
   /// cached.
@@ -41,10 +102,17 @@ abstract class CuraHost {
 
   /// Lanes [script] checked, then run unless [check], all or nothing (one that hears the
   /// recording waits for it): its problems by line; [changed] whether the lanes did.
-  Future<({List<LaneScriptProblem> problems, bool changed})> lanes(String script, {bool check = false});
+  Future<({List<LaneScriptProblem> problems, bool changed})> lanes(String script, {bool check = false}) async =>
+      throw const FormatException('there is no project here');
 
   /// Runs app command [id] (one of CuraTools.commands): null when done, else why not ("not now").
-  Future<String?> command(String id);
+  Future<String?> command(String id) async => 'there is no project here';
+
+  /// Whether it is a project's (its areas, lanes, commands and macros); else only [code]'s.
+  bool get project => true;
+
+  /// The code Cura works on in an editor; null: none.
+  CuraCode? get code => null;
 
   /// Whether Curator drives a DAW's transport now (Attacca): then none of CuraTools.transport is
   /// run, which would move it.
