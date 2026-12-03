@@ -891,7 +891,11 @@ abstract final class AttaccaPlugIns {
       if (programs.isNotEmpty) await Process.run('chmod', ['755', ...programs]);
       final moved = <String>[]; // those whose place has changed, in the order it did
       try {
-        for (final bundle in bundles) {
+        // The VST3 last: its version is the one read as what is installed ([_installed]), so
+        // stopped part way with nothing to undo it (Curator killed), what is there still reads
+        // as the older one and the next update writes them all again.
+        const told = 'VST3/$vst3';
+        for (final bundle in [...bundles.where((b) => b != told), ...bundles.where((b) => b == told)]) {
           final to = Directory('$folder/$bundle');
           if (to.existsSync()) await to.rename((Directory('${staging.path}/old/$bundle')..parent.createSync(recursive: true)).path);
           moved.add(bundle);

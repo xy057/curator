@@ -33,6 +33,13 @@ void _heldComponent(String bundle) {
   if (bundle.startsWith('Components/')) throw const FileSystemException('Held by another program');
 }
 
+/// [AttaccaPlugIns.debugMoving]: Attacca's VST3 is moved into place after the two others.
+var _moved = 0;
+void _versionLast(String bundle) {
+  if (bundle == 'VST3/Attacca.vst3' && _moved < 2) throw StateError('The VST3 was moved before the others');
+  _moved++;
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late EditorController c;
@@ -909,7 +916,10 @@ void main() {
       expect(Directory('$plugIns/Elsewhere').existsSync() || File('${folder.path}/Elsewhere/stray.txt').existsSync(), isFalse);
       expect(Directory('$plugIns/.Attacca staging').existsSync(), isFalse, reason: 'unpacked beside them first, then moved into place: nothing left over');
       // One stopped part way (Curator quit) left its staging folder: the next clears it.
+      // (The VST3, whose version says what is installed, is moved into place last: one stopped
+      // before it still reads as the older one, and is updated again.)
       File('$plugIns/.Attacca staging/new/VST3/Attacca.vst3/Contents/half.txt').createSync(recursive: true);
+      AttaccaPlugIns.debugMoving = _versionLast;
       await AttaccaPlugIns.install(Uint8List.fromList(ZipEncoder().encode(zip)), folder: plugIns);
       expect((Directory('$plugIns/.Attacca staging').existsSync(), File('$plugIns/VST3/Attacca.vst3/Contents/half.txt').existsSync()), (false, false));
       // A move that fails (Windows: a virus scanner holding what was just written) undoes those
@@ -922,7 +932,7 @@ void main() {
       AttaccaPlugIns.debugMoving = _heldComponent;
       await expectLater(AttaccaPlugIns.install(Uint8List.fromList(ZipEncoder().encode(zip)), folder: plugIns), throwsA(isA<FileSystemException>()));
       AttaccaPlugIns.debugMoving = null;
-      expect((mine(), Directory('$plugIns/.Attacca staging').existsSync()), (true, false), reason: 'the two already moved in are moved out again, the three before put back');
+      expect((mine(), Directory('$plugIns/.Attacca staging').existsSync()), (true, false), reason: 'the one already moved in is moved out again, those before put back');
       // One stopped between a bundle's two moves (Curator quit): the next update puts back what
       // it had moved out, over one already moved in, before it asks what is installed.
       for (final b in bundles.take(2)) {
