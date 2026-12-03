@@ -287,9 +287,11 @@ class CuraBar extends StatefulWidget {
   /// Opened out to the conversation.
   static final _expanded = ValueNotifier(false);
 
-  /// Shows [run]'s bar (in place of another's), the prompt given the keyboard once it's drawn.
-  static void show(CuraRun run) {
+  /// Shows [run]'s bar (in place of another's), the prompt given the keyboard once it's drawn
+  /// while [focus].
+  static void show(CuraRun run, {bool focus = true}) {
     shown.value = run;
+    if (!focus) return;
     WidgetsBinding.instance
       ..addPostFrameCallback((_) {
         // No model chosen, no prompt: the bar itself, for Esc.

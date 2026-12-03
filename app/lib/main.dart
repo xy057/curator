@@ -1348,7 +1348,8 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
         free: () => mounted && (ModalRoute.of(context)?.isCurrent ?? true),
         confirmStop: ({required closing}) async => !mounted || await confirmStopCura(context, closing: closing),
         onAsked: () {
-          if (mounted && widget.showing) CuraBar.show(_curaRun);
+          // Shown (under a dialog that's up), the keyboard left where it is while a field or a dialog has it.
+          if (mounted && widget.showing) CuraBar.show(_curaRun, focus: !textFieldFocused && (ModalRoute.of(context)?.isCurrent ?? true));
         },
         onFinished: _curaFinished);
     controller.extensionSettings = settings.extensionSettings;
