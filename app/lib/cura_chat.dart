@@ -1,0 +1,449 @@
+/// A conversation with Cura, whatever it reaches ([CuraChat]: a project's tab, or the code in an
+/// editor), and what shows one, the same wherever it is drawn: its lines, a question, the prompt.
+library;
+
+import 'dart:async';
+import 'dart:collection';
+
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:score_engine/score_engine.dart';
+
+import 'ai_providers.dart';
+import 'ai_usage.dart';
+import 'app_colors.dart';
+import 'app_settings.dart';
+import 'dialog_kit.dart';
+import 'error_text.dart';
+import 'l10n/l10n.dart';
+import 'markdown_text.dart';
+import 'ui_kit.dart';
+
+/// A line of what shows a conversation: the user's [prompt] (or an answer to a question), the
+/// model's words, a call, its plan, a question, a helper's report, how a run ended short of done,
+/// what went wrong.
+enum CuraLineKind { prompt, said, called, plan, asked, report, ended, failed }
+
+typedef CuraLine = ({CuraLineKind kind, String text, int depth});
+
+/// A conversation with Cura over [host], run in the background, so that what shows it may close
+/// and the user go on; a question back is told ([onAsked]). The session is made at the first
+/// prompt with the settings then (Settings ▸ Cura), and again at the next one after they change
+/// (another model can't take the history). What it reaches, and what goes with a prompt, are its
+/// kind's ([host], [selection]).
+abstract class CuraChat extends ChangeNotifier {
+  CuraChat({required this.settings, required this.confirmStop, this.onAsked, this.onFinished});
+
+  final AppSettings settings;
+
+  /// Asks whether to stop a run under way (true: stop it): to quit when [closing] is false, else
+  /// to close what it is of.
+  final Future<bool> Function({required bool closing}) confirmStop;
+
+  /// Cura asked the user something.
+  final VoidCallback? onAsked;
+
+  /// A prompt's run ended.
+  final VoidCallback? onFinished;
+
+  /// What Cura reaches, the same for the conversation's life.
+  CuraHost get host;
+
+  /// What is selected now, put before a prompt; null: nothing.
+  String? get selection;
+
+  /// What the host does for the run under way stopped (what it waits for).
+  @protected
+  void stopHost() {}
+
+  /// What is typed and not yet sent.
+  final draft = TextEditingController();
+
+  /// The most lines kept: past them the oldest go.
+  static const mostLines = 400;
+
+  CuraSession? _session;
+  ({String key, int budget, bool helpers, bool helpersWrite, String instructions})? _made;
+  AiClient? _client;
+  final _lines = <CuraLine>[];
+  var _busy = false, _disposed = false;
+  ({String question, List<String> choices})? _question;
+  Completer<String?>? _answer;
+
+  late final List<CuraLine> lines = UnmodifiableListView(_lines);
+  bool get busy => _busy;
+
+  /// What Cura asks now, waiting for the answer.
+  ({String question, List<String> choices})? get question => _question;
+
+  /// Whether a model is chosen to ask (Settings ▸ Cura).
+  bool get ready => settings.curaAi != null;
+
+  void _add(CuraLineKind kind, String text, [int depth = 0]) {
+    // A plan is said whole: in place of the one just before it.
+    if (kind == CuraLineKind.plan && _lines.lastOrNull?.kind == CuraLineKind.plan && _lines.last.depth == depth) _lines.removeLast();
+    _lines.add((kind: kind, text: text, depth: depth));
+    if (_lines.length > mostLines) _lines.removeRange(0, _lines.length - mostLines);
+    if (!_disposed) notifyListeners();
+  }
+
+  /// Sends [prompt], what is selected told with it, and runs it until Cura answers: an answer
+  /// to its question while it asks one; nothing while a run is under way or no model is chosen.
+  Future<void> send(String prompt) async {
+    final text = prompt.trim();
+    if (text.isEmpty) return;
+    if (_answer case final answer? when !answer.isCompleted) {
+      _add(CuraLineKind.prompt, text);
+      _question = null;
+      answer.complete(text);
+      return;
+    }
+    final ai = settings.curaAi;
+    if (_busy || ai == null) return;
+    final made = (
+      key: AiModels.keyOf(ai),
+      budget: settings.curaBudget(ai),
+      helpers: settings.curaHelpers,
+      helpersWrite: settings.curaHelpersWrite,
+      instructions: settings.curaInstructions,
+    );
+    if (made != _made) {
+      if (_session != null) _add(CuraLineKind.ended, 'New conversation: Cura’s settings changed.'.tr);
+      _made = made;
+      _session = CuraSession(host,
+          wire: CuraWire.values.byName(ai.provider.format.name),
+          model: ai.model,
+          post: _post,
+          budget: made.budget,
+          useHelpers: made.helpers,
+          helpersWrite: made.helpersWrite,
+          instructions: made.instructions,
+          onEvent: _event);
+    }
+    final selection = this.selection;
+    _add(CuraLineKind.prompt, text);
+    _busy = true;
+    QuitGuards.add(_mayQuit);
+    notifyListeners();
+    try {
+      final reply = await _session!.send(selection == null ? text : '[selected]\n$selection\n\n$text');
+      if (reply.end != CuraEnd.done) {
+        if (reply.text.trim().isNotEmpty && _lines.lastOrNull?.text != reply.text) _add(CuraLineKind.said, reply.text);
+        _add(CuraLineKind.ended, switch (reply.end) {
+          CuraEnd.stopped => 'Stopped.'.tr,
+          CuraEnd.cut => 'The answer was cut off.'.tr,
+          CuraEnd.refused => 'The model refused.'.tr,
+          CuraEnd.steps => 'Out of requests for this prompt.'.tr,
+          CuraEnd.room => 'Out of room: start a new conversation.'.tr,
+          CuraEnd.done => '',
+        });
+      }
+    } on AiError catch (e) {
+      _add(CuraLineKind.failed, [e.message, ?e.whereFor(ai)].join(' '));
+    } on Object catch (e) {
+      _add(CuraLineKind.failed, describeError(e));
+    } finally {
+      _busy = false;
+      _client?.close();
+      _client = null;
+      QuitGuards.remove(_mayQuit);
+      if (!_disposed) {
+        notifyListeners();
+        onFinished?.call();
+      }
+    }
+  }
+
+  /// The model asked through a client of this prompt's, made at the first request; the
+  /// provider as it is now (its key changed since, say), the model the session's.
+  Future<Object?> _post(Map<String, Object?> body) {
+    final ai = settings.curaAi;
+    if (ai == null || AiModels.keyOf(ai) != _made?.key) throw AiError('Cura’s model changed: send the prompt again.'.tr);
+    return (_client ??= AiClient(ai.provider, AiFeature.cura, timeout: const Duration(minutes: 8))).post(ai.model, body);
+  }
+
+  void _event(CuraEvent e) {
+    if (e.use case final use? when e.kind == CuraEventKind.called) AiUsage.shared.called(use);
+    _add(switch (e.kind) {
+      CuraEventKind.said => CuraLineKind.said,
+      CuraEventKind.called => CuraLineKind.called,
+      CuraEventKind.plan => CuraLineKind.plan,
+      CuraEventKind.asked => CuraLineKind.asked,
+      CuraEventKind.report => CuraLineKind.report,
+    }, e.text, e.depth);
+  }
+
+  /// Cura's question, the answer waited for: the host's way of asking.
+  @protected
+  Future<String?> ask(String question, List<String> choices) {
+    // One asked before and not answered is let go (one answered stays so until the run ends).
+    if (_answer case final before? when !before.isCompleted) before.complete(null);
+    final answer = _answer = Completer<String?>();
+    _question = (question: question, choices: choices);
+    notifyListeners();
+    onAsked?.call();
+    return answer.future;
+  }
+
+  /// A prompt's work ended: a question still asked (stopped) is let go.
+  @protected
+  void letGo() {
+    if (_answer case final answer? when !answer.isCompleted) answer.complete(null);
+    _answer = null;
+    if (_question == null) return;
+    _question = null;
+    if (!_disposed) notifyListeners();
+  }
+
+  /// Ends the run under way: no more requests or calls; what it changed stays.
+  void stop() {
+    stopHost();
+    _session?.stop();
+    _client?.close();
+    _client = null;
+    letGo();
+  }
+
+  /// A new conversation: what was said forgotten (not what changed).
+  void clear() {
+    if (_busy) return;
+    _session = null;
+    _made = null;
+    _lines.clear();
+    notifyListeners();
+  }
+
+  /// Whether what it is of may close: asked first while a run is under way, then stopped.
+  Future<bool> mayClose() async {
+    if (!_busy) return true;
+    if (!await confirmStop(closing: true)) return false;
+    stop();
+    return true;
+  }
+
+  Future<bool> _mayQuit() async {
+    if (!_busy) return true;
+    if (!await confirmStop(closing: false)) return false;
+    stop();
+    return true;
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    stop();
+    QuitGuards.remove(_mayQuit);
+    draft.dispose();
+    super.dispose();
+  }
+}
+
+/// [text]'s first line that says something, Markdown's marks taken out: a line of Cura's in
+/// short, where Markdown isn't drawn (the slim bar, under the tab).
+String curaPlain(String text) {
+  final line = text.split('\n').map((l) => l.trim()).firstWhere((l) => l.isNotEmpty && !l.startsWith('```'), orElse: () => '');
+  return line.replaceFirst(RegExp(r'^(#{1,6}\s+|[-*+]\s+|\d+[.)]\s+|>\s*)'), '').replaceAll(RegExp(r'\*\*|__|`'), '').replaceAllMapped(RegExp(r'\[([^\]]*)\]\([^)]*\)'), (m) => m[1]!);
+}
+
+/// Whether to stop Cura's run to quit, or to close what it is of ([closing]).
+Future<bool> confirmStopCura(BuildContext context, {required bool closing}) async =>
+    await showAppDialog<bool>(
+      context: context,
+      builder: (context) => AppDialog(
+        title: Text(closing ? 'Stop Cura and Close?'.tr : 'Stop Cura and Quit?'.tr),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: Text('Keep Working'.tr)),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(closing ? 'Stop and Close'.tr : 'Stop and Quit'.tr)),
+        ],
+        confirmsOnReturn: false,
+      ),
+    ) ==
+    true;
+
+/// [chat]'s lines, the latest brought in sight as one comes (a plan said again too), and at
+/// nothing else (a question, Stop), so that what the user scrolled back to read stays. A line
+/// with [onTap] for it is clicked.
+class CuraLines extends StatefulWidget {
+  const CuraLines({super.key, required this.chat, this.shrinkWrap = false, this.padding = const EdgeInsets.fromLTRB(16, 12, 16, 12), this.onTap});
+  final CuraChat chat;
+  final bool shrinkWrap;
+  final EdgeInsets padding;
+  final VoidCallback? Function(CuraLine line)? onTap;
+
+  @override
+  State<CuraLines> createState() => _CuraLinesState();
+}
+
+class _CuraLinesState extends State<CuraLines> {
+  final _scroll = ScrollController();
+
+  /// The lines as last seen.
+  (int, CuraLine?)? _seen;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.chat.addListener(_changed);
+    _seen = (widget.chat.lines.length, widget.chat.lines.lastOrNull);
+    _end();
+  }
+
+  @override
+  void didUpdateWidget(CuraLines old) {
+    super.didUpdateWidget(old);
+    if (old.chat == widget.chat) return;
+    old.chat.removeListener(_changed);
+    widget.chat.addListener(_changed);
+  }
+
+  @override
+  void dispose() {
+    widget.chat.removeListener(_changed);
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  void _changed() {
+    if (!mounted) return;
+    setState(() {});
+    final seen = (widget.chat.lines.length, widget.chat.lines.lastOrNull);
+    if (seen == _seen) return;
+    _seen = seen;
+    _end();
+  }
+
+  void _end() => WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (_scroll.hasClients) _scroll.jumpTo(_scroll.position.maxScrollExtent);
+      });
+
+  @override
+  Widget build(BuildContext context) {
+    final lines = widget.chat.lines;
+    return ListView.builder(
+      controller: _scroll,
+      shrinkWrap: widget.shrinkWrap,
+      padding: widget.padding,
+      itemCount: lines.length,
+      itemBuilder: (context, i) => curaLineView(context, lines[i], onTap: widget.onTap?.call(lines[i])),
+    );
+  }
+}
+
+/// A line of a conversation as it is drawn; a call's clicked with [onTap].
+Widget curaLineView(BuildContext context, CuraLine line, {VoidCallback? onTap}) {
+  final colors = context.colors;
+  final indent = EdgeInsets.only(left: 14.0 * line.depth, bottom: 6);
+  final muted = TextStyle(fontSize: 12.5, color: colors.textMuted);
+  final mono = muted.copyWith(fontFamily: 'Menlo', fontFamilyFallback: const ['Consolas', 'monospace']);
+  return Padding(
+    padding: indent,
+    child: switch (line.kind) {
+      CuraLineKind.prompt => Align(
+          alignment: Alignment.centerRight,
+          child: Container(
+            margin: const EdgeInsets.only(left: 48, top: 4, bottom: 2),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            decoration: BoxDecoration(color: colors.accentWash, borderRadius: BorderRadius.circular(AppStyle.of(context).isCarbon ? 0 : 8)),
+            child: SelectableText(line.text, style: TextStyle(fontSize: 13.5, color: colors.text)),
+          ),
+        ),
+      CuraLineKind.said => SelectionArea(child: MarkdownText(line.text)),
+      CuraLineKind.called when onTap != null => Align(
+          alignment: Alignment.centerLeft,
+          child: MouseRegion(
+            cursor: SystemMouseCursors.click,
+            child: GestureDetector(
+              onTap: onTap,
+              child: Text('· ${line.text}', style: mono.copyWith(decoration: TextDecoration.underline, decorationColor: colors.line)),
+            ),
+          ),
+        ),
+      CuraLineKind.called => Text('· ${line.text}', style: mono),
+      CuraLineKind.plan => Container(
+          padding: const EdgeInsets.all(8),
+          decoration: BoxDecoration(border: Border.all(color: colors.line), borderRadius: BorderRadius.circular(AppStyle.of(context).isCarbon ? 0 : 6)),
+          child: Text(line.text, style: muted),
+        ),
+      CuraLineKind.asked => Text(line.text, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: colors.text)),
+      CuraLineKind.report => Text(line.text, style: muted),
+      CuraLineKind.ended => Text(line.text, style: muted.copyWith(fontStyle: FontStyle.italic)),
+      CuraLineKind.failed => SelectableText(line.text, style: TextStyle(fontSize: 13, color: Theme.of(context).colorScheme.error)),
+    },
+  );
+}
+
+/// Cura's question [q] in [chat], and the answers it offers: one clicked is sent, or the user's
+/// own words.
+class CuraQuestionView extends StatelessWidget {
+  const CuraQuestionView({super.key, required this.chat, required this.q});
+  final CuraChat chat;
+  final ({String question, List<String> choices}) q;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return ColoredBox(
+      color: colors.accentWash,
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          SelectableText(q.question, style: TextStyle(fontSize: 13.5, color: colors.text)),
+          if (q.choices.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Wrap(spacing: 8, runSpacing: 6, children: [
+              for (final choice in q.choices) OutlinedButton(onPressed: () => unawaited(chat.send(choice)), child: Text(choice)),
+            ]),
+          ],
+        ]),
+      ),
+    );
+  }
+}
+
+/// [chat]'s prompt as it is typed: ↩ sends it (not while a character is being composed), ⇧↩ is a
+/// new line; an answer while Cura asks.
+class CuraPromptField extends StatelessWidget {
+  const CuraPromptField({super.key, required this.chat, required this.focusNode, this.maxLines = 6});
+  final CuraChat chat;
+  final FocusNode focusNode;
+  final int maxLines;
+
+  /// Sends what [chat]'s prompt holds, where it may be sent.
+  static void sendDraft(CuraChat chat) {
+    final text = chat.draft.text;
+    if (text.trim().isEmpty || (chat.busy && chat.question == null) || !chat.ready) return;
+    chat.draft.clear();
+    unawaited(chat.send(text));
+  }
+
+  /// ↩ sends, ⇧↩ and ⌥↩ are new lines: for a Focus over the field.
+  static KeyEventResult onKey(CuraChat chat, KeyEvent event) {
+    if (event is! KeyDownEvent && event is! KeyRepeatEvent) return KeyEventResult.ignored;
+    final key = event.logicalKey, keys = HardwareKeyboard.instance;
+    if ((key == LogicalKeyboardKey.enter || key == LogicalKeyboardKey.numpadEnter) &&
+        !keys.isShiftPressed &&
+        !keys.isAltPressed &&
+        !chat.draft.value.composing.isValid) {
+      sendDraft(chat);
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return TextField(
+      controller: chat.draft,
+      focusNode: focusNode,
+      minLines: 1,
+      maxLines: maxLines,
+      keyboardType: TextInputType.multiline,
+      style: TextStyle(fontSize: 14, color: colors.text),
+      decoration: InputDecoration.collapsed(
+        hintText: chat.question != null ? 'Answer Cura'.tr : 'Ask Cura'.tr,
+        hintStyle: TextStyle(fontSize: 14, color: colors.textMuted),
+      ),
+    );
+  }
+}
