@@ -56,9 +56,9 @@ String codeText(CodeLineEditingController code) {
 
 /// [text] in [code]'s place as one step of its Undo, the user's caret and selection kept where
 /// they were in the text: on a line Cura's change keeps, on it as it is now; in what it changed,
-/// with what both begin and end with there, else at the change's end. A fold whose lines it keeps,
-/// the one after that closes it with them, stays folded; nothing focused, nothing scrolled to; the
-/// typing after it a step of its own
+/// with what both begin and end with there, else at the change's end. A fold whose lines it keeps
+/// stays folded where re_editor keeps it, the next line shown closing it; nothing focused, nothing
+/// scrolled to; the typing after it a step of its own
 /// ([CuraCodeController]). The line (from 0, as shown) the change begins on; null: nothing
 /// changed.
 int? putText(CodeLineEditingController code, String text) {
@@ -81,9 +81,6 @@ int? putText(CodeLineEditingController code, String text) {
   if (was.join('\n') == text) return null;
   final now = text.split('\n'), kept = _kept(was, now);
   bool whole(({int at, int length, CodeLine line}) fold) {
-    // With the line after it that closes it: re_editor opens a fold the next line shown doesn't close.
-    final close = fold.at + fold.length;
-    if (close >= was.length || kept[close] != kept[fold.at] + fold.length) return false;
     for (var k = 0; k < fold.length; k++) {
       if (kept[fold.at + k] < 0 || kept[fold.at + k] != kept[fold.at] + k) return false;
     }
@@ -91,20 +88,33 @@ int? putText(CodeLineEditingController code, String text) {
   }
   // One in a fold that opens is kept by itself where it is whole (re_editor keeps it so as one opens).
   final folding = {for (final f in folds) if (whole(f)) kept[f.at]: f.line};
-  // Each line of the text's place among those shown.
-  final out = <CodeLine>[], row = List.filled(now.length, 0);
-  for (var j = 0; j < now.length;) {
-    row[j] = out.length;
-    if (folding[j] case final fold?) {
-      final length = 1 + _under(fold);
-      for (var k = 1; k < length; k++) {
-        row[j + k] = out.length;
+  // Each line of the text's place among those shown. As the code changes re_editor reads its
+  // chunks from the lines shown (CodeChunkController) and opens each fold on a line where none
+  // begins, or one that ends past the next line, and again till none is: opened here first, so the
+  // rows are those it shows.
+  var out = <CodeLine>[];
+  final row = List.filled(now.length, 0);
+  while (true) {
+    out = [];
+    final heads = <int>[];
+    for (var j = 0; j < now.length;) {
+      row[j] = out.length;
+      heads.add(j);
+      if (folding[j] case final fold?) {
+        final length = 1 + _under(fold);
+        for (var k = 1; k < length; k++) {
+          row[j + k] = out.length;
+        }
+        out.add(fold);
+        j += length;
+      } else {
+        out.add(CodeLine(now[j++]));
       }
-      out.add(fold);
-      j += length;
-    } else {
-      out.add(CodeLine(now[j++]));
     }
+    final chunks = {for (final c in const DefaultCodeChunkAnalyzer().run(CodeLines.of(out))) c.index: c};
+    final opens = [for (var r = 0; r < out.length; r++) if (out[r].chunkParent && (chunks[r]?.canCollapse ?? true)) heads[r]];
+    if (opens.isEmpty) break;
+    opens.forEach(folding.remove);
   }
   (int, int) moved(int line, int offset) {
     if (kept[line] >= 0) return (kept[line], math.min(offset, now[kept[line]].length));

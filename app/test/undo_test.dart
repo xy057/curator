@@ -1167,8 +1167,8 @@ void main() {
       lua.undo();
       expect(codeText(lua), 'local a = 1\nlocal b = 23\n');
       expect(await refused(coding.edit('main.lua', old: 'local a = 10', text: 'x')), "old isn't in main.lua as it is now: read it again (spaces and indents count)");
-      // A fold elsewhere kept folded, the caret where it was; one whose closing line Cura's change parts from it opened (re_editor
-      // would open it after, the lines below moved down), the line returned where it is shown.
+      // A fold elsewhere kept folded, the caret where it was; one Cura's change parts from its closing line opened, as re_editor
+      // would after (the lines below moved down), the line returned where it is shown.
       final folds = luaCode('local t = {\n  1,\n  2,\n}\nlocal x = 1\n')
         ..collapseChunk(0, 3)
         ..selection = const CodeLineSelection.collapsed(index: 2, offset: 5);
@@ -1185,6 +1185,19 @@ void main() {
       expect(putText(nested, 'local t = {\n  a = {\n    1,\n  },\n  b = 3,\n}\n'), 3);
       expect([nested.codeLines.length, nested.codeLines[0].chunkParent, nested.codeLines[1].chunkParent], [6, false, true]);
       nested.dispose();
+      // Each fold re_editor opens as the code changes (where the lines shown begin no chunk: f( folded, its next line's } closes
+      // the table's {) opened first, and one in it it opens then, so the line returned is where it is shown.
+      final opened = luaCode('local t = {\n  f(\n    {\n      1,\n    }),\n  x = 2,\n}\n')..collapseChunk(1, 4);
+      expect(putText(opened, 'local t = {\n  f(\n    {\n      1,\n    }),\n  x = 3,\n}\n'), 5);
+      expect([opened.codeLines.length, opened.codeLines[1].chunkParent], [8, false]);
+      opened.dispose();
+      const chain = 'local t = {\n  f(\n    {\n      g(\n        {\n          1,\n        }),\n    }),\n  x = 2,\n}\n';
+      final deeper = luaCode(chain)
+        ..collapseChunk(3, 6)
+        ..collapseChunk(1, 5);
+      expect(putText(deeper, chain.replaceFirst('x = 2', 'x = 3')), 8);
+      expect(deeper.codeLines.length, 11, reason: 'every line shown');
+      deeper.dispose();
       // The line returned where the change begins, a line taken out before those put in.
       final gone = luaCode('local a = 1\nlocal b = 2\nlocal c = 3\n');
       expect(putText(gone, 'local b = 2\nlocal c = 3\nlocal d = 4\n'), 0);
