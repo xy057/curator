@@ -1178,6 +1178,13 @@ void main() {
       expect(putText(folds, 'local t = {\n  1,\n  2,\n  3,\n}\nlocal x = 2\n'), 3);
       expect([folds.codeLines.length, folds.codeLines[0].chunkParent, folds.selection], [7, false, const CodeLineSelection.collapsed(index: 5, offset: 5)]);
       folds.dispose();
+      // A fold in one that opens kept folded where its lines are kept.
+      final nested = luaCode('local t = {\n  a = {\n    1,\n  },\n  b = 2,\n}\n')
+        ..collapseChunk(1, 3)
+        ..collapseChunk(0, 4);
+      expect(putText(nested, 'local t = {\n  a = {\n    1,\n  },\n  b = 3,\n}\n'), 3);
+      expect([nested.codeLines.length, nested.codeLines[0].chunkParent, nested.codeLines[1].chunkParent], [6, false, true]);
+      nested.dispose();
       // The file written whole, changed at both ends: the caret on a line between them stays there, a selection with it.
       putText(lua, 'local a = 1\nlocal b = 23\n-- c\n-- d\n');
       lua.selection = const CodeLineSelection(baseIndex: 2, baseOffset: 1, extentIndex: 2, extentOffset: 4);

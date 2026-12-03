@@ -63,20 +63,20 @@ String codeText(CodeLineEditingController code) {
 /// changed.
 int? putText(CodeLineEditingController code, String text) {
   text = text.replaceAll('\r\n', '\n');
-  // The lines as the text has them, folds open: where each line shown is in them, and each fold
-  // (a line shown, those under it hidden) where it begins and how many lines it takes.
+  // The lines as the text has them, folds open: where each line shown is in them, and each fold,
+  // those in a fold too (a line, those under it hidden), where it begins and how many lines it takes.
   final lines = code.codeLines, was = <String>[], shown = <int>[], folds = <({int at, int length, CodeLine line})>[];
   void open(CodeLine line) {
+    final at = was.length;
     was.add(line.text);
     for (final under in line.chunks) {
       open(under);
     }
+    if (line.chunkParent) folds.add((at: at, length: was.length - at, line: line));
   }
   for (var i = 0; i < lines.length; i++) {
-    final at = was.length;
-    shown.add(at);
+    shown.add(was.length);
     open(lines[i]);
-    if (lines[i].chunkParent) folds.add((at: at, length: was.length - at, line: lines[i]));
   }
   if (was.join('\n') == text) return null;
   final now = text.split('\n'), kept = _kept(was, now);
@@ -89,6 +89,7 @@ int? putText(CodeLineEditingController code, String text) {
     }
     return true;
   }
+  // One in a fold that opens is kept by itself where it is whole (re_editor keeps it so as one opens).
   final folding = {for (final f in folds) if (whole(f)) kept[f.at]: f.line};
   // Each line of the text's place among those shown.
   final out = <CodeLine>[], row = List.filled(now.length, 0);
