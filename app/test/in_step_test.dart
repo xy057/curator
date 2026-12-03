@@ -202,8 +202,8 @@ void main() {
     }
 
     // Hide AI features: no page of remote AI in Settings, and nothing asked of one, whatever asks.
-    expect(settingsPages(aiHidden: false), contains('Remote AI Provider'));
-    expect(settingsPages(aiHidden: true), isNot(contains('Remote AI Provider')));
+    expect(settingsPages(aiHidden: false), containsAllInOrder(['Remote AI Provider', 'Cura']));
+    expect(settingsPages(aiHidden: true), isNot(anyOf(contains('Remote AI Provider'), contains('Cura'))));
     RemoteAi.hidden = true;
     try {
       final client = AiClient(AiProvider.builtIns.first.copyWith(apiKey: 'k'), AiFeature.test);

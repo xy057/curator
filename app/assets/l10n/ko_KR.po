@@ -3665,7 +3665,7 @@ msgstr ""
 msgid "No matching models"
 msgstr ""
 
-#: lib/ai_settings.dart
+#: lib/ai_settings.dart lib/settings_dialog.dart
 msgid "Test"
 msgstr ""
 
@@ -3757,6 +3757,18 @@ msgid "Instructions"
 msgstr ""
 
 msgid "Turn on a provider in Remote AI Provider."
+msgstr ""
+
+msgid "Statistics"
+msgstr ""
+
+msgid "Most used"
+msgstr ""
+
+msgid "By feature"
+msgstr ""
+
+msgid "By model"
 msgstr ""
 
 #: lib/ai_providers.dart
@@ -6636,4 +6648,48 @@ msgstr ""
 
 #: lib/settings_dialog.dart
 msgid "Cura Instructions"
+msgstr ""
+
+#: lib/settings_dialog.dart
+msgid "No requests yet."
+msgstr ""
+
+#: lib/settings_dialog.dart
+msgid "Tokens"
+msgstr ""
+
+#: lib/settings_dialog.dart
+msgid "{n} requests"
+msgstr ""
+
+#: lib/settings_dialog.dart
+msgid "Input"
+msgstr ""
+
+#: lib/settings_dialog.dart
+msgid "{n} from cache"
+msgstr ""
+
+#: lib/settings_dialog.dart
+msgid "Output"
+msgstr ""
+
+#: lib/settings_dialog.dart
+msgid "Read with AI"
+msgstr ""
+
+#: lib/settings_dialog.dart
+msgid "Model exam"
+msgstr ""
+
+#: lib/settings_dialog.dart
+msgid "Reset Statistics?"
+msgstr ""
+
+#: lib/settings_dialog.dart
+msgid "Reset…"
+msgstr ""
+
+#: lib/settings_dialog.dart
+msgid "1 request"
 msgstr ""

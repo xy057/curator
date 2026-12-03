@@ -3679,7 +3679,7 @@ msgstr "まだモデルがありません。"
 msgid "No matching models"
 msgstr "一致するモデルはありません"
 
-#: lib/ai_settings.dart
+#: lib/ai_settings.dart lib/settings_dialog.dart
 msgid "Test"
 msgstr "テスト"
 
@@ -3772,6 +3772,18 @@ msgstr "指示"
 
 msgid "Turn on a provider in Remote AI Provider."
 msgstr "リモート AI プロバイダーでプロバイダーをオンにしてください。"
+
+msgid "Statistics"
+msgstr "統計"
+
+msgid "Most used"
+msgstr "よく使うもの"
+
+msgid "By feature"
+msgstr "機能別"
+
+msgid "By model"
+msgstr "モデル別"
 
 #: lib/ai_providers.dart
 msgid "The server’s answer has no text."
@@ -6653,3 +6665,47 @@ msgstr "自動（{size}）"
 #: lib/settings_dialog.dart
 msgid "Cura Instructions"
 msgstr "Cura への指示"
+
+#: lib/settings_dialog.dart
+msgid "No requests yet."
+msgstr "まだリクエストはありません。"
+
+#: lib/settings_dialog.dart
+msgid "Tokens"
+msgstr "トークン"
+
+#: lib/settings_dialog.dart
+msgid "{n} requests"
+msgstr "{n} 件のリクエスト"
+
+#: lib/settings_dialog.dart
+msgid "Input"
+msgstr "入力"
+
+#: lib/settings_dialog.dart
+msgid "{n} from cache"
+msgstr "うちキャッシュ {n}"
+
+#: lib/settings_dialog.dart
+msgid "Output"
+msgstr "出力"
+
+#: lib/settings_dialog.dart
+msgid "Read with AI"
+msgstr "AI で読み取る"
+
+#: lib/settings_dialog.dart
+msgid "Model exam"
+msgstr "モデルの試験"
+
+#: lib/settings_dialog.dart
+msgid "Reset Statistics?"
+msgstr "統計をリセットしますか？"
+
+#: lib/settings_dialog.dart
+msgid "Reset…"
+msgstr "リセット…"
+
+#: lib/settings_dialog.dart
+msgid "1 request"
+msgstr "1 件のリクエスト"

@@ -9,7 +9,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:score_engine/score_engine.dart' show CuraSession, PluginPackage, RenderStyle, TextKind, verovioVersion;
 
 import 'about_timeline.dart';
-import 'ai_providers.dart' show AiModelInfo, AiModels;
+import 'ai_providers.dart' show AiFeature, AiModelInfo, AiModels;
+import 'ai_usage.dart';
 import 'ai_settings.dart';
 import 'app_colors.dart';
 import 'app_icons.dart';
@@ -196,9 +197,8 @@ class _Category {
   /// One sidebar entry for several pages, chosen by a switch under its title, each its rows or a
   /// page of its own; a project's can each open in a window of its own ([_EngravingWindow]). Its
   /// items, every tab's, answer the search.
-  _Category.tabbed(this.label, this.icon, List<_Category> this.tabs)
-      : remoteAi = false,
-        items = [for (final t in tabs) ...t.items],
+  _Category.tabbed(this.label, this.icon, List<_Category> this.tabs, {this.remoteAi = false})
+      : items = [for (final t in tabs) ...t.items],
         page = null,
         preview = false,
         saveDefault = null,
@@ -532,39 +532,46 @@ final _categories = <_Category>[
         keywords: 'ai api key keys credentials token provider providers model models llm openai chatgpt gpt anthropic '
             'claude openrouter gemini google deepseek base url endpoint'),
   ]),
-  // Cura, the assistant: the model it asks and how it works. Gone while AI is hidden.
-  _Category('Cura', AppIcon.cura, remoteAi: true, [
-    _Item(
-      'Model',
-      (c) => c.settings.aiProviders.models.isEmpty ? 'Turn on a provider in Remote AI Provider.' : null,
-      (c) => _CuraModel(settings: c.settings),
-      keywords: 'cura assistant chat ai model llm provider',
-    ),
-    _Item(
-      'Context',
-      (_) => 'Tokens kept before older turns are shortened.',
-      (c) => _CuraContext(settings: c.settings),
-      keywords: 'cura assistant context window tokens budget history memory',
-    ),
-    _Item(
-      'Helpers',
-      (_) => 'Parts of a task handed to helpers.',
-      (c) => AppSwitch(value: c.settings.curaHelpers, onChanged: (v) => c.settings.curaHelpers = v),
-      keywords: 'cura assistant helpers agents subagents orchestrate parallel',
-    ),
-    _Item(
-      'Helpers can edit',
-      null,
-      (c) => AppSwitch(value: c.settings.curaHelpersWrite, onChanged: (v) => c.settings.curaHelpersWrite = v),
-      shown: (c) => c.settings.curaHelpers,
-      keywords: 'cura assistant helpers agents write change edit read only',
-    ),
-    _Item(
-      'Instructions',
-      (c) => c.settings.curaInstructions.isEmpty ? null : c.settings.curaInstructions.split('\n').first,
-      (c) => _CuraInstructions(settings: c.settings),
-      keywords: 'cura assistant instructions system prompt custom rules style',
-    ),
+  // Cura, the assistant: the model it asks and how it works, and what remote AI took. Gone while
+  // AI is hidden.
+  _Category.tabbed('Cura', AppIcon.cura, remoteAi: true, [
+    _Category('Settings', AppIcon.cura, [
+      _Item(
+        'Model',
+        (c) => c.settings.aiProviders.models.isEmpty ? 'Turn on a provider in Remote AI Provider.' : null,
+        (c) => _CuraModel(settings: c.settings),
+        keywords: 'cura assistant chat ai model llm provider',
+      ),
+      _Item(
+        'Context',
+        (_) => 'Tokens kept before older turns are shortened.',
+        (c) => _CuraContext(settings: c.settings),
+        keywords: 'cura assistant context window tokens budget history memory',
+      ),
+      _Item(
+        'Helpers',
+        (_) => 'Parts of a task handed to helpers.',
+        (c) => AppSwitch(value: c.settings.curaHelpers, onChanged: (v) => c.settings.curaHelpers = v),
+        keywords: 'cura assistant helpers agents subagents orchestrate parallel',
+      ),
+      _Item(
+        'Helpers can edit',
+        null,
+        (c) => AppSwitch(value: c.settings.curaHelpersWrite, onChanged: (v) => c.settings.curaHelpersWrite = v),
+        shown: (c) => c.settings.curaHelpers,
+        keywords: 'cura assistant helpers agents write change edit read only',
+      ),
+      _Item(
+        'Instructions',
+        null,
+        (c) => _CuraInstructions(settings: c.settings),
+        keywords: 'cura assistant instructions system prompt custom rules style',
+      ),
+    ]),
+    // The page is _AiStatistics; these rows are what the search finds.
+    _Category('Statistics', AppIcon.cura, page: (_) => const _AiStatistics(), buttons: (_) => const [_ResetUsage()], [
+      _Item('Tokens', null, (_) => const _UsageValue(), keywords: 'ai cura statistics usage tokens requests input output cached most used tools areas models'),
+    ]),
   ]),
   // The page is _AboutPage; these rows are what the search finds.
   _Category('About', AppIcon.about, page: (c) => _AboutPage(c), [
@@ -2094,6 +2101,106 @@ class _Dropdown<T> extends StatelessWidget {
         value: value,
         onChanged: onChanged,
         items: [for (final v in values) DropdownMenuItem(value: v, child: Text(label(v).tr))],
+      );
+}
+
+/// Settings ▸ Cura ▸ Statistics: what remote AI took since the last Reset ([AiUsage.shared]),
+/// as it changes: the tokens in all, what Cura used most, by what asked, by model.
+class _AiStatistics extends StatelessWidget {
+  const _AiStatistics();
+
+  /// How many at most of Cura's most used, and of the models.
+  static const most = 8;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: AiUsage.shared,
+        builder: (context, _) {
+          final usage = AiUsage.shared;
+          if (usage.isEmpty) return _Page(groups: const [], empty: 'No requests yet.'.tr);
+          final total = usage.total;
+          final tools = usage.tools.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
+          final models = usage.models.entries.toList()
+            ..sort((a, b) => (b.value.tally.input + b.value.tally.output).compareTo(a.value.tally.input + a.value.tally.output));
+          // Rows' titles and help already in the interface's language (named: shown as given).
+          Widget row(String title, String value, {String? help}) =>
+              _SettingRow(title: title, named: true, help: help, control: _Value(value));
+          return _Page(groups: [
+            (null, [
+              row('Tokens'.tr, _tokens(total.input + total.output), help: _requests(total.requests)),
+              row('Input'.tr, _tokens(total.input), help: total.cached == 0 ? null : '{n} from cache'.fill({'n': _tokens(total.cached)})),
+              row('Output'.tr, _tokens(total.output)),
+            ]),
+            if (tools.isNotEmpty)
+              ('Most used', [
+                for (final e in tools.take(most)) row(e.key.replaceFirst(' ', ' · '), '${e.value}'),
+              ]),
+            if (usage.features.isNotEmpty)
+              ('By feature', [
+                for (final f in AiFeature.values)
+                  if (usage.features[f] case final t?)
+                    row(_featureLabel(f), _tokens(t.input + t.output), help: _requests(t.requests)),
+              ]),
+            if (models.isNotEmpty)
+              ('By model', [
+                for (final e in models.take(most))
+                  row(e.key.substring(e.key.indexOf('/') + 1), _tokens(e.value.tally.input + e.value.tally.output), help: e.value.provider),
+              ]),
+          ]);
+        },
+      );
+
+  static String _tokens(int n) => AiModelInfo.short(n);
+
+  static String _requests(int n) => n == 1 ? '1 request'.tr : '{n} requests'.fill({'n': n});
+
+  static String _featureLabel(AiFeature f) => switch (f) {
+        AiFeature.cura => 'Cura',
+        AiFeature.pdfRead => 'Read with AI'.tr,
+        AiFeature.pdfExam => 'Model exam'.tr,
+        AiFeature.test => 'Test'.tr,
+      };
+}
+
+/// Statistics' row for the search: the tokens in all, as they change.
+class _UsageValue extends StatelessWidget {
+  const _UsageValue();
+
+  @override
+  Widget build(BuildContext context) =>
+      ListenableBuilder(listenable: AiUsage.shared, builder: (_, _) => _Value(AiModelInfo.short(AiUsage.shared.total.input + AiUsage.shared.total.output)));
+}
+
+/// By Statistics' title: Reset…, which asks first; there while something is counted.
+class _ResetUsage extends StatelessWidget {
+  const _ResetUsage();
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: AiUsage.shared,
+        builder: (context, _) => AiUsage.shared.isEmpty
+            ? const SizedBox.shrink()
+            : Padding(
+                padding: const EdgeInsets.only(right: 8),
+                child: OutlinedButton(
+                  style: _pageButtonStyle(context),
+                  onPressed: () async {
+                    final reset = await showAppDialog<bool>(
+                      context: context,
+                      builder: (context) => AppDialog(
+                        title: Text('Reset Statistics?'.tr),
+                        actions: [
+                          TextButton(onPressed: () => Navigator.pop(context), child: Text('Cancel'.tr)),
+                          FilledButton(onPressed: () => Navigator.pop(context, true), child: Text('Reset'.tr)),
+                        ],
+                        confirmsOnReturn: false,
+                      ),
+                    );
+                    if (reset == true) AiUsage.shared.reset();
+                  },
+                  child: Text('Reset…'.tr),
+                ),
+              ),
       );
 }
 

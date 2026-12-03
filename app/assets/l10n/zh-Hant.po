@@ -3679,7 +3679,7 @@ msgstr "還沒有模型。"
 msgid "No matching models"
 msgstr "沒有符合的模型"
 
-#: lib/ai_settings.dart
+#: lib/ai_settings.dart lib/settings_dialog.dart
 msgid "Test"
 msgstr "測試"
 
@@ -3772,6 +3772,18 @@ msgstr "指示"
 
 msgid "Turn on a provider in Remote AI Provider."
 msgstr "請在「遠端 AI 供應商」中開啟一個供應商。"
+
+msgid "Statistics"
+msgstr "統計"
+
+msgid "Most used"
+msgstr "最常用"
+
+msgid "By feature"
+msgstr "依功能"
+
+msgid "By model"
+msgstr "依模型"
 
 #: lib/ai_providers.dart
 msgid "The server’s answer has no text."
@@ -6653,3 +6665,47 @@ msgstr "自動（{size}）"
 #: lib/settings_dialog.dart
 msgid "Cura Instructions"
 msgstr "給 Cura 的指示"
+
+#: lib/settings_dialog.dart
+msgid "No requests yet."
+msgstr "尚無請求。"
+
+#: lib/settings_dialog.dart
+msgid "Tokens"
+msgstr "詞元"
+
+#: lib/settings_dialog.dart
+msgid "{n} requests"
+msgstr "{n} 次請求"
+
+#: lib/settings_dialog.dart
+msgid "Input"
+msgstr "輸入"
+
+#: lib/settings_dialog.dart
+msgid "{n} from cache"
+msgstr "其中快取 {n}"
+
+#: lib/settings_dialog.dart
+msgid "Output"
+msgstr "輸出"
+
+#: lib/settings_dialog.dart
+msgid "Read with AI"
+msgstr "用 AI 讀取"
+
+#: lib/settings_dialog.dart
+msgid "Model exam"
+msgstr "模型測驗"
+
+#: lib/settings_dialog.dart
+msgid "Reset Statistics?"
+msgstr "重設統計？"
+
+#: lib/settings_dialog.dart
+msgid "Reset…"
+msgstr "重設…"
+
+#: lib/settings_dialog.dart
+msgid "1 request"
+msgstr "1 次請求"
