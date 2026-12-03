@@ -261,11 +261,10 @@ class AudioEngine {
   static Future<void>? _initializing;
   final _tracks = <String, AudioTrack>{};
   String? _focus;
-  AudioTrack? _debugTrack;
   double _speed = 1;
 
   /// The focus's recording (whose sync the Audio tab edits).
-  AudioTrack? get track => _debugTrack ?? _tracks[_focus];
+  AudioTrack? get track => _tracks[_focus];
 
   /// Which take [track] is.
   set focus(String? id) => _focus = id;
@@ -282,9 +281,6 @@ class AudioEngine {
   /// Keeps the file at [path] as take [id]'s recording, unread (silent): the project still saves
   /// it. One [put] in its place lets it go.
   void keepUnread(String id, String path) => _unread[id] = path;
-
-  @visibleForTesting
-  set debugTrack(AudioTrack? track) => _debugTrack = track;
 
   static Future<void> _ensureInitialized() => _initializing ??= () async {
         if (SoLoud.instance.isInitialized) return;
