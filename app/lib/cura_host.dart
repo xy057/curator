@@ -21,7 +21,8 @@ import 'plugins/plugins.dart';
 /// project in short, the app's settings ([Plugins.settingsOf]) and macros. What a prompt changes
 /// is one Undo step, unless the user's own edits or an Undo came between ([begin], [end]).
 class AppCuraHost extends CuraHost {
-  AppCuraHost(this.controller, {required this.settings, required this.title, required this.commandOf, required this.onAsk, this.onEnd});
+  AppCuraHost(this.controller,
+      {required this.settings, required this.title, required this.commandOf, required this.onAsk, this.free = _always, this.onEnd});
 
   final EditorController controller;
   final AppSettings settings;
@@ -34,6 +35,11 @@ class AppCuraHost extends CuraHost {
 
   /// Asks the user (the Cura bar): their answer, null for none.
   final Future<String?> Function(String question, List<String> choices) onAsk;
+
+  /// Whether the project is the user's to change now: not while a dialog is over it, whose own
+  /// copy of what it edits would put back what Cura changed (or show it as it was).
+  final bool Function() free;
+  static bool _always() => true;
 
   /// A prompt's work ended: a question still asked is let go.
   final VoidCallback? onEnd;
@@ -153,6 +159,7 @@ class AppCuraHost extends CuraHost {
     final module = _modules[area];
     if (module == null || _readOnly.contains(area)) return "$area can't be written";
     if (!_open) return 'No score is open.';
+    if (!free()) return _covered;
     return _counted(() => c.applyModule(module, data));
   }
 
@@ -164,6 +171,7 @@ class AppCuraHost extends CuraHost {
     return _counted(() async {
       await c.betweenGestures();
       if (!_open) throw const FormatException('No score is open.');
+      if (!free()) throw const FormatException(_covered);
       return c.lanes.runScriptReady(script, cancelled: () => _stopped);
     });
   }
@@ -177,6 +185,7 @@ class AppCuraHost extends CuraHost {
     if (check) return (problems: c.lanes.checkMacro(macro, asked: asked), changed: false);
     await c.betweenGestures(); // not inside the user's drag
     if (!_open) throw ArgumentError('no score is open');
+    if (!free()) throw ArgumentError(_covered);
     if (macro.onRecording && (c.anchors.aligning != null || c.isLoadingAudio)) throw ArgumentError('not now: an Align is under way, or a recording loads');
     return _counted(() => c.lanes.runMacroReady(macro, asked: asked, cancelled: () => _stopped));
   }
@@ -189,6 +198,8 @@ class AppCuraHost extends CuraHost {
     _counted(() => action());
     return null;
   }
+
+  static const _covered = 'not now: a dialog is open over the project (the user can close it)';
 
   @override
   Future<String?> ask(String question, List<String> choices) => onAsk(question, choices);

@@ -1025,6 +1025,9 @@ void main() {
       expect(host.read('display'), ProjectModules.toJson(c.projectState, [ProjectModules.display])['display']);
       expect(host.status, startsWith('"Demo" · MusicXML · '));
       expect([await host.write('fonts', const {}), await host.write('stems', const {})], ["fonts can't be written", "stems can't be written"]);
+      final covered = AppCuraHost(c, settings: settings, title: () => 'Demo', commandOf: (_) => null, onAsk: (_, _) async => null, free: () => false);
+      expect(await covered.write('display', const {}), startsWith('not now'), reason: 'a dialog is over the project');
+      await expectLater(covered.lanes('hide all from 2'), throwsFormatException);
       host.begin();
       expect(await tools.write('display', 'transition 1.5'), 'ok');
       expect(await tools.run('lanes', 'hide all from 2', owner: Object()), 'ok');

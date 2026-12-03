@@ -40,10 +40,11 @@ class CuraRun extends ChangeNotifier {
       {required this.settings,
       required String Function() title,
       required VoidCallback? Function(String id) commandOf,
+      bool Function()? free,
       required this.confirmStop,
       this.onAsked,
       this.onFinished}) {
-    host = AppCuraHost(controller, settings: settings, title: title, commandOf: commandOf, onAsk: _ask, onEnd: _letGo);
+    host = AppCuraHost(controller, settings: settings, title: title, commandOf: commandOf, onAsk: _ask, free: free ?? () => true, onEnd: _letGo);
     _runs[controller] = this;
   }
 

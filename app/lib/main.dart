@@ -1345,6 +1345,7 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
         settings: settings,
         title: () => document.title ?? '',
         commandOf: _curaCommand,
+        free: () => mounted && (ModalRoute.of(context)?.isCurrent ?? true),
         confirmStop: ({required closing}) async => !mounted || await confirmStopCura(context, closing: closing),
         onAsked: () {
           if (mounted && widget.showing) CuraBar.show(Overlay.of(context), _curaRun);
