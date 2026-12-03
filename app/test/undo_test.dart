@@ -1024,7 +1024,7 @@ void main() {
       final tools = CuraTools(host), lanes = c.curation!.lanes, transition = c.curation!.transition;
       expect(host.read('display'), ProjectModules.toJson(c.projectState, [ProjectModules.display])['display']);
       expect(host.status, startsWith('"Demo" · MusicXML · '));
-      expect(await host.write('fonts', const {}), "fonts can't be written");
+      expect([await host.write('fonts', const {}), await host.write('stems', const {})], ["fonts can't be written", "stems can't be written"]);
       host.begin();
       expect(await tools.write('display', 'transition 1.5'), 'ok');
       expect(await tools.run('lanes', 'hide all from 2', owner: Object()), 'ok');

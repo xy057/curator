@@ -60,8 +60,8 @@ class AppCuraHost extends CuraHost {
   };
 
   /// Modules read but never written: their files are the project's (fonts), or they are the
-  /// score's own (a PDF's layout), or media (takes).
-  static const _readOnly = {'takes', 'fonts', 'pdf'};
+  /// score's own (a PDF's layout), or media (takes, and stems, whose ids name their files).
+  static const _readOnly = {'stems', 'takes', 'fonts', 'pdf'};
 
   static const List<CuraArea> _areas = [
     (name: 'project', about: 'the score, its bars, its parts by id and name, the recording', writes: false, core: true),
@@ -80,7 +80,7 @@ class AppCuraHost extends CuraHost {
     (name: 'texts', about: "the score's texts as edited", writes: true, core: false),
     (name: 'spacers', about: 'space added between staves and bars', writes: true, core: false),
     (name: 'midi', about: "the MIDI view's look", writes: true, core: false),
-    (name: 'stems', about: 'stems', writes: true, core: false),
+    (name: 'stems', about: 'the stems: names, colours, the take each lines up with', writes: false, core: false),
     (name: 'takes', about: 'the recordings', writes: false, core: false),
     (name: 'extensions', about: 'extensions on and off', writes: true, core: false),
     (name: 'fonts', about: "the score's fonts", writes: false, core: false),
