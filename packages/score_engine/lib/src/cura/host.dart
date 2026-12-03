@@ -114,6 +114,15 @@ abstract class CuraHost {
   /// The code Cura works on in an editor; null: none.
   CuraCode? get code => null;
 
+  /// The areas that are the project's source, as its file saves them, the same in every session
+  /// of a build (the system text names them): each that holds fields ([read] a map) is a file Cura
+  /// reads, finds in and edits as text, `<area>.cura`, put back as [write] puts the area.
+  Set<String> get sources => const {};
+
+  /// What [area]'s source file says first, as comments, a line each: what isn't in the file and
+  /// where it is (the score's own names, a help topic).
+  List<String> note(String area) => const [];
+
   /// Whether Curator drives a DAW's transport now (Attacca): then none of CuraTools.transport is
   /// run, which would move it.
   bool get drivesDaw => false;

@@ -41,7 +41,7 @@ class CuraSession {
       String instructions = '',
       this.onEvent})
       : tools = CuraTools(host),
-        offered = CuraTools.toolsFor(helpers: useHelpers, helpersWrite: helpersWrite, project: host.project, code: host.code != null),
+        offered = CuraTools.toolsFor(helpers: useHelpers, helpersWrite: helpersWrite, project: host.project, code: host.code != null, source: host.project && host.sources.isNotEmpty),
         system = CuraTools.system(host, helpers: useHelpers, instructions: _cut(instructions.trim(), instructionsChars)),
         requests = host.project || host.code == null ? steps : codeSteps;
 

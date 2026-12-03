@@ -177,6 +177,14 @@ class CuraTestHost extends CuraHost {
   void end() => ended++;
 }
 
+/// Cura's test host with its source as files: the display (under a note) and the PDF (read only).
+class CuraSourceHost extends CuraTestHost {
+  @override
+  Set<String> get sources => const {'display', 'pdf'};
+  @override
+  List<String> note(String area) => area == 'display' ? const ['The first bar\nas numbered'] : const [];
+}
+
 /// Code as Cura's test reaches it: files in memory (a README read only), a check that finds
 /// `oops` (and `todo`, a warning), a run that prints, the plugin docs as topics; [open] while its
 /// editor is.
@@ -977,6 +985,31 @@ void main() {
       expect(code.texts['src/main.lua'], '-- done\n');
       expect({for (final e in seen) if (e.use case (:final tool, :final area)) '$tool ${area ?? ''}'.trim()}, {'read problems', 'find docs', 'edit extension', 'run code', 'agent'});
       expect([for (final e in seen) if (e.kind == CuraEventKind.called) e.text].take(3), ['read problems', 'find in docs "score.bars"', 'edit src/main.lua']);
+      // A project's source: an area a file, under its note, found in and edited as text and put as write puts the area; what
+      // doesn't read refused by its line, a read-only one and taking one out refused; only data kept.
+      final project = CuraSourceHost(), source = CuraTools(project);
+      expect([for (final t in CuraSession(project, wire: CuraWire.anthropic, model: 'm', post: (_) async => const {}).offered) t.name],
+          ['read', 'write', 'edit', 'find', 'run', 'plan', 'agent', 'ask']);
+      expect([CuraTools.system(project), CuraTools.system(host)],
+          [contains('\n\nSource: the project as its file saves it, an area a file, <area>.cura: display, pdf. '), isNot(contains('Source:'))]);
+      expect(await source.read('files'), 'display.cura: 4 lines\npdf.cura: 1 line, read only');
+      expect(await source.read('./display.cura'), '1\t# The first bar as numbered\n2\ttransition 0.3\n3\tbarNumbers true\n4\tfirstBar 1');
+      expect(await source.find('BAR'), 'display.cura:1: # The first bar as numbered\ndisplay.cura:3: barNumbers true\ndisplay.cura:4: firstBar 1');
+      expect(await refused(source.edit('display.cura', old: 'firstBar 1', text: 'firstBar 2\nbarNumbers false')), 'display.cura, line 5: “barNumbers” is here twice: nothing changed');
+      expect(await source.edit('display.cura', old: 'firstBar 1', text: 'firstBar 2'), 'ok: display.cura\n2\ttransition 0.3\n3\tbarNumbers true\n4\tfirstBar 2');
+      expect(project.store['display'], {'transition': 0.3, 'barNumbers': true, 'firstBar': 2});
+      expect(await refused(source.edit('display.cura', old: 'firstBar 2', text: 'firstBar 2.5')), 'display.firstBar: not a whole number');
+      expect(await source.edit('display.cura', old: 'transition 0.3', text: 'transition 0.30 # slow'), 'ok: nothing changed (only data is kept, not comments or layout)');
+      expect(await refused(source.edit('pdf.cura', old: 'pages 2', text: 'pages 1')), "pdf.cura can't be changed: it is read only");
+      expect(await refused(source.edit('display.cura', remove: true)), "display.cura can't be taken out: it is the project's display (take out fields instead)");
+      expect(await refused(source.edit('lanes.cura', text: 'x')), 'there is no file lanes.cura: read files');
+      expect(await source.edit('display.cura', text: 'barNumbers false\ntransition 1'), 'ok: display.cura written, 3 lines, as the project keeps it: read it again');
+      expect(project.store['display'], {'barNumbers': false, 'transition': 1}, reason: 'the whole file the whole area');
+      expect([
+        for (final (name, args) in [('edit', {'path': 'display.cura'}), ('find', {'text': 'x'}), ('find', {'text': 'x', 'path': 'pdf.cura'}), ('read', {'at': 'files'})])
+          source.useOf((id: 'x', name: name, args: args)),
+      ], [(tool: 'edit', area: 'display'), (tool: 'find', area: 'files'), (tool: 'find', area: 'pdf'), (tool: 'read', area: 'files')]);
+
       // The docs as topics: a heading's path, none in a fenced block, joined the docs whole.
       const md = 'Intro\n# Guide\nText\n## How it runs\n```lua\n# not a heading\n```\n## How it runs\n# Reference\n## Libraries\n### `score`\nscore.bars()\n#### deeper\n';
       expect([for (final s in CuraTools.sections(md)) s.topic], ['guide', 'guide/how-it-runs', 'guide/how-it-runs-2', 'reference', 'reference/libraries', 'reference/libraries/score']);
