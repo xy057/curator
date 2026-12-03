@@ -5,6 +5,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
+import 'package:curated_score/app_colors.dart' show AccentColor;
 import 'package:curated_score/app_settings.dart';
 import 'package:curated_score/attacca_version.dart';
 import 'package:curated_score/audio_format.dart';
@@ -1073,7 +1074,9 @@ void main() {
       expect(curaSelection(c), startsWith('regions: "'));
       await tools.write('display', 'transition 3');
       expect(curaSelection(c), startsWith('regions: "'), reason: 'a write keeps what is selected');
-      expect(Plugins.setSettings(settings, {'theme': 'dusk'}), 'theme is ${PluginApi.setting('theme')!.values}');
+      settings.accent = AccentColor.teal;
+      expect(Plugins.setSettings(settings, {'accent': '#ff0000', 'theme': 'dusk'}), 'theme is ${PluginApi.setting('theme')!.values}');
+      expect(settings.accent, AccentColor.teal, reason: 'put back as it was');
       expect(await host.write('midi', {'look': const MidiLook(velocity: false).toJson()}), isNull);
       expect(c.projectState.edits.midiLook.velocity, isFalse);
       await host.write('midi', const {});

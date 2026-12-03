@@ -665,13 +665,19 @@ class Plugins extends ChangeNotifier {
   /// what is wrong (a setting there isn't, a value it can't be), in English.
   static String? setSettings(AppSettings settings, Map<String, Object?> values) {
     final was = settingsOf(settings), set = <String>[];
+    // As it was, not as read: a named accent comes back named, not as a custom one of its colour.
+    final accent = settings.accent;
     for (final MapEntry(:key, :value) in values.entries) {
       if (value == was[key]) continue;
       final setting = _settings[key];
       final wrong = setting == null ? 'there is no setting "$key"' : setting.set(settings, value) ? null : '$key is ${PluginApi.setting(key)!.values}';
       if (wrong != null) {
         for (final name in set) {
-          _settings[name]!.set(settings, was[name]);
+          if (name == 'accent') {
+            settings.accent = accent;
+          } else {
+            _settings[name]!.set(settings, was[name]);
+          }
         }
         return wrong;
       }
