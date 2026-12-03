@@ -2734,11 +2734,24 @@ class EditorController extends ChangeNotifier {
       return e.message;
     }
     if (next == now) return null;
-    // Restored as Undo restores, then recorded as one step from where Undo stood.
+    // Restored as Undo restores, then recorded as one step from where Undo stood; what the user
+    // selected kept (Undo's clears it): the lanes' as they are (what the write took away left
+    // out, [LaneEditing.selection]), the anchors' and a view's by index where it didn't write them.
+    final regions = lanes._selected, named = lanes._lanes;
+    final picked = anchors._selected, tempo = anchors._selectedTempo, view = automation._selected;
     beginEdit();
     try {
       _restore(next);
       _committed = committed;
+      lanes
+        .._selected = regions
+        .._lanes = named;
+      if (module != ProjectModules.sync) {
+        anchors
+          .._selected = picked
+          .._selectedTempo = tempo;
+      }
+      if (module != ProjectModules.automation) automation._selected = view;
     } finally {
       endEdit();
     }

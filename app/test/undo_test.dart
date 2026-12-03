@@ -1067,6 +1067,8 @@ void main() {
       c.tab = BottomTab.instruments;
       expect(await tools.run('cmd', 'selectAll', owner: Object()), 'ok: selectAll');
       expect(curaSelection(c), startsWith('regions: "'));
+      await tools.write('display', 'transition 3');
+      expect(curaSelection(c), startsWith('regions: "'), reason: 'a write keeps what is selected');
       expect(Plugins.setSettings(settings, {'theme': 'dusk'}), 'theme is ${PluginApi.setting('theme')!.values}');
     }
   });
