@@ -1765,7 +1765,8 @@ instruments empty, drawn by hand) unless Settings ▸ General ▸ Auto-curate PD
 score file makes it a score's project, and a score's project replaced by a PDF is a PDF's. The main view draws no
 engraving: each system is drawn by PDFium as printed (RGBA, on nothing, at 36 pixels a staff space, about a 2160p
 video's; `PdfPagesSource`, a few
-systems ahead of the view, `CuratedScene.ready`, and an LRU of decoded images: the systems a
+systems ahead of the view, `CuratedScene.ready`, and an LRU of decoded images, 864 MB of them (as many systems
+as 384 MB kept at the 24 pixels a staff space they were drawn at up to 1440p): the systems a
 scene asks for together, `PdfScoreArt.load`'s holder, are never let go for one another, and each
 video frame got ready holds its own until it is drawn), and each staff's
 bar is the rectangle of it its region spans (`PdfSystem.regionOf`), the masks clipped out (a mask is every
