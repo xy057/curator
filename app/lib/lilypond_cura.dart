@@ -4,9 +4,9 @@
 
 import 'lilypond_language.dart';
 
-/// The Scheme words Cura may add to a score (after `#` or `$`): values and functions that only
-/// make one. Also: numbers, strings, `#t` and `#f`, what is quoted (`'up`, `'(1 . 2)`), the
-/// variables the score defines, `make-<name>-markup` and grob callbacks (`ly:<name>::<name>`).
+/// The Scheme words Cura may add to a score (after `#` or `$`): values, and functions that only
+/// make one. Also: numbers, strings, `#t` and `#f`, what is quoted (`'up`, `'(1 . 2)`) and grob
+/// callbacks (`ly:<name>::<name>`).
 const curaScheme = {
   // directions and axes
   'UP', 'DOWN', 'LEFT', 'RIGHT', 'CENTER', 'X', 'Y', 'START', 'STOP',
@@ -18,74 +18,173 @@ const curaScheme = {
   'end-of-line-invisible', 'center-invisible',
   // the page and the staff
   'set-global-staff-size', 'set-default-paper-size', 'set-paper-size', 'layout-set-staff-size',
-  // moments, durations, pitches, markup
-  'ly:make-moment', 'make-moment', 'ly:make-duration', 'ly:make-pitch', 'markup', 'empty-stencil', 'point-stencil',
+  // moments, durations, pitches, stencils
+  'ly:make-moment', 'make-moment', 'ly:make-duration', 'ly:make-pitch', 'empty-stencil', 'point-stencil',
   // numbers, strings, lists
-  '+', '-', '*', '/', 'min', 'max', 'abs', 'round', 'expt', 'exact->inexact', 'inexact->exact', 'quote', 'cons', 'list',
-  'vector', 'string-append', 'number->string', 'symbol->string', 'string->symbol', '.',
+  '+', '-', '*', '/', 'min', 'max', 'abs', 'round', 'expt', 'exact->inexact', 'inexact->exact', 'cons', 'list',
+  'vector', 'string-append', 'number->string',
 };
 
-final _markupMaker = RegExp(r'^make-[a-z][a-z0-9-]*-markup$');
 final _callback = RegExp(r'^ly:[a-z][a-z0-9-]*::[a-z][a-z0-9-]*$');
 final _number = RegExp(r'^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$|^[+-]?\d+/\d+$|^[+-]inf\.0$');
 
-/// LilyPond's own words that reach files: Cura adds none of them.
-const _reaching = {'bookOutputName', 'bookOutputSuffix', 'epsfile', 'verbatim-file'};
+/// What reaches outside the score, wherever it is in the text, as it shows: files read
+/// (`\epsfile`, `\image`, `\verbatim-file`), PostScript run, where the engraving is written
+/// (`\bookOutputName`, the `output-filename` it sets, their suffixes). Cura adds none of them.
+const _reaching = {
+  'epsfile': r'\epsfile', r'\image': r'\image', 'verbatim-file': r'\verbatim-file', 'postscript': r'\postscript',
+  'bookOutputName': r'\bookOutputName', 'bookOutputSuffix': r'\bookOutputSuffix', 'output-filename': 'output-filename',
+  'output-suffix': 'output-suffix',
+};
 
-/// Why [after] can't take [before]'s place in [path] as Cura wrote it; null: it can. Of what it
-/// adds, Scheme may use only [curaScheme]'s words and the variables the score defines, and an
-/// `\include` names one of [files] (the score's own, by their path under its root). What was there
-/// (the user's) may stay, move, or go.
-String? curaLilyPondGuard(String before, String after, {required String path, required Set<String> files}) {
-  final was = _Reader(before)..read(), now = _Reader(after)..read();
-  // A variable the score defines, named alone (`#color`): never called, which could reach a word
-  // of Scheme's own of that name before the score defines it.
-  final defined = {...LilyPondPrompts.variables(after), ...LilyPondPrompts.variables(before)};
-  final left = <String, int>{};
-  for (final e in was.scheme) {
-    left[e.text] = (left[e.text] ?? 0) + 1;
+/// A word of [curaScheme] given a value (`list = …`, `"list" = …`), which the Scheme Cura adds
+/// would then call.
+final _shadowing = RegExp('(?<![A-Za-z0-9_:>./*+-])"?(${(curaScheme.toList()..sort((a, b) => b.length - a.length)).map(RegExp.escape).join('|')})"?'
+    r'(?:\s*\.\s*[A-Za-z0-9_-]+)*\s*=(?!=)');
+
+/// Each `\include` of a score's text, wherever it is: `"name"` its file, `\name`, `#…` or `$…`
+/// one named by a variable or by Scheme.
+final _include = RegExp(r'\\include(?![A-Za-z]|[-_][A-Za-z])\s*(?:"([^"]*)"|([\\#$]))');
+
+/// Why [after] can't take [before]'s place in [path] as Cura wrote it; null: it can. [files]: the
+/// score's files by their path under its root; [others]: the rest of them as they are.
+///
+/// LilyPond reads `#` and `$` as Scheme in places a reader of its modes would miss (in `#{ #}`
+/// even inside comments, and a `%` in a lyric is no comment), so each one in the text is read as
+/// Scheme wherever it is, as Guile reads it: what Cura adds there is only plain values and
+/// [curaScheme]'s words, token for token; what was there (the user's, whatever it is) may stay,
+/// move, or go. Of the rest Cura adds: an `\include` only of [files], nothing of [_reaching], no
+/// value for a word of [curaScheme]; and nothing at all while a file includes one by a variable
+/// or by Scheme, which any string could point elsewhere.
+String? curaLilyPondGuard(String before, String after, {required String path, required Set<String> files, Iterable<String> others = const []}) {
+  for (final text in [before, after, ...others]) {
+    if (_include.allMatches(text).any((m) => m[2] != null)) {
+      return '$path: the score includes a file by a variable or by Scheme, which any change could point elsewhere, so '
+          'changing it is the user’s';
+    }
+  }
+  final was = <String, int>{};
+  for (final at in _sigils(before)) {
+    final text = before.substring(at, _end(before, at));
+    was[text] = (was[text] ?? 0) + 1;
   }
   final bad = <String>{};
-  for (final e in now.scheme) {
-    final n = left[e.text] ?? 0;
+  for (final at in _sigils(after)) {
+    final word = (_Strict(after, at)).bad;
+    if (word == null) continue;
+    final text = after.substring(at, _end(after, at));
+    final n = was[text] ?? 0;
     if (n > 0) {
-      left[e.text] = n - 1;
-      continue;
+      was[text] = n - 1;
+    } else {
+      bad.add(word);
     }
-    bad.addAll(e.lone ? e.words.where((w) => !defined.contains(w)) : e.words);
-    if (e.quasi) bad.add('`');
   }
   if (bad.isNotEmpty) {
     final listed = [for (final w in bad.take(6)) '"$w"'].join(', ');
-    return '$path: the Scheme you add may use only plain values and the words docs/scheme lists, not $listed';
+    return '$path: the Scheme you add may use only plain values and the words docs/scheme lists, not $listed (a # or \$ '
+        'anywhere, even in a string or a comment, is read as Scheme)';
   }
-  final wasWords = <String, int>{};
-  for (final w in was.words) {
-    wasWords[w] = (wasWords[w] ?? 0) + 1;
+  for (final MapEntry(key: w, value: shown) in _reaching.entries) {
+    if (w.allMatches(after).length > w.allMatches(before).length) return '$path: $shown reaches outside the score, so it is the user’s to add';
   }
-  for (final w in now.words) {
-    final n = wasWords[w] ?? 0;
-    if (n > 0) {
-      wasWords[w] = n - 1;
-    } else if (_reaching.contains(w)) {
-      return '$path: \\$w reaches files outside the score, so it is the user’s to add';
-    }
+  final named = <String, int>{};
+  for (final m in _shadowing.allMatches(before)) {
+    named[m[1]!] = (named[m[1]!] ?? 0) + 1;
   }
-  final wasIncludes = <String, int>{};
-  for (final i in was.includes) {
-    wasIncludes[i] = (wasIncludes[i] ?? 0) + 1;
+  for (final m in _shadowing.allMatches(after)) {
+    final n = named[m[1]!] ?? 0;
+    if (n == 0) return '$path: "${m[1]} =" gives a word the Scheme you add may use a value of its own: name it otherwise';
+    named[m[1]!] = n - 1;
+  }
+  final wasIncluded = <String, int>{};
+  for (final m in _include.allMatches(before)) {
+    wasIncluded[m[1]!] = (wasIncluded[m[1]!] ?? 0) + 1;
   }
   final folder = path.contains('/') ? path.substring(0, path.lastIndexOf('/') + 1) : '';
-  for (final i in now.includes) {
-    final n = wasIncludes[i] ?? 0;
+  for (final m in _include.allMatches(after)) {
+    final i = m[1]!, n = wasIncluded[i] ?? 0;
     if (n > 0) {
-      wasIncludes[i] = n - 1;
+      wasIncluded[i] = n - 1;
       continue;
     }
     final own = !i.startsWith('/') && !i.contains('..') && !i.contains(r'\') && (files.contains(i) || files.contains('$folder$i'));
     if (!own) return '$path: \\include "$i" names none of the score’s files (${files.join(', ')})';
   }
   return null;
+}
+
+/// Where each `#` and `$` of [s] is.
+Iterable<int> _sigils(String s) sync* {
+  for (var i = 0; i < s.length; i++) {
+    if (s[i] == '#' || s[i] == r'$') yield i;
+  }
+}
+
+/// Where the Scheme after [s]'s `#` or `$` at [at] ends, as Guile reads it (or further).
+int _end(String s, int at) {
+  final r = _Reader(s)..i = at + 1;
+  if (r.i < s.length && s[r.i] == '@') r.i++; // $@ splices a list
+  r._datum();
+  return r.i.clamp(at + 1, s.length);
+}
+
+/// What in the Scheme after [s]'s `#` or `$` at [at] isn't Cura's to add ([bad]; null: none),
+/// read token for token as Guile reads it, so what it takes Guile takes the same: lists, `'` at a
+/// token's start, strings, and words up to Guile's delimiters, each a number, `#t`, `#f`, a word of
+/// [curaScheme] or a grob callback (quoted: any plain word).
+class _Strict {
+  _Strict(this.s, this.at) : i = at + 1 {
+    bad = _datum(quoted: false);
+  }
+  final String s;
+  final int at;
+  int i;
+  late final String? bad;
+
+  static const _blank = ' \t\r\n', _delimiters = ' \t\r\n()[]";';
+  static final _plain = RegExp(r'^[A-Za-z0-9_:?!<>=*/+.-]+$');
+  static const _truth = {'#t', '#f', '#true', '#false', 't', 'f', 'true', 'false'};
+
+  String? _datum({required bool quoted}) {
+    if (i >= s.length) return s[at];
+    final c = s[i];
+    if (c == '(') {
+      i++;
+      while (true) {
+        while (i < s.length && _blank.contains(s[i])) {
+          i++;
+        }
+        if (i >= s.length) return '(';
+        if (s[i] == ')') break;
+        if (_datum(quoted: quoted) case final bad?) return bad;
+      }
+      i++;
+      return null;
+    }
+    if (c == "'") {
+      i++;
+      return _datum(quoted: true);
+    }
+    if (c == '"') {
+      i++;
+      while (i < s.length && s[i] != '"') {
+        i += s[i] == r'\' ? 2 : 1;
+      }
+      if (i >= s.length) return '"';
+      i++;
+      return null;
+    }
+    final from = i;
+    while (i < s.length && !_delimiters.contains(s[i])) {
+      i++;
+    }
+    final word = s.substring(from, i);
+    if (word.isEmpty) return from == at + 1 ? s[at] : c;
+    if (_number.hasMatch(word) || _truth.contains(word)) return null;
+    if (quoted ? _plain.hasMatch(word) : curaScheme.contains(word) || _callback.hasMatch(word)) return null;
+    return word;
+  }
 }
 
 /// What is wrong with [text]'s shape, before LilyPond says more as it engraves: a brace or `<<`
@@ -115,12 +214,16 @@ List<({String topic, String text})> curaLilyPondDocs(String settings) => [
         topic: 'scheme',
         text: '# The Scheme you may add\n\n'
             'LilyPond runs a score’s Scheme as it engraves, with nothing to keep it from the computer, so what you add after # '
-            'or \$ may use only plain values (numbers, strings, #t, #f, what is quoted: \'up, \'(1 . 2)), the variables the '
-            'score defines, make-<name>-markup, grob callbacks (ly:<name>::<name>) and these words:\n\n'
+            'or \$ may use only plain values (numbers, strings, #t, #f, what is quoted: \'up, \'(1 . 2)), grob callbacks '
+            '(ly:<name>::<name>) and these words:\n\n'
             '${curaScheme.join(' ')}\n\n'
-            'No define, lambda, let or `; nothing that reads or writes files, runs programs or loads code. The user’s own '
-            'Scheme may stay where it is, move, or go. \\include names only the score’s own files; \\bookOutputName, '
-            '\\bookOutputSuffix, \\epsfile and \\verbatim-file are the user’s to add.\n',
+            'Every # and \$ you add is read so, even in a string or a comment: write ♯ or \\sharp in text. No define, lambda, '
+            'let, ` or ,; no markup in Scheme (write \\markup) and no variable of the score’s (write \\name); nothing that '
+            'reads or writes files, runs programs or loads code; none of these words given a value (list = …). The user’s '
+            'own text, its Scheme with it, may stay where it is, move, or go. \\include names only the score’s own files; '
+            '\\epsfile, \\image, \\verbatim-file, \\postscript, \\bookOutputName, \\bookOutputSuffix, output-filename and '
+            'output-suffix are the user’s to add. A score that includes a file by a variable or by Scheme is the user’s to '
+            'change.\n',
       ),
       for (final (name, words) in [
         ('commands', LilyPondPrompts.commands),
@@ -136,29 +239,19 @@ List<({String topic, String text})> curaLilyPondDocs(String settings) => [
         (topic: 'words/$name', text: '# LilyPond’s $name, the most used first\n\n${words.join(' ')}\n'),
     ];
 
-/// A Scheme expression in a score, as written ([text], its spaces made one), with the words in it
-/// that aren't Cura's to add ([words]), whether it quasi-quotes ([quasi]) and whether it is a name
-/// alone (`#melody`: [lone]).
-typedef _Scheme = ({String text, List<String> words, bool quasi, bool lone});
-
-/// Reads a score's text as LilyPond does as far as Cura needs: its comments and strings, its
-/// Scheme, its `\include`s and its commands; what is wrong with its shape.
+/// Reads a score's text as LilyPond does as far as its shape goes (its comments, strings, braces
+/// and `<<`), its Scheme as Guile does: where a datum ends ([_datum]).
 class _Reader {
   _Reader(this.s);
   final String s;
   var i = 0;
-  final scheme = <_Scheme>[], includes = <String>[], words = <String>[];
   final shape = <({int line, String message})>[];
 
   int _line(int at) => '\n'.allMatches(s.substring(0, at.clamp(0, s.length))).length + 1;
 
-  void read() => _lily(null);
-
-  /// LilyPond up to [end] (`#}` in Scheme) or the text's end.
-  void _lily(String? end) {
+  void read() {
     final open = <(String, int)>[];
     while (i < s.length) {
-      if (end != null && s.startsWith(end, i)) break;
       final c = s[i];
       if (s.startsWith('%{', i)) {
         final close = s.indexOf('%}', i + 2);
@@ -170,28 +263,11 @@ class _Reader {
       } else if (c == '"') {
         _string();
       } else if (c == '#' || c == r'$') {
-        final from = i;
         i++;
-        final words = <String>[];
-        var quasi = false;
-        _datum(words, quoted: false, onQuasi: () => quasi = true);
-        final text = s.substring(from, i).replaceAll(RegExp(r'\s+'), ' ');
-        scheme.add((text: text, words: words, quasi: quasi, lone: RegExp(r'^[#$][A-Za-z][A-Za-z_-]*$').hasMatch(text)));
+        if (i < s.length && s[i] == '@') i++;
+        _datum();
       } else if (c == r'\') {
-        final m = RegExp(r'\\([A-Za-z][A-Za-z-]*)').matchAsPrefix(s, i);
-        if (m == null) {
-          i += 2;
-          continue;
-        }
-        final word = m[1]!;
-        words.add(word);
-        i = m.end;
-        if (word == 'include') {
-          // A name written out; anything else (a variable, Scheme) is no file of the score's.
-          final str = RegExp(r'\s*"((?:[^"\\]|\\.)*)"').matchAsPrefix(s, i);
-          includes.add(str == null ? '?' : str[1]!);
-          if (str != null) i = str.end;
-        }
+        i += 2;
       } else if (c == '{' || s.startsWith('<<', i)) {
         open.add((c == '{' ? '{' : '<<', i));
         i += c == '{' ? 1 : 2;
@@ -225,91 +301,123 @@ class _Reader {
     i = i >= s.length ? s.length : i + 1;
   }
 
-  static const _delimiters = ' \t\r\n()[]";\'`,';
+  /// Guile's: `'`, `` ` `` and `,` start a datum but end none.
+  static const _delimiters = ' \t\r\n\f()[]";';
+
+  void _word() {
+    while (i < s.length && !_delimiters.contains(s[i])) {
+      i++;
+    }
+  }
 
   void _space() {
     while (i < s.length) {
-      if (' \t\r\n'.contains(s[i])) {
+      if (' \t\r\n\f'.contains(s[i])) {
         i++;
       } else if (s[i] == ';') {
         final nl = s.indexOf('\n', i);
         i = nl < 0 ? s.length : nl;
       } else if (s.startsWith('#|', i)) {
-        final close = s.indexOf('|#', i + 2);
+        // nested, as Guile has them
+        var depth = 0;
+        while (i < s.length) {
+          if (s.startsWith('#|', i)) {
+            depth++;
+            i += 2;
+          } else if (s.startsWith('|#', i)) {
+            i += 2;
+            if (--depth == 0) break;
+          } else {
+            i++;
+          }
+        }
+      } else if (s.startsWith('#!', i)) {
+        final close = s.indexOf('!#', i + 2);
         i = close < 0 ? s.length : close + 2;
+      } else if (s.startsWith('#;', i)) {
+        i += 2;
+        _datum(); // a datum left out
       } else {
         return;
       }
     }
   }
 
-  /// One Scheme datum: the words it uses that aren't Cura's added to [words] (none while
-  /// [quoted]: data).
-  void _datum(List<String> words, {required bool quoted, required void Function() onQuasi}) {
+  /// One Scheme datum, as Guile's reader takes it (never less).
+  void _datum() {
     _space();
     if (i >= s.length) return;
     final c = s[i];
     if (c == '(' || c == '[') {
-      final close = c == '(' ? ')' : ']';
       i++;
       while (true) {
         _space();
         if (i >= s.length) return shape.add((line: _line(i - 1), message: 'a Scheme ( is never closed'));
-        if (s[i] == close) break;
-        _datum(words, quoted: quoted, onQuasi: onQuasi);
+        if (s[i] == ')' || s[i] == ']') break;
+        _datum();
       }
       i++;
-    } else if (c == "'") {
-      i++;
-      _datum(words, quoted: true, onQuasi: onQuasi);
-    } else if (c == '`' || c == ',') {
-      onQuasi();
-      i += s.startsWith(',@', i) ? 2 : 1;
-      _datum(words, quoted: quoted, onQuasi: onQuasi);
-    } else if (c == '"') {
-      _string();
-    } else if (c == '#') {
-      if (s.startsWith('#{', i)) {
-        i += 2;
-        _lily('#}');
-        i = (i + 2).clamp(0, s.length);
-      } else if (s.startsWith('#(', i)) {
-        i++;
-        _datum(words, quoted: true, onQuasi: onQuasi); // a vector: data
-      } else if (s.startsWith(r'#\', i)) {
-        i += 3;
-        while (i < s.length && !_delimiters.contains(s[i])) {
-          i++;
-        }
-      } else if (s.startsWith('#;', i)) {
-        i += 2;
-        _datum([], quoted: true, onQuasi: () {}); // a datum left out
-        _datum(words, quoted: quoted, onQuasi: onQuasi);
-      } else {
-        // #t, #f, #:keyword, #u8(…)
-        i++;
-        final from = i;
-        while (i < s.length && !_delimiters.contains(s[i])) {
-          i++;
-        }
-        final word = s.substring(from, i);
-        if (word == 'u8' && i < s.length && s[i] == '(') {
-          _datum(words, quoted: true, onQuasi: onQuasi);
-        } else if (!quoted && !{'t', 'f', 'true', 'false'}.contains(word) && !word.startsWith(':')) {
-          words.add('#$word');
-        }
-      }
     } else if (c == ')' || c == ']') {
       i++; // one too many: LilyPond says so
-    } else {
-      final from = i;
-      while (i < s.length && !_delimiters.contains(s[i])) {
+    } else if (c == "'" || c == '`' || c == ',') {
+      i += s.startsWith(',@', i) ? 2 : 1;
+      _datum();
+    } else if (c == '"') {
+      _string();
+    } else if (c == '#' && i + 1 < s.length) {
+      final d = s[i + 1];
+      if (d == '{') {
+        i += 2;
+        _embedded();
+      } else if (d == '(' || d == '[') {
         i++;
+        _datum(); // a vector
+      } else if (d == r'\') {
+        i += 3; // a character, #\( one too
+        _word();
+      } else if ("'`,".contains(d)) {
+        i += s.startsWith('#,@', i) ? 3 : 2;
+        _datum();
+      } else {
+        _word(); // #t, #:keyword, #x1F; #u8(…) with its list
+        if (i < s.length && (s[i] == '(' || s[i] == '[')) _datum();
       }
-      final word = s.substring(from, i);
-      if (!quoted && !_number.hasMatch(word) && !curaScheme.contains(word) && !_markupMaker.hasMatch(word) && !_callback.hasMatch(word)) {
-        words.add(word);
+    } else {
+      _word();
+    }
+  }
+
+  /// LilyPond inside Scheme, after `#{`, to its `#}` as LilyPond's own reader finds it
+  /// (read-lily-expression): every `#` and `$` Scheme, strings, comments, a `%{` ending at the
+  /// first `%` and the character after it.
+  void _embedded() {
+    final from = i - 2;
+    while (i < s.length) {
+      final c = s[i++];
+      if (c == '#' && i < s.length && s[i] == '}') {
+        i++;
+        return;
+      }
+      if (c == '#' || c == r'$') {
+        if (i < s.length && s[i] == '@') i++;
+        _datum();
+      } else if (c == '"') {
+        while (i < s.length) {
+          final d = s[i++];
+          if (d == '"') break;
+          if (d == r'\') i++;
+        }
+      } else if (c == '%' && i < s.length) {
+        final d = s[i++];
+        if (d == '{') {
+          while (i < s.length && s[i++] != '%') {}
+          i++;
+        } else if (d != '\n') {
+          while (i < s.length && s[i++] != '\n') {}
+        }
       }
     }
+    i = s.length;
+    shape.add((line: _line(from), message: '#{ is never closed'));
   }
 }

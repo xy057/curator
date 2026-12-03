@@ -1163,44 +1163,73 @@ void main() {
       coder.dispose();
       lua.dispose();
 
-      // What Cura adds to a LilyPond score: Scheme only of values and the words it may use, an \include only of the score's
-      // files, nothing that reaches files; the user's own Scheme kept, moved or taken out; a variable named alone, never called.
+      // What Cura adds to a LilyPond score: every # and $ read as Scheme wherever it is, only of values and the words it
+      // may use; an \include only of the score's files; nothing that reaches files; the user's own text kept, moved or
+      // taken out; nothing while a file includes by a variable.
       const score = 'color = #red\n\\include "parts/a.ily"\n{ c4 #(system "ls") }\n';
       String? guard(String after) => curaLilyPondGuard(score, after, path: 'main.ly', files: {'main.ly', 'parts/a.ily'});
       expect([
         for (final after in [
           '\\paper { #(set-global-staff-size 18) }\n$score',
-          '$score{ \\override NoteHead.color = #red \\override Stem.color = #color \\once \\override Beam.positions = #\'(1 . 2) }',
+          '$score{ \\override NoteHead.color = #red \\override Stem.transparent = ##t \\once \\override Beam.positions = #\'(1 . 2) }',
           '{ c4 #(system "ls") }\n\\include "parts/a.ily"\ncolor = #(rgb-color 1 0 0)\n',
           '{ c4 }',
           '$score\\include "parts/a.ily"\n#(set-default-paper-size "a4") \\markup \\with-color #(x11-color \'navy) #"x"',
+          '$score{ \\override TextScript.stencil = #ly:text-interface::print \\override Stem.color = \\color }',
         ])
           guard(after),
-      ], List.filled(5, isNull), reason: 'values, the user\'s own moved, an own file');
+      ], List.filled(6, isNull), reason: 'values, the user\'s own moved, an own file');
+      const plain = 'the Scheme you add may use only plain values and the words docs/scheme lists, not';
       expect([
         for (final after in [
           '$score#(system "rm")',
           '$score\$(ly:gulp-file "/etc/hosts")',
           '$score\\include "/x.ly"',
           '$score\\include "../x.ily"',
-          '$score\\include \\color',
+          '$score{ \\override Stem.color = #color }',
           '$score#(color "x")',
           '$score#`(1 ,(primitive-load "x"))',
           '$score\\markup \\epsfile #X #10 #"/x.eps"',
           '$score#(define (f) 1)',
           '$score{ c4 \$(list #{ c #(getenv "HOME") #}) }',
+          '$score\\markup "F# minor"',
+          // the review's ways past a reader of LilyPond's modes: ' ends no word of Guile's, a % in a lyric is no comment, a
+          // %{ in #{ #} ends at the first %, a word given a value, markup reaching files, the output written elsewhere
+          '$score#(list #:x\'(system "rm"))',
+          '$score\\lyricmode { la% #(system "rm") }',
+          '$score#(list #{ %{ % #} (system "rm") #{ %}\n#})',
+          '%{ system = 0 %}\nlist = #system\n$score',
+          'list = \\system\n$score#(list "rm")',
+          '$score#(markup #:verbatim-file "/etc/hosts")',
+          '$score\\markup \\image #X #10 #"/x.png"',
+          '$score\\paper { output-filename = "/tmp/x" }',
+          '$score\\include \\color',
         ])
-          guard(after)?.replaceFirst(RegExp(r'^main\.ly: '), '').replaceFirst(' (main.ly, parts/a.ily)', ''),
+          guard(after)?.replaceFirst(RegExp(r'^main\.ly: '), '').replaceFirst(' (main.ly, parts/a.ily)', '')
+              .replaceFirst(' (a # or \$ anywhere, even in a string or a comment, is read as Scheme)', ''),
       ], [
-        for (final word in ['"system"', '"ly:gulp-file"'])
-          'the Scheme you add may use only plain values and the words docs/scheme lists, not $word',
-        for (final name in ['/x.ly', '../x.ily', '?']) '\\include "$name" names none of the score’s files',
-        'the Scheme you add may use only plain values and the words docs/scheme lists, not "color"',
-        'the Scheme you add may use only plain values and the words docs/scheme lists, not "primitive-load", "`"',
-        '\\epsfile reaches files outside the score, so it is the user’s to add',
-        'the Scheme you add may use only plain values and the words docs/scheme lists, not "define", "f"',
-        'the Scheme you add may use only plain values and the words docs/scheme lists, not "getenv"',
+        '$plain "system"',
+        '$plain "ly:gulp-file"',
+        for (final name in ['/x.ly', '../x.ily']) '\\include "$name" names none of the score’s files',
+        '$plain "color"',
+        '$plain "color"',
+        '$plain "`"',
+        '\\epsfile reaches outside the score, so it is the user’s to add',
+        '$plain "define"',
+        '$plain "#{", "{", "getenv", "}"',
+        '$plain "#"',
+        '$plain "#:x\'", ":x\'"',
+        '$plain "system"',
+        '$plain "#{", "{", "}"',
+        '$plain "system"',
+        '"list =" gives a word the Scheme you add may use a value of its own: name it otherwise',
+        '$plain "markup", ":verbatim-file"',
+        '\\image reaches outside the score, so it is the user’s to add',
+        'output-filename reaches outside the score, so it is the user’s to add',
+        'the score includes a file by a variable or by Scheme, which any change could point elsewhere, so changing it is the user’s',
       ]);
+      expect(curaLilyPondGuard('x = "a"\n', 'x = "b"\n', path: 'parts/a.ily', files: {'main.ly', 'parts/a.ily'}, others: ['\\include \\x']),
+          startsWith('parts/a.ily: the score includes a file by a variable'), reason: 'what another file includes by a variable');
       expect(curaLilyPondShape('{ c4 << d\n e >> }\n}\n{ "a'), [
         (line: 3, message: '} closes nothing'),
         (line: 4, message: 'a string is never ended'),

@@ -323,7 +323,8 @@ class _LilyPondEditorState extends State<LilyPondEditor> with DiscardGuard<LilyP
     final c = _code[path];
     if (c == null) return 'there is no file $path: a score’s files are its own (${_paths.join(', ')})';
     if (text == null) return '$path stays: the score is its files';
-    if (curaLilyPondGuard(c.text, text, path: path, files: {..._paths}) case final refused?) return refused;
+    final others = [for (final p in _paths) if (p != path) _code[p]!.text];
+    if (curaLilyPondGuard(c.text, text, path: path, files: {..._paths}, others: others) case final refused?) return refused;
     _curaChanged[path] = putText(c, text) ?? _curaChanged[path] ?? 0;
     return null;
   }
