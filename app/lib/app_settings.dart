@@ -4,11 +4,12 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart' show Color, ThemeMode;
 import 'package:score_engine/score_engine.dart'
-    show CuraPrefs, CuraSession, CuraWire, EngravingOptions, LaneMacro, MusicFont, PdfAiExamResult, ScoreMotion, ScoreTypography, TextDynamics, TextFonts;
+    show CuraMemory, CuraPrefs, CuraSession, CuraWire, EngravingOptions, LaneMacro, MusicFont, PdfAiExamResult, ScoreMotion, ScoreTypography, TextDynamics, TextFonts;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'ai_providers.dart';
 import 'app_colors.dart';
+import 'cura_prefs.dart';
 import 'key_bindings.dart';
 import 'l10n/l10n.dart';
 import 'remote_ai.dart';
@@ -80,6 +81,8 @@ class AppSettings extends ChangeNotifier {
         _curaLanguage = _prefs?.getString(_curaLanguageKey) ?? '',
         _curaDetailed = _prefs?.getBool(_curaDetailedKey) ?? false,
         _curaAskFirst = _prefs?.getBool(_curaAskFirstKey) ?? false,
+        _curaMemoryOn = _prefs?.getBool(_curaMemoryOnKey) ?? true,
+        _curaMemory = List.unmodifiable(CuraNotes.read(_prefs?.getString(_curaMemoryKey))),
         _hideAi = _prefs?.getBool(_hideAiKey) ?? false,
         aiHidden = _prefs?.getBool(_hideAiKey) ?? false,
         _engravingPreview = _prefs?.getBool(_engravingPreviewKey) ?? true,
@@ -133,6 +136,7 @@ class AppSettings extends ChangeNotifier {
   static const _curaModelKey = 'curaModel', _curaContextKey = 'curaContext', _curaHelpersKey = 'curaHelpers';
   static const _curaHelpersWriteKey = 'curaHelpersWrite', _curaInstructionsKey = 'curaInstructions', _curaAboutKey = 'curaAbout';
   static const _curaLanguageKey = 'curaLanguage', _curaDetailedKey = 'curaDetailed', _curaAskFirstKey = 'curaAskFirst';
+  static const _curaMemoryOnKey = 'curaMemoryOn', _curaMemoryKey = 'curaMemory';
   static const _webPluginsOnKey = 'webPluginsOn', _macrosKey = 'macros';
   /// The editor's toolbar under `toolbar`, the timeline's under `toolbar.audio`…
   static String _toolbarKey(BarKind kind) => kind == BarKind.editor ? 'toolbar' : 'toolbar.${kind.name}';
@@ -785,6 +789,58 @@ class AppSettings extends ChangeNotifier {
         askFirst: _curaAskFirst,
       );
 
+  /// Settings ▸ Cura ▸ Memory: whether Cura is given the user's notes (those on), and may keep
+  /// them. On at first.
+  bool get curaMemoryOn => _curaMemoryOn;
+  bool _curaMemoryOn;
+  set curaMemoryOn(bool value) {
+    if (value == _curaMemoryOn) return;
+    _curaMemoryOn = value;
+    _prefs?.setBool(_curaMemoryOnKey, value);
+    notifyListeners();
+  }
+
+  /// Settings ▸ Cura ▸ Memory's notes, in order, as tidy as [CuraNotes.tidy] makes them.
+  List<CuraNote> get curaMemory => _curaMemory;
+  List<CuraNote> _curaMemory;
+  set curaMemory(List<CuraNote> value) {
+    value = List.unmodifiable(CuraNotes.tidy(value));
+    if (listEquals(value, _curaMemory)) return;
+    _curaMemory = value;
+    _prefs?.setString(_curaMemoryKey, CuraNotes.write(value));
+    notifyListeners();
+  }
+
+  /// [text] kept as note [id], or as a new one after the others where [id] is null (on); note [id]
+  /// taken out where [text] is null. [byCura]: Cura keeps it, knowing only the notes that are on.
+  /// Null when done, else why not (in English: for Cura).
+  String? keepCuraNote(int? id, String? text, {bool byCura = false}) {
+    final notes = [..._curaMemory], at = notes.indexWhere((n) => n.id == id && (!byCura || n.on));
+    if (id != null && at < 0) return 'there is no note m$id';
+    if (text == null) {
+      notes.removeAt(at);
+    } else {
+      final line = CuraNotes.line(text);
+      if (line.isEmpty) return 'a note needs text';
+      if (id == null) {
+        if (notes.length >= CuraMemory.most) return 'memory is full (${CuraMemory.most} notes): change or take one out first';
+        notes.add((id: notes.fold(0, (m, n) => n.id > m ? n.id : m) + 1, text: line, on: true, byCura: byCura));
+      } else {
+        notes[at] = (id: id, text: line, on: notes[at].on, byCura: byCura);
+      }
+    }
+    curaMemory = notes;
+    return null;
+  }
+
+  /// Note [id] given to Cura ([on]) or not.
+  void setCuraNoteOn(int id, bool on) => curaMemory = [for (final n in _curaMemory) n.id == id ? (id: n.id, text: n.text, on: on, byCura: n.byCura) : n];
+
+  /// The memory Cura's hosts give it ([CuraHost.memory]): the notes on, Cura's changes kept as its
+  /// own; null while memory is off.
+  CuraMemory? get curaMemoryView => _curaMemoryOn ? _curaMemoryView : null;
+  late final _curaMemoryView = _CuraSettingsMemory(this);
+
   /// [text] trimmed, in [CuraSession.instructionsChars] UTF-16 units at most (as the session cuts
   /// it), a character of two kept whole or not at all.
   static String _capped(String text) {
@@ -1131,4 +1187,16 @@ class AppSettings extends ChangeNotifier {
     _prefs?.setStringList(_recentKey, _recent);
     notifyListeners();
   }
+}
+
+/// The user's memory as Cura is given it ([AppSettings.curaMemoryView]).
+class _CuraSettingsMemory extends CuraMemory {
+  _CuraSettingsMemory(this.settings);
+  final AppSettings settings;
+
+  @override
+  List<({int id, String text})> get notes => [for (final n in settings.curaMemory) if (n.on) (id: n.id, text: n.text)];
+
+  @override
+  String? put(int? id, String? text) => settings.keepCuraNote(id, text, byCura: true);
 }

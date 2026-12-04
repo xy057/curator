@@ -1102,6 +1102,16 @@ void main() {
       expect(host.read('display'), ProjectModules.toJson(c.projectState, [ProjectModules.display])['display']);
       expect(host.status, startsWith('"Demo" · MusicXML · '));
       expect([await host.write('fonts', const {}), await host.write('stems', const {})], ["fonts can't be written", "stems can't be written"]);
+      // The user's memory, first in what a prompt is given, in the code's editor too; none while it is off.
+      expect(host.memory!.notes, isEmpty);
+      settings.keepCuraNote(null, 'Strings first');
+      expect(await tools.brief(60000, {}, first: true), contains("isn't here]\n=== memory ===\n[m1] Strings first\n=== project ===\n"));
+      expect(CuraCodeRun(CuraCodeKinds.extension, settings: settings).host.memory?.notes, [(id: 1, text: 'Strings first')]);
+      settings.curaMemoryOn = false;
+      expect([host.memory, await tools.brief(60000, {}, first: true)], [isNull, isNot(contains('=== memory'))]);
+      settings
+        ..curaMemoryOn = true
+        ..curaMemory = const [];
       final covered = AppCuraHost(c, settings: settings, title: () => 'Demo', commandOf: (_) => null, onAsk: (_, _) async => null, free: () => false);
       expect(await covered.write('display', const {}), startsWith('not now'), reason: 'a dialog is over the project');
       await expectLater(covered.lanes('hide all from 2'), throwsFormatException);

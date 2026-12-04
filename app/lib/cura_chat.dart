@@ -79,7 +79,7 @@ abstract class CuraChat extends ChangeNotifier {
   static const mostLines = 400;
 
   CuraSession? _session;
-  ({String key, int budget, bool helpers, bool helpersWrite, String instructions, String about, CuraPrefs prefs, CuraCaching cache})? _made;
+  ({String key, int budget, bool helpers, bool helpersWrite, String instructions, String about, CuraPrefs prefs, bool memory, CuraCaching cache})? _made;
   AiClient? _client;
   final _lines = <CuraLine>[];
   var _busy = false, _disposed = false;
@@ -124,6 +124,7 @@ abstract class CuraChat extends ChangeNotifier {
       instructions: settings.curaInstructions,
       about: settings.curaAbout,
       prefs: settings.curaPrefs,
+      memory: settings.curaMemoryOn,
       cache: curaCaching(ai.provider, ai.model),
     );
     if (made != _made) {

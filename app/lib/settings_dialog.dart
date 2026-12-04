@@ -6,7 +6,7 @@ import 'dart:math' as math;
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:score_engine/score_engine.dart' show CuraSession, PluginPackage, RenderStyle, TextKind, verovioVersion;
+import 'package:score_engine/score_engine.dart' show CuraMemory, CuraSession, PluginPackage, RenderStyle, TextKind, verovioVersion;
 
 import 'about_timeline.dart';
 import 'ai_providers.dart' show AiFeature, AiModelInfo, AiModels;
@@ -16,6 +16,7 @@ import 'app_colors.dart';
 import 'app_icons.dart';
 import 'app_logo.dart';
 import 'app_settings.dart';
+import 'cura_prefs.dart' show CuraNote;
 import 'attacca_version.dart';
 import 'color_dialog.dart';
 import 'audio_panel.dart' show pickAudio;
@@ -546,7 +547,7 @@ final _categories = <_Category>[
         'Context',
         (_) => 'Tokens a request may hold.',
         (c) => _CuraContext(settings: c.settings),
-        keywords: 'cura assistant context window tokens budget history memory',
+        keywords: 'cura assistant context window tokens budget history',
       ),
       _Item(
         'Helpers',
@@ -592,6 +593,21 @@ final _categories = <_Category>[
         keywords: 'cura assistant instructions system prompt custom rules style',
       ),
     ]),
+    // The page is _CuraMemoryPage; this row is what the search finds.
+    _Category(
+      'Memory',
+      AppIcon.cura,
+      page: (c) => _CuraMemoryPage(settings: c.settings),
+      buttons: (c) => [_AddNote(settings: c.settings), _ForgetNotes(settings: c.settings)],
+      [
+        _Item(
+          'Memory',
+          (_) => 'Given to Cura in every conversation.',
+          (c) => AppSwitch(value: c.settings.curaMemoryOn, onChanged: (v) => c.settings.curaMemoryOn = v),
+          keywords: 'cura assistant memory remember notes forget preferences',
+        ),
+      ],
+    ),
     // The page is _AiStatistics; these rows are what the search finds.
     _Category('Statistics', AppIcon.cura, page: (_) => const _AiStatistics(), buttons: (_) => const [_ResetUsage()], [
       _Item('Tokens', null, (_) => const _UsageValue(), keywords: 'ai cura statistics usage tokens requests input output cached most used tools areas models'),
@@ -2312,11 +2328,14 @@ class _CuraText extends StatelessWidget {
       );
 }
 
-/// Text of Cura's as the user writes it, titled [title], at most [CuraSession.instructionsChars]
-/// UTF-16 units: Save gives it, Cancel nothing.
+/// Text of Cura's as the user writes it, titled [title], at most [most] UTF-16 units, in [lines]
+/// lines, a line where [oneLine] (a line break typed or pasted a space): Save gives it, Cancel
+/// nothing.
 class _CuraTextDialog extends StatefulWidget {
-  const _CuraTextDialog({required this.title, required this.text});
+  const _CuraTextDialog({required this.title, required this.text, this.most = CuraSession.instructionsChars, this.lines = 8, this.oneLine = false});
   final String title, text;
+  final int most, lines;
+  final bool oneLine;
 
   @override
   State<_CuraTextDialog> createState() => _CuraTextDialogState();
@@ -2334,14 +2353,15 @@ class _CuraTextDialogState extends State<_CuraTextDialog> {
   @override
   Widget build(BuildContext context) => AppDialog(
         title: Text(widget.title),
-        // Return starts a line here; Save is clicked.
+        // Return starts a line here (a space in a line); Save is clicked.
         confirmsOnReturn: false,
         content: SizedBox(
           width: dialogWidth(context, 440),
           // Counted as the session cuts them (UTF-16 units: an emoji is two), not as the field
           // would by itself (characters), so that nothing typed is cut off later.
-          child: AppTextField(controller: _text, label: '', lines: 8, autofocus: true, inputFormatters: [
-            TextInputFormatter.withFunction((before, after) => after.text.length <= CuraSession.instructionsChars ? after : before),
+          child: AppTextField(controller: _text, label: '', lines: widget.lines, autofocus: true, inputFormatters: [
+            if (widget.oneLine) TextInputFormatter.withFunction((before, after) => after.copyWith(text: after.text.replaceAll(RegExp('[\r\n\u2028\u2029]'), ' '))),
+            TextInputFormatter.withFunction((before, after) => after.text.length <= widget.most ? after : before),
           ]),
         ),
         actions: [
@@ -2349,6 +2369,104 @@ class _CuraTextDialogState extends State<_CuraTextDialog> {
           FilledButton(onPressed: () => Navigator.pop(context, _text.text), child: Text('Save'.tr)),
         ],
       );
+}
+
+/// Settings ▸ Cura ▸ Memory: the switch, then each note with a menu (Edit…, Delete) and a switch
+/// of its own, those Cura kept marked so.
+class _CuraMemoryPage extends StatelessWidget {
+  const _CuraMemoryPage({required this.settings});
+  final AppSettings settings;
+
+  @override
+  Widget build(BuildContext context) {
+    final notes = settings.curaMemory;
+    return _Page(groups: [
+      (null, [
+        _SettingRow(
+          title: 'Memory',
+          help: 'Given to Cura in every conversation.',
+          control: AppSwitch(value: settings.curaMemoryOn, onChanged: (v) => settings.curaMemoryOn = v),
+        ),
+      ]),
+      if (notes.isNotEmpty)
+        (null, [
+          for (final n in notes)
+            _SettingRow(
+              key: ValueKey(n.id),
+              title: n.text,
+              named: true, // the user's words, or Cura's
+              note: n.byCura ? 'Cura' : null,
+              help: null,
+              dense: true,
+              control: Row(mainAxisSize: MainAxisSize.min, children: [
+                AppPopupMenuButton<VoidCallback>(
+                  tooltip: 'More'.tr,
+                  iconSize: 18,
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(minWidth: 150),
+                  icon: Icon(AppIcon.more.of(context), color: context.colors.textMuted),
+                  onSelected: (action) => action(),
+                  itemBuilder: (_) => [
+                    menuItem(context, value: () => _editNote(context, settings, n), child: Text('Edit…'.tr)),
+                    menuItem(context, value: () => settings.keepCuraNote(n.id, null), child: Text('Delete'.tr)),
+                  ],
+                ),
+                const SizedBox(width: 6),
+                AppSwitch(value: n.on, onChanged: (v) => settings.setCuraNoteOn(n.id, v)),
+              ]),
+            ),
+        ]),
+    ]);
+  }
+}
+
+/// A note of Cura's memory written in a dialog: [note] changed, or a new one where it is null.
+Future<void> _editNote(BuildContext context, AppSettings settings, CuraNote? note) async {
+  final written = await showAppDialog<String>(
+      context: context, builder: (_) => _CuraTextDialog(title: 'Note'.tr, text: note?.text ?? '', most: CuraMemory.chars, lines: 3, oneLine: true));
+  if (written != null && written.trim().isNotEmpty) settings.keepCuraNote(note?.id, written);
+}
+
+/// Settings ▸ Cura ▸ Memory's Add Note, while there is room for one.
+class _AddNote extends StatelessWidget {
+  const _AddNote({required this.settings});
+  final AppSettings settings;
+
+  @override
+  Widget build(BuildContext context) => settings.curaMemory.length >= CuraMemory.most
+      ? const SizedBox.shrink()
+      : _HeaderIcon(tooltip: 'Add Note'.tr, icon: AppIcon.add, onPressed: () => _editNote(context, settings, null));
+}
+
+/// Settings ▸ Cura ▸ Memory's Forget All…, while there are notes: every note gone, once asked.
+class _ForgetNotes extends StatelessWidget {
+  const _ForgetNotes({required this.settings});
+  final AppSettings settings;
+
+  @override
+  Widget build(BuildContext context) => settings.curaMemory.isEmpty
+      ? const SizedBox.shrink()
+      : Padding(
+          padding: const EdgeInsets.only(right: 8),
+          child: OutlinedButton(
+            style: _pageButtonStyle(context),
+            onPressed: () async {
+              final forget = await showAppDialog<bool>(
+                context: context,
+                builder: (context) => AppDialog(
+                  title: Text('Forget All Notes?'.tr),
+                  actions: [
+                    TextButton(onPressed: () => Navigator.pop(context), child: Text('Cancel'.tr)),
+                    FilledButton(onPressed: () => Navigator.pop(context, true), child: Text('Forget All'.tr)),
+                  ],
+                  confirmsOnReturn: false,
+                ),
+              );
+              if (forget == true) settings.curaMemory = const [];
+            },
+            child: Text('Forget All…'.tr),
+          ),
+        );
 }
 
 /// What Attacca wrote for Curator ([AttaccaCache]): how much, and Clear, which leaves what a

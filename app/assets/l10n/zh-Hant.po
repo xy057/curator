@@ -878,7 +878,7 @@ msgstr "虛線長度"
 msgid "Default"
 msgstr "預設"
 
-#: lib/ai_settings.dart lib/app_menus.dart lib/macros.dart lib/player_map_view.dart lib/script_editor.dart
+#: lib/ai_settings.dart lib/app_menus.dart lib/macros.dart lib/player_map_view.dart lib/script_editor.dart lib/settings_dialog.dart
 msgid "Delete"
 msgstr "刪除"
 
@@ -3309,7 +3309,7 @@ msgstr "速度標記"
 msgid "Staves without an instrument"
 msgstr "沒有樂器的譜表"
 
-#: lib/extensions/extension_actions.dart lib/pdf_import.dart lib/player_map_view.dart lib/plugins/plugin_actions.dart lib/web_export_dialog.dart
+#: lib/extensions/extension_actions.dart lib/pdf_import.dart lib/player_map_view.dart lib/plugins/plugin_actions.dart lib/settings_dialog.dart lib/web_export_dialog.dart
 msgid "More"
 msgstr "更多"
 
@@ -3779,6 +3779,12 @@ msgstr "變更前詢問"
 
 msgid "About you"
 msgstr "關於你"
+
+msgid "Memory"
+msgstr "記憶"
+
+msgid "Given to Cura in every conversation."
+msgstr "在每次對話中提供給 Cura。"
 
 msgid "Instructions"
 msgstr "指示"
@@ -6883,3 +6889,23 @@ msgstr "提示的語言"
 #: lib/settings_dialog.dart
 msgid "Curator’s language"
 msgstr "Curator 的語言"
+
+#: lib/settings_dialog.dart
+msgid "Note"
+msgstr "筆記"
+
+#: lib/settings_dialog.dart
+msgid "Add Note"
+msgstr "新增筆記"
+
+#: lib/settings_dialog.dart
+msgid "Forget All Notes?"
+msgstr "清除所有筆記？"
+
+#: lib/settings_dialog.dart
+msgid "Forget All"
+msgstr "全部清除"
+
+#: lib/settings_dialog.dart
+msgid "Forget All…"
+msgstr "全部清除…"

@@ -14,6 +14,7 @@ import 'package:crypto/crypto.dart';
 
 import 'package:curated_score/ai_providers.dart';
 import 'package:curated_score/cura_chat.dart' show curaCaching;
+import 'package:curated_score/cura_prefs.dart';
 import 'package:curated_score/app_settings.dart';
 import 'package:curated_score/ai_usage.dart';
 import 'package:curated_score/cura_code.dart' show CuraCodeKinds, CuraCodeRuns;
@@ -27,7 +28,7 @@ import 'package:curated_score/toolbar_layout.dart' show BarItem;
 import 'package:curated_score/web_player/player.dart' show pageIcons;
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:score_engine/score_engine.dart' show CuraTools, CuraWire, ExtensionApi, PluginApi;
+import 'package:score_engine/score_engine.dart' show CuraMemory, CuraTools, CuraWire, ExtensionApi, PluginApi;
 
 import '../tool/extension_docs.dart';
 import '../tool/plugin_docs.dart';
@@ -240,6 +241,23 @@ void main() {
       expect([cura.curaLanguage, cura.curaPrefs.language], ['', null]);
       cura.curaAbout = ' ${'a' * 2001}';
       expect(cura.curaAbout.length, 2000);
+      // Cura's memory: notes read tidy (a line each, none empty, ids unique), kept by the user or by Cura (who knows only those
+      // on), 40 at most; given to Cura while it is on.
+      expect(CuraNotes.read('[{"id":2,"text":"a\\nb"},{"id":2,"text":"c","on":false,"by":"cura"},{"text":" "},{"text":"d"},5]'),
+          [(id: 2, text: 'a b', on: true, byCura: false), (id: 3, text: 'c', on: false, byCura: true), (id: 4, text: 'd', on: true, byCura: false)]);
+      expect([CuraNotes.read('['), CuraNotes.read('{}'), CuraNotes.line('${'é' * 299}😀')], [isEmpty, isEmpty, 'é' * 299]);
+      expect([cura.keepCuraNote(null, 'Strings first'), cura.keepCuraNote(null, 'Bars\nfrom 1', byCura: true), cura.keepCuraNote(null, ' ')],
+          [null, null, 'a note needs text']);
+      cura.setCuraNoteOn(1, false);
+      expect([cura.keepCuraNote(1, 'x', byCura: true), cura.keepCuraNote(1, 'Strings last'), cura.curaMemoryView!.notes],
+          ['there is no note m1', null, [(id: 2, text: 'Bars from 1')]]);
+      expect([for (final n in cura.curaMemory) (n.id, n.text, n.on, n.byCura)], [(1, 'Strings last', false, false), (2, 'Bars from 1', true, true)]);
+      for (var i = 2; i < CuraMemory.most; i++) {
+        cura.keepCuraNote(null, 'n$i');
+      }
+      expect([cura.curaMemory.length, cura.keepCuraNote(null, 'one more', byCura: true)], [CuraMemory.most, startsWith('memory is full')]);
+      cura.curaMemoryOn = false;
+      expect(cura.curaMemoryView, isNull);
       // The cache each provider is asked for: Anthropic's own an hour's marks, another of its format marks alone; OpenRouter's
       // a key, and an hour's marks for a Claude; OpenAI's a key; DeepSeek's, Gemini's and OpenAI's format at another address nothing.
       AiProvider builtIn(String id) => AiProvider.builtIns.firstWhere((p) => p.id == id);

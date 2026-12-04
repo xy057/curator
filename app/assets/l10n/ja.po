@@ -878,7 +878,7 @@ msgstr "破線の長さ"
 msgid "Default"
 msgstr "デフォルト"
 
-#: lib/ai_settings.dart lib/app_menus.dart lib/macros.dart lib/player_map_view.dart lib/script_editor.dart
+#: lib/ai_settings.dart lib/app_menus.dart lib/macros.dart lib/player_map_view.dart lib/script_editor.dart lib/settings_dialog.dart
 msgid "Delete"
 msgstr "削除"
 
@@ -3309,7 +3309,7 @@ msgstr "テンポ記号"
 msgid "Staves without an instrument"
 msgstr "楽器のない譜表"
 
-#: lib/extensions/extension_actions.dart lib/pdf_import.dart lib/player_map_view.dart lib/plugins/plugin_actions.dart lib/web_export_dialog.dart
+#: lib/extensions/extension_actions.dart lib/pdf_import.dart lib/player_map_view.dart lib/plugins/plugin_actions.dart lib/settings_dialog.dart lib/web_export_dialog.dart
 msgid "More"
 msgstr "その他"
 
@@ -3779,6 +3779,12 @@ msgstr "変更前に確認"
 
 msgid "About you"
 msgstr "あなたについて"
+
+msgid "Memory"
+msgstr "メモリー"
+
+msgid "Given to Cura in every conversation."
+msgstr "すべての会話で Cura に渡します。"
 
 msgid "Instructions"
 msgstr "指示"
@@ -6883,3 +6889,23 @@ msgstr "プロンプトの言語"
 #: lib/settings_dialog.dart
 msgid "Curator’s language"
 msgstr "Curator の言語"
+
+#: lib/settings_dialog.dart
+msgid "Note"
+msgstr "メモ"
+
+#: lib/settings_dialog.dart
+msgid "Add Note"
+msgstr "メモを追加"
+
+#: lib/settings_dialog.dart
+msgid "Forget All Notes?"
+msgstr "すべてのメモを消去しますか？"
+
+#: lib/settings_dialog.dart
+msgid "Forget All"
+msgstr "すべて消去"
+
+#: lib/settings_dialog.dart
+msgid "Forget All…"
+msgstr "すべて消去…"

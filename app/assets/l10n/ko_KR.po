@@ -876,7 +876,7 @@ msgstr ""
 msgid "Default"
 msgstr ""
 
-#: lib/ai_settings.dart lib/app_menus.dart lib/macros.dart lib/player_map_view.dart lib/script_editor.dart
+#: lib/ai_settings.dart lib/app_menus.dart lib/macros.dart lib/player_map_view.dart lib/script_editor.dart lib/settings_dialog.dart
 msgid "Delete"
 msgstr ""
 
@@ -3307,7 +3307,7 @@ msgstr ""
 msgid "Staves without an instrument"
 msgstr ""
 
-#: lib/extensions/extension_actions.dart lib/pdf_import.dart lib/player_map_view.dart lib/plugins/plugin_actions.dart lib/web_export_dialog.dart
+#: lib/extensions/extension_actions.dart lib/pdf_import.dart lib/player_map_view.dart lib/plugins/plugin_actions.dart lib/settings_dialog.dart lib/web_export_dialog.dart
 msgid "More"
 msgstr ""
 
@@ -3764,6 +3764,12 @@ msgid "Ask before changing"
 msgstr ""
 
 msgid "About you"
+msgstr ""
+
+msgid "Memory"
+msgstr ""
+
+msgid "Given to Cura in every conversation."
 msgstr ""
 
 msgid "Instructions"
@@ -6864,4 +6870,24 @@ msgstr ""
 
 #: lib/settings_dialog.dart
 msgid "Curator’s language"
+msgstr ""
+
+#: lib/settings_dialog.dart
+msgid "Note"
+msgstr ""
+
+#: lib/settings_dialog.dart
+msgid "Add Note"
+msgstr ""
+
+#: lib/settings_dialog.dart
+msgid "Forget All Notes?"
+msgstr ""
+
+#: lib/settings_dialog.dart
+msgid "Forget All"
+msgstr ""
+
+#: lib/settings_dialog.dart
+msgid "Forget All…"
 msgstr ""

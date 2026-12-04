@@ -241,6 +241,9 @@ class AppCuraHost extends CuraHost {
   List<String> get topics => const ['settings'];
 
   @override
+  CuraMemory? get memory => settings.curaMemoryView;
+
+  @override
   List<CuraSkill> get skills => CuraSkills.project;
 
   @override

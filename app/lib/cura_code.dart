@@ -284,9 +284,15 @@ abstract final class CuraCodeKinds {
 /// Cura's host over a code editor: no project's areas, only the code of the editor [site] is
 /// (none while it is closed), and Lua over [controller]'s score where the code is a tab's.
 class AppCodeHost extends CuraHost {
-  AppCodeHost(CuraCodeKind kind, {this.controller, required this.onAsk}) : code = AttachedCode(kind);
+  AppCodeHost(CuraCodeKind kind, {this.controller, required this.onAsk, this.settings}) : code = AttachedCode(kind);
 
   final EditorController? controller;
+
+  /// Where the user's memory is kept; null: none given.
+  final AppSettings? settings;
+
+  @override
+  CuraMemory? get memory => settings?.curaMemoryView;
   final Future<String?> Function(String question, List<String> choices) onAsk;
 
   @override
@@ -369,7 +375,7 @@ class AttachedCode extends CuraCode {
 class CuraCodeRun extends CuraChat {
   CuraCodeRun(CuraCodeKind kind, {required super.settings, EditorController? controller})
       : super(confirmStop: ({required closing}) async => true) {
-    host = AppCodeHost(kind, controller: controller, onAsk: ask);
+    host = AppCodeHost(kind, controller: controller, onAsk: ask, settings: settings);
   }
 
   @override
