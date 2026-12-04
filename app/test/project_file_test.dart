@@ -172,9 +172,11 @@ void main() {
 
       final c2 = EditorController(vsync: const TestVSync());
       final doc2 = ProjectDocument(c2, AppSettings.memory()..autosave = Duration.zero);
+      ProjectWatch.every = const Duration(hours: 1); // a change told by the folder's watch, not its poll
       addTearDown(() {
         doc2.dispose();
         c2.dispose();
+        ProjectWatch.every = const Duration(seconds: 5);
       });
       await doc2.open(path);
       expect(jsonEncode(ProjectModules.toJson(c2.projectState)), jsonEncode(ProjectModules.toJson(saved)));

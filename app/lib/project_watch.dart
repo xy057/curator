@@ -8,6 +8,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 
 /// A file as Curator last read or wrote it: its size and when it was last written, and [print],
 /// a digest of its zip's central directory (every entry's name, size and CRC), so that a file
@@ -76,8 +77,12 @@ class ProjectWatch {
   /// Something in the watched file's folder changed (or it is time to look again).
   final void Function() onChange;
 
-  /// How long changes settle before they are said, and how often the file is looked at anyway.
-  static const settle = Duration(milliseconds: 400), every = Duration(seconds: 5);
+  /// How long changes settle before they are said.
+  static const settle = Duration(milliseconds: 400);
+
+  /// How often the file is looked at anyway (a test's watch alone: longer).
+  @visibleForTesting
+  static var every = const Duration(seconds: 5);
 
   String? _path;
   StreamSubscription<FileSystemEvent>? _events;
