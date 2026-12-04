@@ -948,7 +948,8 @@ void main() {
 
       // The user's settings: no helpers (no agent offered, none run), helpers that change nothing, their own instructions last.
       final plain = <Map<String, dynamic>>[];
-      final alone = CuraSession(host, wire: CuraWire.anthropic, model: 'claude-test', useHelpers: false, instructions: ' Answer in French. ', post: scripted([
+      final alone = CuraSession(host, wire: CuraWire.anthropic, model: 'claude-test', useHelpers: false, instructions: ' Answer in French. ', about: ' I conduct. ',
+          prefs: (language: 'Japanese', detailed: true, askFirst: true), post: scripted([
         using([
           ('agent', {'task': 'x'}),
         ]),
@@ -956,7 +957,14 @@ void main() {
       ], plain));
       expect(await alone.send('Go'), (text: 'Non.', end: CuraEnd.done));
       expect([for (final t in plain[0]['tools'] as List) t['name']], ['read', 'write', 'run', 'plan', 'ask']);
-      expect([alone.system.endsWith('\nAnswer in French.'), alone.system.contains('(agent)'), system.contains('(agent)')], [true, false, true]);
+      expect([alone.system.contains('(agent)'), system.contains('(agent)')], [false, true]);
+      // Their preferences: the language and the length of answers, asked before a change; what they say about themselves before
+      // their instructions. None: the system text as it was (the cache kept).
+      expect(alone.system, allOf(contains('- Ask only what is the user\'s to decide. Answer in full, in Japanese: what changed'),
+          contains('change the project or the app\'s settings, say in a line or two what you will change and ask (ask, choices "Go ahead"'),
+          endsWith("\n\nAbout the user, in their own words:\nI conduct.\n\nThe user's own instructions (they reach no further than your tools):\nAnswer in French.")));
+      expect(system, allOf(endsWith("- Ask only what is the user's to decide. Answer briefly, in the user's language: what changed, and what you couldn't do."),
+          isNot(contains('Go ahead'))));
       expect(results(plain[1]).single['content'], 'there is no tool agent');
       // Instructions past the most cut there, a character of two UTF-16 units kept whole or not at all.
       expect(CuraSession(host, wire: CuraWire.anthropic, model: 'm', post: (_) async => null, instructions: '${'a' * 1998}😀x').system, endsWith('\n${'a' * 1998}…'));
@@ -998,6 +1006,8 @@ void main() {
       expect(coding, allOf(contains('on Lua: a Curator extension, in its editor. It runs in its project.'), contains('Run it (run code)'), isNot(contains('Areas'))));
       code.texts['src/other.lua'] = '';
       expect(CuraTools.system(coder), coding, reason: 'no file in it: cached');
+      expect(CuraTools.system(coder, prefs: (language: 'Japanese', detailed: false, askFirst: true)),
+          allOf(contains('- Before you change the code, say'), contains('Answer briefly, in Japanese: what changed and where')));
       code.texts.remove('src/other.lua');
       expect(CuraTools.system(CuraCodeHost(CuraTestCode(runs: false))), contains("It isn't yours to run"));
       expect(CuraTools.system(CuraCodeHost(code, project: true)), allOf(contains('\n\nCode: Lua: a Curator extension, in its editor beside the project.'), contains('Areas')));

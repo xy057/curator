@@ -562,9 +562,33 @@ final _categories = <_Category>[
         keywords: 'cura assistant helpers agents write change edit read only',
       ),
       _Item(
+        'Answer in',
+        null,
+        (c) => _CuraLanguage(settings: c.settings),
+        keywords: 'cura assistant answer reply language preferences',
+      ),
+      _Item(
+        'Detailed answers',
+        null,
+        (c) => AppSwitch(value: c.settings.curaDetailed, onChanged: (v) => c.settings.curaDetailed = v),
+        keywords: 'cura assistant answers length long short brief verbose explain preferences',
+      ),
+      _Item(
+        'Ask before changing',
+        null,
+        (c) => AppSwitch(value: c.settings.curaAskFirst, onChanged: (v) => c.settings.curaAskFirst = v),
+        keywords: 'cura assistant ask confirm approve permission before changing edit preferences',
+      ),
+      _Item(
+        'About you',
+        null,
+        (c) => _CuraText(text: c.settings.curaAbout, title: 'About You'.tr, onSaved: (v) => c.settings.curaAbout = v),
+        keywords: 'cura assistant about you profile personal preferences who',
+      ),
+      _Item(
         'Instructions',
         null,
-        (c) => _CuraInstructions(settings: c.settings),
+        (c) => _CuraText(text: c.settings.curaInstructions, title: 'Cura Instructions'.tr, onSaved: (v) => c.settings.curaInstructions = v),
         keywords: 'cura assistant instructions system prompt custom rules style',
       ),
     ]),
@@ -2251,32 +2275,54 @@ class _CuraContext extends StatelessWidget {
   }
 }
 
-/// Settings ▸ Cura ▸ Instructions: Add… or Edit…, a dialog to write them in.
-class _CuraInstructions extends StatelessWidget {
-  const _CuraInstructions({required this.settings});
+/// Settings ▸ Cura ▸ Answer in: the language the user writes in, Curator's, or one of the app's
+/// languages, each by its own name.
+class _CuraLanguage extends StatelessWidget {
+  const _CuraLanguage({required this.settings});
   final AppSettings settings;
+
+  @override
+  Widget build(BuildContext context) => SettingsDropdown<String>(
+        value: settings.curaLanguage,
+        onChanged: (v) => settings.curaLanguage = v,
+        items: [
+          DropdownMenuItem(value: '', child: Text('Prompt’s language'.tr)),
+          DropdownMenuItem(value: 'app', child: Text('Curator’s language'.tr)),
+          for (final l in AppLanguage.values)
+            if (l != AppLanguage.system) DropdownMenuItem(value: l.tag, child: Text(l.label)),
+        ],
+      );
+}
+
+/// Settings ▸ Cura ▸ About you and Instructions: Add… or Edit…, a dialog titled [title] (as it
+/// reads) to write [text] in, what is saved given to [onSaved].
+class _CuraText extends StatelessWidget {
+  const _CuraText({required this.text, required this.title, required this.onSaved});
+  final String text, title;
+  final ValueChanged<String> onSaved;
 
   @override
   Widget build(BuildContext context) => OutlinedButton(
         style: _rowButtonStyle,
         onPressed: () async {
-          final written = await showAppDialog<String>(context: context, builder: (_) => _InstructionsDialog(settings.curaInstructions));
-          if (written != null) settings.curaInstructions = written;
+          final written = await showAppDialog<String>(context: context, builder: (_) => _CuraTextDialog(title: title, text: text));
+          if (written != null) onSaved(written);
         },
-        child: Text(settings.curaInstructions.isEmpty ? 'Add…'.tr : 'Edit…'.tr),
+        child: Text(text.isEmpty ? 'Add…'.tr : 'Edit…'.tr),
       );
 }
 
-/// Cura's instructions, as the user writes them: Save gives them, Cancel nothing.
-class _InstructionsDialog extends StatefulWidget {
-  const _InstructionsDialog(this.text);
-  final String text;
+/// Text of Cura's as the user writes it, titled [title], at most [CuraSession.instructionsChars]
+/// UTF-16 units: Save gives it, Cancel nothing.
+class _CuraTextDialog extends StatefulWidget {
+  const _CuraTextDialog({required this.title, required this.text});
+  final String title, text;
 
   @override
-  State<_InstructionsDialog> createState() => _InstructionsDialogState();
+  State<_CuraTextDialog> createState() => _CuraTextDialogState();
 }
 
-class _InstructionsDialogState extends State<_InstructionsDialog> {
+class _CuraTextDialogState extends State<_CuraTextDialog> {
   late final _text = TextEditingController(text: widget.text);
 
   @override
@@ -2287,7 +2333,7 @@ class _InstructionsDialogState extends State<_InstructionsDialog> {
 
   @override
   Widget build(BuildContext context) => AppDialog(
-        title: Text('Cura Instructions'.tr),
+        title: Text(widget.title),
         // Return starts a line here; Save is clicked.
         confirmsOnReturn: false,
         content: SizedBox(

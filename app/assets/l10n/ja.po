@@ -3768,6 +3768,18 @@ msgstr "作業の一部をヘルパーに任せます。"
 msgid "Helpers can edit"
 msgstr "ヘルパーも編集可能"
 
+msgid "Answer in"
+msgstr "回答の言語"
+
+msgid "Detailed answers"
+msgstr "詳しく回答"
+
+msgid "Ask before changing"
+msgstr "変更前に確認"
+
+msgid "About you"
+msgstr "あなたについて"
+
 msgid "Instructions"
 msgstr "指示"
 
@@ -6859,3 +6871,15 @@ msgstr "{name} は {value} として読み込まれます。"
 #: lib/cura_chat.dart
 msgid "Conversation summed up to make room."
 msgstr "コンテキストを空けるため、会話を要約しました。"
+
+#: lib/settings_dialog.dart
+msgid "About You"
+msgstr "あなたについて"
+
+#: lib/settings_dialog.dart
+msgid "Prompt’s language"
+msgstr "プロンプトの言語"
+
+#: lib/settings_dialog.dart
+msgid "Curator’s language"
+msgstr "Curator の言語"

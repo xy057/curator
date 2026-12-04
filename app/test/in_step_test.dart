@@ -222,6 +222,24 @@ void main() {
       expect([window(), cura.curaBudget((provider: sized, model: 'big'))], [[1000000, 32000, 64000], (1000000 - CuraWire.maxTokens) * 3 ~/ 4]);
       cura.curaContext = 600000;
       expect([window(), cura.curaBudget((provider: sized, model: 'small'))], [[600000, 32000, 600000], (32000 - CuraWire.maxTokens) * 3 ~/ 4]);
+      // How Cura answers and works: as before none was chosen; a language by its name in English, Curator's as it is now, one
+      // the app no longer has read as the prompt's; what they say about themselves cut as their instructions are.
+      expect(cura.curaPrefs, CuraTools.plain);
+      cura
+        ..curaLanguage = 'ja'
+        ..curaDetailed = true
+        ..curaAskFirst = true;
+      expect(cura.curaPrefs, (language: 'Japanese', detailed: true, askFirst: true));
+      cura
+        ..language = AppLanguage.of('zh-Hant')
+        ..curaLanguage = 'app';
+      expect(cura.curaPrefs.language, 'Chinese Traditional');
+      cura
+        ..language = AppLanguage.english
+        ..curaLanguage = 'xx';
+      expect([cura.curaLanguage, cura.curaPrefs.language], ['', null]);
+      cura.curaAbout = ' ${'a' * 2001}';
+      expect(cura.curaAbout.length, 2000);
       // The cache each provider is asked for: Anthropic's own an hour's marks, another of its format marks alone; OpenRouter's
       // a key, and an hour's marks for a Claude; OpenAI's a key; DeepSeek's, Gemini's and OpenAI's format at another address nothing.
       AiProvider builtIn(String id) => AiProvider.builtIns.firstWhere((p) => p.id == id);

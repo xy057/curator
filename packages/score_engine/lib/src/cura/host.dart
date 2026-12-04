@@ -33,6 +33,11 @@ typedef CuraCodeKind = ({String name, String language, String about, bool runs})
 /// check.
 typedef CuraSkill = ({String name, String when, String text});
 
+/// How the user would have Cura answer and work (Settings ▸ Cura), fixed for a session (the system
+/// text says it): in [language] (its name in English; null: the user's own), in full where
+/// [detailed] (else briefly), and a change said and agreed before it is made where [askFirst].
+typedef CuraPrefs = ({String? language, bool detailed, bool askFirst});
+
 /// Code a host has Cura work on, as its editor holds it (not yet saved): the same object for a
 /// session's life, the editor behind it coming and going (while it is closed, no files, and
 /// [put] and [run] refuse). It reaches no file but its own, and no shell or network.

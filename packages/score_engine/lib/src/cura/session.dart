@@ -47,11 +47,14 @@ class CuraSession {
       this.useHelpers = true,
       this.helpersWrite = true,
       String instructions = '',
+      String about = '',
+      CuraPrefs prefs = CuraTools.plain,
       this.caching,
       this.onEvent})
       : tools = CuraTools(host, most: CuraTools.forBudget(budget)),
         offered = CuraTools.toolsFor(helpers: useHelpers, helpersWrite: helpersWrite, project: host.project, code: host.code != null, source: host.project && host.sources.isNotEmpty),
-        system = CuraTools.system(host, helpers: useHelpers, instructions: _cut(instructions.trim(), instructionsChars)),
+        system = CuraTools.system(host,
+            helpers: useHelpers, instructions: _cut(instructions.trim(), instructionsChars), about: _cut(about.trim(), instructionsChars), prefs: prefs),
         requests = host.project || host.code == null ? steps : codeSteps;
 
   final CuraHost host;

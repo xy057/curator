@@ -4,7 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart' show Color, ThemeMode;
 import 'package:score_engine/score_engine.dart'
-    show CuraSession, CuraWire, EngravingOptions, LaneMacro, MusicFont, PdfAiExamResult, ScoreMotion, ScoreTypography, TextDynamics, TextFonts;
+    show CuraPrefs, CuraSession, CuraWire, EngravingOptions, LaneMacro, MusicFont, PdfAiExamResult, ScoreMotion, ScoreTypography, TextDynamics, TextFonts;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'ai_providers.dart';
@@ -76,6 +76,10 @@ class AppSettings extends ChangeNotifier {
         _curaHelpers = _prefs?.getBool(_curaHelpersKey) ?? true,
         _curaHelpersWrite = _prefs?.getBool(_curaHelpersWriteKey) ?? true,
         _curaInstructions = _capped(_prefs?.getString(_curaInstructionsKey) ?? ''),
+        _curaAbout = _capped(_prefs?.getString(_curaAboutKey) ?? ''),
+        _curaLanguage = _prefs?.getString(_curaLanguageKey) ?? '',
+        _curaDetailed = _prefs?.getBool(_curaDetailedKey) ?? false,
+        _curaAskFirst = _prefs?.getBool(_curaAskFirstKey) ?? false,
         _hideAi = _prefs?.getBool(_hideAiKey) ?? false,
         aiHidden = _prefs?.getBool(_hideAiKey) ?? false,
         _engravingPreview = _prefs?.getBool(_engravingPreviewKey) ?? true,
@@ -127,7 +131,8 @@ class AppSettings extends ChangeNotifier {
   static const _aiProvidersKey = 'aiProviders', _pdfAiModelKey = 'pdfAiModel', _pdfAiExamsKey = 'pdfAiExams';
   static const _hideAiKey = 'hideAi', _keysKey = 'keyBindings', _pluginsOnKey = 'pluginsOn';
   static const _curaModelKey = 'curaModel', _curaContextKey = 'curaContext', _curaHelpersKey = 'curaHelpers';
-  static const _curaHelpersWriteKey = 'curaHelpersWrite', _curaInstructionsKey = 'curaInstructions';
+  static const _curaHelpersWriteKey = 'curaHelpersWrite', _curaInstructionsKey = 'curaInstructions', _curaAboutKey = 'curaAbout';
+  static const _curaLanguageKey = 'curaLanguage', _curaDetailedKey = 'curaDetailed', _curaAskFirstKey = 'curaAskFirst';
   static const _webPluginsOnKey = 'webPluginsOn', _macrosKey = 'macros';
   /// The editor's toolbar under `toolbar`, the timeline's under `toolbar.audio`…
   static String _toolbarKey(BarKind kind) => kind == BarKind.editor ? 'toolbar' : 'toolbar.${kind.name}';
@@ -727,6 +732,58 @@ class AppSettings extends ChangeNotifier {
     _prefs?.setString(_curaInstructionsKey, value);
     notifyListeners();
   }
+
+  /// Settings ▸ Cura ▸ About you: what the user says about themselves, before their instructions
+  /// in Cura's system text, at most [CuraSession.instructionsChars]; '' for none.
+  String get curaAbout => _curaAbout;
+  String _curaAbout;
+  set curaAbout(String value) {
+    value = _capped(value);
+    if (value == _curaAbout) return;
+    _curaAbout = value;
+    _prefs?.setString(_curaAboutKey, value);
+    notifyListeners();
+  }
+
+  /// Settings ▸ Cura ▸ Answer in: '' the language the user writes in, `app` Curator's ([language]),
+  /// or a language's tag; one the app no longer has reads as ''.
+  String get curaLanguage => _curaLanguage == '' || _curaLanguage == 'app' || AppLanguage.values.any((l) => l != AppLanguage.system && l.tag == _curaLanguage) ? _curaLanguage : '';
+  String _curaLanguage;
+  set curaLanguage(String value) {
+    if (value == _curaLanguage) return;
+    _curaLanguage = value;
+    _prefs?.setString(_curaLanguageKey, value);
+    notifyListeners();
+  }
+
+  /// Settings ▸ Cura ▸ Detailed answers: Cura answers in full, not briefly.
+  bool get curaDetailed => _curaDetailed;
+  bool _curaDetailed;
+  set curaDetailed(bool value) {
+    if (value == _curaDetailed) return;
+    _curaDetailed = value;
+    _prefs?.setBool(_curaDetailedKey, value);
+    notifyListeners();
+  }
+
+  /// Settings ▸ Cura ▸ Ask before changing: Cura says what it will change and waits for the user's
+  /// go-ahead.
+  bool get curaAskFirst => _curaAskFirst;
+  bool _curaAskFirst;
+  set curaAskFirst(bool value) {
+    if (value == _curaAskFirst) return;
+    _curaAskFirst = value;
+    _prefs?.setBool(_curaAskFirstKey, value);
+    notifyListeners();
+  }
+
+  /// How Cura is to answer and work, as its system text says it: [curaLanguage] by its name in
+  /// English (Curator's as it is now, so that a change of it is a change of these).
+  CuraPrefs get curaPrefs => (
+        language: switch (curaLanguage) { '' => null, 'app' => language.englishName, final tag => AppLanguage.of(tag).englishName },
+        detailed: _curaDetailed,
+        askFirst: _curaAskFirst,
+      );
 
   /// [text] trimmed, in [CuraSession.instructionsChars] UTF-16 units at most (as the session cuts
   /// it), a character of two kept whole or not at all.

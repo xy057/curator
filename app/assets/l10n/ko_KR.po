@@ -3754,6 +3754,18 @@ msgstr ""
 msgid "Helpers can edit"
 msgstr ""
 
+msgid "Answer in"
+msgstr ""
+
+msgid "Detailed answers"
+msgstr ""
+
+msgid "Ask before changing"
+msgstr ""
+
+msgid "About you"
+msgstr ""
+
 msgid "Instructions"
 msgstr ""
 
@@ -6840,4 +6852,16 @@ msgstr ""
 
 #: lib/cura_chat.dart
 msgid "Conversation summed up to make room."
+msgstr ""
+
+#: lib/settings_dialog.dart
+msgid "About You"
+msgstr ""
+
+#: lib/settings_dialog.dart
+msgid "Prompt’s language"
+msgstr ""
+
+#: lib/settings_dialog.dart
+msgid "Curator’s language"
 msgstr ""

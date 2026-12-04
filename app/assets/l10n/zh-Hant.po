@@ -3768,6 +3768,18 @@ msgstr "把任務的一部分交給助手。"
 msgid "Helpers can edit"
 msgstr "助手可以編輯"
 
+msgid "Answer in"
+msgstr "回答語言"
+
+msgid "Detailed answers"
+msgstr "詳細回答"
+
+msgid "Ask before changing"
+msgstr "變更前詢問"
+
+msgid "About you"
+msgstr "關於你"
+
 msgid "Instructions"
 msgstr "指示"
 
@@ -6859,3 +6871,15 @@ msgstr "{name} 被讀取為 {value}。"
 #: lib/cura_chat.dart
 msgid "Conversation summed up to make room."
 msgstr "已總結對話，以騰出上下文空間。"
+
+#: lib/settings_dialog.dart
+msgid "About You"
+msgstr "關於你"
+
+#: lib/settings_dialog.dart
+msgid "Prompt’s language"
+msgstr "提示的語言"
+
+#: lib/settings_dialog.dart
+msgid "Curator’s language"
+msgstr "Curator 的語言"
