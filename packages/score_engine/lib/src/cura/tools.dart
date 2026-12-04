@@ -667,7 +667,12 @@ How to work:
         throw FormatException('there is no file $path: read files${code?.newFiles == null ? '' : ' (a new one is named ${code!.newFiles})'}');
       }
       final lines = _lines(text);
-      if (lines > wholeLines) throw FormatException('a whole file of $lines lines: write at most $wholeLines at once, then the rest with old and new');
+      if (lines > wholeLines) {
+        // A source's whole file is put as its whole area: written in parts, the first would cut it short.
+        throw FormatException(source
+            ? 'a whole file of $lines lines: change $path a part at a time with old and new (a whole file is put as the whole area)'
+            : 'a whole file of $lines lines: write at most $wholeLines at once, then the rest with old and new');
+      }
       final before = file == null ? null : _lf(_textOf(path) ?? '');
       if (before == text) return 'ok: nothing changed';
       await _put(path, text);

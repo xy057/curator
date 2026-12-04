@@ -1003,6 +1003,8 @@ void main() {
       expect(await refused(source.edit('pdf.cura', old: 'pages 2', text: 'pages 1')), "pdf.cura can't be changed: it is read only");
       expect(await refused(source.edit('display.cura', remove: true)), "display.cura can't be taken out: it is the project's display (take out fields instead)");
       expect(await refused(source.edit('lanes.cura', text: 'x')), 'there is no file lanes.cura: read files');
+      expect(await refused(source.edit('display.cura', text: 'firstBar 1\n' * 401)),
+          'a whole file of 401 lines: change display.cura a part at a time with old and new (a whole file is put as the whole area)');
       expect(await source.edit('display.cura', text: 'barNumbers false\ntransition 1'), 'ok: display.cura written, 3 lines, as the project keeps it: read it again');
       expect(project.store['display'], {'barNumbers': false, 'transition': 1}, reason: 'the whole file the whole area');
       expect([
