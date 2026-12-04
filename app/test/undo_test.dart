@@ -201,6 +201,14 @@ void main() {
       c.undo();
       expect([c.curation!.transition, c.projectState.edits.barNumbers, c.lanes.script, c.text.now],
           [transition, true, 'clear', contains('\n  # slower\n  transition $transition\n')], reason: 'one step, the script none');
+      // Applied from a file a moment old, what the project changed since in the same module stays.
+      final stale = c.text.now!;
+      c.setBarNumbers(false);
+      expect((await c.text.apply(field(stale, 'transition', '  transition 0.8'), shown: stale)).changed, true);
+      expect([c.curation!.transition, c.projectState.edits.barNumbers], [0.8, false]);
+      c
+        ..undo()
+        ..undo();
       final now = c.text.now!, steps = c.historyMark;
       final bad = field(now.replaceFirst('\nkind "score"\n', '\nkind "pdf"\n').replaceFirst('\nmodule fonts version 1\n', '\nmodule fonts version 1\n  more 1\n'),
           'transition', '  transition 99');
