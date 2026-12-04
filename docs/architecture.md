@@ -2095,9 +2095,9 @@ it, and every model is examined again).
 **Cura reaches Curator through its tools alone** (`cura/`, in the engine; in the app over a tab's
 project, `AppCuraHost`, asked from its bar, `CuraBar`; its settings are there, Settings ▸ Cura, gone while AI is hidden: the model it
 asks (`AppSettings.curaModel`, `curaAi`), the context (`curaContext`: the window a request may
-fill, Auto or 64K to 600K, `curaWindow`: Auto the model's context up to 256K, 64K where it isn't
-known, never past the model's; the budget a session is given, `curaBudget`, half of what the window
-leaves after an answer), Helpers, Helpers can edit, and Instructions; beside them, a tab
+fill, Auto or 64K to 600K, `curaWindow`: Auto the model's context, 64K where it isn't
+known, never past the model's; the budget a session is given, `curaBudget`, three quarters of what
+the window leaves after an answer), Helpers, Helpers can edit, and Instructions; beside them, a tab
 of its own, Statistics: what remote AI took since the last Reset (`AiUsage.shared`, live: the
 tokens in all, Cura's most used tools and areas, by feature, by model; Reset… asks first). A `CuraSession` takes the user's prompts turn after turn and sends
 the model the same system text and six tools every time (`CuraTools.system`, `CuraTools.tools`:
@@ -2160,7 +2160,7 @@ call's event says the tool and what it was on (`CuraUse`, `CuraTools.useOf`: an 
 `help`, run's language; nothing the model made up), what the app counts as Cura's most used. `ask` waits for the user
 (`CuraHost.ask`), a helper can't. A run only adds to its history, so the cache stays warm and a
 model's thinking (Anthropic's blocks, Gemini's signatures, `CuraTurn.native`) goes back as it came;
-when a prompt starts past `CuraSession.budget` tokens, or a run passes half as much again as it
+when a prompt starts past `CuraSession.budget` tokens, or a run passes an eighth again of it
 (once a run, never a helper's), the conversation is summed up (`_Agent.compact`, `compactAsk`):
 the same model is asked, with the same system text, tools and history read from the cache and the
 ask after them (in the results turn's text within a run), for the user's asks, each change made and
@@ -2173,7 +2173,9 @@ said, a call made instead), room is made as before (`makeRoom`): results over 20
 characters become a stub, thinking is dropped (DeepSeek's reasoning kept: it wants it back), and
 the oldest runs a line each, the latest kept;
 the lines themselves no more than the budget's characters, the oldest going first. A run still
-ends "Out of room" past twice the budget.
+ends "Out of room" past a quarter again of the budget (about 94% of what an answer leaves). A
+history's size is what the provider last counted and, since, its characters, four a token, a
+character past ASCII counted as four (`CuraTurn.weigh`: Chinese or Japanese about a token each).
 `CuraSession.stop` ends a run at once: a request or a question still waiting is let go (the host
 closes its question at `end`), a call under way finishes, and none after it is made. A run that
 didn't end (stopped, out of requests or room, a request failed) is closed when room is made: its
