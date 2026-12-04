@@ -132,6 +132,15 @@ One way to write each file, which `app/test/formats` holds Curator to:
   too).
 - A name is bare when it can be, else in quotes; a file's own field named `module`, always quoted.
 
+A file Curator read, or whose text the user applied in the Script panel, is written over that
+text: what still says the same stays as it is (comments, blank lines, indents, order, a name in
+quotes or not), and a field that changed (of the file's own, or at the top of a module) is written
+again in its place as above, the comments above it kept; one gone goes with its comments; a new
+one goes after the one before it, a new module after the module before it; a module of another
+version is written again whole. Read back, the text must be what writing anew gives, else it is
+written anew. A byte order mark goes, and line ends become line feeds. A project never saved, or
+saved in layout 1 or 2, is written anew.
+
 ## The modules
 
 Each module is one part of the project, with a version of its own. A settings file holds only the

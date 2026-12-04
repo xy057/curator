@@ -21,7 +21,7 @@ changing how a score is engraved, what a project stores, or how edits are made.
 | `curation.dart`, `auto_curate.dart` | When each instrument is shown: one lane of regions per part |
 | `lane_script.dart`, `lane_script_api.dart` | The lanes written in CuraScript (see *The lanes can be written*): a script read (`LaneScript.parse`), run or only checked over a `LaneScriptHost` (the project's lanes by name, `ScriptLane`), what is wrong with it by line (`LaneScriptProblem`), and the lanes as they are written as one (`LaneScript.write`); the language as a list (`LaneScriptApi`: its statements and words, plain Dart) |
 | `cura/wire.dart`, `cura/host.dart`, `cura/tools.dart`, `cura/session.dart` | Cura, the assistant (see *Cura reaches Curator through its tools alone*): its turns as the three chat formats take them (`CuraWire`: a request's body, the model's turn read back, the tokens any answer says it took, `usageOf`, never a throw), what it stands on (`CuraHost`: the areas it reads and writes, lanes, commands, macros, questions to the user), its six tools and the system text (`CuraTools`, with Lua that changes nothing), and a conversation (`CuraSession`: the loop, a plan, helpers, a stop, room made); over an editor's code (`CuraCode`, see *Cura works on code beside its editor*) edit, find, what read gives of it and `run code`; over the project's source (`CuraHost.sources`, `note`, see *Cura reaches the project's source as files*) its files, `<area>.cura`, read, found in and edited as text. The app's host is `AppCuraHost` (`cura_host.dart`) |
-| `cura_data.dart` | CuraScript's data (see *A project is saved in CuraScript*): JSON's values written a field a line (`CuraData.write`: fields, `-` items, `\|` lines of text, a module under its `module <id> version <n>` heading) and read back the same (`CuraData.read`, what doesn't read said by its line) |
+| `cura_data.dart` | CuraScript's data (see *A project is saved in CuraScript*): JSON's values written a field a line (`CuraData.write`: fields, `-` items, `\|` lines of text, a module under its `module <id> version <n>` heading) and read back the same (`CuraData.read`, what doesn't read said by its line); written over a file's text as it was read or written by hand (`CuraData.merge`, see *The project's file can be edited as text*), the user's text taking in what changed meanwhile (`rebase`), where a field or a module is (`lineOf`), values compared as it holds them (`same`) |
 | `lane_macro.dart` | Curating without writing (see *The lanes can be written*): a macro (`LaneMacro`) is steps put together from choices (`MacroStep`: a `MacroAction`, its `MacroLanes`, its `MacroRange`, a number, where its node is) wired into a graph (`MacroWire`, `LaneMacro.wires`: what is done after what; `order`, `stages`, `grid`), written as a script for the moment (`LaneMacro.script` over a `MacroContext`: the lanes selected, the playhead, bars asked for), what keeps a step from being written (`MacroProblem`, `MacroFault`), and the app's list of them as JSON |
 | `condensing.dart` | Pairs of players (Flute 1 + 2) that can share a staff, and the shared part written for each |
 | `sync_map.dart` | The tempo track: anchors pinning score positions to recording times, and warps (anchors that jump); `TapPass`, one pass of tapping along |
@@ -109,7 +109,7 @@ changing how a score is engraved, what a project stores, or how edits are made.
 | `sections_editor.dart` | Project Settings ▸ Sections: the instruments as staves, their brackets dragged, drawn or set on a selection |
 | `motion_settings.dart` | Project Settings ▸ Animation: the motion's rows (`MotionSetting.all`), a slider or a curve each, and the Custom Curve dialog; `SettingSlider`, a setting's slider set when let go, its number typed over in a `SliderValueField` (also Scroll follow's and Export's Score size) |
 | `typography_settings.dart` | Project Settings ▸ Engraving ▸ Typography: a row per property of each kind of text (`TypographySetting.all`), a slider or a style each |
-| `cura_host.dart` | Curator as Cura reaches it in the app (`AppCuraHost`, over a tab's `EditorController`): the project in short (`project`), the lanes as a script (`lanes`, changed by `run lanes`), the project's modules as they are saved (`ProjectModules.toJson`: instruments, display, engraving, `video` (the Video tab's views, `automation`), sync, the player map, captions, chapters, tonality, texts, spacers, the MIDI view's look and extensions written, what a write leaves out taken away; stems, takes, fonts and a PDF's layout only read), each of them its source file, `<area>.cura` (`sources`; `note`: instruments.cura the score's own names by part id, engraving.cura where its options' defaults are), a write put in place by `EditorController.applyModule` (read as a project's module is, fitted to the score as an opened one is, `_fitted`, a transition left out the default, captions, chapters or tonality with nothing in them none; once no gesture lasts, what the gesture changed meanwhile kept field by field, a field both changed refused; all or nothing; what the user selected kept), nothing of the project changed while a dialog is over it (`free`: the dialog's own copy would put it back), the app's settings as plugins have them (`Plugins.settingsOf`, `setSettings`, all or nothing) and its macros (run by name, as ⌃1–9 runs one); app commands as the tab does them now (`commandOf`: only while it shows, as plugins have them, hidden or wrapped); what a prompt changes one Undo step (`begin`, `end`: `EditHistory.mark` and `join`, a full history's forgotten steps counted apart, only while every step since was Cura's, counted where it is recorded, `EditorController.countingSteps` (a zone of Cura's, its awaits in it): the user's own edits meanwhile, a drag ending while a write waits for it, an Undo, keep theirs); and what the user selected, said in a few lines with a prompt (`curaSelection`: regions by lane and beats, lanes, anchors, a tempo change, a recording's region, a view, an image, a spacer); the lanes script as code beside the project (`ScriptCode`: read whenever, changed and run only while the Script panel is open, `ScriptSite`) |
+| `cura_host.dart` | Curator as Cura reaches it in the app (`AppCuraHost`, over a tab's `EditorController`): the project in short (`project`), the lanes as a script (`lanes`, changed by `run lanes`), the project's modules as they are saved (`ProjectModules.toJson`: instruments, display, engraving, `video` (the Video tab's views, `automation`), sync, the player map, captions, chapters, tonality, texts, spacers, the MIDI view's look and extensions written, what a write leaves out taken away; stems, takes, fonts and a PDF's layout only read), each of them its source file, `<area>.cura` (`sources`; `note`: instruments.cura the score's own names by part id, engraving.cura where its options' defaults are), a write put in place by `EditorController.applyModule` (read as a project's module is, fitted to the score as an opened one is, `_fitted`, a transition left out the default, captions, chapters or tonality with nothing in them none; once no gesture lasts, what the gesture changed meanwhile kept field by field, a field both changed refused; all or nothing; what the user selected kept), nothing of the project changed while a dialog is over it (`free`: the dialog's own copy would put it back), the app's settings as plugins have them (`Plugins.settingsOf`, `setSettings`, all or nothing) and its macros (run by name, as ⌃1–9 runs one); app commands as the tab does them now (`commandOf`: only while it shows, as plugins have them, hidden or wrapped); what a prompt changes one Undo step (`begin`, `end`: `EditHistory.mark` and `join`, a full history's forgotten steps counted apart, only while every step since was Cura's, counted where it is recorded, `EditorController.countingSteps` (a zone of Cura's, its awaits in it): the user's own edits meanwhile, a drag ending while a write waits for it, an Undo, keep theirs); and what the user selected, said in a few lines with a prompt (`curaSelection`: regions by lane and beats, lanes, anchors, a tempo change, a recording's region, a view, an image, a spacer); the project's file as code beside it (`ScriptCode`, `project.cura`: there, read, changed and applied only while the Script panel is open, `ScriptSite`, why it isn't said while the panel is closed, `missing`; find in no one file searches it alone, not the `<area>.cura` files it holds, `holdsSources`) |
 | `cura_bar.dart` | Cura in a tab (Edit ▸ Cura…, `\` (a key with no ⌘, as Delete's: greyed out while a field has the keyboard, which types it), the button at the right end of the timeline's bar in every tab, `BarItem.cura`, lit while the bar shows or Cura works; all of it gone while AI is hidden, `ApiCommand.ai`): a tab's conversation (`CuraRun`, a `CuraChat`, made with the page, `CuraRun.of`: the session made at the first prompt with Settings ▸ Cura as it is then, and again at the next after they change, said in a line; a client of its own a prompt, `AiClient.post`, closed as it ends or is stopped; what is selected (`curaSelection`) sent with the prompt as `[selected]`; Cura's calls counted, `AiUsage.called`), run in the background: the bar closes (Esc) and the run goes on, a question back (`ask`) opening it on the tab showing, a run ended with the bar closed said under the tab (Show opens it), quitting (`QuitGuards`) and closing the tab (`_close`) asking first while it runs (`confirmStopCura`: Stop and Quit, Stop and Close), the run stopped then. The bar (`CuraBar`, over the editor, one at a time, closed as its tab stops showing; drawn through the page's `CuraBarPortal`, an `OverlayPortal`, so a dialog opened over the tab draws over it: an `OverlayEntry` of its own would be put back over every route as the Navigator rearranges): slim (Cura's icon, the prompt, ↩ sending and ⇧↩ a new line but while a character is composed, Stop while it runs, the latest line under it, "With the selection" while something is), or opened out to the conversation (the prompts, the model's words as Markdown, each call a line, the plan in place of the one before, a helper's report indented, how a run ended short, what went wrong; New Conversation), Cura's question above the prompt with its choices as buttons; no model chosen, a line saying where and Settings… |
 | `cura_chat.dart`, `cura_code.dart` | A conversation with Cura apart from what shows it (`CuraChat`: the draft, the lines, the question, send, stop, clear, the quit guard; `CuraLines`, `curaLineView`, `CuraQuestionView`, `CuraPromptField`), and Cura beside a code editor (see *Cura works on code beside its editor*): `CuraCodeRun` over `AppCodeHost`, kept by `CuraCodeRuns`, what an editor attaches (`CodeSite`), each kind (`CuraCodeKinds`), the panel (`CuraPanel`), how a change lands (`putText`, `CuraCodeController`) |
 | `ai_usage.dart` | What remote AI took, since the last Reset (`AiUsage.shared`, Settings ▸ Cura ▸ Statistics): every request asking a model, told by `AiClient.onUse` (`add`), by what asked (`AiFeature`) and by model (its provider's name as it was then), and Cura's calls by tool and what on (`called`, a `CuraUse`); 64 models and 128 of Cura's at most, the least used going; kept as JSON in the preferences (`aiUsage`), apart from `AppSettings`, whose listeners are the whole app's: saved two seconds after a change and as the app quits (`flush`); what of it doesn't read is left out |
@@ -123,8 +123,8 @@ changing how a score is engraved, what a project stores, or how edits are made.
 | `lilypond.dart`, `lilypond_dialog.dart` | LilyPond (see *A LilyPond score is LilyPond's engraving*): this computer's official build (`LilyPond.package`), downloaded from Settings ▸ Download Hub (`LilyPondInstaller`), a score's files (`LilySource`: its main file and those it includes, `LilySource.read`), engraving it with Curator's settings in the score's text font (`LilyPond.engrave`, giving a `LilyPondRun`: the SVG, the data file and LilyPond's problems where they are, `LilyProblem`); the dialog that engraves, asking for LilyPond from the Download Hub where it isn't here (`engraveWithLilyPond`; `ensureLilyPond` asks only), and LilyPond's errors (`showLilyPondErrors`) |
 | `code_view.dart` | What the code editors share (the LilyPond editor's, the score editor's MusicXML): the code in re_editor (`CodeView`), each line coloured by its controller as it is drawn (`lilyPondCode`, `musicXmlCode`; not re_highlight, see *The MusicXML view*), folded as its language says, what can be typed offered as it is (`CodePromptList`), Find and Replace (`CodeFindBar`), and what is wrong with it listed under it (`CodeProblemList`) |
 | `lilypond_editor.dart`, `lilypond_language.dart`, `lilypond_cura.dart` | The LilyPond editor (`showLilyPondEditor`: Project Info ▸ Score ▸ Edit… of a LilyPond project, File ▸ New LilyPond Score…, Edit… where LilyPond's errors stop an import): the code in a `CodeView` with the score's files beside it, Find and Replace, Engrave (⌘R) and what LilyPond made drawn under the code (a click on a note goes to where it is written; the caret's line marks its notes), LilyPond's problems listed under it; LilyPond coloured a line at a time as it is drawn, its Scheme too, each line from where the one above left off (`lilyPondCode`, `lilyPondTokens`, kept for each line by `LineStates`; `lilyPondTheme`) and what is offered as it is typed (`LilyPondPrompts`); Cura's panel at its right, what it adds guarded (`curaLilyPondGuard`), its docs (`curaLilyPondDocs`) |
-| `project_state.dart`, `edit_history.dart` | What a project stores: its edits (`EditState`, also Undo's snapshots), image files, view and modules it can't read (`ForeignModule`); Undo and Redo |
-| `project_modules.dart`, `project_archive.dart`, `legacy_project.dart` | How it is saved (see docs/project-format.md): one module per part of it (`ProjectModules`, each typed, validated and versioned), the zip layout projects and settings files share (`ProjectArchive`: `write`, the file in CuraScript; `load`, every layout a Curator has written, 1 to 3), and dealing out a file saved before modules (formats 1–26) to the modules |
+| `project_state.dart`, `edit_history.dart` | What a project stores: its edits (`EditState`, also Undo's snapshots), image files, view, modules it can't read (`ForeignModule`) and its file's text as it was read or applied (`ProjectState.text`); Undo and Redo |
+| `project_modules.dart`, `project_archive.dart`, `legacy_project.dart` | How it is saved (see docs/project-format.md): one module per part of it (`ProjectModules`, each typed, validated and versioned), the zip layout projects and settings files share (`ProjectArchive`: `write`, the file in CuraScript, written over the text it was read as; `text`, the file as a save would write it now; `load`, every layout a Curator has written, 1 to 3), and dealing out a file saved before modules (formats 1–26) to the modules |
 | `project_file.dart`, `project_document.dart`, `project_watch.dart` | The `.ccs` format; the document around it (path, dirty state, autosave, read again when it changes on disk: see *A project changed on disk is read again in place*); its file watched (`ProjectWatch`) and told apart (`FileMark`) |
 | `settings_file.dart` | The `.ccf` format: a project's score-wide settings, for other projects (Project Settings ▸ Export… / Import…) |
 | `audio_track.dart`, `audio_format.dart`, `media_converter.dart`, `media_formats.dart` | Playback (SoLoud; every take's recording held, a voice per `PlayChunk`), the waveform and onsets, the recording heard for Align on several isolates (`AudioTrack.notes`), converting to FLAC; `MediaFormats` lists what is accepted (a file apart: the web player reads projects, and the converter's dart:ffi doesn't compile for the web) |
@@ -144,7 +144,7 @@ changing how a score is engraved, what a project stores, or how edits are made.
 | `app_menus.dart` | The menu bar (native on macOS): File (New Project, ⌘N: a blank one-staff score as an unsaved project, `blankMusicXml`; New LilyPond Score…; Export Video…, Export to Web…, also the toolbar's Export menu); Edit (Project Settings… then Settings… at its foot, on macOS too); View (Hide / Show Preview and Timeline, one of them always shown; Maximize Preview / Timeline, the other at its smallest; Show Player Map / Show Score, and for a score with notes Show MIDI View / Show Score); MIDI, only while a MIDI project shows, or a score in its MIDI view (`MidiMenu`; see *A MIDI project is its notes*); Window on macOS, Help elsewhere. Edit's items are greyed out with nothing to do, and while a text field or a dialog has the keyboard, since on macOS a key Flutter leaves unhandled goes on to the menu; under a dialog Open, Open Recent, Close and Show Next / Previous Tab are too (the dialog belongs to the tab showing: ⌘W would otherwise close the project under it) |
 | `l10n/l10n.dart`, `l10n/po.dart` | The interface's language (`AppLanguage`, Settings ▸ General ▸ Language) and its translations, gettext files in `assets/l10n` keyed by the English and read as the app starts (see *Interface text*, docs/translating.md) |
 | `timeline_panel.dart`, `instrument_lanes/*.dart`, `instruments_toolbar.dart` | The Instruments tab: the lanes, in parts (where things are, lanes moved by their names, the pointer among regions, a lane's name and ⋯ menu, the painter); the tab's tools (the lanes' tools, what is selected, its menus) |
-| `lane_script_view.dart` | The Instruments tab's Script (`LaneScriptView`, in the lanes' place while `LaneEditing.scripting`): the project's script in a `CodeView`, coloured and prompted from the language's own list (`laneScriptCode`, `LaneScriptPrompts`), Run, From Lanes, what is wrong listed under it, the guide beside it; Cura reaching it while it shows (`ScriptSite`), ⌘\ opening the tab's bar |
+| `project_text_view.dart`, `curascript_language.dart`, `editor/text_editing.dart` | The Instruments tab's Script (`ProjectTextView`, in the lanes' place while `LaneEditing.scripting`): the project's whole file, `project.cura`, as a save would write it now (`TextEditing.now`), coloured a line at a time (`curaScriptTokens`); what is wrong listed under it by line as it is typed (`TextEditing.check`); Apply (⌘R) putting what the user changed into the project (`TextEditing.apply`), Revert; what is left unapplied kept as the panel closes and asked about before quitting or closing (`TextEditing.unapplied`); Cura reaching it while it shows (`ScriptSite`), ⌘\ opening the tab's bar (see *The project's file can be edited as text*) |
 | `macros.dart` | Macros: the dialog that puts them together without code (`showMacrosDialog`, Edit ▸ Macros…: the list, the chosen one's icon, name and pin, its steps as nodes on a canvas, wired by dragging, `_Graph`; Run on the project under it), the Instruments bar's menu of them (`MacrosMenu`, `BarItem.macros`), what runs one (`playMacro`, `macroAction`: asks for its bars first when it asks, says what is wrong by step), and what a toolbar draws a macro's own button from (`MacrosScope`, `macroIcon`) |
 | `toolbar_layout.dart`, `toolbar_strip.dart`, `custom_bar.dart`, `toolbar_customize.dart`, `panel_bar.dart` | The toolbars as the user has them (the editor's, and the timeline's in each of its tabs: `BarKind`): what each can hold and where each item is (`BarItem`, `ToolbarLayout`: on the bar, in the menu at its end, or left to add), the row that keeps the items it has no room for out of sight (`ToolbarStrip`), a toolbar drawn from its layout (`CustomBar`, its items a `BarItems`), View ▸ Customize Toolbar…'s panel (`ToolbarCustomizer`), and the timeline's bar (`PanelBar`, `PanelItems`); see *The toolbars are the user's* |
 | `main.dart`, `*_panel.dart`, `score_view.dart`, `editor_toolbar.dart`, … | The UI |
@@ -985,12 +985,15 @@ added between it and its neighbours and, at an outer staff shown, to the instrum
 (`SpacingPlan`'s `staffRoom`); joining drops it. Which instruments are split is
 `EditState.split`, saved in `curation` (`split`, the part ids, from its version 2).
 
-**The lanes can be written.** The Instruments tab's Script (a code button for its bar, `BarItem.script`,
-not there until it is added: Customize Toolbar…;
-`LaneEditing.scripting`: not saved) shows a script in the lanes' place, in CuraScript, a language of
-Curator's own (docs/lane-script.md; its data is what a project is saved in, *A project is saved in CuraScript*), a statement a line: `show "Flute 1", "Oboe*" 1-8 transition in 0.5`,
+**The lanes can be written.** CuraScript, a language of Curator's own (docs/lane-script.md; its
+data is what a project is saved in, *A project is saved in CuraScript*), writes them a statement a
+line: `show "Flute 1", "Oboe*" 1-8 transition in 0.5`,
 `hide`, `only`, `clear`, `auto`, `bridge rests`, `remove short`, `copy … to`, `split`, `join`, `move`,
-`restore order`, `transition`, `let`. It is no second way of curating: each statement is one of the
+`restore order`, `transition`, `let`. Cura writes the lanes so (`run lanes`, and `read lanes` gives
+them so), and a macro is written so as it runs (below); the project keeps one as text, which runs
+nowhere by itself (`ProjectState.script`, the optional `script` module, changed in the Script panel
+with the rest of the file: *The project's file can be edited as text*). It is no second way of
+curating: each statement is one of the
 tab's own edits (`Curation.painted`, `fillGaps`, `removeShort`, `copyLane`, `LaneEditing.autoCurate`,
 `EditorController.setSplit`, `moveLanes`), so what a script does is what the tools do. The engine
 reads and runs it (`LaneScript`) over a `LaneScriptHost`, the controller's being the lanes as the tab
@@ -999,22 +1002,19 @@ into what it does, and names and bars are found as it runs, so a `split` changes
 after it can name. A lane is named in quotes, always: an instrument's name holds numbers and words
 of the language ("Flute 1", "Clarinet in B♭"). Bars are the ruler's (`BeatGrid.parse`, the project's
 first bar number); `1-8` runs through bar 8, `from` and `until` take places exactly.
-Run (⌘R, `LaneEditing.runScript`) is one Undo step, and all or nothing: the script is checked
+A run (`LaneEditing.runScript`, `runScriptReady` for one that hears the recording) is one Undo
+step, and all or nothing: the script is checked
 first with nothing changed (`LaneScript.check`, which keeps the lanes a split or a move would leave
 only in its head), and what only running finds (lanes that can't be auto-curated) puts the document
-back as Undo would (`_restore`) inside the gesture, so no step is recorded. The same check runs as
-the script is typed, listing what is wrong under it by line. From Lanes writes the lanes as they are
-(`LaneScript.write`: the splits, the project's transition, each lane's regions with their own
+back as Undo would (`_restore`) inside the gesture, so no step is recorded. The lanes as they are
+are written as one (`LaneEditing.asScript`, `LaneScript.write`: the splits, the project's
+transition, each lane's regions with their own
 transitions and staves left out; whole bars as `1-8`, a place off the beats in quarters, `@12.5`; a
 name several lanes have by its number, `"Violin"[2]`; not the lanes' order), which run on any lanes
-makes them again. The script is the project's (`ProjectState.script`, the optional `script` module)
-but no edit: typing it marks the project changed (`editRevision`) and records no Undo step. A page
-gets none. The language is listed once (`LaneScriptApi.statements`, `keywords`): the colouring, what
-is offered as it is typed, Help's reference and docs/lane-script.md (the guide,
+makes them again. The language is listed once (`LaneScriptApi.statements`, `keywords`): Help's
+reference, Cura's docs of it and docs/lane-script.md (the guide,
 `assets/help/script.md`, then the statements; `make script-docs`, which a test holds it to) come
-from it. The code is typed in the project's window, where the editor's keys are letters: while the
-keyboard is in it (`TypingArea`, as `textFieldFocused` tells) they are its own, and its scrolls and
-swipes are kept from the timeline's (`ViewportGestures.apart`). Help's guide is a document wrapped
+from it. Help's guide is a document wrapped
 in its file, so its paragraphs run on (`MarkdownText`'s `flow`; a release's notes keep their breaks).
 
 A macro is the same without writing (Edit ▸ Macros…, `macros.dart`): a few steps, each put together
@@ -2152,7 +2152,7 @@ found without running it), what it last ran into (`ran`, stale once the code cha
 it printed, run, and its docs in topics (`CuraTools.sections`: the docs split at their headings,
 none inside a fence; joined, they are the docs). A host that is code alone (`project` false) is
 offered read, edit, find, run (`code`, `lua`), plan, agent and ask, 40 requests a prompt, and a
-coding system text (`CuraTools.system` over the kind); a project with code (the lanes script) is
+coding system text (`CuraTools.system` over the kind); a project with code (its file, `project.cura`) is
 offered its six tools with edit and find, `run code` beside the rest, and a paragraph on the code;
 a project without code, its tools as they were, byte for byte. `edit` changes a file by `old`,
 exactly once in it (its line endings as `\n`; pasted with read's line numbers, tried again
@@ -2232,20 +2232,25 @@ What each editor gives:
   (`curaLilyPondShape`); the docs what Curator reads of a score, `curator.ly`, the Scheme Cura may
   add, LilyPond's words. A New LilyPond Score's conversation, and a score's put right as it
   opens, end with the editor.
-- **The Instruments tab's Script panel**: the project's Cura has the lanes script as code
-  (`ScriptCode`, `AppCuraHost.code`) whether or not the panel is open, so the tools and the
-  system text don't change as it opens and closes; read whenever, changed and run only while
-  the panel shows (`ScriptSite`, where its Undo is): an edit a step of the panel's Undo, `run
-  code` its Run (Stop reaching it while it hears the recording), one step of the project's with
-  the rest of the prompt. ⌘\ in the panel opens the bar; what is selected in the script goes with
-  a prompt (not blanks alone), the bar's With the selection hearing the panel (`ScriptCode` a
-  `ChangeNotifier`: the panel opening or closing, a selection beginning or ending, by that rule).
+- **The Instruments tab's Script panel**: the project's Cura has the project's file as code,
+  `project.cura` (`ScriptCode`, `AppCuraHost.code`, kind `project`), whether or not the panel is
+  open, so the tools and the system text don't change as it opens and closes; there, read,
+  changed and applied only while the panel shows (`ScriptSite`, where its Undo is; read while it
+  is closed says why, `CuraCode.missing`, and points to the `<area>.cura` files): an edit a step of
+  the panel's Undo, its problems the panel's check, `run code` its Apply, one step of the
+  project's with the rest of the prompt. Find in no one file searches it alone while it is there
+  (`CuraCode.holdsSources`): the `<area>.cura` files say what it does. ⌘\ in the panel opens the
+  bar; what is selected goes with a prompt as `project.cura` and its lines (not blanks alone), the
+  bar's With the selection hearing the panel (`ScriptCode` a `ChangeNotifier`: the panel opening
+  or closing, a selection beginning or ending, by that rule). The lanes script runs only as
+  `run lanes`.
 
 The score editor's MusicXML has none. Its check is a section of the extensions test (each host's
 tools and text, edit, find, read (the log's last page, every problem), run, the docs' topics),
 and the Undo test's Cura section (an edit a step and the caret kept, across two changes and past
 a fold; a question showing the panel; the LilyPond guard and the ways past it a review found;
-the Script panel and its Stop).
+`project.cura` there only while the Script panel shows, an edit a step of its Undo, find in it
+alone, `run code` one project step, a value that doesn't read refused before anything is put).
 
 **Cura reaches the project's source as files.** The areas a host names its source
 (`CuraHost.sources`; in the app every module's, `AppCuraHost`) that hold fields are each a file,
@@ -2407,6 +2412,57 @@ module reads it, checking every field and naming a damaged one (`sync.anchors[3]
 that doesn't read says its line. CuraScript holds what JSON does, exactly, so a module reads and
 writes the same map it did as `modules/<id>.json`; what it couldn't read back it won't write
 (`CuraData.holds`, `isVersion`), so a save never leaves a file that doesn't open.
+
+**The project's file can be edited as text.** A save writes `project.cura` over its text as it
+was read (`ProjectState.text`, from `ProjectArchive.load`, carried by the controller through
+edits, replacements and reloads; none for a project never saved or saved in an older layout, and
+a settings file's and the web player's are written anew): what still says the same stays as it
+is, its comments, layout and order with it, and only a field that changed is written again, in
+its place, under the comments above it (`CuraData.merge`: the parts are the file's own fields and
+each module's, a field's comments and blank lines above it its own; one gone goes with them, a new
+one goes after the one before it, a module of another version is written whole; read back it must
+be what `write` gives, else that is written; a byte order mark goes, line ends become line feeds).
+`ProjectArchive.text` and `ProjectFile.text` give the file as a save would write it now, writing
+nothing (`EditorController.fileText`, set by the document). The Instruments tab's Script (a code
+button for its bar, `BarItem.script`, not there until it is added: Customize Toolbar…;
+`LaneEditing.scripting`, not saved) shows it in the lanes' place (`ProjectTextView`), coloured a
+line at a time (`curaScriptTokens`), and puts what the user changes in it into the project
+(`EditorController.text`, `TextEditing`). What is wrong is listed under it by line 350 ms after a
+key (`check`, nothing changed): CuraScript that doesn't read; a module's damage at the field it
+names; the file's own fields (`kind`, the score, the recordings; the writer's line is any) and
+the modules put elsewhere (the PDF's layout, LilyPond, fonts, images, takes, stems, packages,
+extension data, a newer Curator's), not changed here; a module unknown or of another version;
+and, each module written back as it read it, a field the user changed that it left out
+(`display.barNumber isn’t read.`: a name it doesn't know, a choice it doesn't offer) or a number
+it read as another (`engraving.options.spacingLinear is read as 1.0.`), the readers being lenient
+as a newer Curator's project needs (a list, text written another way and a number a little
+rounded not said). Apply (⌘R, `apply`) puts each module the user changed, all or nothing, the
+edits one Undo step (`EditorController.applyModules`, as Cura's writes are: read as a project's
+module, fitted to the score, a gesture's changes meanwhile kept field by field), the script and
+the view as they are put, no step: each module the project's as it is now with what the user
+changed laid over it (`CuraData.rebase` of the module as they were given it, theirs, and its data
+as the module writes it from the project now: no file written, which can't always be), so what
+changed elsewhere since stays, and of the view only the fields they changed (the playhead and the
+grid move with no edit). Their text is the file's from then on, which a save keeps; a comment
+alone is saved as an edit is (`editRevision`). The project changed while the panel shows is taken
+into the text 300 ms after it settles (`betweenGestures`), a field at a time, inside a field too,
+theirs where they changed it; where their text doesn't read, once it does. Revert takes the
+project's back, a step of the panel's Undo. What is left unapplied (`TextEditing.unapplied`, not
+saved) is kept as the panel closes and taken up again as it opens, through the project read again
+or its score replaced (`_install`'s `again`; File ▸ Close or another project lets it go), and
+asked about before quitting or closing the tab, as an editor's work on its way into the project
+is (`_unapplied` of the project's page, the Script shown with it where its button is to leave it
+by; a Discard answers only that question, `asksAgain`, the text staying; not one of the work a
+reading again waits for: its text takes what changed in).
+While the file can't be written (an image on the score missing) the panel says why, on its text as
+last read. The code is typed in the project's window, where the editor's keys are letters: while
+the keyboard is in it (`TypingArea`, as `textFieldFocused` tells) they are its own, and its scrolls
+and swipes are kept from the timeline's (`ViewportGestures.apart`). Its check is the format test's
+hand edit (kept but for the writer's line, a field changed, a module gone and one new, rebased
+inside a field, lines found; what is unapplied kept through a reload) and the Undo test's (a
+transition, bar numbers and the script put in one step; applied from a file a moment old, and
+while the file can't be written; the view's staff space alone; what is wrong at its line, a field
+not read and a number read as another too; a comment alone saved).
 
 **The format changes a module at a time** (`ProjectModule`, all in `ProjectModules.all`: each
 owns a part of `ProjectState`, with a version of its own). To change what one saves: raise its
