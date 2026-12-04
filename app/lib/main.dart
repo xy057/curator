@@ -1384,10 +1384,12 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
     super.didUpdateWidget(old);
     if (widget.showing == old.showing) return;
     if (widget.showing) {
-      if (document.changedOnDisk) unawaited(_changedOnDisk()); // asked once its tab shows
       _updateWindowTitle();
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && widget.showing) _keys.requestFocus();
+        if (!mounted || !widget.showing) return;
+        _keys.requestFocus();
+        // Asked once its tab shows, after the build that shows it: a dialog isn't pushed in a build.
+        if (document.changedOnDisk) unawaited(_changedOnDisk());
       });
     }
   }
