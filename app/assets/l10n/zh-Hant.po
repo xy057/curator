@@ -6937,7 +6937,7 @@ msgstr "記憶已關閉。"
 msgid "A note is {n} characters at most."
 msgstr "一則筆記最多 {n} 個字元。"
 
-#: lib/cura_chat.dart
+#: lib/cura_chat.dart lib/settings_dialog.dart
 msgid "Memory is full."
 msgstr "記憶已滿。"
 
@@ -6960,3 +6960,7 @@ msgstr "新增命令"
 #: lib/settings_dialog.dart
 msgid "Edit Command"
 msgstr "編輯命令"
+
+#: lib/settings_dialog.dart
+msgid "Couldn’t Keep the Note"
+msgstr "無法保留筆記"

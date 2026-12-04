@@ -6919,7 +6919,7 @@ msgstr ""
 msgid "A note is {n} characters at most."
 msgstr ""
 
-#: lib/cura_chat.dart
+#: lib/cura_chat.dart lib/settings_dialog.dart
 msgid "Memory is full."
 msgstr ""
 
@@ -6941,4 +6941,8 @@ msgstr ""
 
 #: lib/settings_dialog.dart
 msgid "Edit Command"
+msgstr ""
+
+#: lib/settings_dialog.dart
+msgid "Couldn’t Keep the Note"
 msgstr ""

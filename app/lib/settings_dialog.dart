@@ -2572,11 +2572,16 @@ class _CuraMemoryPage extends StatelessWidget {
   }
 }
 
-/// A note of Cura's memory written in a dialog: [note] changed, or a new one where it is null.
+/// A note of Cura's memory written in a dialog: [note] changed, or a new one where it is null. A
+/// run goes on in the background, its memory tool too: a note Cura took out meanwhile is kept again
+/// as a new one; memory it filled is said, so that nothing typed goes without a word.
 Future<void> _editNote(BuildContext context, AppSettings settings, CuraNote? note) async {
   final written = await showAppDialog<String>(
       context: context, builder: (_) => _CuraTextDialog(title: 'Note'.tr, text: note?.text ?? '', most: CuraMemory.chars, lines: 3, oneLine: true, needed: true));
-  if (written != null && written.trim().isNotEmpty) settings.keepCuraNote(note?.id, written);
+  if (written == null || written.trim().isEmpty) return;
+  var refused = settings.keepCuraNote(note?.id, written);
+  if (refused != null && note != null) refused = settings.keepCuraNote(null, written);
+  if (refused != null && context.mounted) await showNotice(context, 'Couldn’t Keep the Note'.tr, 'Memory is full.'.tr);
 }
 
 /// Settings ▸ Cura ▸ Memory's Add Note, while there is room for one.

@@ -6937,7 +6937,7 @@ msgstr "メモリーはオフです。"
 msgid "A note is {n} characters at most."
 msgstr "メモは {n} 文字までです。"
 
-#: lib/cura_chat.dart
+#: lib/cura_chat.dart lib/settings_dialog.dart
 msgid "Memory is full."
 msgstr "メモリーがいっぱいです。"
 
@@ -6960,3 +6960,7 @@ msgstr "新規コマンド"
 #: lib/settings_dialog.dart
 msgid "Edit Command"
 msgstr "コマンドを編集"
+
+#: lib/settings_dialog.dart
+msgid "Couldn’t Keep the Note"
+msgstr "メモを保存できませんでした"
