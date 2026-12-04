@@ -299,7 +299,7 @@ How to work:
 - It isn't yours to run: the user runs it. Say what to try.'''}
 - Asked about an error: read problems and log first, then the code they point at.
 - Make every call you can in one turn: those that don't depend on each other together, and several edits at once. With several steps, keep a plan, sent beside other calls.${helpers ? ' Hand a self-contained part to a helper (agent): it sees nothing of this conversation but the code as it is, so say all it needs.' : ''}
-${memory ? _remembers : ''}${prefs.askFirst ? _askFirst('the code') : ''}- Ask only what is the user's to decide. ${_answer(prefs)}: what changed and where, and what you couldn't do. Show code only when asked, or a few lines of it.''';
+${memory ? _remembers : ''}${prefs.askFirst ? _askFirst(kind.runs ? 'the code or run it' : 'the code') : ''}- Ask only what is the user's to decide. ${_answer(prefs)}: what changed and where, and what you couldn't do. Show code only when asked, or a few lines of it.''';
 
   /// [markdown] split at its headings (#, ## and ###; not in a fenced block) into docs' topics:
   /// each heading's path of slugs ("reference/libraries/score", a heading with `code` named by

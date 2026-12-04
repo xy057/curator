@@ -1082,10 +1082,12 @@ void main() {
       expect(coding, allOf(contains('on Lua: a Curator extension, in its editor. It runs in its project.'), contains('Run it (run code)'), isNot(contains('Areas'))));
       code.texts['src/other.lua'] = '';
       expect(CuraTools.system(coder), coding, reason: 'no file in it: cached');
+      // Asked first before a run too, where the code runs: an extension's Run runs it in the project, a plugin's changes the app.
       expect(CuraTools.system(coder, prefs: (language: 'Japanese', detailed: false, askFirst: true)),
-          allOf(contains('- Before you change the code, say'), contains('Answer briefly, in Japanese: what changed and where')));
+          allOf(contains('- Before you change the code or run it, say'), contains('Answer briefly, in Japanese: what changed and where')));
       code.texts.remove('src/other.lua');
-      expect(CuraTools.system(CuraCodeHost(CuraTestCode(runs: false))), contains("It isn't yours to run"));
+      expect(CuraTools.system(CuraCodeHost(CuraTestCode(runs: false)), prefs: (language: null, detailed: false, askFirst: true)),
+          allOf(contains("It isn't yours to run"), contains('- Before you change the code, say')));
       expect(CuraTools.system(CuraCodeHost(code, project: true)), allOf(contains('\n\nCode: Lua: a Curator extension, in its editor beside the project.'), contains('Areas')));
       // Read: the files, one numbered, the docs' topics and one, nothing else.
       expect(await edits.read('files'), 'src/main.lua: 3 lines\nREADME.md: 1 line, read only\nnew files: src/<name>.lua');
