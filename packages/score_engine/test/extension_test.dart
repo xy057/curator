@@ -752,7 +752,7 @@ void main() {
       expect(r.last['cache_control'], isNotNull, reason: 'the cache mark moves on');
       expect(bodies[1]['messages'][0]['content'][0]['cache_control'], isNull);
       expect(bodies[1]['messages'][1]['content'][0], {'type': 'thinking', 'thinking': '', 'signature': 's1'}, reason: 'sent back as it came');
-      expect((r[2]['content'] as String).length, lessThanOrEqualTo(CuraTools.most));
+      expect((r[2]['content'] as String).length, lessThanOrEqualTo(session.tools.most));
       expect(session.plan, 'Read\nWrite');
       // What was written and run: merged, refused, its problems by line; Lua that reads and changes nothing.
       r = results(bodies[2]);
@@ -884,7 +884,7 @@ void main() {
       // Lua: what it gives cut short, its error first, what it keeps bounded; commands that would move a DAW refused while it is driven.
       final tools = CuraTools(host), me = Object();
       expect((await tools.run('lua', 'local s = string.rep("x", 1 << 20) local t = {} for i = 1, 100 do t[i] = s print(s) end return t', owner: me)).length,
-          lessThan(3 * CuraTools.most));
+          lessThan(3 * tools.most));
       await expectLater(tools.run('lua', 'for i = 1, 2000 do print(i) end error("the real reason")', owner: me),
           throwsA(isA<FormatException>().having((e) => e.message.split('\n').first, 'first line', contains('the real reason'))));
       expect(await tools.run('lua', 'keep = {} for i = 1, 3 do keep[i] = string.rep("x" .. i, 1 << 21) end return #keep', owner: me), '(your globals held more than 4M characters: they were cleared)\n3');

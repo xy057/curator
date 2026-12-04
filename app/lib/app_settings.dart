@@ -671,8 +671,8 @@ class AppSettings extends ChangeNotifier {
   /// The model Cura asks, while it is there to ask.
   AiModel? get curaAi => _curaModel.isEmpty ? null : _aiProviders.model(_curaModel);
 
-  /// Settings ▸ Cura ▸ Context: the tokens Cura's history may take before a prompt makes room
-  /// ([CuraSession.budget]), one of [curaContexts]; 0: Auto ([curaBudget]).
+  /// Settings ▸ Cura ▸ Context: the tokens a request of Cura's may hold, the answer's room in
+  /// them ([curaWindow]), one of [curaContexts]; 0: Auto.
   int get curaContext => _curaContext;
   int _curaContext;
   set curaContext(int value) {
@@ -682,17 +682,19 @@ class AppSettings extends ChangeNotifier {
     notifyListeners();
   }
 
-  static const curaContexts = [0, 16000, 32000, 64000, 128000];
+  static const curaContexts = [0, 64000, 128000, 256000, 400000, 600000];
 
-  /// The budget a Cura session asking [model] is given: [curaContext], or with Auto half what is
-  /// left of the model's context after an answer (a run goes on to twice the budget), at most
-  /// 64K (24K when its context isn't known); never more than fits, nor under 4K.
-  int curaBudget(AiModel model) {
+  /// The tokens a request of Cura's asking [model] may hold: [curaContext], or with Auto the
+  /// model's context up to 256K (64K when it isn't known); never more than the model's context.
+  int curaWindow(AiModel model) {
     final context = model.provider.infoOf(model.model).context;
-    final fits = context == null ? null : math.max(4000, (context - CuraWire.maxTokens) ~/ 2);
-    final chosen = _curaContext == 0 ? math.min(fits ?? 24000, 64000) : _curaContext;
-    return fits == null ? chosen : math.min(chosen, fits);
+    final chosen = _curaContext == 0 ? math.min(context ?? 64000, 256000) : _curaContext;
+    return context == null ? chosen : math.min(chosen, context);
   }
+
+  /// The budget a Cura session asking [model] is given ([CuraSession.budget]): half of what
+  /// [curaWindow] leaves after an answer (a run goes on to twice the budget), never under 4K.
+  int curaBudget(AiModel model) => math.max(4000, (curaWindow(model) - CuraWire.maxTokens) ~/ 2);
 
   /// Settings ▸ Cura ▸ Helpers: whether Cura may hand a part of a task to a helper.
   bool get curaHelpers => _curaHelpers;

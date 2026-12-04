@@ -40,7 +40,7 @@ class CuraSession {
       this.helpersWrite = true,
       String instructions = '',
       this.onEvent})
-      : tools = CuraTools(host),
+      : tools = CuraTools(host, most: CuraTools.forBudget(budget)),
         offered = CuraTools.toolsFor(helpers: useHelpers, helpersWrite: helpersWrite, project: host.project, code: host.code != null, source: host.project && host.sources.isNotEmpty),
         system = CuraTools.system(host, helpers: useHelpers, instructions: _cut(instructions.trim(), instructionsChars)),
         requests = host.project || host.code == null ? steps : codeSteps;
@@ -247,8 +247,8 @@ class _Agent {
     return results;
   }
 
-  static CuraResult _result(CuraCall c, String content, bool error) =>
-      (id: c.id, name: c.name, content: CuraSession._cut(content, CuraTools.most), error: error);
+  CuraResult _result(CuraCall c, String content, bool error) =>
+      (id: c.id, name: c.name, content: CuraSession._cut(content, session.tools.most), error: error);
 
   Future<CuraResult> _call(CuraCall c) async {
     final s = session, a = c.args;

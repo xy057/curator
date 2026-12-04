@@ -2244,7 +2244,7 @@ class _CuraContext extends StatelessWidget {
                 ? AiModelInfo.short(n)
                 : model == null
                     ? 'Auto'.tr
-                    : 'Auto ({size})'.fill({'size': AiModelInfo.short(settings.curaBudget(model))})),
+                    : 'Auto ({size})'.fill({'size': AiModelInfo.short(settings.curaWindow(model))})),
           ),
       ],
     );

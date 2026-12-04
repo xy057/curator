@@ -13,6 +13,7 @@ import 'dart:io';
 import 'package:crypto/crypto.dart';
 
 import 'package:curated_score/ai_providers.dart';
+import 'package:curated_score/app_settings.dart';
 import 'package:curated_score/ai_usage.dart';
 import 'package:curated_score/cura_code.dart' show CuraCodeKinds, CuraCodeRuns;
 import 'package:curated_score/key_bindings.dart';
@@ -212,6 +213,14 @@ void main() {
       }
       expect([full.models.length, full.models.containsKey('${local.id}/m${AiUsage.mostModels}'), full.models.containsKey('${local.id}/m0')], [AiUsage.mostModels, true, false]);
       expect((count..reset()).isEmpty, isTrue);
+      // Cura's window: Auto the model's context up to 256K (64K unknown), a size chosen never past the context; the
+      // history's budget half what is left after an answer.
+      final sized = local.copyWith(models: ['big', 'small', 'm'], details: {'big': const AiModelInfo(context: 1000000), 'small': const AiModelInfo(context: 32000)});
+      final cura = AppSettings.memory();
+      List<int> window() => [for (final m in ['big', 'small', 'm']) cura.curaWindow((provider: sized, model: m))];
+      expect([window(), cura.curaBudget((provider: sized, model: 'big'))], [[256000, 32000, 64000], (256000 - CuraWire.maxTokens) ~/ 2]);
+      cura.curaContext = 600000;
+      expect([window(), cura.curaBudget((provider: sized, model: 'small'))], [[600000, 32000, 600000], (32000 - CuraWire.maxTokens) ~/ 2]);
     } finally {
       AiClient.onUse = null;
       await server.close(force: true);

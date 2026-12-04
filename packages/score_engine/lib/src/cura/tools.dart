@@ -28,12 +28,19 @@ typedef CuraUse = ({String tool, String? area});
 
 /// Cura's tools over [host]: one a session, its Lua world with it.
 class CuraTools {
-  CuraTools(this.host);
+  CuraTools(this.host, {this.most = 4000});
   final CuraHost host;
 
-  /// Lines a read gives at once, characters any result holds, steps a Lua run may take,
-  /// characters and values an agent's Lua may keep between runs.
-  static const page = 150, most = 4000, luaSteps = 2000000, keep = 1 << 22;
+  /// Characters any result holds: a session's [forBudget].
+  final int most;
+
+  /// The characters a result holds where a session's history may take [budget] tokens: a third
+  /// of them, 4,000 to 16,000 (a file of a few hundred lines read at once).
+  static int forBudget(int budget) => (budget ~/ 3).clamp(4000, 16000);
+
+  /// Lines a read gives at once, steps a Lua run may take, characters and values an agent's Lua
+  /// may keep between runs.
+  static const page = 400, luaSteps = 2000000, keep = 1 << 22;
 
   /// The app's commands (PluginApi's ids) `run cmd` may ever run, the host then saying whether
   /// it does: the view, the MIDI view's look, playback, and edits of what the user selected. None
@@ -545,7 +552,7 @@ How to work:
   ].join('\n');
 
   /// Where [text]'s last page begins, as [_page] fills one: its latest lines, as many as it holds.
-  static int _tail(String text) {
+  int _tail(String text) {
     final lines = text.trimRight().split('\n');
     var from = lines.length, size = lines.last.length;
     while (from > 1 && lines.length - from + 1 < page && size + 1 + lines[from - 2].length <= most - 60) {
@@ -556,7 +563,7 @@ How to work:
 
   /// [text]'s lines [from] on: [page] at most, and no more than [most] characters, a line longer
   /// than that cut; then where to go on from, while there is more.
-  static String _page(String text, int from) {
+  String _page(String text, int from) {
     final lines = text.trimRight().split('\n'), n = lines.length;
     from = math.max(1, from);
     if (from > n) return '(there are $n lines)';
@@ -840,7 +847,7 @@ How to work:
 
   /// The code checked, or run as its editor's Run does: refused where it isn't Cura's to run, and
   /// while check finds errors; then the problems running found, and what it printed.
-  static Future<String> _runCode(CuraCode code, bool check) async {
+  Future<String> _runCode(CuraCode code, bool check) async {
     if (!check && !code.kind.runs) throw FormatException("${code.kind.language} isn't yours to run: the user runs it");
     final now = await code.check(), errors = [for (final p in now) if (!p.warning) p];
     if (check) {
@@ -891,7 +898,7 @@ How to work:
     try {
       for (final v in lua.call(lua.load(code, chunk: 'cura', env: world.env), const [], luaSteps)) {
         if (_size > most) break;
-        _print(_shown(v, lua));
+        _print(_shown(v, lua, most));
       }
     } on LuaError catch (e) {
       wrong = e.message;
@@ -910,10 +917,10 @@ How to work:
 
   /// A value Lua returned as the model reads it: text as it is, nil, else JSON; [most]
   /// characters at most, however much it holds.
-  static String _shown(Object? value, Lua lua) {
+  static String _shown(Object? value, Lua lua, int most) {
     if (value == null) return 'nil';
     if (value is String) return value;
-    final sink = _Capped();
+    final sink = _Capped(most);
     try {
       const JsonEncoder().startChunkedConversion(sink)
         ..add(LuaJson.fromLua(value))
@@ -955,15 +962,17 @@ How to work:
   }
 }
 
-/// A JSON encoder's output, kept to [CuraTools.most] characters: past them, it stops the encoder.
+/// A JSON encoder's output, kept to [most] characters: past them, it stops the encoder.
 class _Capped implements Sink<String> {
+  _Capped(this.most);
+  final int most;
   final _out = StringBuffer();
-  String get text => _out.length > CuraTools.most ? _out.toString().substring(0, CuraTools.most) : _out.toString();
+  String get text => _out.length > most ? _out.toString().substring(0, most) : _out.toString();
 
   @override
   void add(String chunk) {
     _out.write(chunk);
-    if (_out.length > CuraTools.most) throw const _Full();
+    if (_out.length > most) throw const _Full();
   }
 
   @override
