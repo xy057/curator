@@ -36,7 +36,7 @@ class ProjectTextView extends StatefulWidget {
 
 class _ProjectTextViewState extends State<ProjectTextView> {
   /// The file as it was last taken from the project: what the user changes is told from it.
-  late String _shown = _c.text.now ?? '';
+  late String _shown = _now() ?? _c.projectState.text ?? '';
   late final CodeLineEditingController _code = curaScriptCode(_shown);
   late final _find = CodeFindController(_code);
   final _focus = FocusNode(debugLabel: 'Script');
@@ -75,8 +75,8 @@ class _ProjectTextViewState extends State<ProjectTextView> {
   @override
   void initState() {
     super.initState();
-    _seen = (_c.editRevision.value, _c.score);
-    _code.addListener(_typed);
+    _code.addListener(_typed); // ([_shown] taken: where the file can't be written, again once it changes)
+    _seen = _unwritten == null ? (_c.editRevision.value, _c.score) : null;
     _c.addListener(_projectChanged);
     _c.editRevision.addListener(_projectChanged);
     _focus.addListener(_keyboardMoved);
@@ -165,22 +165,29 @@ class _ProjectTextViewState extends State<ProjectTextView> {
     _refreshing = Timer(const Duration(milliseconds: 300), () => unawaited(_refresh()));
   }
 
+  /// The file as a save would write it now ([TextEditing.now]); null where there is no project,
+  /// or where it can't be written now (an image on the score missing: [_unwritten] says why).
+  String? _now() {
+    try {
+      final now = _c.text.now;
+      _unwritten = null;
+      return now;
+    } catch (e) {
+      _unwritten = '$e';
+      return null;
+    }
+  }
+
   /// The file as the project has it now in [_shown]'s place: in the text, what the user
   /// changed in it kept, a field at a time; where it doesn't read, once it does.
   Future<void> _refresh() async {
     if (!mounted || _applying) return;
     await _c.betweenGestures();
     if (!mounted || _applying) return;
-    final seen = (_c.editRevision.value, _c.score);
-    final String? now;
-    try {
-      now = _c.text.now;
-    } catch (e) {
-      if (mounted) setState(() => _unwritten = '$e');
-      return;
-    }
+    final seen = (_c.editRevision.value, _c.score), unwritten = _unwritten;
+    final now = _now();
+    if (_unwritten != unwritten) setState(() {});
     if (now == null) return;
-    if (_unwritten != null) setState(() => _unwritten = null);
     final text = codeText(_code);
     var next = now;
     if (text != _shown) {
@@ -233,8 +240,8 @@ class _ProjectTextViewState extends State<ProjectTextView> {
 
   /// The project's file back in the text's place, as one step of the code's own Undo.
   void _revert() {
-    final now = _c.text.now;
-    if (now == null) return;
+    final now = _now();
+    if (now == null) return setState(() {}); // (why said)
     _shown = now;
     _seen = (_c.editRevision.value, _c.score);
     putText(_code, now);
