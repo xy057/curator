@@ -6813,3 +6813,19 @@ msgstr "无法重新载入“{name}”。{error}"
 #: lib/main.dart
 msgid "Reloaded “{name}”: it changed on disk."
 msgstr "“{name}”在磁盘上已更改，已重新载入。"
+
+#: lib/editor/text_editing.dart
+msgid "{name} can’t be changed here."
+msgstr "{name} 不能在这里更改。"
+
+#: lib/editor/text_editing.dart
+msgid "There is no module {name}."
+msgstr "没有模块 {name}。"
+
+#: lib/editor/text_editing.dart
+msgid "{name} is a newer Curator’s."
+msgstr "{name} 属于更新版本的 Curator。"
+
+#: lib/editor/text_editing.dart
+msgid "{name} is version {version}."
+msgstr "{name} 的版本是 {version}。"

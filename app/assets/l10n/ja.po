@@ -6813,3 +6813,19 @@ msgstr "「{name}」を再読み込みできませんでした。{error}"
 #: lib/main.dart
 msgid "Reloaded “{name}”: it changed on disk."
 msgstr "ディスク上で変更されたため、「{name}」を再読み込みしました。"
+
+#: lib/editor/text_editing.dart
+msgid "{name} can’t be changed here."
+msgstr "{name} はここでは変更できません。"
+
+#: lib/editor/text_editing.dart
+msgid "There is no module {name}."
+msgstr "モジュール {name} はありません。"
+
+#: lib/editor/text_editing.dart
+msgid "{name} is a newer Curator’s."
+msgstr "{name} は新しい Curator のものです。"
+
+#: lib/editor/text_editing.dart
+msgid "{name} is version {version}."
+msgstr "{name} はバージョン {version} です。"

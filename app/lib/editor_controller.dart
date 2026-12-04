@@ -45,6 +45,7 @@ part 'editor/player_map_editing.dart';
 part 'editor/spacer_editing.dart';
 part 'editor/stem_editing.dart';
 part 'editor/sync_editing.dart';
+part 'editor/text_editing.dart';
 
 enum BottomTab { instruments, audio, video }
 
@@ -88,6 +89,7 @@ class EditorController extends ChangeNotifier {
   late final commands = EditCommands._(this);
   late final daw = DawEditing._(this);
   late final stems = StemEditing._(this);
+  late final text = TextEditing._(this);
 
   /// What an extension keeps for every project (the app's settings hold it), by its id, and
   /// keeping it; null: nowhere to.
@@ -2736,36 +2738,52 @@ class EditorController extends ChangeNotifier {
     if (!_disposed && _history.join(from)) notifyListeners(); // (a run let go as its tab closed)
   }
 
-  /// [json] in place of what [module] holds, as [ProjectModules.toJson] gives it: put in place
-  /// once no gesture lasts, all or nothing, one Undo step; null when done (or it changed
-  /// nothing), else what is wrong with it, in English. For a module of the project's edits
-  /// alone: none with files of its own (fonts, images, packages), nor the PDF's layout, the
-  /// view or the script. [json] is made from the module as it is when this is called: what the
-  /// user's gesture changes as it waits stays theirs, field by field; a field both changed is
-  /// refused ("not now").
-  Future<String?> applyModule(ProjectModule module, Object? json) async {
-    Object? held() => ProjectModules.toJson(projectState, [module])[module.id];
+  /// [json] in place of what [module] holds, as [ProjectModules.toJson] gives it ([applyModules]).
+  Future<String?> applyModule(ProjectModule module, Object? json) => applyModules({module: json});
+
+  /// Each module's JSON in place of what it holds, as [ProjectModules.toJson] gives it (null: as a
+  /// project without the module has it): put in place once no gesture lasts, all or nothing, one
+  /// Undo step; null when done (or it changed nothing), else what is wrong with it, in English.
+  /// For modules of the project's edits alone: none with files of its own (fonts, images,
+  /// packages), nor the PDF's layout, the view or the script. Each module's JSON is made from it
+  /// as it is when this is called: what the user's gesture changes as it waits stays theirs,
+  /// field by field; a field both changed is refused ("not now").
+  Future<String?> applyModules(Map<ProjectModule, Object?> modules) async {
+    Map<String, Object?> held() => ProjectModules.toJson(projectState, [...modules.keys]);
     final seen = _gestures > 0 && _score != null ? held() : null;
     await _betweenGestures();
     final score = _score;
     if (score == null || _disposed) return 'No score is open.';
-    if ((seen, held(), json) case (final Map<String, Object?> before, final Map<String, Object?> now, final Map<String, Object?> mine)
-        when !_sameJson(before, now)) {
-      final merged = <String, Object?>{};
-      for (final key in {...before.keys, ...mine.keys, ...now.keys}) {
-        final ours = _sameJson(mine[key], before[key]) || _sameJson(mine[key], now[key]);
-        if (!ours && !_sameJson(now[key], before[key])) return 'not now: the user changed $key meanwhile: read it again';
-        final take = ours ? now : mine;
-        if (take.containsKey(key)) merged[key] = take[key];
+    final put = {...modules};
+    if (seen != null) {
+      final after = held();
+      for (final MapEntry(key: module, value: json) in modules.entries) {
+        if ((seen[module.id], after[module.id], json) case (final Map<String, Object?> before, final Map<String, Object?> now, final Map<String, Object?> mine)
+            when !_sameJson(before, now)) {
+          final merged = <String, Object?>{};
+          for (final key in {...before.keys, ...mine.keys, ...now.keys}) {
+            final ours = _sameJson(mine[key], before[key]) || _sameJson(mine[key], now[key]);
+            if (!ours && !_sameJson(now[key], before[key])) return 'not now: the user changed $key meanwhile: read it again';
+            final take = ours ? now : mine;
+            if (take.containsKey(key)) merged[key] = take[key];
+          }
+          put[module] = merged;
+        }
       }
-      json = merged;
     }
     final committed = _committed, now = _editState;
     final EditState next;
     try {
-      final read = module.read(JsonReader(json, module.id), projectState.copyWith(edits: now), (_, {required limit}) => null).edits;
-      // A transition left out is the default, as a project opened without one has it ([_install]): Undo's states have one.
-      next = _fitted(read.transition == null ? read.copyWith(transition: defaultTransition) : read, score);
+      var state = projectState.copyWith(edits: now);
+      for (final m in ProjectModules.all) {
+        if (put.containsKey(m)) state = m.read(JsonReader(put[m], m.id), state, (_, {required limit}) => null);
+      }
+      // What Undo's states always have, as a project opened without them has it ([_install]): a
+      // transition left out the default; lanes left out the lanes as they are.
+      var read = state.edits;
+      if (read.transition == null) read = read.copyWith(transition: defaultTransition);
+      if (read.lanes == null) read = read.copyWith(lanes: now.lanes);
+      next = _fitted(read, score);
     } on FormatException catch (e) {
       return e.message;
     }
@@ -2782,12 +2800,12 @@ class EditorController extends ChangeNotifier {
       lanes
         .._selected = regions
         .._lanes = named;
-      if (module != ProjectModules.sync) {
+      if (!put.containsKey(ProjectModules.sync)) {
         anchors
           .._selected = picked
           .._selectedTempo = tempo;
       }
-      if (module != ProjectModules.automation) automation._selected = view;
+      if (!put.containsKey(ProjectModules.automation)) automation._selected = view;
     } finally {
       endEdit();
     }

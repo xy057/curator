@@ -187,6 +187,39 @@ void main() {
       expect(ProjectModules.script.read(JsonReader({'text': c.lanes.script}, 'script'), const ProjectState(), (_, {required limit}) => null).script, isEmpty);
       c.lanes.script = written;
 
+      // The project's file as text: what the user changed put in, the edits one Undo step, the script with them, their
+      // text the file's (a comment kept, a field Undo changes written again under it); what is wrong said at its line,
+      // nothing put; the file's own fields and the modules put elsewhere aren't changed here; a comment alone is saved.
+      c.fileText = () => ProjectFile.text(ProjectContents(scoreName: 'Score.musicxml', scoreBytes: Uint8List(0), state: c.projectState));
+      String field(String text, String name, String to) => text.replaceFirst(RegExp('^  $name .*\$', multiLine: true), to);
+      final shown = c.text.now!, transition = c.curation!.transition;
+      final draft = field(field(shown, 'transition', '  # slower\n  transition 0.9'), 'barNumbers', '  barNumbers false')
+          .replaceFirst(RegExp(r'\nmodule script version 1 optional\n[\s\S]*$'), '\nmodule script version 1 optional\n  text "clear"\n');
+      final applied = await c.text.apply(draft, shown: shown);
+      expect([applied.problems, applied.changed], [isEmpty, true]);
+      expect([c.curation!.transition, c.projectState.edits.barNumbers, c.lanes.script, c.text.now], [0.9, false, 'clear', contains('\n  # slower\n  transition 0.9\n')]);
+      c.undo();
+      expect([c.curation!.transition, c.projectState.edits.barNumbers, c.lanes.script, c.text.now],
+          [transition, true, 'clear', contains('\n  # slower\n  transition $transition\n')], reason: 'one step, the script none');
+      final now = c.text.now!, steps = c.historyMark;
+      final bad = field(now.replaceFirst('\nkind "score"\n', '\nkind "pdf"\n').replaceFirst('\nmodule fonts version 1\n', '\nmodule fonts version 1\n  more 1\n'),
+          'transition', '  transition 99');
+      final said = await c.text.apply(bad, shown: now);
+      expect([for (final p in said.problems) '${p.line}: ${p.message}'], [
+        '${CuraData.lineOf(bad, field: 'kind')}: kind can’t be changed here.',
+        '${CuraData.lineOf(bad, module: 'fonts')}: fonts can’t be changed here.',
+        '${CuraData.lineOf(bad, module: 'display', field: 'transition')}: display.transition is not a length of time.',
+      ]);
+      final unread = field(now, 'transition', '  transition zero');
+      expect([for (final p in c.text.check(unread, shown: now)) '${p.line}: ${p.message}'],
+          ['${CuraData.lineOf(unread, module: 'display', field: 'transition')}: “zero” isn’t a value: text goes in quotes.']);
+      expect([c.curation!.transition, c.historyMark, said.changed], [transition, steps, false], reason: 'nothing put');
+      final revision2 = c.editRevision.value;
+      final commented = now.replaceFirst('\nmodule display', '\n# Display\nmodule display');
+      final comment = await c.text.apply(commented, shown: now);
+      expect([comment.problems, comment.changed, c.editRevision.value > revision2, c.text.now], [isEmpty, false, true, contains('\n# Display\nmodule display')]);
+      c.fileText = () => null;
+
       // A macro runs as the script it is for now (the lanes selected, from the playhead): one Undo step, its lanes still
       // selected; a step that needs what isn't there changes nothing; the bars it asks for are checked; the app keeps macros.
       const solo = LaneMacro(name: 'Solo', steps: [MacroStep(MacroAction.only, range: MacroRange.fromPlayhead), MacroStep(MacroAction.bridge, lanes: MacroLanes.all)]);
