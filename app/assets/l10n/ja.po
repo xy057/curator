@@ -3756,8 +3756,8 @@ msgstr "Cura"
 msgid "Context"
 msgstr "コンテキスト"
 
-msgid "Tokens kept before older turns are shortened."
-msgstr "古いやり取りを短くする前に保つトークン数。"
+msgid "Tokens a request may hold."
+msgstr "1回のリクエストに収まるトークン数。"
 
 msgid "Helpers"
 msgstr "ヘルパー"

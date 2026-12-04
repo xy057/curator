@@ -3756,8 +3756,8 @@ msgstr "Cura"
 msgid "Context"
 msgstr "上下文"
 
-msgid "Tokens kept before older turns are shortened."
-msgstr "較早的對話被縮短前保留的詞元數。"
+msgid "Tokens a request may hold."
+msgstr "單次請求可容納的詞元數。"
 
 msgid "Helpers"
 msgstr "助手"

@@ -3742,7 +3742,7 @@ msgstr ""
 msgid "Context"
 msgstr ""
 
-msgid "Tokens kept before older turns are shortened."
+msgid "Tokens a request may hold."
 msgstr ""
 
 msgid "Helpers"

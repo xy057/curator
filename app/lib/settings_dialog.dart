@@ -544,7 +544,7 @@ final _categories = <_Category>[
       ),
       _Item(
         'Context',
-        (_) => 'Tokens kept before older turns are shortened.',
+        (_) => 'Tokens a request may hold.',
         (c) => _CuraContext(settings: c.settings),
         keywords: 'cura assistant context window tokens budget history memory',
       ),
