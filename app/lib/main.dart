@@ -1599,9 +1599,11 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
   bool get _reloadAgreed => _reloadChosen == controller.editRevision.value;
 
   /// The project's file changed elsewhere ([ProjectDocument.changedOnDisk]): read again in place
-  /// when nothing here is unsaved, else asked (once its tab shows); once it may be ([_mayReload]).
+  /// when nothing here is unsaved, else asked; once its tab shows and it may be ([_mayReload]).
   Future<void> _changedOnDisk() async {
     if (_diskAsked || !mounted || !document.changedOnDisk) return;
+    // Once its tab shows: what reading it again says (its notices, the extensions it uses) is said over it.
+    if (!widget.showing) return;
     if (!_mayReload) {
       _diskLater ??= Timer(const Duration(seconds: 1), () {
         _diskLater = null;
@@ -1609,7 +1611,6 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
       });
       return;
     }
-    if (document.isDirty && !_reloadAgreed && !widget.showing) return; // asked once its tab shows
     if (!document.isDirty && document.reloadFailed) return; // tried: again once it changes again
     _diskAsked = true;
     try {
