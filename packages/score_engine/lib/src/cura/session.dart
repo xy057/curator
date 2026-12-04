@@ -423,10 +423,6 @@ class _Agent {
     return report;
   }
 
-  /// Before a prompt, while the history is past the budget: results spent (over 200 characters,
-  /// a stub each), what the server gave as it was (thinking) dropped, then the oldest runs, a line
-  /// each, until it is under half the budget or one run is left. Done only as a prompt starts,
-  /// never within a run, so that a run's turns are sent as they were (the cache, thinking).
   /// The conversation summed up by the model ([CuraSession.compactAsk]) in place of all of it, so
   /// that it goes on with room: the same system text, tools and history (read from the cache),
   /// the ask after them; then the project given whole again with the next turn. False, the history
@@ -455,6 +451,10 @@ class _Agent {
     }
   }
 
+  /// Before a prompt (where [compact] failed), while the history is past the budget: results spent (over 200 characters,
+  /// a stub each), what the server gave as it was (thinking) dropped, then the oldest runs, a line
+  /// each, until it is under half the budget or one run is left. Done only as a prompt starts,
+  /// never within a run, so that a run's turns are sent as they were (the cache, thinking).
   void makeRoom() {
     final s = session;
     if (estimate <= s.budget) return;
