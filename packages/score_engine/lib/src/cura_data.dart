@@ -201,6 +201,288 @@ abstract final class CuraData {
   /// [text] read back. Throws a [FormatException] that says the line of what doesn't read. A
   /// byte order mark before it (an editor's, saving it by hand) is no part of it.
   static CuraDocument read(String text) => _Reader(text.startsWith('﻿') ? text.substring(1) : text).document();
+
+  // MARK: Keeping a file's text
+
+  /// Whether [a] and [b] are the same value as CuraScript holds it: fields in any order, a whole
+  /// number not one with a point.
+  static bool same(Object? a, Object? b) => switch ((a, b)) {
+        (final Map<Object?, Object?> x, final Map<Object?, Object?> y) =>
+          x.length == y.length && x.entries.every((e) => y.containsKey(e.key) && same(e.value, y[e.key])),
+        (final List<Object?> x, final List<Object?> y) => x.length == y.length && Iterable.generate(x.length).every((i) => same(x[i], y[i])),
+        (final int x, final int y) => x == y,
+        (final double x, final double y) => x == y,
+        (num(), num()) => false,
+        _ => a == b,
+      };
+
+  /// [fields] and [modules] as CuraScript, written over [kept] (a file's text as read, or as the
+  /// user wrote it): what of it still says the same stays as it is, its comments, layout and order
+  /// with it; a field (of the file's own or a module's) that says something else now is written
+  /// again in its place, the comments above it kept; one no longer there goes, with them; a new
+  /// one is written after the one before it; a module of another version is written again whole.
+  /// Read back, it is what [write] gives, else (or where [kept] doesn't read) it is what [write]
+  /// gives; [write]'s [heading] only goes where it does.
+  static String merge(String? kept, Map<String, Object?> fields, {List<CuraModule> modules = const [], List<String> heading = const []}) {
+    final fresh = write(fields, modules: modules, heading: heading);
+    if (kept == null) return fresh;
+    final text = kept.startsWith('﻿') ? kept.substring(1) : kept;
+    final CuraDocument was;
+    try {
+      was = read(text);
+    } on FormatException {
+      return fresh;
+    }
+    final out = _Merge(_Outline(text), was, (fields: fields, modules: modules)).text();
+    try {
+      if (_sameDocument(read(out), (fields: fields, modules: modules))) return out;
+    } on FormatException {
+      // (Not met: written again where it doesn't read.)
+    }
+    return fresh;
+  }
+
+  /// [mine], the user's from [was], with what has changed from [was] to [now] taken in, a field at
+  /// a time: a field (of the file's own or a module's) that [mine] changed, added or took out is
+  /// as [mine] has it; any other, as [now] has it. A module [mine] added, took out, or gave another
+  /// version or `optional` is [mine]'s whole.
+  static CuraDocument rebase(CuraDocument was, CuraDocument mine, CuraDocument now) {
+    Map<String, Object?> fieldsOf(Map<String, Object?> was, Map<String, Object?> mine, Map<String, Object?> now) => {
+          for (final key in {...now.keys, ...mine.keys})
+            if (same(was[key], mine[key]) && was.containsKey(key) == mine.containsKey(key)
+                ? now.containsKey(key)
+                : mine.containsKey(key))
+              key: same(was[key], mine[key]) && was.containsKey(key) == mine.containsKey(key) ? now[key] : mine[key],
+        };
+    final wasModules = {for (final m in was.modules) m.id: m}, mineModules = {for (final m in mine.modules) m.id: m};
+    final nowModules = {for (final m in now.modules) m.id: m};
+    final modules = <CuraModule>[];
+    for (final id in {...nowModules.keys, ...mineModules.keys}) {
+      switch ((wasModules[id], mineModules[id], nowModules[id])) {
+        case (null, null, final n?):
+          modules.add(n);
+        case (final w?, final m?, final n) when w.version == m.version && w.optional == m.optional:
+          if (n != null) {
+            modules.add((id: id, version: n.version, optional: n.optional, data: fieldsOf(w.data, m.data, n.data)));
+          } else if (!same(w.data, m.data)) {
+            modules.add(m); // (gone from the project, changed by the user: theirs)
+          }
+        case (_, final m?, _):
+          modules.add(m);
+        default:
+          break;
+      }
+    }
+    return (fields: fieldsOf(was.fields, mine.fields, now.fields), modules: modules);
+  }
+
+  /// The line (from 1) in [text] where field [field] is, of module [module] (null: the file's
+  /// own); with no [field], the module's heading. Null: [text] has none such.
+  static int? lineOf(String text, {String? module, String? field}) {
+    for (final part in _Outline(text.startsWith('﻿') ? text.substring(1) : text).parts) {
+      if (part.module == module && part.field == field && (part.field != null || part.module != null)) return part.line + 1;
+    }
+    return null;
+  }
+
+  static bool _sameDocument(CuraDocument a, CuraDocument b) {
+    if (!same(a.fields, b.fields) || a.modules.length != b.modules.length) return false;
+    final bs = {for (final m in b.modules) m.id: m};
+    return a.modules.every((m) => switch (bs[m.id]) {
+          final o? => o.version == m.version && o.optional == m.optional && same(m.data, o.data),
+          null => false,
+        });
+  }
+}
+
+/// A part of a file in CuraScript: a field of the file's own ([module] null) or of a module, a
+/// module's heading ([field] null), or what comes after the last (neither); its lines (from 0)
+/// [from] the first of the comments and blank lines above it, [line] its own first, to [to] (not
+/// counting [to]).
+typedef _Part = ({String? module, String? field, int from, int line, int to});
+
+/// A file's text in its [parts], each line in one, in order. Lenient: a line that doesn't read is
+/// part of the one above it.
+class _Outline {
+  _Outline(String text) : lines = text.split(RegExp(r'\r\n|\r|\n')) {
+    if (lines.length > 1 && lines.last.isEmpty) lines.removeLast();
+    String? module;
+    int? fieldIndent; // the module's fields'
+    var pending = 0; // the first line not yet in a part
+    void add(String? module, String? field, int line) {
+      if (parts.isNotEmpty) parts.last = (module: parts.last.module, field: parts.last.field, from: parts.last.from, line: parts.last.line, to: pending);
+      parts.add((module: module, field: field, from: pending, line: line, to: line + 1));
+      pending = line + 1;
+    }
+
+    for (var i = 0; i < lines.length; i++) {
+      final line = lines[i], indent = _Reader._indentOf(line);
+      if (indent >= line.length || line[indent] == '#') continue; // blank, or a comment: the next part's, or the one it is in
+      final cursor = _Cursor((number: i + 1, indent: indent, text: line.substring(indent)));
+      try {
+        if (indent == 0) {
+          if (cursor.heading()) {
+            add(module = cursor.name(), null, i);
+            fieldIndent = null;
+          } else {
+            add(module = null, cursor.name(), i);
+          }
+          continue;
+        }
+        if (module != null && indent <= (fieldIndent ??= indent)) {
+          add(module, cursor.name(), i);
+          continue;
+        }
+      } on FormatException {
+        // (A part of the one above.)
+      }
+      pending = i + 1; // the part above's
+    }
+    if (parts.isNotEmpty) parts.last = (module: parts.last.module, field: parts.last.field, from: parts.last.from, line: parts.last.line, to: pending);
+    if (pending < lines.length || parts.isEmpty) parts.add((module: null, field: null, from: pending, line: lines.length, to: lines.length));
+  }
+
+  final List<String> lines;
+  final parts = <_Part>[];
+
+  /// The indent of module [id]'s fields as the text has it (two spaces where it has none).
+  String indentOf(String id) {
+    for (final p in parts) {
+      if (p.module == id && p.field != null) return lines[p.line].substring(0, _Reader._indentOf(lines[p.line]));
+    }
+    return CuraData._indent;
+  }
+}
+
+/// A file's [outline] written again as [next] says, kept where [was] (what it reads as) says
+/// the same.
+class _Merge {
+  _Merge(this.outline, this.was, this.next);
+
+  final _Outline outline;
+  final CuraDocument was, next;
+  final _out = <String>[];
+
+  String text() {
+    final wasModules = {for (final m in was.modules) m.id: m}, nextModules = {for (final m in next.modules) m.id: m};
+    final parts = outline.parts;
+    // Where each module's parts end, and where a new one goes: after the one before it.
+    final lastOf = <String, int>{};
+    for (final (i, p) in parts.indexed) {
+      if (p.module != null) lastOf[p.module!] = i;
+    }
+    final newModules = <int, List<CuraModule>>{}; // after part i (-1: before the first module)
+    final firstModule = parts.indexWhere((p) => p.module != null && p.field == null);
+    final lastPart = parts.lastIndexWhere((p) => p.module != null || p.field != null);
+    for (final (i, m) in next.modules.indexed) {
+      if (wasModules.containsKey(m.id)) continue;
+      final before = next.modules.take(i).lastWhere((o) => wasModules.containsKey(o.id), orElse: () => m);
+      final at = before == m ? (firstModule < 0 ? lastPart : firstModule - 1) : lastOf[before.id]!;
+      (newModules[at] ??= []).add(m);
+    }
+    final newFields = _newFields(null, was.fields, next.fields);
+    for (final m in next.modules) {
+      if (wasModules[m.id] case final w? when w.version == m.version && w.optional == m.optional) newFields.addAll(_newFields(m.id, w.data, m.data));
+    }
+    String? skipping;
+    for (final (i, p) in parts.indexed) {
+      if (p.module == null && p.field == null) {
+        // After the last part: kept, after any modules new at the end.
+        newModules.remove(i - 1)?.forEach(_module);
+        _keep(p.from, p.to);
+        continue;
+      }
+      if (i == 0) newModules.remove(-1)?.forEach(_module);
+      if (p.field == null) {
+        // A module's heading.
+        final w = wasModules[p.module], n = nextModules[p.module];
+        skipping = null;
+        if (n == null) {
+          skipping = p.module;
+        } else if (w == null || w.version != n.version || w.optional != n.optional) {
+          _keep(p.from, p.line);
+          _out.addAll(_lines(CuraData.write({}, modules: [n])).skip(1)); // (its blank line above is the part's)
+          skipping = p.module;
+        } else {
+          _keep(p.from, p.to);
+          _fieldsAfter(newFields, p.module, null, p.line);
+        }
+      } else if (p.module == null || p.module != skipping) {
+        final (wasFields, nextFields) = p.module == null
+            ? (was.fields, next.fields)
+            : (wasModules[p.module]!.data, nextModules[p.module]!.data);
+        if (nextFields.containsKey(p.field)) {
+          final value = nextFields[p.field];
+          if (CuraData.same(wasFields[p.field], value)) {
+            _keep(p.from, p.to);
+          } else {
+            _keep(p.from, p.line);
+            _out.addAll(_field(p.module, p.field!, value));
+          }
+        }
+        _fieldsAfter(newFields, p.module, p.field, p.line);
+      }
+      newModules.remove(i)?.forEach(_module);
+    }
+    for (final rest in newModules.values) {
+      rest.forEach(_module);
+    }
+    // Fields new with nothing before them in the text: where they go, else at the end.
+    for (final f in newFields) {
+      if (f.module == null) {
+        _out.insertAll(0, _field(null, f.name, next.fields[f.name]));
+      } else {
+        _out.addAll(_field(f.module, f.name, nextModules[f.module]!.data[f.name]));
+      }
+    }
+    return '${_out.join('\n')}\n';
+  }
+
+  /// The fields of module [module] (null: the file's own) in [next] and not in [was], each with
+  /// the one before it in [next] that [was] has (null: none).
+  List<({String? module, String name, String? after})> _newFields(String? module, Map<String, Object?> was, Map<String, Object?> next) {
+    final out = <({String? module, String name, String? after})>[];
+    String? after;
+    for (final key in next.keys) {
+      if (was.containsKey(key)) {
+        after = key;
+      } else {
+        out.add((module: module, name: key, after: after));
+      }
+    }
+    return out;
+  }
+
+  /// Writes the fields new after [after] of [module] (after its heading: null), taking them from
+  /// [newFields].
+  void _fieldsAfter(List<({String? module, String name, String? after})> newFields, String? module, String? after, int line) {
+    if (module == null && after == null) return;
+    newFields.removeWhere((f) {
+      if (f.module != module || f.after != after) return false;
+      _out.addAll(_field(module, f.name, module == null ? next.fields[f.name] : next.modules.firstWhere((m) => m.id == module).data[f.name]));
+      return true;
+    });
+  }
+
+  void _keep(int from, int to) => _out.addAll(outline.lines.getRange(from, to));
+
+  void _module(CuraModule m) => _out.addAll(_lines(CuraData.write({}, modules: [m])));
+
+  /// Field [name] of [module] (null: the file's own) written as [value], indented as the module's
+  /// fields are.
+  List<String> _field(String? module, String name, Object? value) {
+    final out = StringBuffer();
+    CuraData._fields(out, {name: value}, module == null ? 0 : 1);
+    if (module == null) return _lines(out.toString());
+    final indent = outline.indentOf(module);
+    return [for (final line in _lines(out.toString())) '$indent${line.substring(CuraData._indent.length)}'];
+  }
+
+  static List<String> _lines(String text) {
+    final lines = text.split('\n');
+    if (lines.last.isEmpty) lines.removeLast();
+    return lines;
+  }
 }
 
 /// A line that says something (not blank, not only a comment): its [number] (1 the first), how

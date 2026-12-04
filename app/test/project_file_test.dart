@@ -422,7 +422,7 @@ void main() {
     }
   });
 
-  test('older formats and modules: a project in CuraScript, Curator 0.1 to 0.11.0-beta1 ask for an update, every format kept in test/formats opens as the same project and the newest is written again as it was, a project or settings file saved before modules or in JSON opens, a module unknown here kept or refused, a kind, a MIDI project, a PDF’s new project unsaved, damage said where', () async {
+  test('older formats and modules: a project in CuraScript, Curator 0.1 to 0.11.0-beta1 ask for an update, every format kept in test/formats opens as the same project and the newest is written again as it was, a project or settings file saved before modules or in JSON opens, a module unknown here kept or refused, a kind, a MIDI project, a PDF’s new project unsaved, damage said where, a hand edit’s text kept where it says the same', () async {
     // A project is in CuraScript: its fields, then every module. Curator 0.1 to 0.6.1 know a
     // project in modules, and 0.7 to 0.11.0-beta1 one in a later layout, and ask for an update.
     {
@@ -897,6 +897,29 @@ void main() {
       expect(edited, contains('\r\n\t\td1 "hello"\r\n'));
       expect(jsonEncode([CuraData.read(edited).fields, [for (final m in CuraData.read(edited).modules) [m.id, m.version, m.optional, m.data]]]),
           jsonEncode([fields, [for (final m in modules) [m.id, m.version, m.optional, m.data]]]));
+      // Written over it, the text is kept where it says the same (its comment and tabs; its line
+      // ends and mark as CuraScript writes them); a field that says something else is written
+      // again in its place, indented as its module's fields are; one gone goes; a new module goes
+      // after the one before it. Rebased, the user's text takes in what changed meanwhile, a
+      // field at a time, theirs where they changed it. A field's line is found.
+      final kept = edited.substring(1).replaceAll('\r\n', '\n');
+      expect(CuraData.merge(edited, fields, modules: modules), kept);
+      final changed = <CuraModule>[
+        for (final m in modules)
+          if (m.id == 'texts') (id: 'texts', version: 1, optional: false, data: {...m.data, 'edits': <String, Object?>{'d1': 'bye'}}) else if (m.id != 'sync') m,
+        (id: 'later', version: 2, optional: true, data: <String, Object?>{'a': [1, 'two']}),
+      ];
+      final merged = CuraData.merge(edited, {...fields, 'writer': 'x'}, modules: changed);
+      expect([merged.contains('\n  # The texts changed.\nmodule texts version 1\n\tedits\n\t  d1 "bye"\n'), merged.contains('module sync'), merged.contains('\nwriter "x"\n')],
+          [true, false, true]);
+      expect(merged, endsWith('\nmodule later version 2 optional\n  a [1, "two"]\n'));
+      expect(CuraData.read(merged).modules.map((m) => m.id), [for (final m in modules) if (m.id != 'sync') m.id, 'later']);
+      final mine = CuraData.read(kept.replaceFirst('d1 "hello"', 'd1 "mine"'));
+      final rebased = CuraData.rebase(CuraData.read(kept), mine, (fields: {...fields, 'writer': 'x'}, modules: changed));
+      expect([rebased.fields['writer'], rebased.modules.firstWhere((m) => m.id == 'texts').data['edits'], [for (final m in rebased.modules) m.id].where((id) => id == 'sync' || id == 'later')],
+          ['x', {'d1': 'mine'}, ['later']]);
+      expect([CuraData.lineOf(edited, module: 'texts'), CuraData.lineOf(edited, module: 'texts', field: 'edits'), CuraData.lineOf(edited, field: 'nothing')],
+          [kept.split('\n').indexOf('module texts version 1') + 1, kept.split('\n').indexOf('\tedits') + 1, null]);
       rewrite(path, {'project.cura': utf8.encode(edited)});
       expect((await open(path)).state.edits.textEdits, {'d1': 'hello'});
       recura(path, fields, [
