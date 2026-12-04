@@ -2346,12 +2346,13 @@ class _CuraText extends StatelessWidget {
 
 /// Text of Cura's as the user writes it, titled [title], at most [most] UTF-16 units, in [lines]
 /// lines, a line where [oneLine] (a line break typed or pasted a space): Save gives it, Cancel
-/// nothing.
+/// nothing; with [needed], Save only while there is some (a note: Delete takes one out).
 class _CuraTextDialog extends StatefulWidget {
-  const _CuraTextDialog({required this.title, required this.text, this.most = CuraSession.instructionsChars, this.lines = 8, this.oneLine = false});
+  const _CuraTextDialog(
+      {required this.title, required this.text, this.most = CuraSession.instructionsChars, this.lines = 8, this.oneLine = false, this.needed = false});
   final String title, text;
   final int most, lines;
-  final bool oneLine;
+  final bool oneLine, needed;
 
   @override
   State<_CuraTextDialog> createState() => _CuraTextDialogState();
@@ -2359,6 +2360,14 @@ class _CuraTextDialog extends StatefulWidget {
 
 class _CuraTextDialogState extends State<_CuraTextDialog> {
   late final _text = TextEditingController(text: widget.text);
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.needed) _text.addListener(_changed);
+  }
+
+  void _changed() => setState(() {});
 
   @override
   void dispose() {
@@ -2382,7 +2391,7 @@ class _CuraTextDialogState extends State<_CuraTextDialog> {
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context), child: Text('Cancel'.tr)),
-          FilledButton(onPressed: () => Navigator.pop(context, _text.text), child: Text('Save'.tr)),
+          FilledButton(onPressed: widget.needed && _text.text.trim().isEmpty ? null : () => Navigator.pop(context, _text.text), child: Text('Save'.tr)),
         ],
       );
 }
@@ -2566,7 +2575,7 @@ class _CuraMemoryPage extends StatelessWidget {
 /// A note of Cura's memory written in a dialog: [note] changed, or a new one where it is null.
 Future<void> _editNote(BuildContext context, AppSettings settings, CuraNote? note) async {
   final written = await showAppDialog<String>(
-      context: context, builder: (_) => _CuraTextDialog(title: 'Note'.tr, text: note?.text ?? '', most: CuraMemory.chars, lines: 3, oneLine: true));
+      context: context, builder: (_) => _CuraTextDialog(title: 'Note'.tr, text: note?.text ?? '', most: CuraMemory.chars, lines: 3, oneLine: true, needed: true));
   if (written != null && written.trim().isNotEmpty) settings.keepCuraNote(note?.id, written);
 }
 
