@@ -56,16 +56,20 @@ class TextEditing {
     }
     if (c.score == null) return (problems: const <TextProblem>[], changed: false);
     if (read.state.script != c.lanes._script && read.modules.containsKey(ProjectModules.script)) c.lanes.script = read.state.script;
+    // The view: only what the user changed in it is there to put ([_read]).
+    final viewed = (c.staffSpace, c.anchors.grid, c.anchors.snapToOnsets, c.playback.time.value);
     if (read.modules.containsKey(ProjectModules.view)) {
       final view = read.state.view;
       if (view.staffSpace case final space?) c.setStaffSpace(space.clamp(EditorController.minStaffSpace, EditorController.maxStaffSpace));
       c.anchors._restoreView(view);
+      if ((c.anchors.grid, c.anchors.snapToOnsets) != (viewed.$2, viewed.$3)) c._changed();
       if (view.time case final time? when time != c.playback.time.value) c.playback.seek(time);
     }
-    final changed = c.editRevision.value != revision;
+    final edited = c.editRevision.value != revision;
     final before = c._text;
     c._text = draft;
-    if (!changed && draft != before) c.editRevision.value++; // (the text alone: saved, as a change is)
+    if (!edited && draft != before) c.editRevision.value++; // (the text alone: saved, as a change is)
+    final changed = edited || viewed != (c.staffSpace, c.anchors.grid, c.anchors.snapToOnsets, c.playback.time.value);
     return (problems: const <TextProblem>[], changed: changed);
   }
 
@@ -111,6 +115,13 @@ class TextEditing {
         problems.add((line: line, message: Words('{name} can’t be changed here.', {'name': id})));
       } else if (m != null && m.version != module.version) {
         problems.add((line: line, message: Words('{name} is version {version}.', {'name': id, 'version': module.version})));
+      } else if (module == ProjectModules.view && w != null && m != null) {
+        // The view the user changed, no more: the playhead and the grid move with no edit, so
+        // the file's may be a moment old, and putting it all would move them back.
+        modules[module] = {
+          for (final MapEntry(:key, :value) in m.data.entries)
+            if (!w.data.containsKey(key) || !CuraData.same(w.data[key], value)) key: value,
+        };
       } else {
         modules[module] = laid == null ? m?.data : laid[id]?.data;
       }

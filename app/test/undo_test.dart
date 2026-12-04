@@ -209,6 +209,14 @@ void main() {
       c
         ..undo()
         ..undo();
+      // Of the view, only what the user changed is put: the grid picked since stays.
+      final viewed = c.text.now!, space = c.staffSpace, grid = c.anchors.grid, at = viewed.indexOf('\nmodule view');
+      c.anchors.grid = SyncGrid.values.firstWhere((g) => g != grid);
+      final zoomed = await c.text.apply(viewed.substring(0, at) + viewed.substring(at).replaceFirst(RegExp(r'\n  staffSpace .*'), '\n  staffSpace 4.5'), shown: viewed);
+      expect([zoomed.changed, c.staffSpace, c.anchors.grid], [true, 4.5, isNot(grid)]);
+      c
+        ..setStaffSpace(space)
+        ..anchors.grid = grid;
       final now = c.text.now!, steps = c.historyMark;
       final bad = field(now.replaceFirst('\nkind "score"\n', '\nkind "pdf"\n').replaceFirst('\nmodule fonts version 1\n', '\nmodule fonts version 1\n  more 1\n'),
           'transition', '  transition 99');
