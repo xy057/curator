@@ -104,8 +104,8 @@ class ProjectDocument extends ChangeNotifier {
   FileMark? _known;
 
   /// The file as it was found changed elsewhere since, as last looked at ([changedOnDisk]); null:
-  /// it hasn't been.
-  FileMark? _seen;
+  /// it hasn't been. [_failed]: as it was when reading it again failed ([reloadFailed]).
+  FileMark? _seen, _failed;
 
   /// Whether a look is waiting.
   var _looking = false;
@@ -118,6 +118,11 @@ class ProjectDocument extends ChangeNotifier {
   /// True while the project's file has changed elsewhere since this document last read or wrote
   /// it, not yet reloaded ([reload]) or set aside ([keepMine]): an autosave doesn't write over it.
   bool get changedOnDisk => _seen != null;
+
+  /// True while the change found ([changedOnDisk]) couldn't be read again ([reload] threw: a newer
+  /// Curator's, or locked): not tried again by itself until it changes again, and still not
+  /// written over by an autosave.
+  bool get reloadFailed => _seen != null && _seen == _failed;
 
   void _looked() {
     if (_looking) return;
@@ -188,7 +193,13 @@ class ProjectDocument extends ChangeNotifier {
         final c = controller;
         await c.betweenGestures();
         final tab = c.tab, time = c.playback.time.value, timeline = c.viewport.view, playing = c.playback.isPlaying && !c.playback.followsDaw;
-        final problem = await _open(path, reloading: true);
+        final String? problem;
+        try {
+          problem = await _open(path, reloading: true);
+        } catch (_) {
+          _failed = _seen;
+          rethrow;
+        }
         c.tab = tab;
         c.viewport.keep(timeline);
         if ((c.playback.time.value - time).abs() > 1e-6) c.playback.seek(time);

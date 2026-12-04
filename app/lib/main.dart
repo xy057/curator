@@ -1601,6 +1601,7 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
       return;
     }
     if (document.isDirty && !_reloadChosen && !widget.showing) return; // asked once its tab shows
+    if (!document.isDirty && document.reloadFailed) return; // tried: again once it changes again
     _diskAsked = true;
     try {
       if (document.isDirty && !_reloadChosen) {
@@ -1629,7 +1630,7 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
       );
 
   /// The project read again in place ([ProjectDocument.reload]), said; one that doesn't read left
-  /// as it is here (set aside: the next save writes over it).
+  /// as it is here, still changed on disk: an autosave doesn't write over it, and Save asks.
   Future<void> _reload() async {
     _reloadChosen = false;
     final name = document.title ?? '';
@@ -1641,7 +1642,7 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
         ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(content: Text('Couldn’t reload “{name}”. {error}'.fill({'name': name, 'error': describeError(e)}))));
       }
-      return document.keepMine();
+      return;
     }
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Reloaded “{name}”: it changed on disk.'.fill({'name': name}))));

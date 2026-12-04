@@ -332,6 +332,15 @@ void main() {
       writing.cancel();
       await doc2.autosave();
       expect([doc2.changedOnDisk, doc2.isDirty, (module(path, 'instruments')['names'] as Map)[part.id]], [false, false, ['Later', 'L.']]);
+      // One that doesn't read (a newer Curator's, say): reading it again fails and leaves it changed, and an autosave doesn't
+      // write over it.
+      File(path).writeAsStringSync('not a project');
+      expect([await doc2.checkDisk(), doc2.reloadFailed], [true, false]);
+      await expectLater(doc2.reload(), throwsA(anything));
+      c2.renamePart(part, name: 'After', abbreviation: 'A.');
+      await doc2.autosave();
+      expect([doc2.changedOnDisk, doc2.reloadFailed, doc2.isDirty, c2.partName(part), File(path).readAsStringSync()],
+          [true, true, true, 'After', 'not a project']);
     }
 
     // A failed save leaves the previous file untouched.
