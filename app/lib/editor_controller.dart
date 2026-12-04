@@ -772,6 +772,7 @@ class EditorController extends ChangeNotifier {
     if (keepRecording) _tab = tab;
     final edits = state.edits, view = state.view;
     _foreign = state.foreign;
+    _text = state.text;
     lanes._script = state.script;
     extensions._load(state);
     _score = score;
@@ -858,6 +859,7 @@ class EditorController extends ChangeNotifier {
     engravingFailure.value = null;
     _history.clear();
     _committed = null;
+    _text = null;
     _gestures = 0;
     _gesturesOver();
     _syncedTake = null;
@@ -2258,6 +2260,10 @@ class EditorController extends ChangeNotifier {
   /// queue, so a save embedding the recording finishes first. At once without a document.
   Future<void> Function(Future<void> Function() job) inTurn = (job) => job();
 
+  /// The project's file in CuraScript as a save would write it now ([ProjectFile.text]): set by
+  /// the document that saves it ([ProjectDocument]); null without one, or with no score open.
+  String? Function() fileText = () => null;
+
   /// The performance as played: its timeline, and the recordings' sound in it.
   ({ScoreTimeline timeline, List<PlayChunk> chunks})? _performance;
 
@@ -2864,6 +2870,7 @@ class EditorController extends ChangeNotifier {
         packages: extensions._carried,
         dataVersions: extensions._savedVersions,
         script: lanes._script,
+        text: _text,
         pdf: _score?.pdf?.layout,
         lilypond: _lilypond,
         kind: _kind,
@@ -2872,6 +2879,10 @@ class EditorController extends ChangeNotifier {
   /// What the open project holds that this version can't read but keeps ([ProjectState.foreign]).
   Map<String, ForeignModule> get foreign => _foreign;
   Map<String, ForeignModule> _foreign = const {};
+
+  /// The project's file in CuraScript as the user last had it ([ProjectState.text]): as read, or
+  /// as applied in the Script panel.
+  String? _text;
 
   bool _disposed = false;
 

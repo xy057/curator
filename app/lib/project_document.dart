@@ -49,6 +49,7 @@ class EditedMeanwhile implements Exception {
 class ProjectDocument extends ChangeNotifier {
   ProjectDocument(this.controller, this.settings) {
     controller.inTurn = _oneAtATime; // a recording replaced while a save embeds it would be gone
+    controller.fileText = () => controller.source == null ? null : ProjectFile.text(_contents());
     controller.editRevision.addListener(_edited);
     settings.addListener(_settingsChanged);
     _settingsChanged();

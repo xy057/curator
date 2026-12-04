@@ -495,10 +495,11 @@ void main() {
             };
             ProjectMedia media(String path) => ProjectMedia(name: File(path).uri.pathSegments.last, embedFrom: path);
             if (newest == null) {
+              // (Written anew, not over the text it was read as: as this build writes it.)
               await ProjectFile.write(again, ProjectContents(
                 scoreName: opened.scoreName,
                 scoreBytes: opened.scoreBytes,
-                state: s,
+                state: s.copyWith(text: () => null),
                 media: media(opened.media!.path!),
                 takes: opened.takes.map((id, path) => MapEntry(id, media(path))),
                 stems: opened.stems.map((id, path) => MapEntry(id, media(path))),
@@ -921,7 +922,13 @@ void main() {
       expect([CuraData.lineOf(edited, module: 'texts'), CuraData.lineOf(edited, module: 'texts', field: 'edits'), CuraData.lineOf(edited, field: 'nothing')],
           [kept.split('\n').indexOf('module texts version 1') + 1, kept.split('\n').indexOf('\tedits') + 1, null]);
       rewrite(path, {'project.cura': utf8.encode(edited)});
-      expect((await open(path)).state.edits.textEdits, {'d1': 'hello'});
+      final handEdited = await open(path);
+      expect(handEdited.state.edits.textEdits, {'d1': 'hello'});
+      // Saved, it is written over as it was read: kept but for which build wrote it.
+      String text(String path) => utf8.decode(ZipDecoder().decodeBytes(File(path).readAsBytesSync()).findFile('project.cura')!.content);
+      await ProjectFile.write(path, ProjectContents(scoreName: 'Score.musicxml', scoreBytes: handEdited.scoreBytes, state: handEdited.state));
+      expect(text(path), kept.replaceFirst(RegExp(r'^writer .*$', multiLine: true), 'writer "${ProjectArchive.writer}"'));
+      expect(ProjectFile.text(ProjectContents(scoreName: 'Score.musicxml', scoreBytes: handEdited.scoreBytes, state: handEdited.state)), text(path));
       recura(path, fields, [
         for (final m in modules) m.id == 'sync' ? (id: 'sync', version: 1, optional: false, data: {'anchors': [[1, 'x']]}) : m,
       ]);
