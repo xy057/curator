@@ -258,6 +258,16 @@ void main() {
       expect([cura.curaMemory.length, cura.keepCuraNote(null, 'one more', byCura: true)], [CuraMemory.most, startsWith('memory is full')]);
       cura.curaMemoryOn = false;
       expect(cura.curaMemoryView, isNull);
+      // The user's commands: read tidy (a name of theirs once, none of Curator's, a prompt trimmed); typed only at a prompt's very
+      // start, a name then a space or nothing; what follows filling {input}, else after the prompt.
+      expect(CuraCommands.read('[{"name":"tidy","text":" A "},{"name":"tidy","text":"B"},{"name":"clear","text":"C"},{"name":"Up","text":"D"},'
+          '{"name":"x","text":" "},7]'), [(name: 'tidy', text: 'A')]);
+      expect([CuraCommands.of('/Tidy  bars 3 '), CuraCommands.of('／clear'), CuraCommands.of(' /tidy'), CuraCommands.of('/Users/x'), CuraCommands.of('/tidy\nx')],
+          [(name: 'tidy', rest: 'bars 3'), (name: 'clear', rest: ''), null, null, (name: 'tidy', rest: 'x')]);
+      expect([CuraCommands.expand('Tidy {input} up.', 'bars 3'), CuraCommands.expand('Tidy up.', 'bars 3'), CuraCommands.expand('Tidy up.', '')],
+          ['Tidy bars 3 up.', 'Tidy up.\n\nbars 3', 'Tidy up.']);
+      expect([CuraCommands.matching('/t', ['clear', 'tidy', 'tune']), CuraCommands.matching('/', ['clear']), CuraCommands.matching('/tidy x', ['tidy'])],
+          [['tidy', 'tune'], ['clear'], null]);
       // The cache each provider is asked for: Anthropic's own an hour's marks, another of its format marks alone; OpenRouter's
       // a key, and an hour's marks for a Claude; OpenAI's a key; DeepSeek's, Gemini's and OpenAI's format at another address nothing.
       AiProvider builtIn(String id) => AiProvider.builtIns.firstWhere((p) => p.id == id);

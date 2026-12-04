@@ -534,12 +534,14 @@ class _CuraPanelState extends State<CuraPanel> {
     return () => site.reveal(path);
   }
 
+  /// The prompt's keys first (↩ sends it; the commands' picker), then Esc goes back to the code.
   KeyEventResult _key(FocusNode _, KeyEvent event) {
+    if (CuraPromptField.onKey(_run, event) == KeyEventResult.handled) return KeyEventResult.handled;
     if (event is KeyDownEvent && event.logicalKey == LogicalKeyboardKey.escape) {
       _run.site?.focusCode();
       return KeyEventResult.handled;
     }
-    return CuraPromptField.onKey(_run, event);
+    return KeyEventResult.ignored;
   }
 
   @override
@@ -574,6 +576,8 @@ class _CuraPanelState extends State<CuraPanel> {
     return Padding(
       padding: const EdgeInsets.fromLTRB(14, 10, 8, 10),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        // Over the prompt, as the panel's foot is the window's: the commands being typed.
+        CuraCommandList(chat: _run),
         Row(children: [
           Expanded(
             child: ready

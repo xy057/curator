@@ -3780,6 +3780,21 @@ msgstr ""
 msgid "About you"
 msgstr ""
 
+msgid "Commands"
+msgstr ""
+
+msgid "No commands yet."
+msgstr ""
+
+msgid "Prompt"
+msgstr ""
+
+msgid "Taken"
+msgstr ""
+
+msgid "{input}: what is typed after the name."
+msgstr ""
+
 msgid "Memory"
 msgstr ""
 
@@ -6780,7 +6795,7 @@ msgstr ""
 msgid "Stop and Close"
 msgstr ""
 
-#: lib/cura_bar.dart lib/cura_code.dart
+#: lib/cura_bar.dart lib/cura_chat.dart lib/cura_code.dart
 msgid "New Conversation"
 msgstr ""
 
@@ -6904,4 +6919,40 @@ msgstr ""
 
 #: lib/settings_dialog.dart
 msgid "Forget All…"
+msgstr ""
+
+#: lib/cura_chat.dart
+msgid "Add to memory"
+msgstr ""
+
+#: lib/cura_chat.dart
+msgid "Memory is off."
+msgstr ""
+
+#: lib/cura_chat.dart
+msgid "A note is {n} characters at most."
+msgstr ""
+
+#: lib/cura_chat.dart
+msgid "Memory is full."
+msgstr ""
+
+#: lib/cura_chat.dart
+msgid "Kept in memory."
+msgstr ""
+
+#: lib/cura_chat.dart
+msgid "No command /{name}."
+msgstr ""
+
+#: lib/settings_dialog.dart
+msgid "New Command…"
+msgstr ""
+
+#: lib/settings_dialog.dart
+msgid "New Command"
+msgstr ""
+
+#: lib/settings_dialog.dart
+msgid "Edit Command"
 msgstr ""

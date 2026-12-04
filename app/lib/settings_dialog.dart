@@ -16,7 +16,7 @@ import 'app_colors.dart';
 import 'app_icons.dart';
 import 'app_logo.dart';
 import 'app_settings.dart';
-import 'cura_prefs.dart' show CuraNote;
+import 'cura_prefs.dart' show CuraCommand, CuraCommands, CuraNote;
 import 'attacca_version.dart';
 import 'color_dialog.dart';
 import 'audio_panel.dart' show pickAudio;
@@ -53,6 +53,7 @@ import 'ui_kit.dart';
 import 'update_dialog.dart';
 import 'updater.dart';
 import 'l10n/l10n.dart';
+import 'lilypond_dialog.dart' show monospace;
 
 /// Settings… (⌘,): the app's, for every project. Categories on the left, each a page of
 /// items on the right.
@@ -593,6 +594,21 @@ final _categories = <_Category>[
         keywords: 'cura assistant instructions system prompt custom rules style',
       ),
     ]),
+    // The page is _CuraCommandsPage; this row is what the search finds.
+    _Category(
+      'Commands',
+      AppIcon.cura,
+      page: (c) => _CuraCommandsPage(settings: c.settings),
+      buttons: (c) => [_NewCommand(settings: c.settings)],
+      [
+        _Item(
+          'Commands',
+          null,
+          (c) => Builder(builder: (context) => OutlinedButton(style: _rowButtonStyle, onPressed: () => _editCommand(context, c.settings, null), child: Text('New Command…'.tr))),
+          keywords: 'cura assistant commands slash custom prompts shortcuts clear remember',
+        ),
+      ],
+    ),
     // The page is _CuraMemoryPage; this row is what the search finds.
     _Category(
       'Memory',
@@ -2369,6 +2385,147 @@ class _CuraTextDialogState extends State<_CuraTextDialog> {
           FilledButton(onPressed: () => Navigator.pop(context, _text.text), child: Text('Save'.tr)),
         ],
       );
+}
+
+/// Settings ▸ Cura ▸ Commands: the user's own, each `/name` over its prompt's first line, with a
+/// menu (Edit…, Delete).
+class _CuraCommandsPage extends StatelessWidget {
+  const _CuraCommandsPage({required this.settings});
+  final AppSettings settings;
+
+  @override
+  Widget build(BuildContext context) {
+    final commands = settings.curaCommands;
+    if (commands.isEmpty) return _Page(groups: const [], empty: 'No commands yet.');
+    return _Page(groups: [
+      (null, [
+        for (final c in commands)
+          _SettingRow(
+            key: ValueKey(c.name),
+            title: '/${c.name}',
+            named: true, // the user's own
+            help: c.text.split('\n').first,
+            dense: true,
+            control: AppPopupMenuButton<VoidCallback>(
+              tooltip: 'More'.tr,
+              iconSize: 18,
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints(minWidth: 150),
+              icon: Icon(AppIcon.more.of(context), color: context.colors.textMuted),
+              onSelected: (action) => action(),
+              itemBuilder: (_) => [
+                menuItem(context, value: () => _editCommand(context, settings, c), child: Text('Edit…'.tr)),
+                menuItem(context, value: () => settings.curaCommands = [for (final o in settings.curaCommands) if (o.name != c.name) o], child: Text('Delete'.tr)),
+              ],
+            ),
+          ),
+      ]),
+    ]);
+  }
+}
+
+/// A command of the user's written in a dialog: [command] changed (in its place), or a new one
+/// after the others where it is null.
+Future<void> _editCommand(BuildContext context, AppSettings settings, CuraCommand? command) async {
+  final written = await showAppDialog<CuraCommand>(
+      context: context, builder: (_) => _CuraCommandDialog(command: command, taken: {for (final c in settings.curaCommands) if (c.name != command?.name) c.name}));
+  if (written == null) return;
+  final all = settings.curaCommands;
+  settings.curaCommands = command == null ? [...all, written] : [for (final c in all) c.name == command.name ? written : c];
+}
+
+/// Settings ▸ Cura ▸ Commands' New Command.
+class _NewCommand extends StatelessWidget {
+  const _NewCommand({required this.settings});
+  final AppSettings settings;
+
+  @override
+  Widget build(BuildContext context) => _HeaderIcon(tooltip: 'New Command'.tr, icon: AppIcon.add, onPressed: () => _editCommand(context, settings, null));
+}
+
+/// A command written: its name (lower case letters, digits and hyphens, a leading / dropped, one
+/// not [taken] nor kept for Curator's own) and its prompt; Save gives it once both read.
+class _CuraCommandDialog extends StatefulWidget {
+  const _CuraCommandDialog({required this.command, required this.taken});
+  final CuraCommand? command;
+  final Set<String> taken;
+
+  @override
+  State<_CuraCommandDialog> createState() => _CuraCommandDialogState();
+}
+
+class _CuraCommandDialogState extends State<_CuraCommandDialog> {
+  late final _name = TextEditingController(text: widget.command?.name ?? ''), _text = TextEditingController(text: widget.command?.text ?? '');
+
+  /// What a name may hold, as it is typed: lower case, a space a hyphen, a leading / gone, the
+  /// rest dropped, [CuraCommands.nameChars] at most; the caret where it was among what is kept.
+  static String _named(String text) {
+    final t = text.toLowerCase().replaceFirst(RegExp('^[/／]'), '').replaceAll(RegExp(r'\s'), '-').replaceAll(RegExp('[^a-z0-9-]'), '');
+    return t.length > CuraCommands.nameChars ? t.substring(0, CuraCommands.nameChars) : t;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _name.addListener(_changed);
+    _text.addListener(_changed);
+  }
+
+  void _changed() => setState(() {});
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _text.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final name = _name.text;
+    final taken = name.isNotEmpty && (widget.taken.contains(name) || CuraCommands.reserved.contains(name));
+    final ok = CuraCommands.valid(name) && !taken && _text.text.trim().isNotEmpty;
+    return AppDialog(
+      title: Text(widget.command == null ? 'New Command'.tr : 'Edit Command'.tr),
+      // Return starts a line in the prompt; Save is clicked.
+      confirmsOnReturn: false,
+      content: SizedBox(
+        width: dialogWidth(context, 440),
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          AppTextField(
+            controller: _name,
+            label: 'Name',
+            autofocus: widget.command == null,
+            bad: taken,
+            helper: taken ? 'Taken' : null,
+            textStyle: monospace,
+            inputFormatters: [
+              TextInputFormatter.withFunction((before, after) {
+                final text = _named(after.text);
+                if (text == after.text) return after;
+                final at = after.selection.isValid ? _named(after.text.substring(0, after.selection.extentOffset.clamp(0, after.text.length))).length : text.length;
+                return TextEditingValue(text: text, selection: TextSelection.collapsed(offset: at.clamp(0, text.length)));
+              }),
+            ],
+          ),
+          const SizedBox(height: 14),
+          AppTextField(
+            controller: _text,
+            label: 'Prompt',
+            lines: 6,
+            autofocus: widget.command != null,
+            helper: '{input}: what is typed after the name.',
+            // Counted as the session cuts them (UTF-16 units).
+            inputFormatters: [TextInputFormatter.withFunction((before, after) => after.text.length <= CuraCommands.textChars ? after : before)],
+          ),
+        ]),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: Text('Cancel'.tr)),
+        FilledButton(onPressed: ok ? () => Navigator.pop(context, (name: name, text: _text.text.trim())) : null, child: Text('Save'.tr)),
+      ],
+    );
+  }
 }
 
 /// Settings ▸ Cura ▸ Memory: the switch, then each note with a menu (Edit…, Delete) and a switch

@@ -83,6 +83,7 @@ class AppSettings extends ChangeNotifier {
         _curaAskFirst = _prefs?.getBool(_curaAskFirstKey) ?? false,
         _curaMemoryOn = _prefs?.getBool(_curaMemoryOnKey) ?? true,
         _curaMemory = List.unmodifiable(CuraNotes.read(_prefs?.getString(_curaMemoryKey))),
+        _curaCommands = List.unmodifiable(CuraCommands.read(_prefs?.getString(_curaCommandsKey))),
         _hideAi = _prefs?.getBool(_hideAiKey) ?? false,
         aiHidden = _prefs?.getBool(_hideAiKey) ?? false,
         _engravingPreview = _prefs?.getBool(_engravingPreviewKey) ?? true,
@@ -136,7 +137,7 @@ class AppSettings extends ChangeNotifier {
   static const _curaModelKey = 'curaModel', _curaContextKey = 'curaContext', _curaHelpersKey = 'curaHelpers';
   static const _curaHelpersWriteKey = 'curaHelpersWrite', _curaInstructionsKey = 'curaInstructions', _curaAboutKey = 'curaAbout';
   static const _curaLanguageKey = 'curaLanguage', _curaDetailedKey = 'curaDetailed', _curaAskFirstKey = 'curaAskFirst';
-  static const _curaMemoryOnKey = 'curaMemoryOn', _curaMemoryKey = 'curaMemory';
+  static const _curaMemoryOnKey = 'curaMemoryOn', _curaMemoryKey = 'curaMemory', _curaCommandsKey = 'curaCommands';
   static const _webPluginsOnKey = 'webPluginsOn', _macrosKey = 'macros';
   /// The editor's toolbar under `toolbar`, the timeline's under `toolbar.audio`…
   static String _toolbarKey(BarKind kind) => kind == BarKind.editor ? 'toolbar' : 'toolbar.${kind.name}';
@@ -835,6 +836,18 @@ class AppSettings extends ChangeNotifier {
 
   /// Note [id] given to Cura ([on]) or not.
   void setCuraNoteOn(int id, bool on) => curaMemory = [for (final n in _curaMemory) n.id == id ? (id: n.id, text: n.text, on: on, byCura: n.byCura) : n];
+
+  /// Settings ▸ Cura ▸ Commands: the user's own, typed at a prompt's start as `/name`, as tidy as
+  /// [CuraCommands.tidy] makes them.
+  List<CuraCommand> get curaCommands => _curaCommands;
+  List<CuraCommand> _curaCommands;
+  set curaCommands(List<CuraCommand> value) {
+    value = List.unmodifiable(CuraCommands.tidy(value));
+    if (listEquals(value, _curaCommands)) return;
+    _curaCommands = value;
+    _prefs?.setString(_curaCommandsKey, CuraCommands.write(value));
+    notifyListeners();
+  }
 
   /// The memory Cura's hosts give it ([CuraHost.memory]): the notes on, Cura's changes kept as its
   /// own; null while memory is off.

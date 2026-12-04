@@ -3780,6 +3780,21 @@ msgstr "變更前詢問"
 msgid "About you"
 msgstr "關於你"
 
+msgid "Commands"
+msgstr "命令"
+
+msgid "No commands yet."
+msgstr "還沒有命令。"
+
+msgid "Prompt"
+msgstr "提示詞"
+
+msgid "Taken"
+msgstr "已被使用"
+
+msgid "{input}: what is typed after the name."
+msgstr "{input}：名稱後輸入的內容。"
+
 msgid "Memory"
 msgstr "記憶"
 
@@ -6782,7 +6797,7 @@ msgstr "繼續工作"
 msgid "Stop and Close"
 msgstr "停止並關閉"
 
-#: lib/cura_bar.dart lib/cura_code.dart
+#: lib/cura_bar.dart lib/cura_chat.dart lib/cura_code.dart
 msgid "New Conversation"
 msgstr "新對話"
 
@@ -6909,3 +6924,39 @@ msgstr "全部清除"
 #: lib/settings_dialog.dart
 msgid "Forget All…"
 msgstr "全部清除…"
+
+#: lib/cura_chat.dart
+msgid "Add to memory"
+msgstr "加入記憶"
+
+#: lib/cura_chat.dart
+msgid "Memory is off."
+msgstr "記憶已關閉。"
+
+#: lib/cura_chat.dart
+msgid "A note is {n} characters at most."
+msgstr "一則筆記最多 {n} 個字元。"
+
+#: lib/cura_chat.dart
+msgid "Memory is full."
+msgstr "記憶已滿。"
+
+#: lib/cura_chat.dart
+msgid "Kept in memory."
+msgstr "已記入記憶。"
+
+#: lib/cura_chat.dart
+msgid "No command /{name}."
+msgstr "沒有命令 /{name}。"
+
+#: lib/settings_dialog.dart
+msgid "New Command…"
+msgstr "新增命令…"
+
+#: lib/settings_dialog.dart
+msgid "New Command"
+msgstr "新增命令"
+
+#: lib/settings_dialog.dart
+msgid "Edit Command"
+msgstr "編輯命令"
