@@ -36,8 +36,8 @@ class ProjectTextView extends StatefulWidget {
 
 class _ProjectTextViewState extends State<ProjectTextView> {
   /// The file as it was last taken from the project: what the user changes is told from it.
-  late String _shown = _now() ?? _c.projectState.text ?? '';
-  late final CodeLineEditingController _code = curaScriptCode(_shown);
+  late String _shown;
+  late final CodeLineEditingController _code;
   late final _find = CodeFindController(_code);
   final _focus = FocusNode(debugLabel: 'Script');
 
@@ -48,7 +48,7 @@ class _ProjectTextViewState extends State<ProjectTextView> {
   bool _changed = false;
 
   /// The text as it was last heard: a change of the caret alone isn't typing.
-  late String _last = _shown;
+  late String _last;
 
   /// What the check finds wrong with the text as it is typed, or what Apply did.
   List<TextProblem> _problems = const [];
@@ -75,8 +75,17 @@ class _ProjectTextViewState extends State<ProjectTextView> {
   @override
   void initState() {
     super.initState();
-    _code.addListener(_typed); // ([_shown] taken: where the file can't be written, again once it changes)
-    _seen = _unwritten == null ? (_c.editRevision.value, _c.score) : null;
+    // What was left unapplied as it last closed, taken up again: the project as it is now
+    // taken in ([_refresh]), as it is where the file couldn't be written.
+    final kept = _c.text.unapplied.value;
+    _shown = kept?.shown ?? _now() ?? _c.projectState.text ?? '';
+    _code = curaScriptCode(kept?.text ?? _shown);
+    _last = codeText(_code);
+    _changed = _last != _shown;
+    _seen = kept == null && _unwritten == null ? (_c.editRevision.value, _c.score) : null;
+    if (_seen == null) _refreshSoon();
+    if (_changed) _checkSoon();
+    _code.addListener(_typed);
     _c.addListener(_projectChanged);
     _c.editRevision.addListener(_projectChanged);
     _focus.addListener(_keyboardMoved);
@@ -120,9 +129,11 @@ class _ProjectTextViewState extends State<ProjectTextView> {
     if (_seen == null) _refreshSoon();
   }
 
-  /// [text] told from [_shown] again (Apply and Revert on or off), [said] said, checked soon.
+  /// [text] told from [_shown] again (Apply and Revert on or off; kept as unapplied), [said]
+  /// said, checked soon.
   void _settle(String text, {required String? said}) {
     final changed = text != _shown;
+    _c.text.unapplied.value = changed ? (shown: _shown, text: text) : null;
     if (changed != _changed || said != _said) {
       setState(() {
         _changed = changed;
@@ -232,6 +243,7 @@ class _ProjectTextViewState extends State<ProjectTextView> {
     if (!mounted) return (refused: null, said: said);
     // Theirs is the file's text now: what the project made of it taken back.
     _shown = text;
+    _c.text.unapplied.value = null;
     _seen = null;
     await _refresh();
     if (mounted) setState(() => _said = 'Done'.trIn('status')); // (a comment alone too: it is the file's now, saved)

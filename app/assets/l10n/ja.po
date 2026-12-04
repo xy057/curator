@@ -6843,3 +6843,7 @@ msgstr ""
 #: lib/project_text_view.dart
 msgid "Apply ({key})"
 msgstr "適用（{key}）"
+
+#: lib/main.dart
+msgid "The project stays as it was."
+msgstr "プロジェクトはそのままです。"

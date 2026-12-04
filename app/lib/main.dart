@@ -849,7 +849,7 @@ class _AppWindowState extends State<AppWindow> implements PluginWindow {
     final page = project.page;
     Future<bool> asks() async {
       // An editor's work on its way into it first, as quitting asks ([_ProjectPageState._onItsWay]).
-      for (final way in [if (asking) ...?page?._ways.reversed]) {
+      for (final way in [if (asking) ...?page?._ways.reversed, if (asking) ?page?._unapplied]) {
         if (!await way.ask() || !mounted || project.closing) return false;
       }
       // Cura working on it: asked to stop first.
@@ -1360,6 +1360,7 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
         onFinished: _curaFinished);
     controller.extensionSettings = settings.extensionSettings;
     controller.saveExtensionSettings = settings.setExtensionSettings;
+    controller.text.unapplied.addListener(_unappliedChanged);
     FocusManager.instance.addListener(_focusChanged);
     document.addListener(_updateWindowTitle);
     document.addListener(_sampleChanged);
@@ -1457,6 +1458,8 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
 
   @override
   void dispose() {
+    controller.text.unapplied.removeListener(_unappliedChanged);
+    if (_unapplied case final way?) QuitGuards.remove(way.ask);
     _resumed.dispose();
     _diskLater?.cancel();
     FocusManager.instance.removeListener(_focusChanged);
@@ -2251,6 +2254,35 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
   /// The editors' work on its way into the project ([_onItsWay]): asked about before its tab
   /// closes too.
   final _ways = <_OnItsWay>[];
+
+  /// The Script panel's text not applied ([TextEditing.unapplied]): asked about before quitting
+  /// or closing the tab as an editor's work on its way in is, the panel shown with it; not one of
+  /// [_ways], as reading the project again takes what changed into it.
+  _OnItsWay? _unapplied;
+
+  void _unappliedChanged() {
+    final pending = controller.text.unapplied.value != null;
+    if (pending == (_unapplied != null)) return;
+    if (!pending) {
+      QuitGuards.remove(_unapplied!.ask);
+      _unapplied = null;
+      return;
+    }
+    final way = _unapplied = _OnItsWay(() async {
+      if (!mounted || _letGo || controller.text.unapplied.value == null) return true;
+      final shown = ModalRoute.of(context)?.isCurrent ?? true;
+      if (shown) {
+        widget.onShow();
+        controller
+          ..tab = BottomTab.instruments
+          ..lanes.scripting = true;
+      }
+      return confirmDiscard(context,
+          title: shown ? null : 'Discard Your Changes to “{name}”?'.fill({'name': document.title ?? widget.label.value.name}),
+          content: 'The project stays as it was.'.tr);
+    });
+    QuitGuards.add(way.ask);
+  }
 
   /// Closing's questions for this tab while they are asked (its save question, a Save panel), then
   /// whether it went ([_AppWindowState._close]): "Replace with …?" and an import's warnings wait

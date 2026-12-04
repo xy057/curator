@@ -11,6 +11,11 @@ class TextEditing {
 
   final EditorController _editor;
 
+  /// The text the user changed in the Script panel and hasn't applied, with the file as it was
+  /// given them ([apply]'s `shown`): kept while the panel is closed and taken up again as it
+  /// opens, asked about before quitting or closing the project. Null: none. Not saved.
+  final unapplied = ValueNotifier<({String shown, String text})?>(null);
+
   /// The file as a save would write it now ([EditorController.fileText]); null: no project.
   String? get now => _editor.fileText();
 

@@ -862,6 +862,7 @@ class EditorController extends ChangeNotifier {
     _history.clear();
     _committed = null;
     _text = null;
+    text.unapplied.value = null;
     _gestures = 0;
     _gesturesOver();
     _syncedTake = null;
@@ -2920,6 +2921,7 @@ class EditorController extends ChangeNotifier {
     _sync?.dispose();
     unawaited(audio.close()); // (a recording still being read is let go of once it is)
     editRevision.dispose();
+    text.unapplied.dispose();
     automation._dispose();
     engravingFailure.dispose();
     viewport.dispose();
