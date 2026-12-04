@@ -2734,11 +2734,26 @@ class EditorController extends ChangeNotifier {
   /// once no gesture lasts, all or nothing, one Undo step; null when done (or it changed
   /// nothing), else what is wrong with it, in English. For a module of the project's edits
   /// alone: none with files of its own (fonts, images, packages), nor the PDF's layout, the
-  /// view or the script.
+  /// view or the script. [json] is made from the module as it is when this is called: what the
+  /// user's gesture changes as it waits stays theirs, field by field; a field both changed is
+  /// refused ("not now").
   Future<String?> applyModule(ProjectModule module, Object? json) async {
+    Object? held() => ProjectModules.toJson(projectState, [module])[module.id];
+    final seen = _gestures > 0 && _score != null ? held() : null;
     await _betweenGestures();
     final score = _score;
     if (score == null || _disposed) return 'No score is open.';
+    if ((seen, held(), json) case (final Map<String, Object?> before, final Map<String, Object?> now, final Map<String, Object?> mine)
+        when !_sameJson(before, now)) {
+      final merged = <String, Object?>{};
+      for (final key in {...before.keys, ...mine.keys, ...now.keys}) {
+        final ours = _sameJson(mine[key], before[key]) || _sameJson(mine[key], now[key]);
+        if (!ours && !_sameJson(now[key], before[key])) return 'not now: the user changed $key meanwhile: read it again';
+        final take = ours ? now : mine;
+        if (take.containsKey(key)) merged[key] = take[key];
+      }
+      json = merged;
+    }
     final committed = _committed, now = _editState;
     final EditState next;
     try {
@@ -2772,6 +2787,13 @@ class EditorController extends ChangeNotifier {
     }
     return null;
   }
+
+  /// Whether JSON's values [a] and [b] are the same, fields in any order.
+  static bool _sameJson(Object? a, Object? b) => switch ((a, b)) {
+        (final Map x, final Map y) => x.length == y.length && x.keys.every((k) => y.containsKey(k) && _sameJson(x[k], y[k])),
+        (final List x, final List y) => x.length == y.length && Iterable.generate(x.length).every((i) => _sameJson(x[i], y[i])),
+        _ => a == b,
+      };
 
   // Nothing open (⌘Z on the start screen) has no state to step from.
   void undo() {

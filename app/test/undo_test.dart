@@ -1053,19 +1053,29 @@ void main() {
       host.end();
       c.undo();
       expect(c.curation!.transition, 2, reason: "the user's edit undone alone");
-      // A write waits for the user's drag to end; the drag's step stays the user's.
+      // A write waits for the user's drag to end; the drag's step stays the user's, and what it changed meanwhile isn't
+      // written over: the rest put, a field both changed refused.
+      final scroll = c.projectState.edits.scrollFollow;
       host.begin();
       c.beginEdit();
-      final written = tools.write('display', 'transition 2.5');
+      final written = tools.write('display', 'scrollFollow 0.25');
       c.setTransition(0.6);
       c.endEdit();
       await written;
-      await tools.write('display', 'scrollFollow 0.25');
+      expect([c.curation!.transition, c.projectState.edits.scrollFollow], [0.6, 0.25]);
+      c.beginEdit();
+      final clash = tools.write('display', 'transition 2.5').then((r) => r, onError: (Object e) => (e as FormatException).message);
+      c.setTransition(0.7);
+      c.endEdit();
+      expect(await clash, 'not now: the user changed transition meanwhile: read it again');
+      await tools.write('display', 'transition 2.5');
       host.end();
       c.undo();
-      expect(c.curation!.transition, 2.5, reason: 'the steps stay apart');
+      expect(c.curation!.transition, 0.7, reason: 'the steps stay apart');
       c.undo();
       expect(c.curation!.transition, 0.6, reason: "the drag's step the user's own");
+      c.undo();
+      expect([c.curation!.transition, c.projectState.edits.scrollFollow], [0.6, scroll]);
       // A lanes script waits for the drag to end too.
       c.beginEdit();
       var ran = false;
