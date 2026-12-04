@@ -1067,7 +1067,7 @@ void main() {
       expect(await pair.send('And?'), (text: 'Again.', end: CuraEnd.done));
       expect((paired.last['messages'] as List).last['content'].last['text'], startsWith('[changed since you last saw it]\n=== problems ===\ncheck: no problems\n\n[now] '));
       // The brief: the code as it is, each block whole or named; after, only what changed, what is new and what is gone.
-      final briefed = CuraTestCode(), shown = <String, String?>{}, briefing = CuraTools(CuraCodeHost(briefed));
+      final briefed = CuraTestCode(), shown = <String, String>{}, briefing = CuraTools(CuraCodeHost(briefed));
       expect(await briefing.brief(60000, shown, first: true), allOf([
         startsWith("[the code as it is now, as read gives it but for line numbers: work from it, and read only what isn't here]\n=== files ===\n"),
         contains('\n=== src/main.lua ===\nfunction opened()\n  print("hi")\nend\n=== README.md ===\n# Notes\n=== problems ===\ncheck: no problems\n=== docs ===\nwriting-a-plugin\n'),
@@ -1081,9 +1081,12 @@ void main() {
       expect(await briefing.brief(4000, shown, first: false),
           '[changed since you last saw it]\n=== files ===\nsrc/main.lua: 1 line\nsrc/big.lua: 3000 lines\nnew files: src/<name>.lua\n=== src/main.lua ===\noops\n'
           '=== problems ===\ncheck:\nsrc/main.lua:1:1: oops is not a word\nnew, read them: src/big.lua (3000 lines)\ngone: README.md');
+      expect(await briefing.brief(4000, shown, first: false), isNull);
+      briefed.texts['src/big.lua'] = 'z\n' * 3000;
+      expect(await briefing.brief(4000, shown, first: false), '[changed since you last saw it]\nchanged, read them: src/big.lua (3000 lines)', reason: 'one only named, said once it changes');
       briefed.texts['src/big.lua'] = 'y\n';
-      expect(await briefing.brief(4000, shown, first: false), '[changed since you last saw it]\n=== files ===\nsrc/main.lua: 1 line\nsrc/big.lua: 1 line\nnew files: src/<name>.lua',
-          reason: 'one only named before goes on unsaid');
+      expect(await briefing.brief(4000, shown, first: false),
+          '[changed since you last saw it]\n=== files ===\nsrc/main.lua: 1 line\nsrc/big.lua: 1 line\nnew files: src/<name>.lua\n=== src/big.lua ===\ny', reason: 'and given whole once it fits');
       // An edit by old and new over a file changed since it was given (the user typing as Cura works): given again with the
       // next prompt.
       final typing = CuraTestCode(), typed = <Map<String, dynamic>>[];

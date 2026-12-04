@@ -667,15 +667,15 @@ How to work:
   /// What a prompt is given of the host as it is now, [chars] characters at most, each block
   /// whole or named only: [first] (a conversation's first prompt, or its first since room was
   /// made), all that fits, the help topics with it; else what changed since [shown] had it, what
-  /// is new and what is gone. [shown] then holds each block's text as given (null: named only,
-  /// which a change doesn't say again). Null: nothing to say.
-  Future<String?> brief(int chars, Map<String, String?> shown, {required bool first}) async {
+  /// is new and what is gone. [shown] then holds each block's text as given or named (one only
+  /// named said again, named or whole, once it changes). Null: nothing to say.
+  Future<String?> brief(int chars, Map<String, String> shown, {required bool first}) async {
     if (first) shown.clear();
     final blocks = await _blocks(), out = StringBuffer(), named = <String>[], changed = <String>[];
     var left = chars - 300;
     for (final (name, text) in blocks) {
       final was = shown[name], known = shown.containsKey(name);
-      if (known && (was == null || was == text)) continue;
+      if (known && was == text) continue;
       final block = '=== $name ===\n${text.trim().isEmpty ? '(empty)' : text.trimRight()}\n';
       if (block.length <= left) {
         out.write(block);
@@ -683,7 +683,7 @@ How to work:
         shown[name] = text;
       } else {
         (known ? changed : named).add('$name (${_count(_lines(text), 'line')})');
-        shown[name] = null;
+        shown[name] = text;
       }
     }
     final gone = [for (final name in shown.keys) if (!blocks.any((b) => b.$1 == name)) name];
