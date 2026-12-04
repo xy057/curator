@@ -16,6 +16,7 @@ import 'package:curated_score/project_file.dart';
 import 'package:curated_score/project_modules.dart';
 import 'package:curated_score/settings_file.dart';
 import 'package:curated_score/project_state.dart';
+import 'package:curated_score/project_watch.dart';
 import 'package:curated_score/score_replacement.dart';
 import 'package:curated_score/updater.dart' show appBuild;
 import 'package:flutter_test/flutter_test.dart';
@@ -287,9 +288,12 @@ void main() {
 
       // Changed elsewhere (another window saves it): told by its folder's watch, and read again in place, the tab, the
       // playhead and the timeline's zoom kept; a document's own save, or the file written back the same, no change. With
-      // unsaved changes an autosave doesn't write over it; set aside (Keep Mine), the next save does.
+      // unsaved changes an autosave doesn't write over it, told once (again only when it changes again); set aside (Keep
+      // Mine), the next save does.
       final told = Completer<void>();
+      var tellings = 0;
       doc2.onChangedOnDisk = () {
+        tellings++;
         if (!told.isCompleted) told.complete();
       };
       expect(await doc2.checkDisk(), isFalse, reason: 'as it was opened');
@@ -306,11 +310,14 @@ void main() {
           ['Flauto piccolo', BottomTab.audio, 3.0, timeline, false, false, false]);
       File(path).setLastModifiedSync(DateTime(2001));
       expect(await doc2.checkDisk(), isFalse, reason: 'written back the same');
+      final before = tellings;
       c.renamePart(part, name: 'Piccolo', abbreviation: 'Picc.');
       await doc.save();
       c2.renamePart(part, name: 'Mine', abbreviation: 'M.');
       await doc2.autosave();
-      expect([doc2.changedOnDisk, (module(path, 'instruments')['names'] as Map)[part.id]], [true, ['Piccolo', 'Picc.']]);
+      await Future<void>.delayed(ProjectWatch.settle * 2); // (the folder's watch has looked too)
+      await doc2.autosave();
+      expect([doc2.changedOnDisk, (module(path, 'instruments')['names'] as Map)[part.id], tellings - before], [true, ['Piccolo', 'Picc.'], 1]);
       await doc2.keepMine();
       await doc2.autosave();
       expect([doc2.changedOnDisk, (module(path, 'instruments')['names'] as Map)[part.id]], [false, ['Mine', 'M.']]);

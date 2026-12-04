@@ -59,10 +59,7 @@ class ProjectDocument extends ChangeNotifier {
   set _path(String? path) {
     __path = path;
     _watch.watch(path);
-    if (path == null) {
-      _known = null;
-      _outside = false;
-    }
+    if (path == null) _known = _seen = null;
   }
 
   int _savedRevision = 0;
@@ -106,22 +103,27 @@ class ProjectDocument extends ChangeNotifier {
   /// The project's file as this document last read or wrote it (or set aside: [keepMine]).
   FileMark? _known;
 
-  /// Whether the file has changed elsewhere since ([changedOnDisk]); whether a look is waiting.
-  var _outside = false, _looking = false;
+  /// The file as it was found changed elsewhere since, as last looked at ([changedOnDisk]); null:
+  /// it hasn't been.
+  FileMark? _seen;
 
-  /// Told when the project's file has been found changed elsewhere (by its folder's watch, or a
-  /// save that wouldn't write over it), until it is reloaded or set aside.
+  /// Whether a look is waiting.
+  var _looking = false;
+
+  /// Told when the project's file is found changed elsewhere (by its folder's watch, or an
+  /// autosave that wouldn't write over it), and again only when it changes again: a question put
+  /// off is the page's to ask again.
   VoidCallback? onChangedOnDisk;
 
   /// True while the project's file has changed elsewhere since this document last read or wrote
   /// it, not yet reloaded ([reload]) or set aside ([keepMine]): an autosave doesn't write over it.
-  bool get changedOnDisk => _outside;
+  bool get changedOnDisk => _seen != null;
 
   void _looked() {
     if (_looking) return;
     _looking = true;
-    unawaited(checkDisk().then((changed) {
-      if (changed) onChangedOnDisk?.call();
+    unawaited(_oneAtATime(_look).then((news) {
+      if (news == true) onChangedOnDisk?.call();
     }, onError: (Object _) {}).whenComplete(() => _looking = false));
   }
 
@@ -134,24 +136,20 @@ class ProjectDocument extends ChangeNotifier {
   /// [writing]: about to be written over (Save), so that one still being written elsewhere counts
   /// as changed.
   Future<bool> checkDisk({bool writing = false}) => _oneAtATime(() async {
-        if (_outside) return true;
-        final differs = await _differs();
-        if (differs == true) {
-          _outside = true;
-          notifyListeners();
-        }
-        return _outside || writing && differs == null;
+        final news = await _look();
+        return changedOnDisk || writing && news == null;
       });
 
-  /// Whether the file differs from [_known]: its size or time, then its contents' digest (a file
-  /// written back the same is the same, and taken as known). One gone (moved away) isn't a
-  /// change; one still being written (or gone, or put back, as it was looked at) can't be told
-  /// yet: null, and looked at again once it settles.
-  Future<bool?> _differs() async {
-    final path = _path, known = _known;
-    if (path == null || known == null || _isSample) return false;
+  /// Looks at the file: true when it is found changed elsewhere, since this document last read or
+  /// wrote it, or since it was last found so ([_seen]); false: not; null: it can't be told yet.
+  /// Told apart by its size or time, then its contents' digest (a file written back the same is
+  /// the same). One gone (moved away) isn't a change; one still being written (or gone, or put
+  /// back, as it was looked at) can't be told yet, and is looked at again once it settles.
+  Future<bool?> _look() async {
+    final path = _path, against = _seen ?? _known;
+    if (path == null || against == null || _isSample) return false;
     final now = await fileMarkOf(path, print: false);
-    if (now != null && sameStat(now, known)) return false;
+    if (now != null && sameStat(now, against)) return false;
     await Future<void>.delayed(settling);
     final settled = await fileMarkOf(path);
     if (now == null && settled == null) return false;
@@ -159,10 +157,16 @@ class ProjectDocument extends ChangeNotifier {
       _watch.soon();
       return null;
     }
-    if (settled.print != null && settled.print == known.print) {
-      _known = settled;
+    if (settled.print != null && settled.print == against.print) {
+      if (_seen != null) {
+        _seen = settled;
+      } else {
+        _known = settled;
+      }
       return false;
     }
+    _seen = settled;
+    notifyListeners();
     return true;
   }
 
@@ -170,7 +174,7 @@ class ProjectDocument extends ChangeNotifier {
   /// writes over it.
   Future<void> keepMine() => _oneAtATime(() async {
         if (_path case final path?) _known = await fileMarkOf(path) ?? _known;
-        _outside = false;
+        _seen = null;
         notifyListeners();
       });
 
@@ -252,7 +256,7 @@ class ProjectDocument extends ChangeNotifier {
     ScratchSpace.release(previousMedia);
     _path = path;
     _known = mark;
-    _outside = false;
+    _seen = null;
     _isSample = false;
     _markSaved(controller.editRevision.value);
     if (!reloading) settings.addRecent(path);
@@ -398,7 +402,7 @@ class ProjectDocument extends ChangeNotifier {
       if (contents.media != null) _missingMedia = null; // it has a recording now: the one it couldn't find is forgotten
       _path = target;
       _known = await fileMarkOf(target);
-      _outside = false;
+      _seen = null;
       _olderFormat = false;
       _markSaved(revision);
       if (path != null) settings.addRecent(target);
@@ -479,16 +483,9 @@ class ProjectDocument extends ChangeNotifier {
     if (_path == null || !_dirty || _isSample) return;
     // Never over a change made elsewhere (that is asked first), nor a file still being written
     // (the next autosave tries again).
-    if (!_outside) {
-      final differs = await _differs();
-      if (differs == null) return;
-      _outside = differs;
-    }
-    if (_outside) {
-      notifyListeners();
-      onChangedOnDisk?.call();
-      return;
-    }
+    final news = await _look();
+    if (news == true) onChangedOnDisk?.call();
+    if (news == null || changedOnDisk) return;
     try {
       await _save(null);
     } catch (e) {
