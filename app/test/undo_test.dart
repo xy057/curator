@@ -14,6 +14,7 @@ import 'package:curated_score/channel_order.dart';
 import 'package:curated_score/cura_bar.dart' show CuraRun;
 import 'package:curated_score/cura_code.dart';
 import 'package:curated_score/cura_host.dart';
+import 'package:curated_score/cura_skills.dart';
 import 'package:curated_score/daw_follow_dialog.dart' show attaccaMissing;
 import 'package:curated_score/daw_link.dart';
 import 'package:curated_score/editor_controller.dart';
@@ -1173,10 +1174,82 @@ void main() {
       c.undo();
       expect(c.curation!.transition, 3, reason: 'one step in a full history too');
       c.undoLimit = 200;
+      // Each skill's examples made as Cura would, on the demo: a write read back as written (one step, undone), a lanes
+      // script and Lua that run; code's files that check clean as a package, Lua that reads, LilyPond the guard lets by.
+      Future<String> said(Future<String> call) => call.then((r) => r, onError: (Object e) => (e as FormatException).message);
+      void asWritten(Object? read, Object? wrote, String where) {
+        switch (wrote) {
+          case final Map<String, Object?> fields:
+            expect(read, isA<Map<String, Object?>>(), reason: where);
+            for (final MapEntry(:key, :value) in fields.entries) {
+              value == null
+                  ? expect((read as Map).containsKey(key), isFalse, reason: '$where.$key taken out')
+                  : asWritten((read as Map)[key], value, '$where.$key');
+            }
+          case final List<Object?> items:
+            // An order given in part reads back whole: those given first.
+            final whole = where.endsWith('.order') ? (read as List).take(items.length).toList() : read;
+            expect(whole, isA<List<Object?>>().having((l) => l.length, 'length', items.length), reason: where);
+            read = whole;
+            for (final (i, item) in items.indexed) {
+              asWritten((read as List)[i], item, '$where[$i]');
+            }
+          case final num n:
+            expect(read, isA<num>().having((r) => r.toDouble(), 'value', n.toDouble()), reason: where);
+          default:
+            expect(read, wrote, reason: where);
+        }
+      }
+
+      final examples = RegExp(r'```(.+)\n([\s\S]*?)\n```');
+      expect({for (final s in host.skills) s.name}, hasLength(host.skills.length));
+      for (final s in host.skills) {
+        for (final m in examples.allMatches(s.text)) {
+          final (tag, body, where) = (m[1]!, m[2]!, '${s.name}: ${m[1]}');
+          if (tag.startsWith('write ')) {
+            final area = tag.substring(6);
+            expect(await said(tools.write(area, body)), 'ok', reason: where);
+            asWritten(host.read(area), CuraData.read(body).fields, where);
+            c.undo();
+          } else if (tag == 'run lanes') {
+            expect((await host.lanes(body, check: true)).problems, isEmpty, reason: where);
+          } else if (tag == 'run lua') {
+            expect(await said(tools.run('lua', body, owner: Object())), isNot(contains('rror')), reason: where);
+          } else {
+            fail('$where: an example of no kind');
+          }
+        }
+      }
+      expect(c.canUndo, isFalse, reason: 'each undone');
+      for (final kind in [CuraCodeKinds.extension, CuraCodeKinds.plugin, CuraCodeKinds.lilyPond]) {
+        final skills = AppCodeHost(kind, onAsk: (_, _) async => null).skills;
+        expect([skills, {for (final s in skills) s.name}.length], [CuraSkills.of(kind), skills.length]);
+        for (final s in skills) {
+          final files = <String, String>{};
+          for (final m in examples.allMatches(s.text)) {
+            final (tag, body, where) = (m[1]!, m[2]!, '${s.name}: ${m[1]}');
+            if (tag.startsWith('file ')) {
+              files[tag.substring(5)] = '$body\n';
+            } else if (tag == 'lua') {
+              expect(Lua.functionsIn(body, chunk: 'example.lua'), isNotNull, reason: where);
+            } else if (tag == 'lilypond') {
+              expect([curaLilyPondGuard('', body, path: 'score.ly', files: const {'score.ly'}), curaLilyPondShape(body)], [isNull, isEmpty], reason: where);
+            } else {
+              fail('$where: an example of no kind');
+            }
+          }
+          if (files.isEmpty) continue;
+          final sources = {for (final MapEntry(:key, :value) in files.entries) if (key.startsWith('src/')) key.substring(4): value};
+          final manifest = jsonDecode(files['${kind.name}.json']!) as Map<String, Object?>;
+          final problems = kind == CuraCodeKinds.extension
+              ? checkExtension(ExtensionPackage(manifest: manifest, graph: ConnectorGraph.fromJson(jsonDecode(files['connect.json']!)), sources: sources))
+              : checkPlugin(PluginPackage(manifest: manifest, sources: sources));
+          expect([for (final p in problems) p.message], isEmpty, reason: s.name);
+        }
+      }
       // The project's file as code beside the project, project.cura: there only while the Script panel shows, an edit a step of
       // the panel's own Undo, Apply (run code) one step of the project's; found in instead of the source files it holds too; what
       // is selected in it told with a prompt.
-      Future<String> said(Future<String> call) => call.then((r) => r, onError: (Object e) => (e as FormatException).message);
       c.fileText = () => ProjectFile.text(ProjectContents(scoreName: 'Score.musicxml', scoreBytes: Uint8List(0), state: c.projectState));
       expect(await tools.read('files'), allOf(startsWith('instruments.cura: '), contains('\nfonts.cura: '), contains(', read only'), isNot(contains('project.cura'))));
       expect(await said(tools.edit('project.cura', old: 'a', text: 'b')), startsWith('the Script panel is closed'));

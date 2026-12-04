@@ -27,6 +27,12 @@ typedef CuraProblem = ({String? path, int? line, int? column, String message, bo
 /// hold, what is the user's to do), and whether Cura may run it ([runs]).
 typedef CuraCodeKind = ({String name, String language, String about, bool runs});
 
+/// A recipe for a kind of task, the same in every session of a build (the system text lists each
+/// [name] with [when]): its [name] as read takes it (`read skill instruments`), [when] it fits in
+/// a few words, and its [text]: what to change where, the syntax, a worked example or two, what to
+/// check.
+typedef CuraSkill = ({String name, String when, String text});
+
 /// Code a host has Cura work on, as its editor holds it (not yet saved): the same object for a
 /// session's life, the editor behind it coming and going (while it is closed, no files, and
 /// [put] and [run] refuse). It reaches no file but its own, and no shell or network.
@@ -148,6 +154,9 @@ abstract class CuraHost {
   /// null: none.
   List<String> get topics => const [];
   String? help(String topic) => null;
+
+  /// The host's skills, the same in every session of a build: the system text lists them.
+  List<CuraSkill> get skills => const [];
 
   /// A prompt's work begins and ends: what changes in between may be one Undo step (the host's
   /// choice).

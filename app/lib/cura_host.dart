@@ -13,6 +13,7 @@ import 'package:score_engine/score_engine.dart';
 
 import 'app_settings.dart';
 import 'cura_code.dart' show CuraCodeKinds;
+import 'cura_skills.dart';
 import 'edit_history.dart' show HistoryMark;
 import 'editor_controller.dart';
 import 'macros.dart' show macroName;
@@ -231,6 +232,9 @@ class AppCuraHost extends CuraHost {
 
   @override
   List<String> get topics => const ['settings'];
+
+  @override
+  List<CuraSkill> get skills => CuraSkills.project;
 
   @override
   String? help(String topic) => topic == 'settings'

@@ -17,6 +17,7 @@ import 'app_colors.dart';
 import 'app_icons.dart';
 import 'app_settings.dart';
 import 'cura_chat.dart';
+import 'cura_skills.dart';
 import 'editor_controller.dart';
 import 'l10n/l10n.dart';
 import 'remote_ai.dart';
@@ -308,6 +309,9 @@ class AppCodeHost extends CuraHost {
   ScoreTimeline? get timeline => _open ? controller!.timeline : null;
   @override
   BeatGrid? get beats => _open ? controller!.beats : null;
+
+  @override
+  List<CuraSkill> get skills => CuraSkills.of(code.kind);
 
   @override
   Object? read(String area) => null;

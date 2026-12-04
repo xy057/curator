@@ -172,6 +172,8 @@ class CuraTestHost extends CuraHost {
   @override
   bool get drivesDaw => daw;
   @override
+  List<CuraSkill> get skills => const [(name: 'tidy', when: 'tidying the display', text: 'transition 0.3\nbarNumbers true')];
+  @override
   void begin() => begun++;
   @override
   void end() => ended++;
@@ -667,6 +669,13 @@ void main() {
     {
       final host = CuraTestHost(), system = CuraTools.system(host);
       expect(system, allOf(contains('- display*: transition'), contains('Also: pdf. '), isNot(contains('- pdf'))));
+      // The skills: listed in the system text, each read whole when it fits; counted as read skill.
+      expect(system, contains('\n\nSkills, a recipe each for a kind of task (read skill <name>): read the one that fits before you begin.\n'
+          '- tidy: tidying the display\n\nHow to work:'));
+      final skilled = CuraTools(host);
+      expect([await skilled.read('skill tidy'), await skilled.read('?')], ['transition 0.3\nbarNumbers true', contains('\nskills: tidy\nhelp: ')]);
+      await expectLater(skilled.read('skill neat'), throwsA(isA<FormatException>().having((e) => e.message, 'message', 'there is no skill "neat": read ?')));
+      expect(skilled.useOf((id: 'x', name: 'read', args: {'at': 'skill tidy'})), (tool: 'read', area: 'skill'));
       for (final s in LaneScriptApi.statements) {
         expect(system, contains(s.syntax));
       }
