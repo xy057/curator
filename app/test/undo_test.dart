@@ -34,7 +34,7 @@ import 'package:curated_score/toolbar_layout.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/painting.dart' show Size;
 import 'package:flutter/services.dart' show KeyDownEvent, KeyRepeatEvent, LogicalKeyboardKey, PhysicalKeyboardKey, TextEditingValue, TextSelection;
-import 'package:flutter/widgets.dart' show BuildContext, KeyEventResult;
+import 'package:flutter/widgets.dart' show BuildContext, FocusNode, KeyEventResult;
 import 'package:re_editor/re_editor.dart' show CodeLineEditingController, CodeLineSelection;
 import 'package:score_engine/score_engine.dart';
 
@@ -1358,6 +1358,10 @@ void main() {
       run.draft.text = '/';
       expect([CuraPromptField.onKey(run, KeyRepeatEvent(physicalKey: PhysicalKeyboardKey.enter, logicalKey: LogicalKeyboardKey.enter, timeStamp: Duration.zero)),
           run.draft.text], [KeyEventResult.handled, '/'], reason: 'a held ↩ neither takes a command nor runs it');
+      final bubble = FocusNode();
+      expect(CuraPromptField.onKey(run, KeyDownEvent(physicalKey: PhysicalKeyboardKey.arrowDown, logicalKey: LogicalKeyboardKey.arrowDown, timeStamp: Duration.zero),
+          field: bubble), KeyEventResult.ignored, reason: "the picker's keys the prompt's alone: text selected in the bar keeps ⇧↓");
+      bubble.dispose();
       run.draft.text = '/nope x';
       CuraPromptField.sendDraft(run);
       expect([run.draft.text, run.lines.last.text], ['/nope x', 'No command /nope.']);

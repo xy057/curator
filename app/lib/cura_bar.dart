@@ -201,7 +201,8 @@ class _CuraBarState extends State<CuraBar> {
 
   /// The prompt's keys first (↩ sends it; the commands' picker), then Esc closes.
   KeyEventResult _key(FocusNode _, KeyEvent event) {
-    if (CuraPromptField.onKey(_run, event) == KeyEventResult.handled) return KeyEventResult.handled;
+    // The bar's Focus hears its conversation's text and buttons too: the picker only the prompt's.
+    if (CuraPromptField.onKey(_run, event, field: CuraBar._field) == KeyEventResult.handled) return KeyEventResult.handled;
     if (event is KeyDownEvent && event.logicalKey == LogicalKeyboardKey.escape) {
       widget.onClose();
       return KeyEventResult.handled;

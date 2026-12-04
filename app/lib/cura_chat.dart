@@ -535,15 +535,16 @@ class CuraPromptField extends StatelessWidget {
   /// ↩ sends (once, however long it is held), ⇧↩ and ⌥↩ are new lines: for a Focus over the field,
   /// before what else its keys do.
   /// While the picker shows ([CuraCommandList]; not while a word is being composed): ↑ and ↓ move in
-  /// it, ⇥ takes the command chosen, ↩ too where what is typed isn't it already, Esc closes it.
-  static KeyEventResult onKey(CuraChat chat, KeyEvent event) {
+  /// it, ⇥ takes the command chosen, ↩ too where what is typed isn't it already, Esc closes it; only
+  /// while [field] (the prompt's, where the Focus is over more than it) has the keyboard.
+  static KeyEventResult onKey(CuraChat chat, KeyEvent event, {FocusNode? field}) {
     if (event is! KeyDownEvent && event is! KeyRepeatEvent) return KeyEventResult.ignored;
     final key = event.logicalKey, keys = HardwareKeyboard.instance;
     final composing = chat.draft.value.composing.isValid;
     final enter = (key == LogicalKeyboardKey.enter || key == LogicalKeyboardKey.numpadEnter) && !keys.isShiftPressed && !keys.isAltPressed;
     // A held ↩ does nothing past its first press: one that took a command would run it.
     if (enter && event is KeyRepeatEvent) return composing ? KeyEventResult.ignored : KeyEventResult.handled;
-    final typing = composing || chat.pick.value < 0 ? const <({String name, String about})>[] : chat.typing;
+    final typing = composing || chat.pick.value < 0 || (field != null && !field.hasPrimaryFocus) ? const <({String name, String about})>[] : chat.typing;
     if (typing.isNotEmpty) {
       final at = chat.pick.value.clamp(0, typing.length - 1), chosen = typing[at].name;
       if (key == LogicalKeyboardKey.arrowDown || key == LogicalKeyboardKey.arrowUp) {
