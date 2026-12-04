@@ -1585,9 +1585,15 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
   /// Looks again a second later while the project isn't the page's to read again ([_mayReload]).
   Timer? _diskLater;
 
-  /// Whether the change is being read or asked about; whether Reload was chosen before a save, to
-  /// be done once it may be.
-  var _diskAsked = false, _reloadChosen = false;
+  /// Whether the change is being read or asked about.
+  var _diskAsked = false;
+
+  /// Reload chosen before a save, to be done once it may be: over the edits as they were then
+  /// ([EditorController.editRevision]); edited since, it is asked again.
+  int? _reloadChosen;
+
+  /// Whether Reload was chosen over what is unsaved now.
+  bool get _reloadAgreed => _reloadChosen == controller.editRevision.value;
 
   /// The project's file changed elsewhere ([ProjectDocument.changedOnDisk]): read again in place
   /// when nothing here is unsaved, else asked (once its tab shows); once it may be ([_mayReload]).
@@ -1600,16 +1606,19 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
       });
       return;
     }
-    if (document.isDirty && !_reloadChosen && !widget.showing) return; // asked once its tab shows
+    if (document.isDirty && !_reloadAgreed && !widget.showing) return; // asked once its tab shows
     if (!document.isDirty && document.reloadFailed) return; // tried: again once it changes again
     _diskAsked = true;
     try {
       // What may be replaced: what is unsaved as it is now, or as Reload was chosen.
       final revision = controller.editRevision.value;
-      if (document.isDirty && !_reloadChosen) {
+      if (document.isDirty && !_reloadAgreed) {
         final reload = await _askReload();
         if (!mounted || reload == null) return;
-        if (!reload) return await document.keepMine();
+        if (!reload) {
+          _reloadChosen = null;
+          return await document.keepMine();
+        }
       }
       await _reload(revision);
     } finally {
@@ -1635,7 +1644,7 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
   /// as it is here, still changed on disk: an autosave doesn't write over it, and Save asks.
   /// Edited here meanwhile ([EditedMeanwhile]), it is asked again, the edits kept.
   Future<void> _reload(int revision) async {
-    _reloadChosen = false;
+    _reloadChosen = null;
     final name = document.title ?? '';
     final String? problem;
     try {
@@ -1808,6 +1817,7 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
     if (document.path != null && await document.checkDisk(writing: true)) {
       if (!mounted || _diskAsked) return false;
       _diskAsked = true;
+      final revision = controller.editRevision.value;
       final bool? reload;
       try {
         reload = await _askReload();
@@ -1815,8 +1825,8 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
         _diskAsked = false;
       }
       if (!mounted || reload == null) return false;
+      _reloadChosen = reload ? revision : null;
       if (reload) {
-        _reloadChosen = true;
         await _changedOnDisk(); // once it may be
         return false;
       }
