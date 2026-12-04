@@ -6847,3 +6847,11 @@ msgstr "適用（{key}）"
 #: lib/main.dart
 msgid "The project stays as it was."
 msgstr "プロジェクトはそのままです。"
+
+#: lib/editor/text_editing.dart
+msgid "{name} isn’t read."
+msgstr "{name} は読み込まれません。"
+
+#: lib/editor/text_editing.dart
+msgid "{name} is read as {value}."
+msgstr "{name} は {value} として読み込まれます。"

@@ -6847,3 +6847,11 @@ msgstr "套用（{key}）"
 #: lib/main.dart
 msgid "The project stays as it was."
 msgstr "專案保持原樣。"
+
+#: lib/editor/text_editing.dart
+msgid "{name} isn’t read."
+msgstr "{name} 未被讀取。"
+
+#: lib/editor/text_editing.dart
+msgid "{name} is read as {value}."
+msgstr "{name} 被讀取為 {value}。"

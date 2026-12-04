@@ -131,7 +131,9 @@ class TextEditing {
         modules[module] = laid == null ? m?.data : laid[id]?.data;
       }
     }
-    // Each read as a project's is, in turn, to find what is wrong in it.
+    // Each read as a project's is, in turn, to find what is wrong in it; and, written back, what
+    // the user changed that it doesn't read as written (a name it doesn't know, a choice it
+    // doesn't offer: left out; a number past its range: read as the nearest).
     state = state.copyWith(edits: c._editState);
     for (final m in ProjectModules.all) {
       if (!modules.containsKey(m)) continue;
@@ -139,9 +141,76 @@ class TextEditing {
         state = m.read(JsonReader(modules[m], m.id), state, (_, {required limit}) => null);
       } on FormatException catch (e) {
         problems.add(_problem(draft, e.message));
+        continue;
+      }
+      final mine = mineModules[m.id];
+      if (mine == null) continue;
+      final Map<String, Object?> written;
+      try {
+        written = m.write(state, (_, _, {compress = true}) {});
+      } catch (_) {
+        continue; // (not met: what reads, writes)
+      }
+      for (final (path, readAs) in _unread(wasModules[m.id]?.data, mine.data, written, const [])) {
+        final name = [m.id, ...path].join('.');
+        problems.add((
+          line: _lineIn(draft, m.id, path),
+          message: readAs == null ? Words('{name} isn’t read.', {'name': name}) : Words('{name} is read as {value}.', {'name': name, 'value': '$readAs'}),
+        ));
       }
     }
     return (problems: problems, modules: modules, state: state);
+  }
+
+  /// What of [mine] (a module's data, or a field's, as the user wrote it, changed from [was]) the
+  /// module doesn't read as written ([written]: what it read, written back): each field by its
+  /// path, with the number it is read as (null: left out). Only what the user changed, and only
+  /// text, a number, on or off: a list may be put in order as it is read, a field of fields left
+  /// out where it says only what is so anyway (the MIDI view's look as it always is), text
+  /// written another way (a colour), a number a little rounded.
+  static Iterable<(List<String>, num?)> _unread(Object? was, Map<String, Object?> mine, Map<String, Object?> written, List<String> path) sync* {
+    final w = was is Map<String, Object?> ? was : const <String, Object?>{};
+    for (final MapEntry(:key, :value) in mine.entries) {
+      if (w.containsKey(key) && CuraData.same(w[key], value)) continue;
+      final at = [...path, key];
+      switch ((value, written[key])) {
+        case (final Map<String, Object?> v, final Map<String, Object?> r):
+          yield* _unread(w[key], v, r, at);
+        case (String() || num() || bool(), null) when value != '':
+          yield (at, null);
+        case (final num v, final num r) when (v - r).abs() > 1e-3 * math.max(1, v.abs()):
+          yield (at, r);
+        default:
+          break;
+      }
+    }
+  }
+
+  /// The line (from 1) in [draft] of the field at [path] in module [module], or of the deepest
+  /// of its fields found there (its heading where none is).
+  static int _lineIn(String draft, String module, List<String> path) {
+    var line = CuraData.lineOf(draft, module: module, field: path.first);
+    if (line == null) return CuraData.lineOf(draft, module: module) ?? 1;
+    final lines = draft.split(RegExp(r'\r\n?|\n'));
+    int indent(String l) => l.length - l.trimLeft().length;
+    var depth = indent(lines[line - 1]);
+    for (final key in path.skip(1)) {
+      final named = RegExp('^(?:${RegExp.escape(key)}|${RegExp.escape(jsonEncode(key))})(?:[ \t]|\$)');
+      int? found;
+      for (var i = line!; i < lines.length; i++) {
+        final text = lines[i].trimLeft();
+        if (text.isEmpty || text.startsWith('#')) continue;
+        if (indent(lines[i]) <= depth) break;
+        if (named.hasMatch(text)) {
+          found = i + 1;
+          break;
+        }
+      }
+      if (found == null) break;
+      line = found;
+      depth = indent(lines[found - 1]);
+    }
+    return line!;
   }
 
   /// [message], CuraScript's ("line 4: …") or a module's ("The project is damaged: display.transition

@@ -226,6 +226,20 @@ void main() {
         '${CuraData.lineOf(bad, module: 'fonts')}: fonts can’t be changed here.',
         '${CuraData.lineOf(bad, module: 'display', field: 'transition')}: display.transition is not a length of time.',
       ]);
+      // What a module doesn't read as written is said too, at its line: a name it doesn't know, a number past its range.
+      final unknown = field(now, 'barNumbers', '  barNumbers true\n  barNumber false');
+      expect([for (final p in c.text.check(unknown, shown: now)) '${p.line}: ${p.message}'],
+          ['${CuraData.lineOf(unknown, module: 'display', field: 'barNumber')}: display.barNumber isn’t read.']);
+      final doc = CuraData.read(now);
+      final optioned = CuraData.merge(now, doc.fields, modules: [
+        for (final m in doc.modules)
+          m.id != 'engraving' ? m : (id: m.id, version: m.version, optional: m.optional,
+              data: {...m.data, 'options': {...?(m.data['options'] as Map?)?.cast<String, Object?>(), 'spacingLinear': 5, 'nonsense': 1}}),
+      ]);
+      expect([for (final p in c.text.check(optioned, shown: now)) '${p.line}: ${p.message}'], [
+        '${optioned.split('\n').indexOf('    spacingLinear 5') + 1}: engraving.options.spacingLinear is read as 1.0.',
+        '${optioned.split('\n').indexOf('    nonsense 1') + 1}: engraving.options.nonsense isn’t read.',
+      ]);
       final unread = field(now, 'transition', '  transition zero');
       expect([for (final p in c.text.check(unread, shown: now)) '${p.line}: ${p.message}'],
           ['${CuraData.lineOf(unread, module: 'display', field: 'transition')}: “zero” isn’t a value: text goes in quotes.']);

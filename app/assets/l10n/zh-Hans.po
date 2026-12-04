@@ -6847,3 +6847,11 @@ msgstr "应用（{key}）"
 #: lib/main.dart
 msgid "The project stays as it was."
 msgstr "项目保持原样。"
+
+#: lib/editor/text_editing.dart
+msgid "{name} isn’t read."
+msgstr "{name} 未被读取。"
+
+#: lib/editor/text_editing.dart
+msgid "{name} is read as {value}."
+msgstr "{name} 被读取为 {value}。"

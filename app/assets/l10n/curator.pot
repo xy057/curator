@@ -6820,3 +6820,11 @@ msgstr ""
 #: lib/main.dart
 msgid "The project stays as it was."
 msgstr ""
+
+#: lib/editor/text_editing.dart
+msgid "{name} isn’t read."
+msgstr ""
+
+#: lib/editor/text_editing.dart
+msgid "{name} is read as {value}."
+msgstr ""
