@@ -733,9 +733,13 @@ void main() {
         said('One lane.'),
         said('Done.', input: 3000),
         using([
+          ('read', {'at': 'lanes'}),
+        ]),
+        using([
           ('run', {'lang': 'lua', 'code': 'return x .. string.upper("!")'}),
         ]),
         said('Kept.', input: 3000),
+        {'content': [], 'stop_reason': 'max_tokens', 'usage': {'input_tokens': 10, 'output_tokens': 5}},
         said('Third.'),
       ], bodies));
       expect(await session.send('Tidy the display'), (text: 'Done.', end: CuraEnd.done));
@@ -800,19 +804,66 @@ void main() {
           [(tool: 'read', area: 'display'), (tool: 'write', area: null)]);
       expect([session.used.input > 3000, session.used.cached, session.busy], [isTrue, 8, isFalse]);
 
-      // The next prompt makes room: results spent, thinking dropped; Lua's globals still there.
+      // The next prompt past the budget asks for the conversation summed up first: the same system text, tools and history,
+      // read from the cache, the ask after them. A summary that calls a tool instead fails: room made as before, results
+      // spent, thinking dropped; Lua's globals still there.
       expect(await session.send('Again'), (text: 'Kept.', end: CuraEnd.done));
-      expect(bodies[6]['messages'][2]['content'][2]['content'], startsWith('[spent: read, '));
-      expect(jsonEncode(bodies[6]), isNot(contains('signature')));
-      expect(bodies[6]['messages'][0]['role'], 'user');
-      expect(results(bodies[7]).single['content'], 'kept!', reason: 'a helper’s Lua is a world of its own');
+      expect([bodies[6]['system'], bodies[6]['tools'], (bodies[6]['messages'] as List).last['content'].last['text']], [bodies[0]['system'], bodies[0]['tools'], CuraSession.compactAsk]);
+      expect(strip(bodies[6]['messages']), startsWith(strip(bodies[5]['messages']).replaceFirst(RegExp(r']$'), '')), reason: 'the history read from the cache');
+      expect(bodies[7]['messages'][2]['content'][2]['content'], startsWith('[spent: read, '));
+      expect(jsonEncode(bodies[7]), isNot(contains('signature')));
+      expect(bodies[7]['messages'][0]['role'], 'user');
+      expect(results(bodies[8]).single['content'], 'kept!', reason: 'a helper’s Lua is a world of its own');
       expect(session.turns.where((t) => t.role == CuraRole.user), hasLength(2));
-      // And the next past it again: the oldest run a line, the latest kept.
+      // And the next past it again, its summary cut off: the oldest run a line, the latest kept.
       expect(await session.send('Third'), (text: 'Third.', end: CuraEnd.done));
-      expect(bodies[8]['messages'][0]['content'][0]['text'], '[earlier: "Tidy the display" -> "Done."]');
+      expect(bodies[10]['messages'][0]['content'][0]['text'], '[earlier: "Tidy the display" -> "Done."]');
       expect(session.turns.where((t) => t.role == CuraRole.user), hasLength(2));
-      expect((bodies[8]['messages'] as List).last['content'].last['text'], startsWith('$brief\n\n[now] '), reason: 'what it was given went with the run: all of it again');
-      expect((bodies[6]['messages'] as List).last['content'].last['text'], startsWith('[now] '), reason: 'nothing changed: nothing given');
+      expect((bodies[10]['messages'] as List).last['content'].last['text'], startsWith('$brief\n\n[now] '), reason: 'what it was given went with the run: all of it again');
+      expect((bodies[7]['messages'] as List).last['content'].last['text'], startsWith('[now] '), reason: 'nothing changed: nothing given');
+      expect(events.where((e) => e.kind == CuraEventKind.compacted), isEmpty);
+
+      // A summary that comes: in place of the conversation, the project given whole again with the prompt; within a run past
+      // half as much again as the budget too, the prompt under way after it and the run going on; a helper's never.
+      final summed = <Map<String, dynamic>>[], told = <CuraEvent>[];
+      final roomier = CuraSession(host, wire: CuraWire.anthropic, model: 'claude-test', budget: 1500, onEvent: told.add, post: scripted([
+        said('First done.', input: 1600),
+        said('Asked: first. Changed: nothing.'),
+        using([
+          ('read', {'at': 'lanes'}),
+        ], input: 2400),
+        said('Asked: first, second. Under way: second, lanes read.'),
+        said('Second done.'),
+      ], summed));
+      await roomier.send('First');
+      expect(await roomier.send('Second'), (text: 'Second done.', end: CuraEnd.done));
+      expect([summed, (summed[1]['messages'] as List).last['content'].last['text']], [hasLength(5), CuraSession.compactAsk]);
+      expect(summed[2]['messages'], [
+        {
+          'role': 'user',
+          'content': [
+            {'type': 'text', 'text': '[the conversation so far, summed up]\nAsked: first. Changed: nothing.'},
+            {'type': 'text', 'text': '$brief\n\n[now] Test · 3 bars\n\nSecond', 'cache_control': {'type': 'ephemeral'}},
+          ],
+        },
+      ]);
+      final within = (summed[3]['messages'] as List).last['content'] as List;
+      expect([within.first['type'], within.last['text']], ['tool_result', CuraSession.compactAsk], reason: 'the ask after the results');
+      expect([for (final b in summed[4]['messages'].single['content']) b['text']], [
+        '[the conversation so far, summed up]\nAsked: first, second. Under way: second, lanes read.',
+        '$brief\n\n[now] Test · 3 bars\n\n[still under way: go on from the summary] Second',
+      ]);
+      expect([for (final e in told) if (e.kind == CuraEventKind.compacted) e.depth], [0, 0]);
+      // A stop while it is summed up: nothing more asked, the run stopped.
+      late final CuraSession halting;
+      final halted = <Map<String, dynamic>>[], halts = scripted([said('One.', input: 1600), said('Summary.')], halted);
+      halting = CuraSession(host, wire: CuraWire.anthropic, model: 'claude-test', budget: 1500, post: (body) {
+        if (jsonEncode(body).contains('[compact]')) halting.stop();
+        return halts(body);
+      });
+      await halting.send('One');
+      expect([(await halting.send('Two')).end, halted.length], [CuraEnd.stopped, 2]);
+      expect(halting.turns.first.prompt, 'One', reason: 'not summed up');
 
       // A stop: the question unanswered, the calls after it not made, no more requests.
       final stopped = <Map<String, dynamic>>[];
@@ -863,11 +914,16 @@ void main() {
         ], before: [
           {'type': 'thinking', 'thinking': '', 'signature': 's2'},
         ], input: 1000),
+        {'content': [], 'stop_reason': 'max_tokens', 'usage': {'input_tokens': 10, 'output_tokens': 5}},
+        using([
+          ('read', {'at': 'lanes'}),
+        ]),
         said('ok'),
       ], roomy));
       expect((await tight.send('Look')).end, CuraEnd.room);
       expect(await tight.send('Go on'), (text: 'ok', end: CuraEnd.done));
-      expect(jsonEncode(roomy[1]), allOf(isNot(contains('tool_use')), isNot(contains('signature')), contains('[that run stopped after: read lanes]')));
+      expect([for (final b in roomy.sublist(1, 3)) jsonEncode(b).contains('[compact]')], [true, true], reason: 'summed up within the run and at the next prompt; neither came');
+      expect(jsonEncode(roomy[3]), allOf(isNot(contains('tool_use')), isNot(contains('signature')), contains('[that run stopped after: read lanes]')));
 
       // The user's settings: no helpers (no agent offered, none run), helpers that change nothing, their own instructions last.
       final plain = <Map<String, dynamic>>[];

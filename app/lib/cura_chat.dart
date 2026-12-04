@@ -182,13 +182,15 @@ abstract class CuraChat extends ChangeNotifier {
 
   void _event(CuraEvent e) {
     if (e.use case final use? when e.kind == CuraEventKind.called) AiUsage.shared.called(use);
+    final summed = e.kind == CuraEventKind.compacted;
     _add(switch (e.kind) {
       CuraEventKind.said => CuraLineKind.said,
       CuraEventKind.called => CuraLineKind.called,
       CuraEventKind.plan => CuraLineKind.plan,
       CuraEventKind.asked => CuraLineKind.asked,
       CuraEventKind.report => CuraLineKind.report,
-    }, e.text, e.depth);
+      CuraEventKind.compacted => CuraLineKind.ended,
+    }, summed ? 'Conversation summed up to make room.'.tr : e.text, e.depth);
   }
 
   /// Cura's question, the answer waited for: the host's way of asking.

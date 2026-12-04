@@ -6851,3 +6851,7 @@ msgstr ""
 #: lib/editor/text_editing.dart
 msgid "{name} is read as {value}."
 msgstr ""
+
+#: lib/cura_chat.dart
+msgid "Conversation summed up to make room."
+msgstr ""

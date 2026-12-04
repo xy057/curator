@@ -21,8 +21,8 @@ typedef CuraPost = Future<Object?> Function(Map<String, Object?> body);
 typedef CuraReply = ({String text, CuraEnd end});
 
 /// What a run says as it goes: the model's words, a call made (in a line), its plan, a question
-/// to the user, a helper's report.
-enum CuraEventKind { said, called, plan, asked, report }
+/// to the user, a helper's report; the conversation summed up to make room ([CuraSession.compactAsk]).
+enum CuraEventKind { said, called, plan, asked, report, compacted }
 
 /// Something a run says as it goes: its [kind], [text], and [depth] (0 for Cura, 1 for a
 /// helper).
@@ -106,6 +106,15 @@ class CuraSession {
   static const steps = 24, codeSteps = 40, helperSteps = 12, helpers = 6, together = 3, callsPerTurn = 8, report = 1500, planChars = 1000, statusChars = 200,
       instructionsChars = 2000;
 
+  /// What the model is asked to sum the conversation up with, after all of it ([_Agent.compact]):
+  /// the asks, the changes and where, what was found and is still needed, the task under way and
+  /// what is left of it, what is open; not what the files say, which come again after it.
+  static const compactAsk = '[compact] The conversation is near the room it has. Sum it up for yourself to go on from, in place of '
+      "all of it: the user's asks, in order; each change made and where (area, file, lanes, bars); what you found that is still "
+      "needed (names, ids, places, what didn't work and why); the task under way, if any, and what is left of it; questions "
+      "still open. Not what the project's or the code's files say: they come again after this. Plain text, in the user's "
+      "language, 600 words at most. Don't call tools.";
+
   late var _main = _Agent(this);
   var _busy = false, _helpers = 0;
   Completer<void>? _halt;
@@ -137,7 +146,8 @@ class CuraSession {
       if (_main.turns.lastOrNull case final last? when last.role == CuraRole.results && last.text.isNotEmpty) {
         _main.turns.last = CuraTurn.results(last.results);
       }
-      _main.makeRoom();
+      // Past the budget: the conversation summed up by the model, or else its oldest runs cut short.
+      if (_main.estimate > budget && !await _main.compact()) _main.makeRoom();
       // The project as it is (all of it the first time, what changed since after), then the status and the prompt.
       final brief = await _main.brief();
       _main.turns.add(CuraTurn.user('${brief == null ? '' : '$brief\n\n'}[now] ${_cut(host.status, statusChars)}\n\n$prompt', prompt: prompt));
@@ -252,9 +262,22 @@ class _Agent {
 
   Future<CuraReply> run(int steps) async {
     final s = session;
-    var words = '';
+    var words = '', tried = false;
     for (var step = 1; step <= steps; step++) {
       if (s._halted) return (text: words, end: CuraEnd.stopped);
+      // Cura's run past half as much again as the budget: summed up, the project given again and
+      // the prompt under way after it, and on (once a run where it fails; a helper's isn't).
+      final open = turns.lastIndexWhere((t) => t.role == CuraRole.user), prompt = open < 0 ? null : turns[open].prompt;
+      if (step > 1 && !helper && !tried && prompt != null && estimate > s.budget * 3 ~/ 2) {
+        if (await compact()) {
+          final brief = await this.brief();
+          turns.add(CuraTurn.user('${brief == null ? '' : '$brief\n\n'}[now] ${CuraSession._cut(s.host.status, CuraSession.statusChars)}\n\n'
+              '[still under way: go on from the summary] $prompt', prompt: prompt));
+        } else {
+          tried = true;
+        }
+        if (s._halted) return (text: words, end: CuraEnd.stopped);
+      }
       if (step > 1 && estimate > 2 * s.budget) return (text: words, end: CuraEnd.room);
       final json = await s._unlessHalted(s.post(s.wire.body(s.model, s.system, s.offered, _sent, cache: s._cache(helper: helper))));
       if (s._halted) return (text: words, end: CuraEnd.stopped);
@@ -401,6 +424,34 @@ class _Agent {
   /// a stub each), what the server gave as it was (thinking) dropped, then the oldest runs, a line
   /// each, until it is under half the budget or one run is left. Done only as a prompt starts,
   /// never within a run, so that a run's turns are sent as they were (the cache, thinking).
+  /// The conversation summed up by the model ([CuraSession.compactAsk]) in place of all of it, so
+  /// that it goes on with room: the same system text, tools and history (read from the cache),
+  /// the ask after them; then the project given whole again with the next turn. False, the history
+  /// as it was: there is nothing to sum up, a call is waiting for its result, it was stopped, or
+  /// the summary failed (an error, refused, cut off, nothing said, calls made instead).
+  Future<bool> compact() async {
+    final s = session, last = turns.lastOrNull;
+    if (last == null || last.role == CuraRole.user || last.role == CuraRole.model && last.calls.isNotEmpty) return false;
+    final asked = [..._sent];
+    asked.last = last.role == CuraRole.results ? CuraTurn.results(last.results, text: CuraSession.compactAsk) : asked.last;
+    if (last.role == CuraRole.model) asked.add(const CuraTurn.user(CuraSession.compactAsk));
+    try {
+      final json = await s._unlessHalted(s.post(s.wire.body(s.model, s.system, s.offered, asked, cache: s._cache(helper: helper))));
+      if (s._halted) return false;
+      final (:turn, :usage, :end) = s.wire.reply(json);
+      s._used = (input: s._used.input + usage.input, cached: s._used.cached + usage.cached, output: s._used.output + usage.output);
+      if (end != null || turn.calls.isNotEmpty || turn.text.trim().isEmpty) return false;
+      earlier = '[the conversation so far, summed up]\n${CuraSession._cut(turn.text.trim(), s.budget)}';
+      turns.clear();
+      measured = null;
+      briefed = false;
+      s._emit(CuraEventKind.compacted, '', depth);
+      return true;
+    } on Object {
+      return false; // (what failed said by today's trimming, or the request after)
+    }
+  }
+
   void makeRoom() {
     final s = session;
     if (estimate <= s.budget) return;

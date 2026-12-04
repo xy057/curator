@@ -6855,3 +6855,7 @@ msgstr "{name} は読み込まれません。"
 #: lib/editor/text_editing.dart
 msgid "{name} is read as {value}."
 msgstr "{name} は {value} として読み込まれます。"
+
+#: lib/cura_chat.dart
+msgid "Conversation summed up to make room."
+msgstr "コンテキストを空けるため、会話を要約しました。"

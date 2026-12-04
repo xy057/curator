@@ -6855,3 +6855,7 @@ msgstr "{name} 未被读取。"
 #: lib/editor/text_editing.dart
 msgid "{name} is read as {value}."
 msgstr "{name} 被读取为 {value}。"
+
+#: lib/cura_chat.dart
+msgid "Conversation summed up to make room."
+msgstr "已总结对话，以腾出上下文空间。"
