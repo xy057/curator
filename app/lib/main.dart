@@ -2273,9 +2273,14 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
       final shown = ModalRoute.of(context)?.isCurrent ?? true;
       if (shown) {
         widget.onShow();
-        controller
-          ..tab = BottomTab.instruments
-          ..lanes.scripting = true;
+        // The Script shown with it where it can be left again: its button on the Instruments
+        // tab's bar ([_settingsChanged]), the timeline shown.
+        if (settings.toolbarOf(BarKind.instruments).holds(BarItem.script)) {
+          if (!_timelineShown) _showTimeline(true);
+          controller
+            ..tab = BottomTab.instruments
+            ..lanes.scripting = true;
+        }
       }
       return confirmDiscard(context,
           title: shown ? null : 'Discard Your Changes to “{name}”?'.fill({'name': document.title ?? widget.label.value.name}),
