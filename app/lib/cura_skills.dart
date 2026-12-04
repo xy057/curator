@@ -264,13 +264,13 @@ areas
     name: 'score',
     when: "questions about the score: bars, places, times, repeats, rehearsal marks, parts",
     text: r'''
-run lua answers questions about the score and works out what to write. It reads the score's bars, beats, times, repeats, rehearsal marks and parts (help lua lists every function), not its notes: where an instrument plays is what the lanes' follow finds. Places are quarter notes from the start; bars are numbered as the ruler numbers them. What a chunk returns comes back; its globals stay for the next run; cura.read(area) gives an area as Lua values.
+run lua answers questions about the score and works out what to write. It reads the score's bars, beats, times, repeats, rehearsal marks and parts (help lua lists every function), not its notes: where an instrument plays is what the lanes' follow finds. Places are quarter notes from the start; score.parse, score.format and score.bars()'s number count bars as the ruler does (from the first bar's number); score.bar_at and a mark's bar are a bar's place in score.bars() (1 the first), not its number. What a chunk returns comes back; its globals stay for the next run; cura.read(area) gives an area as Lua values.
 ```run lua
 return {start = score.parse("33"), seconds = score.seconds(score.parse("33")), last = score.end_seconds()}
 ```
 ```run lua
 local marks = {}
-for _, m in ipairs(score.rehearsal_marks()) do marks[#marks + 1] = m.text .. " at bar " .. m.bar end
+for _, m in ipairs(score.rehearsal_marks()) do marks[#marks + 1] = m.text .. " at bar " .. score.format(m.at, true) end
 return marks
 ```
 ```run lua
