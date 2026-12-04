@@ -270,9 +270,9 @@ class _Agent {
       final open = turns.lastIndexWhere((t) => t.role == CuraRole.user), prompt = open < 0 ? null : turns[open].prompt;
       if (step > 1 && !helper && !tried && prompt != null && estimate > s.budget * 3 ~/ 2) {
         if (await compact()) {
-          final brief = await this.brief();
+          final brief = await this.brief(), left = _left(steps - step + 1);
           turns.add(CuraTurn.user('${brief == null ? '' : '$brief\n\n'}[now] ${CuraSession._cut(s.host.status, CuraSession.statusChars)}\n\n'
-              '[still under way: go on from the summary] $prompt', prompt: prompt));
+              '[still under way: go on from the summary] $prompt${left.isEmpty ? '' : '\n\n$left'}', prompt: prompt));
         } else {
           tried = true;
         }
@@ -289,11 +289,13 @@ class _Agent {
       if (usage.input > 0) measured = (tokens: usage.input + usage.output, at: turns.length);
       if (turn.text.trim().isNotEmpty) s._emit(CuraEventKind.said, words = turn.text, depth);
       if (turn.calls.isEmpty) return (text: words, end: CuraEnd.done);
-      final results = await _dispatch(turn.calls), left = steps - step;
-      turns.add(CuraTurn.results(results, text: left == 1 || left == 2 ? '[$left request${left == 1 ? '' : 's'} left: finish, or say what is left.]' : ''));
+      turns.add(CuraTurn.results(await _dispatch(turn.calls), text: _left(steps - step)));
     }
     return (text: words, end: CuraEnd.steps);
   }
+
+  /// What the model is told of the requests [left] in its run: the last two counted.
+  static String _left(int left) => left == 1 || left == 2 ? '[$left request${left == 1 ? '' : 's'} left: finish, or say what is left.]' : '';
 
   /// [calls] run, each given its result in order: one at a time, so that there is never more
   /// than one writer, but for helpers that only read, [CuraSession.together] at once.

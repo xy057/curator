@@ -864,6 +864,21 @@ void main() {
       await halting.send('One');
       expect([(await halting.send('Two')).end, halted.length], [CuraEnd.stopped, 2]);
       expect(halting.turns.first.prompt, 'One', reason: 'not summed up');
+      // Summed up for a run's last request: that it is the last still said.
+      final lasting = <Map<String, dynamic>>[];
+      await CuraSession(host, wire: CuraWire.anthropic, model: 'claude-test', budget: 1500, post: scripted([
+        for (var i = 1; i < CuraSession.steps - 1; i++)
+          using([
+            ('read', {'at': 'lanes'}),
+          ]),
+        using([
+          ('read', {'at': 'lanes'}),
+        ], input: 2400),
+        said('Summary.'),
+        said('Done.'),
+      ], lasting)).send('Long');
+      expect([lasting.length, (lasting.last['messages'] as List).last['content'].last['text']],
+          [CuraSession.steps + 1, endsWith('[still under way: go on from the summary] Long\n\n[1 request left: finish, or say what is left.]')]);
 
       // A stop: the question unanswered, the calls after it not made, no more requests.
       final stopped = <Map<String, dynamic>>[];
