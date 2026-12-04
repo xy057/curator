@@ -6,9 +6,11 @@ import 'dart:math' as math;
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:score_engine/score_engine.dart' show PluginPackage, RenderStyle, TextKind, verovioVersion;
+import 'package:score_engine/score_engine.dart' show CuraSession, PluginPackage, RenderStyle, TextKind, verovioVersion;
 
 import 'about_timeline.dart';
+import 'ai_providers.dart' show AiFeature, AiModelInfo, AiModels;
+import 'ai_usage.dart';
 import 'ai_settings.dart';
 import 'app_colors.dart';
 import 'app_icons.dart';
@@ -145,8 +147,15 @@ enum _Window {
   app,
   project;
 
-  List<_Category> get categories => this == app ? _categories : _projectCategories;
+  /// Its pages: the app's without those of remote AI while it is hidden ([_Category.remoteAi]).
+  List<_Category> categoriesFor({required bool aiHidden}) =>
+      this == app ? [for (final c in _categories) if (!aiHidden || !c.remoteAi) c] : _projectCategories;
 }
+
+/// The app's Settings pages, by label, with AI [aiHidden] or not: what the in-step test checks
+/// Hide AI features leaves out.
+@visibleForTesting
+List<String> settingsPages({required bool aiHidden}) => [for (final c in _Window.app.categoriesFor(aiHidden: aiHidden)) c.label];
 
 /// One setting: a title and help on the left, its control on the right.
 class _Item {
@@ -182,12 +191,13 @@ class _Item {
 
 class _Category {
   const _Category(this.label, this.icon, this.items,
-      {this.page, this.preview = false, this.saveDefault, this.title, this.dense = false, this.buttons, this.enabled})
+      {this.page, this.preview = false, this.saveDefault, this.title, this.dense = false, this.buttons, this.enabled, this.remoteAi = false})
       : tabs = null;
 
-  /// One sidebar entry for several pages, chosen by a switch under its title; each can open in a
-  /// window of its own ([_EngravingWindow]). Its items, every tab's, answer the search.
-  _Category.tabbed(this.label, this.icon, List<_Category> this.tabs)
+  /// One sidebar entry for several pages, chosen by a switch under its title, each its rows or a
+  /// page of its own; a project's can each open in a window of its own ([_EngravingWindow]). Its
+  /// items, every tab's, answer the search.
+  _Category.tabbed(this.label, this.icon, List<_Category> this.tabs, {this.remoteAi = false})
       : items = [for (final t in tabs) ...t.items],
         page = null,
         preview = false,
@@ -196,6 +206,10 @@ class _Category {
         dense = false,
         buttons = null,
         enabled = null;
+
+  /// Whether it is about AI reached over the internet: not there at all while AI is hidden
+  /// ([RemoteAi.hidden]), in the sidebar or the search.
+  final bool remoteAi;
 
   /// Whether it has anything for the project open; null: always. Else it is greyed out in the
   /// sidebar, and the search finds nothing of it.
@@ -288,7 +302,7 @@ final _categories = <_Category>[
       'Hide AI features',
       (c) => c.settings.aiRestartPending ? 'Restart to apply.' : null,
       (c) => AppSwitch(value: c.settings.hideAi, onChanged: (v) => c.settings.hideAi = v),
-      keywords: 'ai hide disable turn off remove artificial intelligence llm model read pdf providers privacy',
+      keywords: 'ai hide disable turn off remove artificial intelligence llm model read pdf providers privacy cura assistant statistics tokens',
     ),
     _Item(
       'Autosave',
@@ -513,10 +527,51 @@ final _categories = <_Category>[
   ]),
   // AI services reached over the internet. The page is AiSettingsPage; this row is what the
   // search finds.
-  _Category('Remote AI Provider', AppIcon.ai, page: (c) => AiSettingsPage(settings: c.settings, groupColor: _groupColor), [
+  _Category('Remote AI Provider', AppIcon.ai, remoteAi: true, page: (c) => AiSettingsPage(settings: c.settings, groupColor: _groupColor), [
     _Item('Providers', null, (_) => const SizedBox.shrink(),
         keywords: 'ai api key keys credentials token provider providers model models llm openai chatgpt gpt anthropic '
             'claude openrouter gemini google deepseek base url endpoint'),
+  ]),
+  // Cura, the assistant: the model it asks and how it works, and what remote AI took. Gone while
+  // AI is hidden.
+  _Category.tabbed('Cura', AppIcon.cura, remoteAi: true, [
+    _Category('Settings', AppIcon.cura, [
+      _Item(
+        'Model',
+        (c) => c.settings.aiProviders.models.isEmpty ? 'Turn on a provider in Remote AI Provider.' : null,
+        (c) => _CuraModel(settings: c.settings),
+        keywords: 'cura assistant chat ai model llm provider',
+      ),
+      _Item(
+        'Context',
+        (_) => 'Tokens a request may hold.',
+        (c) => _CuraContext(settings: c.settings),
+        keywords: 'cura assistant context window tokens budget history memory',
+      ),
+      _Item(
+        'Helpers',
+        (_) => 'Parts of a task handed to helpers.',
+        (c) => AppSwitch(value: c.settings.curaHelpers, onChanged: (v) => c.settings.curaHelpers = v),
+        keywords: 'cura assistant helpers agents subagents orchestrate parallel',
+      ),
+      _Item(
+        'Helpers can edit',
+        null,
+        (c) => AppSwitch(value: c.settings.curaHelpersWrite, onChanged: (v) => c.settings.curaHelpersWrite = v),
+        shown: (c) => c.settings.curaHelpers,
+        keywords: 'cura assistant helpers agents write change edit read only',
+      ),
+      _Item(
+        'Instructions',
+        null,
+        (c) => _CuraInstructions(settings: c.settings),
+        keywords: 'cura assistant instructions system prompt custom rules style',
+      ),
+    ]),
+    // The page is _AiStatistics; these rows are what the search finds.
+    _Category('Statistics', AppIcon.cura, page: (_) => const _AiStatistics(), buttons: (_) => const [_ResetUsage()], [
+      _Item('Tokens', null, (_) => const _UsageValue(), keywords: 'ai cura statistics usage tokens requests input output cached most used tools areas models'),
+    ]),
   ]),
   // The page is _AboutPage; these rows are what the search finds.
   _Category('About', AppIcon.about, page: (c) => _AboutPage(c), [
@@ -1117,9 +1172,9 @@ class _SettingsWindow extends StatefulWidget {
 }
 
 class _SettingsWindowState extends State<_SettingsWindow> {
-  static final _lastPages = <_Window, int>{}; // each window reopens where it was left
+  static final _lastPages = <_Window, String>{}; // each window reopens where it was left, by its label
   static final _lastTabs = <String, int>{}; // a tabbed page's tab, by its label
-  late final _categories = widget.kind.categories;
+  late final _categories = widget.kind.categoriesFor(aiHidden: widget.settings.aiHidden);
   late int _page = _lastPage = _open(widget.page) ?? _lastPage;
 
   /// The page named [name] (a page's label, or a tab's label or title, choosing the tab); none
@@ -1189,8 +1244,8 @@ class _SettingsWindowState extends State<_SettingsWindow> {
   bool _thenDownloadHub = false;
   late final _search = TextEditingController(text: widget.search);
 
-  int get _lastPage => _lastPages[widget.kind] ?? 0;
-  set _lastPage(int page) => _lastPages[widget.kind] = page;
+  int get _lastPage => math.max(0, _categories.indexWhere((c) => c.label == _lastPages[widget.kind]));
+  set _lastPage(int page) => _lastPages[widget.kind] = _categories[page].label;
 
   @override
   void dispose() {
@@ -1389,7 +1444,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
                     ? 'No matching settings'.tr
                     : 'Search results'.tr,
             buttons: [
-          if (matches == null && tabs != null)
+          if (matches == null && tabs != null && widget.kind == _Window.project)
             _HeaderIcon(tooltip: 'Open in Window'.tr, icon: AppIcon.popOut, onPressed: () => _popOut(tab)),
           if (matches == null) ..._pageButtons(context, tab, _ctx),
           if (widget.kind == _Window.project && (widget.controller?.isReengraving ?? false))
@@ -1441,7 +1496,7 @@ Widget _rowOf(_Item item, _Context ctx, {bool withGroup = false, bool dense = fa
     below: item.below?.call(ctx),
     control: item.control(ctx));
 
-/// [cat]'s rows under their headings, with [above] them a tabbed page's switch and an engraving
+/// [cat]'s rows under their headings (or its own page), with [above] them a tabbed page's switch and an engraving
 /// page's preview. Shown or hidden, the rows stay where they are: the same tree, keeping their
 /// scroll ([rowsKey] tells one page's rows from another's).
 Widget _pageBody(BuildContext context, _Category cat, _Context ctx,
@@ -1451,7 +1506,8 @@ Widget _pageBody(BuildContext context, _Category cat, _Context ctx,
     if (groups.isEmpty || groups.last.$1 != item.group) groups.add((item.group, []));
     groups.last.$2.add(_rowOf(item, ctx, dense: cat.dense));
   }
-  final rows = _Page(key: rowsKey, groups: groups);
+  // A tab of its own page (Cura's Statistics): that page, the switch above it.
+  final rows = cat.page != null ? KeyedSubtree(key: rowsKey, child: cat.page!(ctx)) : _Page(key: rowsKey, groups: groups);
   if (!cat.preview && above == null) return KeyedSubtree(key: key, child: rows);
   final colors = context.colors;
   final preview = cat.preview && ctx.settings.engravingPreview;
@@ -2045,6 +2101,207 @@ class _Dropdown<T> extends StatelessWidget {
         value: value,
         onChanged: onChanged,
         items: [for (final v in values) DropdownMenuItem(value: v, child: Text(label(v).tr))],
+      );
+}
+
+/// Settings ▸ Cura ▸ Statistics: what remote AI took since the last Reset ([AiUsage.shared]),
+/// as it changes: the tokens in all, what Cura used most, by what asked, by model.
+class _AiStatistics extends StatelessWidget {
+  const _AiStatistics();
+
+  /// How many at most of Cura's most used, and of the models.
+  static const most = 8;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: AiUsage.shared,
+        builder: (context, _) {
+          final usage = AiUsage.shared;
+          if (usage.isEmpty) return _Page(groups: const [], empty: 'No requests yet.'.tr);
+          final total = usage.total;
+          final tools = usage.tools.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
+          final models = usage.models.entries.toList()
+            ..sort((a, b) => (b.value.tally.input + b.value.tally.output).compareTo(a.value.tally.input + a.value.tally.output));
+          // Rows' titles and help already in the interface's language (named: shown as given).
+          Widget row(String title, String value, {String? help}) =>
+              _SettingRow(title: title, named: true, help: help, control: _Value(value));
+          return _Page(groups: [
+            (null, [
+              row('Tokens'.tr, _tokens(total.input + total.output), help: _requests(total.requests)),
+              row('Input'.tr, _tokens(total.input), help: total.cached == 0 ? null : '{n} from cache'.fill({'n': _tokens(total.cached)})),
+              row('Output'.tr, _tokens(total.output)),
+            ]),
+            if (tools.isNotEmpty)
+              ('Most used', [
+                for (final e in tools.take(most)) row(e.key.replaceFirst(' ', ' · '), '${e.value}'),
+              ]),
+            if (usage.features.isNotEmpty)
+              ('By feature', [
+                for (final f in AiFeature.values)
+                  if (usage.features[f] case final t?)
+                    row(_featureLabel(f), _tokens(t.input + t.output), help: _requests(t.requests)),
+              ]),
+            if (models.isNotEmpty)
+              ('By model', [
+                for (final e in models.take(most))
+                  row(e.key.substring(e.key.indexOf('/') + 1), _tokens(e.value.tally.input + e.value.tally.output), help: e.value.provider),
+              ]),
+          ]);
+        },
+      );
+
+  static String _tokens(int n) => AiModelInfo.short(n);
+
+  static String _requests(int n) => n == 1 ? '1 request'.tr : '{n} requests'.fill({'n': n});
+
+  static String _featureLabel(AiFeature f) => switch (f) {
+        AiFeature.cura => 'Cura',
+        AiFeature.pdfRead => 'Read with AI'.tr,
+        AiFeature.pdfExam => 'Model exam'.tr,
+        AiFeature.test => 'Test'.tr,
+      };
+}
+
+/// Statistics' row for the search: the tokens in all, as they change.
+class _UsageValue extends StatelessWidget {
+  const _UsageValue();
+
+  @override
+  Widget build(BuildContext context) =>
+      ListenableBuilder(listenable: AiUsage.shared, builder: (_, _) => _Value(AiModelInfo.short(AiUsage.shared.total.input + AiUsage.shared.total.output)));
+}
+
+/// By Statistics' title: Reset…, which asks first; there while something is counted.
+class _ResetUsage extends StatelessWidget {
+  const _ResetUsage();
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: AiUsage.shared,
+        builder: (context, _) => AiUsage.shared.isEmpty
+            ? const SizedBox.shrink()
+            : Padding(
+                padding: const EdgeInsets.only(right: 8),
+                child: OutlinedButton(
+                  style: _pageButtonStyle(context),
+                  onPressed: () async {
+                    final reset = await showAppDialog<bool>(
+                      context: context,
+                      builder: (context) => AppDialog(
+                        title: Text('Reset Statistics?'.tr),
+                        actions: [
+                          TextButton(onPressed: () => Navigator.pop(context), child: Text('Cancel'.tr)),
+                          FilledButton(onPressed: () => Navigator.pop(context, true), child: Text('Reset'.tr)),
+                        ],
+                        confirmsOnReturn: false,
+                      ),
+                    );
+                    if (reset == true) AiUsage.shared.reset();
+                  },
+                  child: Text('Reset…'.tr),
+                ),
+              ),
+      );
+}
+
+/// Settings ▸ Cura ▸ Model: None, or a model of a provider turned on, by its ID and provider.
+class _CuraModel extends StatelessWidget {
+  const _CuraModel({required this.settings});
+  final AppSettings settings;
+
+  @override
+  Widget build(BuildContext context) {
+    final models = settings.aiProviders.models;
+    return SettingsDropdown<String>(
+      width: 240,
+      value: settings.curaAi == null ? '' : settings.curaModel,
+      onChanged: (v) => settings.curaModel = v,
+      items: [
+        DropdownMenuItem(value: '', child: Text('None'.tr)),
+        for (final m in models)
+          DropdownMenuItem(value: AiModels.keyOf(m), child: Text('${m.model} · ${m.provider.name}', overflow: TextOverflow.ellipsis)),
+      ],
+    );
+  }
+}
+
+/// Settings ▸ Cura ▸ Context: Auto (what it comes to for the model chosen), or a size.
+class _CuraContext extends StatelessWidget {
+  const _CuraContext({required this.settings});
+  final AppSettings settings;
+
+  @override
+  Widget build(BuildContext context) {
+    final model = settings.curaAi;
+    return SettingsDropdown<int>(
+      value: settings.curaContext,
+      onChanged: (v) => settings.curaContext = v,
+      items: [
+        for (final n in AppSettings.curaContexts)
+          DropdownMenuItem(
+            value: n,
+            child: Text(n != 0
+                ? AiModelInfo.short(n)
+                : model == null
+                    ? 'Auto'.tr
+                    : 'Auto ({size})'.fill({'size': AiModelInfo.short(settings.curaWindow(model))})),
+          ),
+      ],
+    );
+  }
+}
+
+/// Settings ▸ Cura ▸ Instructions: Add… or Edit…, a dialog to write them in.
+class _CuraInstructions extends StatelessWidget {
+  const _CuraInstructions({required this.settings});
+  final AppSettings settings;
+
+  @override
+  Widget build(BuildContext context) => OutlinedButton(
+        style: _rowButtonStyle,
+        onPressed: () async {
+          final written = await showAppDialog<String>(context: context, builder: (_) => _InstructionsDialog(settings.curaInstructions));
+          if (written != null) settings.curaInstructions = written;
+        },
+        child: Text(settings.curaInstructions.isEmpty ? 'Add…'.tr : 'Edit…'.tr),
+      );
+}
+
+/// Cura's instructions, as the user writes them: Save gives them, Cancel nothing.
+class _InstructionsDialog extends StatefulWidget {
+  const _InstructionsDialog(this.text);
+  final String text;
+
+  @override
+  State<_InstructionsDialog> createState() => _InstructionsDialogState();
+}
+
+class _InstructionsDialogState extends State<_InstructionsDialog> {
+  late final _text = TextEditingController(text: widget.text);
+
+  @override
+  void dispose() {
+    _text.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AppDialog(
+        title: Text('Cura Instructions'.tr),
+        // Return starts a line here; Save is clicked.
+        confirmsOnReturn: false,
+        content: SizedBox(
+          width: dialogWidth(context, 440),
+          // Counted as the session cuts them (UTF-16 units: an emoji is two), not as the field
+          // would by itself (characters), so that nothing typed is cut off later.
+          child: AppTextField(controller: _text, label: '', lines: 8, autofocus: true, inputFormatters: [
+            TextInputFormatter.withFunction((before, after) => after.text.length <= CuraSession.instructionsChars ? after : before),
+          ]),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: Text('Cancel'.tr)),
+          FilledButton(onPressed: () => Navigator.pop(context, _text.text), child: Text('Save'.tr)),
+        ],
       );
 }
 

@@ -5,24 +5,36 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
+import 'package:curated_score/app_colors.dart' show AccentColor;
 import 'package:curated_score/app_settings.dart';
 import 'package:curated_score/attacca_version.dart';
 import 'package:curated_score/audio_format.dart';
 import 'package:curated_score/audio_track.dart';
 import 'package:curated_score/channel_order.dart';
+import 'package:curated_score/cura_bar.dart' show CuraRun;
+import 'package:curated_score/cura_code.dart';
+import 'package:curated_score/cura_host.dart';
+import 'package:curated_score/cura_skills.dart';
 import 'package:curated_score/daw_follow_dialog.dart' show attaccaMissing;
 import 'package:curated_score/daw_link.dart';
 import 'package:curated_score/editor_controller.dart';
 import 'package:curated_score/file_names.dart';
 import 'package:curated_score/l10n/l10n.dart';
+import 'package:curated_score/curascript_language.dart' show curaScriptCode;
+import 'package:curated_score/lilypond_cura.dart';
+import 'package:curated_score/lua_language.dart' show luaCode;
 import 'package:curated_score/macros.dart' show macroRanText;
 import 'package:curated_score/media_converter.dart';
+import 'package:curated_score/plugins/plugins.dart' show Plugins;
 import 'package:curated_score/project_file.dart';
 import 'package:curated_score/project_modules.dart';
 import 'package:curated_score/project_state.dart';
 import 'package:curated_score/toolbar_layout.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/painting.dart' show Size;
+import 'package:flutter/services.dart' show TextEditingValue, TextSelection;
+import 'package:flutter/widgets.dart' show BuildContext;
+import 'package:re_editor/re_editor.dart' show CodeLineEditingController, CodeLineSelection;
 import 'package:score_engine/score_engine.dart';
 
 import '../../packages/score_engine/test/demo_score.dart' show flutePianoScore;
@@ -57,7 +69,7 @@ void main() {
   });
   tearDown(() => c.dispose());
 
-  test('Undo: one history through every kind of edit, whichever tab; anchors to a tempo map and back; recordings in lanes, each read from every channel; a DAW followed through Attacca, its recording marked and one a project, its tracks kept as stems, the mix recorded through an Attacca Capturer', () async {
+  test('Undo: one history through every kind of edit, whichever tab; anchors to a tempo map and back; recordings in lanes, each read from every channel; a DAW followed through Attacca, its recording marked and one a project, its tracks kept as stems, the mix recorded through an Attacca Capturer; a Cura prompt one step', () async {
     // One history steps back through every kind of edit, in order, whichever tab is showing; a new edit drops the redo; nothing open, nothing to undo.
     {
       expect(c.canUndo, isFalse, reason: 'opening is not an edit');
@@ -175,6 +187,73 @@ void main() {
       expect((ProjectModules.toJson(c.projectState)['script'] as Map?)?['text'], isNull);
       expect(ProjectModules.script.read(JsonReader({'text': c.lanes.script}, 'script'), const ProjectState(), (_, {required limit}) => null).script, isEmpty);
       c.lanes.script = written;
+
+      // The project's file as text: what the user changed put in, the edits one Undo step, the script with them, their
+      // text the file's (a comment kept, a field Undo changes written again under it); what is wrong said at its line,
+      // nothing put; the file's own fields and the modules put elsewhere aren't changed here; a comment alone is saved.
+      c.fileText = () => ProjectFile.text(ProjectContents(scoreName: 'Score.musicxml', scoreBytes: Uint8List(0), state: c.projectState));
+      String field(String text, String name, String to) => text.replaceFirst(RegExp('^  $name .*\$', multiLine: true), to);
+      final shown = c.text.now!, transition = c.curation!.transition;
+      final draft = field(field(shown, 'transition', '  # slower\n  transition 0.9'), 'barNumbers', '  barNumbers false')
+          .replaceFirst(RegExp(r'\nmodule script version 1 optional\n[\s\S]*$'), '\nmodule script version 1 optional\n  text "clear"\n');
+      final applied = await c.text.apply(draft, shown: shown);
+      expect([applied.problems, applied.changed], [isEmpty, true]);
+      expect([c.curation!.transition, c.projectState.edits.barNumbers, c.lanes.script, c.text.now], [0.9, false, 'clear', contains('\n  # slower\n  transition 0.9\n')]);
+      c.undo();
+      expect([c.curation!.transition, c.projectState.edits.barNumbers, c.lanes.script, c.text.now],
+          [transition, true, 'clear', contains('\n  # slower\n  transition $transition\n')], reason: 'one step, the script none');
+      // Applied from a file a moment old, what the project changed since in the same module stays: while the
+      // file can't be written too (an image on the score missing).
+      final stale = c.text.now!, fileText = c.fileText;
+      c
+        ..setBarNumbers(false)
+        ..fileText = () => throw const FileSystemException('An image on the score is missing');
+      expect((await c.text.apply(field(stale, 'transition', '  transition 0.8'), shown: stale)).changed, true);
+      expect([c.curation!.transition, c.projectState.edits.barNumbers], [0.8, false]);
+      c.fileText = fileText;
+      c
+        ..undo()
+        ..undo();
+      // Of the view, only what the user changed is put: the grid picked since stays.
+      final viewed = c.text.now!, space = c.staffSpace, grid = c.anchors.grid, at = viewed.indexOf('\nmodule view');
+      c.anchors.grid = SyncGrid.values.firstWhere((g) => g != grid);
+      final zoomed = await c.text.apply(viewed.substring(0, at) + viewed.substring(at).replaceFirst(RegExp(r'\n  staffSpace .*'), '\n  staffSpace 4.5'), shown: viewed);
+      expect([zoomed.changed, c.staffSpace, c.anchors.grid], [true, 4.5, isNot(grid)]);
+      c
+        ..setStaffSpace(space)
+        ..anchors.grid = grid;
+      final now = c.text.now!, steps = c.historyMark;
+      final bad = field(now.replaceFirst('\nkind "score"\n', '\nkind "pdf"\n').replaceFirst('\nmodule fonts version 1\n', '\nmodule fonts version 1\n  more 1\n'),
+          'transition', '  transition 99');
+      final said = await c.text.apply(bad, shown: now);
+      expect([for (final p in said.problems) '${p.line}: ${p.message}'], [
+        '${CuraData.lineOf(bad, field: 'kind')}: kind can’t be changed here.',
+        '${CuraData.lineOf(bad, module: 'fonts')}: fonts can’t be changed here.',
+        '${CuraData.lineOf(bad, module: 'display', field: 'transition')}: display.transition is not a length of time.',
+      ]);
+      // What a module doesn't read as written is said too, at its line: a name it doesn't know, a number past its range.
+      final unknown = field(now, 'barNumbers', '  barNumbers true\n  barNumber false');
+      expect([for (final p in c.text.check(unknown, shown: now)) '${p.line}: ${p.message}'],
+          ['${CuraData.lineOf(unknown, module: 'display', field: 'barNumber')}: display.barNumber isn’t read.']);
+      final doc = CuraData.read(now);
+      final optioned = CuraData.merge(now, doc.fields, modules: [
+        for (final m in doc.modules)
+          m.id != 'engraving' ? m : (id: m.id, version: m.version, optional: m.optional,
+              data: {...m.data, 'options': {...?(m.data['options'] as Map?)?.cast<String, Object?>(), 'spacingLinear': 5, 'nonsense': 1}}),
+      ]);
+      expect([for (final p in c.text.check(optioned, shown: now)) '${p.line}: ${p.message}'], [
+        '${optioned.split('\n').indexOf('    spacingLinear 5') + 1}: engraving.options.spacingLinear is read as 1.0.',
+        '${optioned.split('\n').indexOf('    nonsense 1') + 1}: engraving.options.nonsense isn’t read.',
+      ]);
+      final unread = field(now, 'transition', '  transition zero');
+      expect([for (final p in c.text.check(unread, shown: now)) '${p.line}: ${p.message}'],
+          ['${CuraData.lineOf(unread, module: 'display', field: 'transition')}: “zero” isn’t a value: text goes in quotes.']);
+      expect([c.curation!.transition, c.historyMark, said.changed], [transition, steps, false], reason: 'nothing put');
+      final revision2 = c.editRevision.value;
+      final commented = now.replaceFirst('\nmodule display', '\n# Display\nmodule display');
+      final comment = await c.text.apply(commented, shown: now);
+      expect([comment.problems, comment.changed, c.editRevision.value > revision2, c.text.now], [isEmpty, false, true, contains('\n# Display\nmodule display')]);
+      c.fileText = () => null;
 
       // A macro runs as the script it is for now (the lanes selected, from the playhead): one Undo step, its lanes still
       // selected; a step that needs what isn't there changes nothing; the bars it asks for are checked; the app keeps macros.
@@ -1010,7 +1089,552 @@ void main() {
       expect(await AttaccaCache.size(folder: Directory('${folder.path}/none')), 0, reason: 'no cache yet: nothing');
       await folder.delete(recursive: true);
     }
+
+    // Cura over the project: an area read as it is saved; what a prompt changes (a write, a lanes script) one Undo step; a write that
+    // doesn't read changes nothing and says where; an edit of the user's meanwhile keeps the steps apart; what is selected told with a prompt.
+    {
+      await open();
+      final settings = AppSettings.memory();
+      var ended = 0;
+      final host = AppCuraHost(c,
+          settings: settings, title: () => 'Demo', commandOf: (id) => id == 'selectAll' ? c.commands.selectAll : null, onAsk: (_, _) async => null, onEnd: () => ended++);
+      final tools = CuraTools(host), lanes = c.curation!.lanes, transition = c.curation!.transition;
+      expect(host.read('display'), ProjectModules.toJson(c.projectState, [ProjectModules.display])['display']);
+      expect(host.status, startsWith('"Demo" · MusicXML · '));
+      expect([await host.write('fonts', const {}), await host.write('stems', const {})], ["fonts can't be written", "stems can't be written"]);
+      final covered = AppCuraHost(c, settings: settings, title: () => 'Demo', commandOf: (_) => null, onAsk: (_, _) async => null, free: () => false);
+      expect(await covered.write('display', const {}), startsWith('not now'), reason: 'a dialog is over the project');
+      await expectLater(covered.lanes('hide all from 2'), throwsFormatException);
+      host.begin();
+      expect(await tools.write('display', 'transition 1.5'), 'ok');
+      expect(await tools.run('lanes', 'hide all from 2', owner: Object()), 'ok');
+      await expectLater(tools.write('display', 'transition "slow"'), throwsA(isA<FormatException>().having((e) => e.message, 'says where', contains('display.transition'))));
+      host.end();
+      expect((c.curation!.transition, ended), (1.5, 1));
+      c.undo();
+      expect(c.curation!.transition, transition, reason: 'the prompt is one step');
+      expect(c.curation!.lanes, lanes);
+      expect(c.canUndo, isFalse);
+      host.begin();
+      await tools.write('display', 'transition 2');
+      c.setTransition(0.4); // the user's own
+      host.end();
+      c.undo();
+      expect(c.curation!.transition, 2, reason: "the user's edit undone alone");
+      // A write waits for the user's drag to end; the drag's step stays the user's, and what it changed meanwhile isn't
+      // written over: the rest put, a field both changed refused.
+      final scroll = c.projectState.edits.scrollFollow;
+      host.begin();
+      c.beginEdit();
+      final written = tools.write('display', 'scrollFollow 0.25');
+      c.setTransition(0.6);
+      c.endEdit();
+      await written;
+      expect([c.curation!.transition, c.projectState.edits.scrollFollow], [0.6, 0.25]);
+      c.beginEdit();
+      final clash = tools.write('display', 'transition 2.5').then((r) => r, onError: (Object e) => (e as FormatException).message);
+      c.setTransition(0.7);
+      c.endEdit();
+      expect(await clash, 'not now: the user changed transition meanwhile: read it again');
+      await tools.write('display', 'transition 2.5');
+      host.end();
+      c.undo();
+      expect(c.curation!.transition, 0.7, reason: 'the steps stay apart');
+      c.undo();
+      expect(c.curation!.transition, 0.6, reason: "the drag's step the user's own");
+      c.undo();
+      expect([c.curation!.transition, c.projectState.edits.scrollFollow], [0.6, scroll]);
+      // A lanes script waits for the drag to end too.
+      c.beginEdit();
+      var ran = false;
+      final running = tools.run('lanes', 'hide all from 3', owner: Object()).then((_) => ran = true);
+      await Future<void>.delayed(Duration.zero);
+      expect(ran, isFalse, reason: 'not inside the drag');
+      c.endEdit();
+      await running;
+      expect(ran, isTrue);
+      expect(curaSelection(c), isNull);
+      c.tab = BottomTab.instruments;
+      expect(await tools.run('cmd', 'selectAll', owner: Object()), 'ok: selectAll');
+      expect(curaSelection(c), startsWith('regions: "'));
+      await tools.write('display', 'transition 3');
+      expect(curaSelection(c), startsWith('regions: "'), reason: 'a write keeps what is selected');
+      settings.accent = AccentColor.teal;
+      expect(Plugins.setSettings(settings, {'accent': '#ff0000', 'theme': 'dusk'}), 'theme is ${PluginApi.setting('theme')!.values}');
+      expect(settings.accent, AccentColor.teal, reason: 'put back as it was');
+      expect(await host.write('midi', {'look': const MidiLook(velocity: false).toJson()}), isNull);
+      expect(c.projectState.edits.midiLook.velocity, isFalse);
+      await host.write('midi', const {});
+      expect(c.projectState.edits.midiLook, const MidiLook(), reason: 'what a write leaves out is taken away');
+      c.undoLimit = 2; // full: each step forgets the oldest
+      host.begin();
+      await tools.write('display', 'transition 4');
+      await tools.write('display', 'scrollFollow 0.5');
+      host.end();
+      c.undo();
+      expect(c.curation!.transition, 3, reason: 'one step in a full history too');
+      c.undoLimit = 200;
+      // Each skill's examples made as Cura would, on the demo: a write read back as written (one step, undone), a lanes
+      // script and Lua that run; code's files that check clean as a package, Lua that reads, LilyPond the guard lets by.
+      Future<String> said(Future<String> call) => call.then((r) => r, onError: (Object e) => (e as FormatException).message);
+      void asWritten(Object? read, Object? wrote, String where) {
+        switch (wrote) {
+          case final Map<String, Object?> fields:
+            expect(read, isA<Map<String, Object?>>(), reason: where);
+            for (final MapEntry(:key, :value) in fields.entries) {
+              value == null
+                  ? expect((read as Map).containsKey(key), isFalse, reason: '$where.$key taken out')
+                  : asWritten((read as Map)[key], value, '$where.$key');
+            }
+          case final List<Object?> items:
+            // An order given in part reads back whole: those given first.
+            final whole = where.endsWith('.order') ? (read as List).take(items.length).toList() : read;
+            expect(whole, isA<List<Object?>>().having((l) => l.length, 'length', items.length), reason: where);
+            read = whole;
+            for (final (i, item) in items.indexed) {
+              asWritten((read as List)[i], item, '$where[$i]');
+            }
+          case final num n:
+            expect(read, isA<num>().having((r) => r.toDouble(), 'value', n.toDouble()), reason: where);
+          default:
+            expect(read, wrote, reason: where);
+        }
+      }
+
+      final examples = RegExp(r'```(.+)\n([\s\S]*?)\n```');
+      expect({for (final s in host.skills) s.name}, hasLength(host.skills.length));
+      for (final s in host.skills) {
+        for (final m in examples.allMatches(s.text)) {
+          final (tag, body, where) = (m[1]!, m[2]!, '${s.name}: ${m[1]}');
+          if (tag.startsWith('write ')) {
+            final area = tag.substring(6);
+            expect(await said(tools.write(area, body)), 'ok', reason: where);
+            asWritten(host.read(area), CuraData.read(body).fields, where);
+            c.undo();
+          } else if (tag == 'run lanes') {
+            expect((await host.lanes(body, check: true)).problems, isEmpty, reason: where);
+          } else if (tag == 'run lua') {
+            expect(await said(tools.run('lua', body, owner: Object())), isNot(contains('rror')), reason: where);
+          } else {
+            fail('$where: an example of no kind');
+          }
+        }
+      }
+      expect(c.canUndo, isFalse, reason: 'each undone');
+      // A motion given in part where the project has none of its own: the rest the user's default, which display.cura's note says.
+      c.defaultMotion = ScoreMotion.fromJson(const {'margin': 60});
+      expect(host.note('display'), contains(startsWith('motion not set: the default, margin 60.0, minGap ')));
+      expect(await tools.write('display', 'motion\n  minGap 12'), 'ok');
+      expect([c.motion.margin, c.motion.minGap], [60, 12]);
+      c.undo();
+      expect(await c.applyModule(ProjectModules.display, {...host.read('display') as Map<String, Object?>, 'motion': {'minGap': 14}}), isNull, reason: "the Script panel's Apply");
+      expect([c.motion.margin, c.motion.minGap], [60, 14]);
+      c.undo();
+      c.defaultMotion = ScoreMotion.standard;
+      for (final kind in [CuraCodeKinds.extension, CuraCodeKinds.plugin, CuraCodeKinds.lilyPond]) {
+        final skills = AppCodeHost(kind, onAsk: (_, _) async => null).skills;
+        expect([skills, {for (final s in skills) s.name}.length], [CuraSkills.of(kind), skills.length]);
+        for (final s in skills) {
+          final files = <String, String>{};
+          for (final m in examples.allMatches(s.text)) {
+            final (tag, body, where) = (m[1]!, m[2]!, '${s.name}: ${m[1]}');
+            if (tag.startsWith('file ')) {
+              files[tag.substring(5)] = '$body\n';
+            } else if (tag == 'lua') {
+              expect(Lua.functionsIn(body, chunk: 'example.lua'), isNotNull, reason: where);
+            } else if (tag == 'lilypond') {
+              expect([curaLilyPondGuard('', body, path: 'score.ly', files: const {'score.ly'}), curaLilyPondShape(body)], [isNull, isEmpty], reason: where);
+            } else {
+              fail('$where: an example of no kind');
+            }
+          }
+          if (files.isEmpty) continue;
+          final sources = {for (final MapEntry(:key, :value) in files.entries) if (key.startsWith('src/')) key.substring(4): value};
+          final manifest = jsonDecode(files['${kind.name}.json']!) as Map<String, Object?>;
+          final problems = kind == CuraCodeKinds.extension
+              ? checkExtension(ExtensionPackage(manifest: manifest, graph: ConnectorGraph.fromJson(jsonDecode(files['connect.json']!)), sources: sources))
+              : checkPlugin(PluginPackage(manifest: manifest, sources: sources));
+          expect([for (final p in problems) p.message], isEmpty, reason: s.name);
+        }
+      }
+      // The project's file as code beside the project, project.cura: there only while the Script panel shows, an edit a step of
+      // the panel's own Undo, Apply (run code) one step of the project's; found in instead of the source files it holds too; what
+      // is selected in it told with a prompt.
+      c.fileText = () => ProjectFile.text(ProjectContents(scoreName: 'Score.musicxml', scoreBytes: Uint8List(0), state: c.projectState));
+      expect(await tools.read('files'), allOf(startsWith('instruments.cura: '), contains('\nfonts.cura: '), contains(', read only'), isNot(contains('project.cura'))));
+      expect(await said(tools.edit('project.cura', old: 'a', text: 'b')), startsWith('the Script panel is closed'));
+      final panel = _ScriptPanel(curaScriptCode(c.text.now!), c), was = c.curation!.transition;
+      host.code.site = panel;
+      expect(await tools.read('files'), matches(RegExp(r'\nproject\.cura: \d+ lines$')));
+      final inFile = RegExp(r'^  transition .*$', multiLine: true).firstMatch(panel.text)![0]!;
+      host.begin();
+      expect(await tools.edit('project.cura', old: inFile, text: '  transition 2.5'), startsWith('ok: project.cura'));
+      panel.code.undo();
+      expect(codeText(panel.code), panel.shown, reason: "an edit a step of the panel's Undo");
+      panel.code.redo();
+      expect(await tools.find('transition'), allOf(contains('project.cura:'), isNot(contains('display.cura:'))));
+      expect(await tools.run('code', '', owner: Object()), 'ok: ran\nit printed:\nthe project changed');
+      expect(c.curation!.transition, 2.5);
+      expect(await tools.edit('project.cura', old: '  transition 2.5', text: '  transition 2.5.'), contains('problems'));
+      expect(await said(tools.run('code', '', owner: Object())), startsWith('not run: fix these first'));
+      host.end();
+      c.undo();
+      expect(c.curation!.transition, was, reason: "Apply one step of the project's");
+      expect(host.status, endsWith(' · Script panel open'));
+      host.code.site = null;
+      expect(await said(tools.run('code', '', owner: Object())), startsWith('the Script panel is closed'));
+      // The project's source: an area a file, the score's own names under instruments; found in and edited as text, an edit put
+      // as a write is (what a prompt changes one Undo step), what doesn't read refused by its line, a read-only area's refused.
+      final part = c.score!.metadata.parts.first, shown = await tools.read('display.cura');
+      final transitionLine = RegExp(r'^\d+\t(transition .*)$', multiLine: true).firstMatch(shown)![1]!;
+      expect(await tools.find(part.name), contains('instruments.cura:'));
+      expect(await said(tools.edit('display.cura', old: transitionLine, text: '$transitionLine\n$transitionLine')), endsWith('“transition” is here twice: nothing changed'));
+      expect(await said(tools.edit('fonts.cura', text: 'x 1')), "fonts.cura can't be changed: it is read only");
+      expect(await said(CuraTools(covered).edit('display.cura', old: transitionLine, text: 'transition 1')), startsWith('not now'));
+      host.begin();
+      expect(await tools.edit('instruments.cura', old: 'names {}', text: 'names\n  ${part.id} ["Renamed", "Rn."]'), startsWith('ok: instruments.cura'));
+      expect(await tools.edit('display.cura', old: transitionLine, text: 'transition 0.75'), startsWith('ok: display.cura'));
+      host.end();
+      expect([c.partName(part), c.partAbbreviation(part), c.curation!.transition], ['Renamed', 'Rn.', 0.75]);
+      c.undo();
+      expect([c.partName(part), c.curation!.transition], [part.name, 3], reason: 'the prompt one step');
+      expect(await tools.edit('display.cura', old: transitionLine, text: ''), startsWith('ok: display.cura, as the project keeps it'));
+      expect(c.curation!.transition, c.defaultTransition, reason: 'left out: the default, as a project opened without one');
+      c.undo();
+      expect(c.curation!.transition, 3);
+      expect(await tools.edit('chapters.cura', text: 'chapters\n  - [0, "Intro"]'), startsWith('ok: chapters.cura'));
+      expect(c.extensions.data('chapters'), {'chapters': [[0, 'Intro']]});
+      expect(await tools.edit('chapters.cura', text: ''), startsWith('ok: chapters.cura written'));
+      expect(c.extensions.data('chapters'), isNull, reason: 'every chapter taken out');
+      // An extension's own data put as its project.load takes it: refused as written, not as the project next opens.
+      expect(await said(tools.edit('chapters.cura', text: 'chapters\n  - [-4, "Intro"]')), contains('chapters[0] starts before the score.'));
+      expect(await said(tools.write('captions', 'captions\n  - [8, 4, "Late"]')), 'captions.captions[0] ends before it starts.');
+      expect(await tools.write('captions', 'captions\n  - [0, 16, "A"]\n  - [8, 24, "B"]'), 'ok');
+      expect((c.extensions.data('captions') as Map)['captions'], [[0, 8, 'A'], [8, 24, 'B']], reason: 'kept apart, as it opens');
+      // Cura asks twice in a prompt: each answered.
+      final run = CuraRun(c, settings: settings, title: () => 'Demo', commandOf: (_) => null, confirmStop: ({required closing}) async => true);
+      var told = 0;
+      run.host.code
+        ..addListener(() => told++)
+        ..site = panel;
+      panel.code.selection = const CodeLineSelection(baseIndex: 0, baseOffset: 0, extentIndex: 0, extentOffset: 8);
+      expect([curaSelection(c), run.selection], [isNull, 'project.cura line 1:\n${panel.text.substring(0, 8)}']);
+      run.host.code.site = null;
+      await null;
+      expect(told, 2, reason: "the bar's With the selection told as the panel opens and closes");
+      panel.code.dispose();
+      final first = run.host.ask('Which?', ['a', 'b']);
+      await run.send('a');
+      expect([await first, run.question], ['a', null]);
+      final second = run.host.ask('And?', const []);
+      await run.send('b');
+      expect(await second, 'b');
+      run.dispose();
+
+      // Cura over code in an editor: an edit one step of the file's own Undo, the user's caret kept; their typing after it a step of its
+      // own, on the line they were typing on too; an edit of text no longer there refused; nothing while no editor is open.
+      final lua = luaCode('local a = 1\nlocal b = 2\n'), coder = CuraCodeRun(CuraCodeKinds.extension, settings: settings);
+      final site = _CodeSite(lua), coding = CuraTools(coder.host);
+      Future<String> refused(Future<String> edit) => edit.then((_) => 'done', onError: (Object e) => (e as FormatException).message);
+      void type(String line, int caret) => lua.edit(TextEditingValue(text: line, selection: TextSelection.collapsed(offset: caret)));
+      expect(await refused(coding.edit('main.lua', old: 'a', text: 'b')), 'there is no file main.lua: read files');
+      coder.attach(site);
+      final asked = coder.host.ask('Which?', const []);
+      expect(site.shown, 1, reason: 'a question opens the panel');
+      await coder.send('this');
+      expect(await asked, 'this');
+      lua.selection = const CodeLineSelection.collapsed(index: 1, offset: 11);
+      type('local b = 23', 12);
+      expect(await coding.edit('main.lua', old: 'local a = 1', text: 'local a = 10'), 'ok: main.lua\n1\tlocal a = 10\n2\tlocal b = 23\nno problems');
+      expect([codeText(lua), lua.selection], ['local a = 10\nlocal b = 23\n', const CodeLineSelection.collapsed(index: 1, offset: 12)]);
+      expect(await coding.edit('main.lua', old: 'local b', text: 'local bb'), startsWith('ok: '));
+      expect(lua.selection, const CodeLineSelection.collapsed(index: 1, offset: 13), reason: 'moved with the text before it');
+      type('local bb = 234', 14);
+      lua.undo();
+      expect(codeText(lua), 'local a = 10\nlocal bb = 23\n', reason: 'the typing undone alone');
+      lua.undo();
+      expect(codeText(lua), 'local a = 10\nlocal b = 23\n', reason: "each of Cura's edits a step");
+      lua.undo();
+      expect(codeText(lua), 'local a = 1\nlocal b = 23\n');
+      expect(await refused(coding.edit('main.lua', old: 'local a = 10', text: 'x')), "old isn't in main.lua as it is now: read it again (spaces and indents count)");
+      // A fold elsewhere kept folded, the caret where it was; one Cura's change parts from its closing line opened, as re_editor
+      // would after (the lines below moved down), the line returned where it is shown.
+      final folds = luaCode('local t = {\n  1,\n  2,\n}\nlocal x = 1\n')
+        ..collapseChunk(0, 3)
+        ..selection = const CodeLineSelection.collapsed(index: 2, offset: 5);
+      expect(putText(folds, 'local t = {\n  1,\n  2,\n}\nlocal x = 2\n'), 2);
+      expect([folds.codeLines.length, folds.codeLines[0].chunkParent, folds.selection, codeText(folds)],
+          [4, true, const CodeLineSelection.collapsed(index: 2, offset: 5), 'local t = {\n  1,\n  2,\n}\nlocal x = 2\n']);
+      expect(putText(folds, 'local t = {\n  1,\n  2,\n  3,\n}\nlocal x = 2\n'), 3);
+      expect([folds.codeLines.length, folds.codeLines[0].chunkParent, folds.selection], [7, false, const CodeLineSelection.collapsed(index: 5, offset: 5)]);
+      folds.dispose();
+      // A fold in one that opens kept folded where its lines are kept.
+      final nested = luaCode('local t = {\n  a = {\n    1,\n  },\n  b = 2,\n}\n')
+        ..collapseChunk(1, 3)
+        ..collapseChunk(0, 4);
+      expect(putText(nested, 'local t = {\n  a = {\n    1,\n  },\n  b = 3,\n}\n'), 3);
+      expect([nested.codeLines.length, nested.codeLines[0].chunkParent, nested.codeLines[1].chunkParent], [6, false, true]);
+      nested.dispose();
+      // Each fold re_editor opens as the code changes (where the lines shown begin no chunk: f( folded, its next line's } closes
+      // the table's {) opened first, and one in it it opens then, so the line returned is where it is shown.
+      final opened = luaCode('local t = {\n  f(\n    {\n      1,\n    }),\n  x = 2,\n}\n')..collapseChunk(1, 4);
+      expect(putText(opened, 'local t = {\n  f(\n    {\n      1,\n    }),\n  x = 3,\n}\n'), 5);
+      expect([opened.codeLines.length, opened.codeLines[1].chunkParent], [8, false]);
+      opened.dispose();
+      const chain = 'local t = {\n  f(\n    {\n      g(\n        {\n          1,\n        }),\n    }),\n  x = 2,\n}\n';
+      final deeper = luaCode(chain)
+        ..collapseChunk(3, 6)
+        ..collapseChunk(1, 5);
+      expect(putText(deeper, chain.replaceFirst('x = 2', 'x = 3')), 8);
+      expect(deeper.codeLines.length, 11, reason: 'every line shown');
+      deeper.dispose();
+      // The line returned where the change begins, a line taken out before those put in.
+      final gone = luaCode('local a = 1\nlocal b = 2\nlocal c = 3\n');
+      expect(putText(gone, 'local b = 2\nlocal c = 3\nlocal d = 4\n'), 0);
+      gone.dispose();
+      // The file written whole, changed at both ends: the caret on a line between them stays there, a selection with it.
+      putText(lua, 'local a = 1\nlocal b = 23\n-- c\n-- d\n');
+      lua.selection = const CodeLineSelection(baseIndex: 2, baseOffset: 1, extentIndex: 2, extentOffset: 4);
+      putText(lua, '-- new\nlocal a = 2\nlocal b = 23\n-- c\n-- e\n');
+      expect(lua.selection, const CodeLineSelection(baseIndex: 3, baseOffset: 1, extentIndex: 3, extentOffset: 4));
+      lua.undo();
+      expect(codeText(lua), 'local a = 1\nlocal b = 23\n-- c\n-- d\n', reason: 'one step');
+      lua.undo();
+      expect([coder.selection, coder.host.status], [isNull, 'main.lua']);
+      lua.selection = const CodeLineSelection(baseIndex: 0, baseOffset: 0, extentIndex: 1, extentOffset: 5);
+      expect(coder.selection, 'main.lua lines 1-2:\nlocal a = 1\nlocal');
+      coder.detach(site);
+      expect(await coding.read('files'), '(none: its editor is closed)');
+      coder.dispose();
+      lua.dispose();
+
+      // What Cura adds to a LilyPond score: every # and $ read as Scheme wherever it is, only of values and the words it
+      // may use; an \include only of the score's files; nothing that reaches files; the user's own text kept, moved or
+      // taken out; nothing while a file includes by a variable.
+      const score = 'color = #red\n\\include "parts/a.ily"\n{ c4 #(system "ls") }\n';
+      String? guard(String after) => curaLilyPondGuard(score, after, path: 'main.ly', files: {'main.ly', 'parts/a.ily'});
+      expect([
+        for (final after in [
+          '\\paper { #(set-global-staff-size 18) }\n$score',
+          '$score{ \\override NoteHead.color = #red \\override Stem.transparent = ##t \\once \\override Beam.positions = #\'(1 . 2) }',
+          '{ c4 #(system "ls") }\n\\include "parts/a.ily"\ncolor = #(rgb-color 1 0 0)\n',
+          '{ c4 }',
+          '$score\\include "parts/a.ily"\n#(set-default-paper-size "a4") \\markup \\with-color #(x11-color \'navy) #"x"',
+          '$score{ \\override TextScript.stencil = #ly:text-interface::print \\override Stem.color = \\color }',
+          '\\paper { #(set-paper-size "a5" \'landscape) }\n$score',
+        ])
+          guard(after),
+      ], List.filled(7, isNull), reason: 'values, the user\'s own moved, an own file');
+      const plain = 'the Scheme you add may use only plain values and the words docs/scheme lists, not';
+      expect([
+        for (final after in [
+          '$score#(system "rm")',
+          '$score\$(ly:gulp-file "/etc/hosts")',
+          '$score\\include "/x.ly"',
+          '$score\\include "../x.ily"',
+          '$score{ \\override Stem.color = #color }',
+          '$score#(color "x")',
+          '$score#`(1 ,(primitive-load "x"))',
+          '$score\\markup \\epsfile #X #10 #"/x.eps"',
+          '$score#(define (f) 1)',
+          '$score{ c4 \$(list #{ c #(getenv "HOME") #}) }',
+          '$score\\markup "F# minor"',
+          // the review's ways past a reader of LilyPond's modes: ' ends no word of Guile's, a % in a lyric is no comment, a
+          // %{ in #{ #} ends at the first %, a word given a value, markup reaching files, the output written elsewhere
+          '$score#(list #:x\'(system "rm"))',
+          '$score\\lyricmode { la% #(system "rm") }',
+          '$score#(list #{ %{ % #} (system "rm") #{ %}\n#})',
+          '%{ system = 0 %}\nlist = #system\n$score',
+          'list = \\system\n$score#(list "rm")',
+          '$score#(markup #:verbatim-file "/etc/hosts")',
+          '$score\\markup \\image #X #10 #"/x.png"',
+          '$score\\paper { output-filename = "/tmp/x" }',
+          '$score\\include \\color',
+          // the second review's: a word given a value that Cura's Scheme then takes
+          't = \\system\n$score#(t "rm")',
+          'true = \\system\n$score{ \\override Stem.stencil = #true }',
+          '"ly:text-interface::print" = \\system\n$score#(ly:text-interface::print "rm")',
+          // a pair given to set-paper-size, which LilyPond evaluates
+          '\\paper { #(set-paper-size \'(system "rm")) }\n$score',
+          '$score#(set-default-paper-size (list \'system "rm"))',
+          // a comment before an \include's file
+          '$score\\include %{ x %} "/x.ly"',
+          '$score\\include % x\n#(string-append "/etc/" "hosts")',
+          // a comment between a name and its =
+          'list %{ %} = \\system\n$score#(list "rm")',
+          // a carriage return alone, which ends a % comment to LilyPond
+          '$score\\include %x\r"/x.ly"',
+          'list %x\r= \\system\n$score#(list "rm")',
+        ])
+          guard(after)?.replaceFirst(RegExp(r'^main\.ly: '), '').replaceFirst(' (main.ly, parts/a.ily)', '')
+              .replaceFirst(' (a # or \$ anywhere, even in a string or a comment, is read as Scheme)', ''),
+      ], [
+        '$plain "system"',
+        '$plain "ly:gulp-file"',
+        for (final name in ['/x.ly', '../x.ily']) '\\include "$name" names none of the score’s files',
+        '$plain "color"',
+        '$plain "color"',
+        '$plain "`"',
+        '\\epsfile reaches outside the score, so it is the user’s to add or point elsewhere',
+        '$plain "define"',
+        '$plain "#{", "{", "getenv", "}"',
+        '$plain "#"',
+        '$plain "#:x\'", ":x\'"',
+        '$plain "system"',
+        '$plain "#{", "{", "}"',
+        '$plain "system"',
+        '"list =" gives a word the Scheme you add may use a value of its own: name it otherwise',
+        '$plain "markup", ":verbatim-file"',
+        '\\image reaches outside the score, so it is the user’s to add or point elsewhere',
+        'output-filename reaches outside the score, so it is the user’s to add or point elsewhere',
+        'the score includes a file by a variable or by Scheme, which any change could point elsewhere, so changing it is the user’s',
+        '$plain "t"',
+        for (final name in ['true', 'ly:text-interface::print']) '"$name =" gives a word the Scheme you add may use a value of its own: name it otherwise',
+        '$plain "set-paper-size \'(system "rm")"',
+        '$plain "set-default-paper-size (list \'system "rm")"',
+        '\\include "/x.ly" names none of the score’s files',
+        'the score includes a file by a variable or by Scheme, which any change could point elsewhere, so changing it is the user’s',
+        '"list =" gives a word the Scheme you add may use a value of its own: name it otherwise',
+        '\\include "/x.ly" names none of the score’s files',
+        '"list =" gives a word the Scheme you add may use a value of its own: name it otherwise',
+      ]);
+      // what reaches outside the score by the file it names: one of the user's pointed elsewhere refused, moved or resized
+      // taken; one named by a variable (here \notes, which a change could point elsewhere) stops every change
+      expect([
+        for (final (before, after) in [
+          ('\\markup \\verbatim-file #"notes.txt"\n', '\\markup \\verbatim-file #"/etc/hosts"\n'),
+          ('\\bookOutputName "score"\n', '\\bookOutputName "/tmp/x"\n'),
+          ('\\paper { output-filename = "a" }\n', '\\paper { output-filename = %{ x %} "../a" }\n'),
+          ('\\markup \\verbatim-file #"notes.txt"\n{ c4 }\n', '{ c4 }\n\\markup \\verbatim-file "notes.txt"\n'),
+          ('\\markup \\epsfile #X #10 #"a.eps"\n', '\\markup \\epsfile #X #20 #"a.eps"\n'),
+          ('notes = "a.txt"\n\\markup \\verbatim-file \\notes\n', 'notes = "/etc/hosts"\n\\markup \\verbatim-file \\notes\n'),
+        ])
+          curaLilyPondGuard(before, after, path: 'main.ly', files: {'main.ly'}),
+      ], [
+        for (final shown in ['\\verbatim-file', '\\bookOutputName', 'output-filename'])
+          'main.ly: $shown reaches outside the score, so it is the user’s to add or point elsewhere',
+        isNull,
+        isNull,
+        'main.ly: the score names the file \\verbatim-file reaches by a variable or by Scheme, which any change could point elsewhere, so '
+            'changing it is the user’s',
+      ]);
+      // what a name is given, not only that it is: the user's red = { c4 } not made red = \system, nor max = \system added
+      // beside a comment's max = 3; Scheme Cura may add given
+      expect([
+        for (final (before, after) in [
+          ('% max = 3 voices\n{ c4 }', 'max = \\system\n#(max 1 2)\n{ c4 }'),
+          ('red = { c4 }\n', 'red = \\system\n#(red "rm")\n'),
+          ('red = #(rgb-color 1 0 0)\n', 'red = #(rgb-color 0 1 0)\n'),
+        ])
+          curaLilyPondGuard(before, after, path: 'main.ly', files: {'main.ly'}),
+      ], [
+        for (final name in ['max', 'red']) 'main.ly: "$name =" gives a word the Scheme you add may use a value of its own: name it otherwise',
+        isNull,
+      ]);
+      expect(curaLilyPondGuard('x = "a"\n', 'x = "b"\n', path: 'parts/a.ily', files: {'main.ly', 'parts/a.ily'}, others: ['\\include \\x']),
+          startsWith('parts/a.ily: the score includes a file by a variable'), reason: 'what another file includes by a variable');
+      expect(curaLilyPondShape('{ c4 << d\n e >> }\n}\n{ "a'), [
+        (line: 3, message: '} closes nothing'),
+        (line: 4, message: 'a string is never ended'),
+        (line: 4, message: '{ is never closed'),
+      ]);
+      // the guard's cost grows with the text, whatever it is (each, quadratic, took 30 s and more): Cura's or the user's
+      final clock = Stopwatch()..start();
+      for (final text in [
+        '#a' * 50000,
+        '#(' * 50000,
+        "#${"'" * 100000}",
+        '\\include %{ ' * 10000 + '%} "x.ly"',
+        '\\markup \\verbatim-file %{ ' * 10000 + '%} "${'a' * 100000}"',
+        'list %{ ' * 10000 + "%} = #'(${'1 ' * 50000})",
+        '#{ ' * 50000,
+        '#(' * 999 + 'x' * 100000 + ')' * 999,
+      ]) {
+        curaLilyPondGuard('', text, path: 'main.ly', files: {'main.ly'});
+        curaLilyPondGuard(text, '$text ', path: 'main.ly', files: {'main.ly'});
+      }
+      final deep = '#(' * 999 + 'x' * 100000 + ')' * 999;
+      expect(curaLilyPondGuard(deep, '$deep ', path: 'main.ly', files: {'main.ly'}),
+          'main.ly: the score’s Scheme is too long or nested too deep to check, so changing it is the user’s');
+      curaLilyPondShape('{' * 200000);
+      expect(clock.elapsed, lessThan(const Duration(seconds: 10)));
+    }
   });
+}
+
+/// The Instruments tab's Script panel as Cura reaches it: [code], the project's file as [shown] it, put as Cura's changes are,
+/// applied as its Apply does.
+class _ScriptPanel implements ScriptSite {
+  _ScriptPanel(this.code, this.c) : shown = codeText(code);
+  final CodeLineEditingController code;
+  final EditorController c;
+  String shown;
+
+  @override
+  String get text => codeText(code);
+  @override
+  String? put(String text) {
+    putText(code, text);
+    return null;
+  }
+
+  @override
+  ({String path, int from, int to, String text})? get selection =>
+      code.selection.isCollapsed ? null : (path: ScriptCode.file, from: code.selection.startIndex + 1, to: code.selection.endIndex + 1, text: code.selectedText);
+  @override
+  List<TextProblem> check() => c.text.check(text, shown: shown);
+  @override
+  ({List<TextProblem> problems, bool stale})? get ran => null;
+
+  @override
+  Future<({String? refused, String said})> run() async {
+    final draft = text;
+    final (:problems, :changed) = await c.text.apply(draft, shown: shown);
+    if (problems.isNotEmpty) return (refused: 'it found problems', said: '');
+    shown = draft;
+    return (refused: null, said: changed ? 'the project changed' : 'only the text changed');
+  }
+}
+
+/// A code editor's one file, main.lua, as Cura reaches it: put as Cura's changes are
+/// ([putText]); what is selected said by its lines.
+class _CodeSite extends CodeSite {
+  _CodeSite(this.code);
+  final CodeLineEditingController code;
+
+  @override
+  BuildContext get context => throw UnimplementedError();
+  @override
+  bool get free => true;
+  @override
+  String get status => 'main.lua';
+  @override
+  void reveal(String path) {}
+  @override
+  void focusCode() {}
+
+  /// How often Cura's panel was shown.
+  var shown = 0;
+  @override
+  void showCura() => shown++;
+  @override
+  List<CuraFile> get files => const [(path: 'main.lua', writes: true)];
+  @override
+  String? text(String path) => path == 'main.lua' ? codeText(code) : null;
+  @override
+  Future<String?> put(String path, String? text) async {
+    putText(code, text!);
+    return null;
+  }
+
+  @override
+  ({String path, int from, int to, String text})? get selection {
+    final s = code.selection;
+    return s.isCollapsed ? null : (path: 'main.lua', from: s.startIndex + 1, to: s.endIndex + 1, text: code.selectedText);
+  }
+
+  @override
+  Future<List<CuraProblem>> check() async => const [];
 }
 
 /// A CAF of 16-bit [samples] (frames of [channels]), its channel layout's [tag] (and [bitmap]).

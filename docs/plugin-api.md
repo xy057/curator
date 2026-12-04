@@ -341,7 +341,7 @@ The app: its commands, menus, keys and toolbar, what happens in it, its settings
 
 The project showing: its file and its playback. The score library reads its score.
 
-- `project.open() → boolean`: Whether a project shows (false on Home). The rest need one.
+- `project.open() → boolean`: Whether a project shows (false on Home). play, pause, time, seek and duration need its score open: score.open() (false while it opens).
 - `project.name() → text`: Its name, as its tab has it.
 - `project.path() → text`: Its file; nil until it is saved.
 - `project.edited() → boolean`: Whether it has changes not saved.
@@ -483,6 +483,7 @@ Edit:
 - `delete` *: Delete
 - `selectAll` *: Select All
 - `findPhrase`: Find Phrase…
+- `cura`: Cura…
 - `editMacros`: Macros…
 - `projectSettings`: Project Settings…
 

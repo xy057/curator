@@ -5,20 +5,29 @@
 // and docs/web-plugin-api.md are the guides and the APIs as they are (`make extension-docs`,
 // `make plugin-docs`, `make script-docs`, `make web-plugin-docs`), what is built from TypeScript is built from it
 // as it is (`make web-plugins`), docs/project-format.md names every module a project is saved in,
-// the commands plugins are told of are the app's, and the licence the app carries is the repository's.
+// the commands plugins are told of are the app's, the licence the app carries is the repository's,
+// and Hide AI features leaves out what asks a remote model.
 
 import 'dart:io';
 
 import 'package:crypto/crypto.dart';
 
+import 'package:curated_score/ai_providers.dart';
+import 'package:curated_score/cura_chat.dart' show curaCaching;
+import 'package:curated_score/app_settings.dart';
+import 'package:curated_score/ai_usage.dart';
+import 'package:curated_score/cura_code.dart' show CuraCodeKinds, CuraCodeRuns;
 import 'package:curated_score/key_bindings.dart';
 import 'package:curated_score/l10n/l10n.dart';
 import 'package:curated_score/l10n/po.dart';
 import 'package:curated_score/project_modules.dart';
+import 'package:curated_score/remote_ai.dart';
+import 'package:curated_score/settings_dialog.dart' show settingsPages;
+import 'package:curated_score/toolbar_layout.dart' show BarItem;
 import 'package:curated_score/web_player/player.dart' show pageIcons;
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:score_engine/score_engine.dart' show PluginApi;
+import 'package:score_engine/score_engine.dart' show CuraTools, CuraWire, ExtensionApi, PluginApi;
 
 import '../tool/extension_docs.dart';
 import '../tool/plugin_docs.dart';
@@ -26,7 +35,7 @@ import '../tool/script_docs.dart';
 import '../tool/web_plugin_docs.dart';
 
 void main() {
-  test('in step: the translations’ template and every language, the shortcuts’ names, the API docs, the file format’s modules, plugins’ commands, the licence', () {
+  test('in step: the translations’ template and every language, the shortcuts’ names, the API docs, the file format’s modules, plugins’ commands, the licence, what Hide AI features leaves out', () async {
     PoFile read(String path) => PoFile.parse(File(path).readAsStringSync());
     final template = read('assets/l10n/curator.pot');
     final keys = {for (final e in template.entries) e.key};
@@ -54,6 +63,10 @@ void main() {
       if (command.help case final help?) expect(keys, contains(help), reason: '${command.name}: help');
       final group = command.group;
       if (group != 'Curator') expect(keys.contains(group) || keys.contains('heading\u0004$group'), isTrue, reason: group);
+      // Its own keys can be given back to it (Cura's \ has no ⌘).
+      for (final key in command.defaults) {
+        expect(command.refuses(key), isNull, reason: '${command.name}: its own key');
+      }
     }
 
     // Each language has the template's texts, with the same placeholders.
@@ -93,6 +106,11 @@ void main() {
     expect(File('../docs/extension-api.md').readAsStringSync(), extensionDocs(guide), reason: 'run `make extension-docs`');
     expect(File('../docs/plugin-api.md').readAsStringSync(), pluginDocs(File('assets/help/plugins.md').readAsStringSync()), reason: 'run `make plugin-docs`');
     expect(File('../docs/lane-script.md').readAsStringSync(), laneScriptDocs(File('assets/help/script.md').readAsStringSync()), reason: 'run `make script-docs`');
+    // Cura reads an editor's docs a topic at a time: together, each named once, they are the docs.
+    for (final docs in [ExtensionApi.docs(guide), PluginApi.docs(File('assets/help/plugins.md').readAsStringSync())]) {
+      final topics = CuraTools.sections(docs);
+      expect([topics.map((t) => t.text).join(), topics.map((t) => t.topic).toSet().length], [docs, topics.length]);
+    }
 
     // docs/project-format.md's table of modules is ProjectModules.all, in its order: each one's id,
     // version, whether it may go unread and whether a settings file has it.
@@ -152,6 +170,98 @@ void main() {
     final soloud = File('assets/licenses/flutter_soloud.txt').readAsStringSync();
     for (final library in ['SoLoud', 'libogg', 'libvorbis', 'libopus', 'libFLAC', 'PFFFT', 'Signalsmith Stretch', 'Signalsmith Linear']) {
       expect(soloud, contains('\n$library'), reason: library);
+    }
+
+    // Cura's wire is the provider's format, by name.
+    expect({for (final f in AiFormat.values) f.name}, {for (final w in CuraWire.values) w.name});
+
+    // Every request asking a model is counted where it leaves, whatever asked; a model list and a refusal aren't.
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    server.listen((request) async {
+      await request.drain<void>();
+      final asked = request.method == 'POST' && !request.uri.path.contains('wrong');
+      request.response
+        ..statusCode = request.method == 'GET' || asked ? 200 : 500
+        ..headers.contentType = ContentType.json
+        ..write(request.method == 'GET'
+            ? '{"data":[{"id":"m"}]}'
+            : '{"choices":[{"message":{"content":"Hi"}}],"usage":{"prompt_tokens":3,"completion_tokens":1}}');
+      await request.response.close();
+    });
+    final uses = <AiUse>[];
+    AiClient.onUse = uses.add;
+    try {
+      final local = AiProvider.builtIns.first.copyWith(apiKey: 'k', baseUrl: 'http://127.0.0.1:${server.port}');
+      await AiClient(local, AiFeature.test).test('m');
+      await AiClient(local, AiFeature.test).models();
+      await expectLater(AiClient(local.copyWith(path: '/wrong'), AiFeature.pdfRead).test('m'), throwsA(isA<AiError>()));
+      expect([for (final u in uses) (u.feature, u.provider.id, u.model, u.tokens)], [(AiFeature.test, local.id, 'm', (input: 3, cached: 0, output: 1))]);
+      // And kept as Statistics shows it: by what asked, by model with its provider's name as it was, Cura's most used; read back as written.
+      final count = AiUsage.memory()
+        ..add(uses.single)
+        ..add((feature: AiFeature.cura, provider: local, model: 'm', tokens: (input: 100, cached: 60, output: 9)))
+        ..called((tool: 'read', area: 'lanes'))
+        ..called((tool: 'read', area: 'lanes'))
+        ..called((tool: 'plan', area: null));
+      final again = AiUsage.parse(count.write());
+      expect([again.total, again.features[AiFeature.cura], again.models['${local.id}/m']?.provider, again.tools],
+          [(requests: 2, input: 103, cached: 60, output: 10), (requests: 1, input: 100, cached: 60, output: 9), local.name, {'read lanes': 2, 'plan': 1}]);
+      expect([AiUsage.parse('{"features":{"cura":[1,-2,0,0],"x":[1,1,1,1]},"tools":{"a":"b"}}').isEmpty, AiUsage.parse('[').isEmpty], [true, true]);
+      // A model new past the most kept is counted, in the least one's place.
+      final full = AiUsage.memory();
+      for (var i = 0; i <= AiUsage.mostModels; i++) {
+        full.add((feature: AiFeature.cura, provider: local, model: 'm$i', tokens: (input: i == AiUsage.mostModels ? 1 : 1000 + i, cached: 0, output: 0)));
+      }
+      expect([full.models.length, full.models.containsKey('${local.id}/m${AiUsage.mostModels}'), full.models.containsKey('${local.id}/m0')], [AiUsage.mostModels, true, false]);
+      expect((count..reset()).isEmpty, isTrue);
+      // Cura's window: Auto the model's context (64K unknown), a size chosen never past the context; the history's budget
+      // three quarters of what is left after an answer.
+      final sized = local.copyWith(models: ['big', 'small', 'm'], details: {'big': const AiModelInfo(context: 1000000), 'small': const AiModelInfo(context: 32000)});
+      final cura = AppSettings.memory();
+      List<int> window() => [for (final m in ['big', 'small', 'm']) cura.curaWindow((provider: sized, model: m))];
+      expect([window(), cura.curaBudget((provider: sized, model: 'big'))], [[1000000, 32000, 64000], (1000000 - CuraWire.maxTokens) * 3 ~/ 4]);
+      cura.curaContext = 600000;
+      expect([window(), cura.curaBudget((provider: sized, model: 'small'))], [[600000, 32000, 600000], (32000 - CuraWire.maxTokens) * 3 ~/ 4]);
+      // The cache each provider is asked for: Anthropic's own an hour's marks, another of its format marks alone; OpenRouter's
+      // a key, and an hour's marks for a Claude; OpenAI's a key; DeepSeek's, Gemini's and OpenAI's format at another address nothing.
+      AiProvider builtIn(String id) => AiProvider.builtIns.firstWhere((p) => p.id == id);
+      expect([
+        curaCaching(builtIn('anthropic'), 'claude-x'),
+        curaCaching(builtIn('anthropic').copyWith(baseUrl: 'https://proxy.example/v1'), 'claude-x'),
+        curaCaching(builtIn('openrouter'), 'anthropic/claude-x'),
+        curaCaching(builtIn('openrouter'), 'deepseek/x'),
+        curaCaching(builtIn('openai'), 'gpt-x'),
+        curaCaching(builtIn('deepseek'), 'x'),
+        curaCaching(builtIn('gemini'), 'x'),
+        curaCaching(sized, 'big'),
+      ], [
+        (marks: true, hour: true, key: false),
+        (marks: true, hour: false, key: false),
+        (marks: true, hour: true, key: true),
+        (marks: false, hour: false, key: true),
+        (marks: false, hour: false, key: true),
+        for (var i = 0; i < 3; i++) (marks: false, hour: false, key: false),
+      ]);
+    } finally {
+      AiClient.onUse = null;
+      await server.close(force: true);
+    }
+
+    // Hide AI features: no page of remote AI in Settings, and nothing asked of one, whatever asks.
+    expect(settingsPages(aiHidden: false), containsAllInOrder(['Remote AI Provider', 'Cura']));
+    expect(settingsPages(aiHidden: true), isNot(anyOf(contains('Remote AI Provider'), contains('Cura'))));
+    RemoteAi.hidden = true;
+    try {
+      final client = AiClient(AiProvider.builtIns.first.copyWith(apiKey: 'k'), AiFeature.test);
+      await expectLater(client.test('m'), throwsA(isA<AiError>()));
+      await expectLater(client.models(), throwsA(isA<AiError>()));
+      // A command that asks one is left out, not greyed out: no key, no menu item, no toolbar button.
+      expect(RemoteAi.leaves('open'), isFalse);
+      expect([for (final c in KeyCommand.values) if (c.shown && (c.ai || (PluginApi.command(c.name)?.ai ?? false))) c], isEmpty);
+      expect([KeyCommand.codeCura.ai, CuraCodeRuns.of(Object(), 'x', CuraCodeKinds.extension)], [isTrue, isNull], reason: 'no panel, no key');
+      expect([for (final b in BarItem.values) if (b.leftOut != (b.command != null && (PluginApi.command(b.command!)?.ai ?? false))) b], isEmpty);
+    } finally {
+      RemoteAi.hidden = false;
     }
   });
 }

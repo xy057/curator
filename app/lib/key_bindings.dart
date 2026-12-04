@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 import 'package:score_engine/score_engine.dart' show PluginKey;
 
 import 'l10n/l10n.dart';
+import 'remote_ai.dart';
 import 'ui_kit.dart' show windowsKeys;
 
 bool get _mac => defaultTargetPlatform == TargetPlatform.macOS;
@@ -191,6 +192,8 @@ enum KeyCommand {
   selectAll('Select All', 'Edit', KeyPlace.menus, [_K(_L.keyA, command: true)], also: [_K(_L.keyA, control: true)]),
   deselect('Deselect', 'Edit', KeyPlace.editor, [_K(_L.escape)], help: 'Stops tapping, or goes back to Select, first.'),
   findPhrase('Find Phrase…', 'Edit', KeyPlace.menus, [_K(_L.keyF, command: true)], editable: true),
+  // A key of its own, as Delete's: greyed out while a field has the keyboard, so `\` types there.
+  cura('Cura…', 'Edit', KeyPlace.menus, [_K(_L.backslash)], editable: true),
   editMacros('Macros…', 'Edit', KeyPlace.menus, [], editable: true),
   projectSettings('Project Settings…', 'Edit', KeyPlace.menus, [_K(_L.comma, command: true, shift: true)], editable: true),
   settings('Settings…', 'Edit', KeyPlace.menus, [_K(_L.comma, command: true)]),
@@ -244,7 +247,7 @@ enum KeyCommand {
   moveRegions('Move regions or a key area', 'Instruments', KeyPlace.editor, [_K(_L.arrowLeft), _K(_L.arrowRight)],
       help: 'A bar · ⇧ a beat'),
   nextLane('Select in the lane above / below', 'Instruments', KeyPlace.editor, [_K(_L.arrowUp), _K(_L.arrowDown)]),
-  runScript('Run Script', 'Instruments', KeyPlace.editor, [_K(_L.keyR, command: true)], help: 'In the script.'),
+  runScript('Apply Script', 'Instruments', KeyPlace.editor, [_K(_L.keyR, command: true)], help: 'In the Script panel.'),
   // The first nine macros, as Edit ▸ Macros… lists them ([macros]): ⌃1–9 as the app comes, a
   // key each the user's to change (macOS gives ⌃1–9 to Mission Control's desktops, where set).
   runMacro1('Run Macro 1', 'Macros', KeyPlace.editor, [_K(_L.digit1, control: true)], editable: true),
@@ -350,10 +353,14 @@ enum KeyCommand {
   find('Find', 'LilyPond and MusicXML', KeyPlace.code, [_K(_L.keyF, command: true)]),
   replace('Replace', 'LilyPond and MusicXML', KeyPlace.code, [_K(_L.keyF, command: true, alt: true)]),
   codeMatch('Next / previous match', 'LilyPond and MusicXML', KeyPlace.code, [_K(_L.enter), _K(_L.enter, shift: true)]),
-  closeFind('Close Find', 'LilyPond and MusicXML', KeyPlace.code, [_K(_L.escape)]);
+  closeFind('Close Find', 'LilyPond and MusicXML', KeyPlace.code, [_K(_L.escape)]),
+
+  // The code editors' (extensions, plugins, LilyPond): Cura's panel shown, its prompt given the
+  // keyboard, and back to the code.
+  codeCura('Cura', 'Code Editors', KeyPlace.code, [_K(_L.backslash, command: true)], ai: true);
 
   const KeyCommand(this.label, this._group, this.place, this._keys,
-      {this._other, this.also = const [], this.ranges = const [], this.help, this.editable = false, this.macOnly = false});
+      {this._other, this.also = const [], this.ranges = const [], this.help, this.editable = false, this.macOnly = false, this.ai = false});
 
   /// Its name, in English (translated where shown).
   final String label;
@@ -377,11 +384,15 @@ enum KeyCommand {
   /// Whether only macOS has it (the system's menu items).
   final bool macOnly;
 
+  /// Whether it asks a remote model, apart from the app's commands that do ([RemoteAi.leaves]).
+  final bool ai;
+
   /// The macros' keys: the first's, the second's… as Edit ▸ Macros… lists them.
   static const macros = [runMacro1, runMacro2, runMacro3, runMacro4, runMacro5, runMacro6, runMacro7, runMacro8, runMacro9];
 
-  /// Whether this system has it.
-  bool get shown => !macOnly || _mac;
+  /// Whether this system has it, and this run (one that asks a remote model isn't there while AI
+  /// is hidden).
+  bool get shown => (!macOnly || _mac) && !RemoteAi.leaves(name) && !(ai && RemoteAi.hidden);
 
   /// The heading it is listed under: the menu it is in, or its window or the editor's tab.
   String get group => this == previousTab || this == nextTab ? (_mac ? 'Window' : 'View') : _group;
@@ -391,9 +402,10 @@ enum KeyCommand {
 
   /// Whether [key] can be its key: a menu's key holds ⌘ or ⌃ (or is a function key), so typing
   /// it in a field still types; and is one a menu can show: a letter, digit or sign, Tab or a
-  /// function key. Null when it can, else why not.
+  /// function key. Its own keys always can (Delete's ⌫, Cura's \: greyed out while a field has
+  /// the keyboard, which types them). Null when it can, else why not.
   String? refuses(KeyChord key) {
-    if (place != KeyPlace.menus) return null;
+    if (place != KeyPlace.menus || defaults.contains(key)) return null;
     final function = _functionKeys.contains(key.key);
     if (!key.commanded && !function) return _mac ? 'Add ⌘ or ⌃'.tr : 'Add Ctrl'.tr;
     if (!function && key.key != LogicalKeyboardKey.tab && key.key.keyLabel.runes.length != 1) return 'Menus can’t show this key'.tr;

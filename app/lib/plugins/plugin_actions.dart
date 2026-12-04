@@ -6,6 +6,7 @@ import 'package:score_engine/score_engine.dart';
 
 import '../app_colors.dart';
 import '../app_icons.dart';
+import '../cura_code.dart' show CuraCodeKinds, CuraCodeRuns;
 import '../dialog_kit.dart';
 import '../edit_dialogs.dart' show saveFileAs;
 import '../error_text.dart';
@@ -92,9 +93,9 @@ abstract final class PluginActions {
   }
 
   /// Opens [package] in the plugin editor. One the user added is edited there: Run keeps it as
-  /// it stands and starts it again (turning it on), Done keeps it, and Cancel puts back the one
-  /// there was, run since or not. One of Curator's own is
-  /// read there; Duplicate makes a copy to change.
+  /// it stands and starts it again (turning it on), Done keeps it, and Cancel (or Done with
+  /// nothing changed) puts back the one there was, on or off as it was, run since or not. One of
+  /// Curator's own is read there; Duplicate makes a copy to change.
   static Future<void> edit(BuildContext context, Plugins plugins, PluginPackage package) async {
     final own = plugins.isOwn(package.id);
     package = plugins.package(package.id) ?? package;
@@ -119,14 +120,18 @@ abstract final class PluginActions {
             },
       problems: plugins.problems,
       log: plugins.log,
+      packageLog: plugins.packageLog,
+      cura: CuraCodeRuns.of(plugins, 'plugin ${package.id}', CuraCodeKinds.plugin),
     );
     if (!context.mounted) return;
     if (edited != null) {
       await _keep(context, plugins, edited);
-    } else if (!own && plugins.package(package.id) != package) {
-      // Left without keeping it, after Run kept another: the one there was is back, on or off
-      // as it was.
-      await _keep(context, plugins, package);
+    } else if (!own) {
+      // Left without keeping it: off first if it was (Run turned it on: one added from a file
+      // stays off until the user turns it on), so the one there was doesn't run as it comes back
+      // (Run kept another); on again if it was.
+      if (!on && plugins.isOn(package.id)) plugins.turn(package.id, false);
+      if (plugins.package(package.id) != package) await _keep(context, plugins, package);
       if (plugins.isOn(package.id) != on) plugins.turn(package.id, on);
     }
   }

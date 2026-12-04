@@ -25,6 +25,7 @@ import 'image_patch.dart';
 import 'lanes_common.dart' show beatInLanes, snapInLanes;
 import 'latest.dart';
 import 'lilypond.dart' show LilyPond, LilySource;
+import 'project_modules.dart';
 import 'project_state.dart';
 import 'score_replacement.dart';
 import 'time_viewport.dart';
@@ -44,6 +45,7 @@ part 'editor/player_map_editing.dart';
 part 'editor/spacer_editing.dart';
 part 'editor/stem_editing.dart';
 part 'editor/sync_editing.dart';
+part 'editor/text_editing.dart';
 
 enum BottomTab { instruments, audio, video }
 
@@ -87,6 +89,7 @@ class EditorController extends ChangeNotifier {
   late final commands = EditCommands._(this);
   late final daw = DawEditing._(this);
   late final stems = StemEditing._(this);
+  late final text = TextEditing._(this);
 
   /// What an extension keeps for every project (the app's settings hold it), by its id, and
   /// keeping it; null: nowhere to.
@@ -501,6 +504,9 @@ class EditorController extends ChangeNotifier {
   ///
   /// Either the project opens or nothing changes: the score is engraved before anything is
   /// replaced. A recording that can't be loaded doesn't stop it; the reason is returned.
+  /// [installing]: called once it is engraved, before anything is replaced (what it throws stops
+  /// it, nothing replaced); [installed]: once the score is in place, before its recordings load.
+  /// [again]: the same project read again from its file ([_install]'s).
   Future<String?> openProject({
     required String name,
     required Uint8List scoreBytes,
@@ -508,6 +514,9 @@ class EditorController extends ChangeNotifier {
     String? mediaPath,
     Map<String, String> takePaths = const {},
     Map<String, String> stemPaths = const {},
+    VoidCallback? installing,
+    VoidCallback? installed,
+    bool again = false,
   }) async {
     // Each extension checks what it saved: one that can't read its data stops the project here.
     state = checkedExtensionData(state);
@@ -540,10 +549,19 @@ class EditorController extends ChangeNotifier {
       score = await _engrave(ScoreFile.decodeMusicXML(scoreBytes), _requestFor(edits));
     }
     final arts = await ImageEditing._decodeAll(state.images);
+    try {
+      installing?.call();
+    } catch (_) {
+      score.pdf?.dispose();
+      if (pages != _pdfPages) pages?.close();
+      arts.values.forEach(ImageEditing._dispose);
+      rethrow;
+    }
     // Loading from the moment the score shows until its recordings are read.
     _loadingAudio = mediaPath != null || takePaths.isNotEmpty;
     try {
-      await _install(name, scoreBytes, score, state, arts: arts, pages: pages);
+      await _install(name, scoreBytes, score, state, arts: arts, pages: pages, again: again);
+      installed?.call();
       stems._opened(stemPaths);
       if (_disposed) return null; // nothing to play it in: the window closed
       return await _loadTakes(mediaPath, takePaths);
@@ -677,7 +695,7 @@ class EditorController extends ChangeNotifier {
     }
     // A PDF read again is the same PDF: its pages stay open. Another PDF's take their place.
     await _install(replacement.name, replacement.bytes, replacement.score, replacement.state,
-        arts: arts, keepRecording: true, pages: replacement.pages);
+        arts: arts, keepRecording: true, pages: replacement.pages, again: true);
     _edited(); // unsaved
     return true;
   }
@@ -696,6 +714,22 @@ class EditorController extends ChangeNotifier {
     replacement.score.pdf?.dispose();
     if (replacement.pages != _pdfPages) replacement.pages?.close();
   }
+
+  /// [edits] as they are kept for [score], what of them it hasn't got left out: as a project
+  /// opens, and as a module is put in place ([applyModule]).
+  static EditState _fitted(EditState edits, LoadedScore score) => edits.copyWith(
+        partNames: Map.unmodifiable(edits.partNames),
+        textEdits: Map.unmodifiable(edits.textEdits),
+        pairs: List.unmodifiable({for (final p in edits.pairs) ?score.condensing.pair(p.first, p.second)}),
+        partOrder: _orderedPartIds(score, edits.partOrder, edits.spacers),
+        sections: Map.unmodifiable(edits.sections),
+        spacing: Map.unmodifiable(edits.spacing),
+        split: Set.unmodifiable({
+          for (final id in edits.split)
+            if ((score.metadata.parts.where((p) => p.id == id).firstOrNull?.staffNumbers.length ?? 0) > 1) id,
+        }),
+        gaps: Spacers.fitted(edits.gaps, score.timeline.measureStarts),
+      );
 
   /// Engraves a score (the slow part, and the one that can fail) without touching what is open.
   /// [measure]: what each bar plays worked out too ([LoadedScore.salience]), for a new score's
@@ -720,8 +754,10 @@ class EditorController extends ChangeNotifier {
   /// Replaces what is open with [score] and the edits and view in [state], all at once
   /// (the recording too, unless [keepRecording]). Nothing in here fails, so a project is
   /// never left half open.
+  /// [again]: the same project, read again from its file ([openProject]'s) or its score replaced:
+  /// what the Script panel holds unapplied stays, to take it in ([TextEditing.unapplied]).
   Future<void> _install(String name, Uint8List bytes, LoadedScore score, ProjectState state,
-      {Map<String, PatchArt> arts = const {}, bool keepRecording = false, PdfPages? pages}) async {
+      {Map<String, PatchArt> arts = const {}, bool keepRecording = false, PdfPages? pages, bool again = false}) async {
     if (_disposed) {
       // The window closed while engraving.
       score.pdf?.dispose();
@@ -736,12 +772,14 @@ class EditorController extends ChangeNotifier {
     }
     final art = _score?.pdf;
     _closeDocument();
+    if (!again) text.unapplied.value = null;
     if (art != score.pdf) art?.dispose();
     if (_pdfPages != pages) _pdfPages?.close();
     _pdfPages = pages;
     if (keepRecording) _tab = tab;
     final edits = state.edits, view = state.view;
     _foreign = state.foreign;
+    _text = state.text;
     lanes._script = state.script;
     extensions._load(state);
     _score = score;
@@ -755,19 +793,7 @@ class EditorController extends ChangeNotifier {
     }
     _source = (name: name, bytes: bytes);
     _staffSpace = (view.staffSpace ?? _staffSpace).clamp(minStaffSpace, maxStaffSpace);
-    _doc = edits.copyWith(
-      partNames: Map.unmodifiable(edits.partNames),
-      textEdits: Map.unmodifiable(edits.textEdits),
-      pairs: List.unmodifiable({for (final p in edits.pairs) ?score.condensing.pair(p.first, p.second)}),
-      partOrder: _orderedPartIds(score, edits.partOrder, edits.spacers),
-      sections: Map.unmodifiable(edits.sections),
-      spacing: Map.unmodifiable(edits.spacing),
-      split: Set.unmodifiable({
-        for (final id in edits.split)
-          if ((score.metadata.parts.where((p) => p.id == id).firstOrNull?.staffNumbers.length ?? 0) > 1) id,
-      }),
-      gaps: Spacers.fitted(edits.gaps, score.timeline.measureStarts),
-    );
+    _doc = _fitted(edits, score);
     // The pairs that can condense follow the score and the pairs just taken on.
     _doc = _doc.copyWith(condensed: Set.unmodifiable({for (final g in condensable) if (edits.condensed.contains(g.id)) g.id}));
     if (_doc.fonts.music case final music when music.isAdded && !_addedFonts.contains(music)) _addedFonts = [..._addedFonts, music];
@@ -829,6 +855,7 @@ class EditorController extends ChangeNotifier {
     await audio.unload();
     stems._reset();
     _closeDocument();
+    text.unapplied.value = null;
     playback.time.value = 0;
     notifyListeners();
   }
@@ -840,6 +867,7 @@ class EditorController extends ChangeNotifier {
     engravingFailure.value = null;
     _history.clear();
     _committed = null;
+    _text = null;
     _gestures = 0;
     _gesturesOver();
     _syncedTake = null;
@@ -2240,6 +2268,10 @@ class EditorController extends ChangeNotifier {
   /// queue, so a save embedding the recording finishes first. At once without a document.
   Future<void> Function(Future<void> Function() job) inTurn = (job) => job();
 
+  /// The project's file in CuraScript as a save would write it now ([ProjectFile.text]): set by
+  /// the document that saves it ([ProjectDocument]); null without one, or with no score open.
+  String? Function() fileText = () => null;
+
   /// The performance as played: its timeline, and the recordings' sound in it.
   ({ScoreTimeline timeline, List<PlayChunk> chunks})? _performance;
 
@@ -2659,6 +2691,8 @@ class EditorController extends ChangeNotifier {
   /// Done once no gesture lasts (at once where none does): what waited for something (a script
   /// that heard the recording) is done between the user's gestures, never inside one, where
   /// it would be undone by the gesture's next move and folded into its Undo step.
+  Future<void> betweenGestures() => _betweenGestures();
+
   Future<void> _betweenGestures() async {
     while (_gestures > 0 && !_disposed) {
       await (_noGesture ??= Completer<void>()).future;
@@ -2690,8 +2724,121 @@ class EditorController extends ChangeNotifier {
     if (before == null || now == before) return false;
     _history.record(before);
     _committed = now;
+    if (Zone.current[_stepsKey] case final List<int> steps) steps[0]++;
     return true;
   }
+
+  static final _stepsKey = Object();
+
+  /// [work] done, the Undo steps it records counted into [steps] (its first): those recorded
+  /// after its awaits too, never the user's own meanwhile (a drag ending, an edit while it
+  /// waits), which aren't done in its zone. Cura's, so that a prompt's steps are told from them.
+  static T countingSteps<T>(List<int> steps, T Function() work) => runZoned(work, zoneValues: {_stepsKey: steps});
+
+  /// Where Undo stands now, for [joinSteps]; its [HistoryMark.recorded] counts every step.
+  HistoryMark get historyMark => _history.mark;
+
+  /// The steps recorded since [from] made one Undo step (Cura's, a prompt's), unless Undo moved
+  /// otherwise meanwhile.
+  void joinSteps(HistoryMark from) {
+    if (!_disposed && _history.join(from)) notifyListeners(); // (a run let go as its tab closed)
+  }
+
+  /// [json] in place of what [module] holds, as [ProjectModules.toJson] gives it ([applyModules]).
+  Future<String?> applyModule(ProjectModule module, Object? json) => applyModules({module: json});
+
+  /// Each module's JSON in place of what it holds, as [ProjectModules.toJson] gives it (null: as a
+  /// project without the module has it): put in place once no gesture lasts, all or nothing, one
+  /// Undo step; null when done (or it changed nothing), else what is wrong with it, in English.
+  /// For modules of the project's edits alone: none with files of its own (fonts, images,
+  /// packages), nor the PDF's layout, the view or the script. Each module's JSON is made from it
+  /// as it is when this is called: what the user's gesture changes as it waits stays theirs,
+  /// field by field; a field both changed is refused ("not now").
+  Future<String?> applyModules(Map<ProjectModule, Object?> modules) async {
+    Map<String, Object?> held() => ProjectModules.toJson(projectState, [...modules.keys]);
+    final seen = _gestures > 0 && _score != null ? held() : null;
+    await _betweenGestures();
+    final score = _score;
+    if (score == null || _disposed) return 'No score is open.';
+    final put = {...modules};
+    if (seen != null) {
+      final after = held();
+      for (final MapEntry(key: module, value: json) in modules.entries) {
+        if ((seen[module.id], after[module.id], json) case (final Map<String, Object?> before, final Map<String, Object?> now, final Map<String, Object?> mine)
+            when !_sameJson(before, now)) {
+          final merged = <String, Object?>{};
+          for (final key in {...before.keys, ...mine.keys, ...now.keys}) {
+            final ours = _sameJson(mine[key], before[key]) || _sameJson(mine[key], now[key]);
+            if (!ours && !_sameJson(now[key], before[key])) return 'not now: the user changed $key meanwhile: read it again';
+            final take = ours ? now : mine;
+            if (take.containsKey(key)) merged[key] = take[key];
+          }
+          put[module] = merged;
+        }
+      }
+    }
+    // A motion given in part where the project has none of its own: the rest as it is now (the
+    // user's default), as Project Settings ▸ Animation changes one value, not the house style's.
+    if (put[ProjectModules.display] case final Map<String, Object?> display when display['motion'] is Map && _doc.motion == null) {
+      put[ProjectModules.display] = {...display, 'motion': {...motion.toJson(), ...display['motion'] as Map}};
+    }
+    final committed = _committed, now = _editState;
+    final EditState next;
+    try {
+      var state = projectState.copyWith(edits: now);
+      for (final m in ProjectModules.all) {
+        if (put.containsKey(m)) state = m.read(JsonReader(put[m], m.id), state, (_, {required limit}) => null);
+      }
+      // What Undo's states always have, as a project opened without them has it ([_install]): a
+      // transition left out the default; lanes left out the lanes as they are.
+      var read = state.edits;
+      if (read.transition == null) read = read.copyWith(transition: defaultTransition);
+      if (read.lanes == null) read = read.copyWith(lanes: now.lanes);
+      // An extension's own data (captions, chapters, keys) as its project.load takes it, as the
+      // project opening does ([checkedExtensionData]): what it refuses refused here, not as the
+      // project next opens.
+      if (put.keys.any(ProjectModules.ownData.containsValue)) {
+        try {
+          read = checkedExtensionData(state.copyWith(edits: read)).edits;
+        } on FormatException catch (e) {
+          return e.message.replaceFirst('The project is damaged: ', '');
+        }
+      }
+      next = _fitted(read, score);
+    } on FormatException catch (e) {
+      return e.message;
+    }
+    if (next == now) return null;
+    // Restored as Undo restores, then recorded as one step from where Undo stood; what the user
+    // selected kept (Undo's clears it): the lanes' as they are (what the write took away left
+    // out, [LaneEditing.selection]), the anchors' and a view's by index where it didn't write them.
+    final regions = lanes._selected, named = lanes._lanes;
+    final picked = anchors._selected, tempo = anchors._selectedTempo, view = automation._selected;
+    beginEdit();
+    try {
+      _restore(next);
+      _committed = committed;
+      lanes
+        .._selected = regions
+        .._lanes = named;
+      if (!put.containsKey(ProjectModules.sync)) {
+        anchors
+          .._selected = picked
+          .._selectedTempo = tempo;
+      }
+      if (!put.containsKey(ProjectModules.automation)) automation._selected = view;
+    } finally {
+      endEdit();
+    }
+    return null;
+  }
+
+  /// Whether JSON's values [a] and [b] are the same, fields in any order.
+  static bool _sameJson(Object? a, Object? b) => switch ((a, b)) {
+        (final Map x, final Map y) => x.length == y.length && x.keys.every((k) => y.containsKey(k) && _sameJson(x[k], y[k])),
+        (final List x, final List y) => x.length == y.length && Iterable.generate(x.length).every((i) => _sameJson(x[i], y[i])),
+        _ => a == b,
+      };
 
   // Nothing open (⌘Z on the start screen) has no state to step from.
   void undo() {
@@ -2762,6 +2909,7 @@ class EditorController extends ChangeNotifier {
         packages: extensions._carried,
         dataVersions: extensions._savedVersions,
         script: lanes._script,
+        text: _text,
         pdf: _score?.pdf?.layout,
         lilypond: _lilypond,
         kind: _kind,
@@ -2770,6 +2918,10 @@ class EditorController extends ChangeNotifier {
   /// What the open project holds that this version can't read but keeps ([ProjectState.foreign]).
   Map<String, ForeignModule> get foreign => _foreign;
   Map<String, ForeignModule> _foreign = const {};
+
+  /// The project's file in CuraScript as the user last had it ([ProjectState.text]): as read, or
+  /// as applied in the Script panel.
+  String? _text;
 
   bool _disposed = false;
 
@@ -2789,6 +2941,7 @@ class EditorController extends ChangeNotifier {
     _sync?.dispose();
     unawaited(audio.close()); // (a recording still being read is let go of once it is)
     editRevision.dispose();
+    text.unapplied.dispose();
     automation._dispose();
     engravingFailure.dispose();
     viewport.dispose();

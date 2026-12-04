@@ -37,8 +37,11 @@ abstract final class ProjectFile {
 
   /// Writes a project. The archive is built next to [path] and moved into place at the end,
   /// so a failed save (or a crash during an autosave) never damages the previous file.
-  /// Runs on a background isolate: embedding a long video takes a moment.
-  static Future<void> write(String path, ProjectContents contents) => Isolate.run(() => _write(path, contents));
+  /// Runs on a background isolate: embedding a long video takes a moment. [over]: the file it
+  /// replaces, as last read or written: another found there is left ([ChangedOnDisk]). Returns
+  /// the file's size and time as it was written.
+  static Future<({int size, DateTime modified})> write(String path, ProjectContents contents, {({int size, DateTime modified})? over}) =>
+      Isolate.run(() => _write(path, contents, over));
 
   /// Reads a project. Its recording is unpacked into [mediaDirectory]. A project saved before
   /// recordings were always embedded may link to one instead: that is looked for next to the
@@ -47,38 +50,52 @@ abstract final class ProjectFile {
   static Future<OpenedProject> read(String path, {required String mediaDirectory}) =>
       Isolate.run(() => _read(path, mediaDirectory));
 
-  static void _write(String path, ProjectContents c) {
-    final media = c.media;
-    final mediaEntry = media == null ? null : 'media/${safeFileName(media.name)}';
-    final takeEntries = {for (final MapEntry(key: id, value: m) in c.takes.entries) id: 'media/takes/$id/${safeFileName(m.name)}'};
-    final stemEntries = {for (final MapEntry(key: id, value: m) in c.stems.entries) id: 'media/stems/$id/${safeFileName(m.name)}'};
-    final scoreEntry = 'score/${safeFileName(c.scoreName)}';
+  /// The project's file in CuraScript ([ProjectArchive.documentOf]) as a save of [contents] would
+  /// write it now, over its text as the user last had it ([ProjectState.text]). Throws where a save
+  /// would fail as it writes it.
+  static String text(ProjectContents contents) =>
+      ProjectArchive.text(contents.state, mimeType: mimeType, modules: ProjectModules.all, fields: _fields(contents));
 
-    ProjectArchive.writeFile(path, (zip, opened) {
-      ProjectArchive.write(zip, c.state, mimeType: mimeType, stub: stub, modules: ProjectModules.all, fields: {
-        'kind': c.state.kind.name,
-        'score': {'name': c.scoreName, 'entry': scoreEntry},
-        if (media != null)
-          'media': {'name': media.name, 'entry': mediaEntry}
-        else if (c.missingMedia case final m?)
-          // Linked, and not found when the project was opened: where it was is kept, so the
-          // project still says so, and finds it once it is back.
-          'media': {'name': m.name, 'path': ?m.path, 'relativePath': ?m.relativePath},
-        if (c.takes.isNotEmpty)
-          'takes': [
-            for (final MapEntry(key: id, value: m) in c.takes.entries) {'id': id, 'name': m.name, 'entry': takeEntries[id]},
-          ],
-        if (c.stems.isNotEmpty)
-          'stems': [
-            for (final MapEntry(key: id, value: m) in c.stems.entries) {'id': id, 'name': m.name, 'entry': stemEntries[id]},
-          ],
-      });
+  /// What the file says it holds besides its modules: its kind, its score, its recordings, each
+  /// with its entry.
+  static Map<String, Object?> _fields(ProjectContents c) {
+    final media = c.media;
+    return {
+      'kind': c.state.kind.name,
+      'score': {'name': c.scoreName, 'entry': _scoreEntry(c)},
+      if (media != null)
+        'media': {'name': media.name, 'entry': _mediaEntry(media)}
+      else if (c.missingMedia case final m?)
+        // Linked, and not found when the project was opened: where it was is kept, so the
+        // project still says so, and finds it once it is back.
+        'media': {'name': m.name, 'path': ?m.path, 'relativePath': ?m.relativePath},
+      if (c.takes.isNotEmpty)
+        'takes': [
+          for (final MapEntry(key: id, value: m) in c.takes.entries) {'id': id, 'name': m.name, 'entry': _takeEntry(id, m)},
+        ],
+      if (c.stems.isNotEmpty)
+        'stems': [
+          for (final MapEntry(key: id, value: m) in c.stems.entries) {'id': id, 'name': m.name, 'entry': _stemEntry(id, m)},
+        ],
+    };
+  }
+
+  static String _scoreEntry(ProjectContents c) => 'score/${safeFileName(c.scoreName)}';
+  static String _mediaEntry(ProjectMedia m) => 'media/${safeFileName(m.name)}';
+  static String _takeEntry(String id, ProjectMedia m) => 'media/takes/$id/${safeFileName(m.name)}';
+  static String _stemEntry(String id, ProjectMedia m) => 'media/stems/$id/${safeFileName(m.name)}';
+
+  static ({int size, DateTime modified}) _write(String path, ProjectContents c, ({int size, DateTime modified})? over) {
+    final media = c.media;
+    final scoreEntry = _scoreEntry(c);
+    return ProjectArchive.writeFile(over: over, path, (zip, opened) {
+      ProjectArchive.write(zip, c.state, mimeType: mimeType, stub: stub, modules: ProjectModules.all, fields: _fields(c));
       zip.add(ArchiveFile.bytes(scoreEntry, c.scoreBytes));
       // Last: everything before them can be read without passing them.
       for (final (entry, m) in [
-        if (mediaEntry != null) (mediaEntry, media!),
-        for (final MapEntry(key: id, value: m) in c.takes.entries) (takeEntries[id]!, m),
-        for (final MapEntry(key: id, value: m) in c.stems.entries) (stemEntries[id]!, m),
+        if (media != null) (_mediaEntry(media), media),
+        for (final MapEntry(key: id, value: m) in c.takes.entries) (_takeEntry(id, m), m),
+        for (final MapEntry(key: id, value: m) in c.stems.entries) (_stemEntry(id, m), m),
       ]) {
         if (!File(m.embedFrom).existsSync()) {
           throw FileSystemException('Can’t find the recording to embed', m.embedFrom);

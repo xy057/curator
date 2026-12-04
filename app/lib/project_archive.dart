@@ -10,6 +10,15 @@ import 'project_modules.dart';
 import 'project_state.dart';
 import 'updater.dart' show appReleaseBuild;
 
+/// A file found changed on disk as a project was about to be moved in over it
+/// ([ProjectArchive.writeFile]'s over): left as it is, the project not written.
+class ChangedOnDisk implements Exception {
+  const ChangedOnDisk();
+
+  @override
+  String toString() => 'It changed on disk meanwhile.';
+}
+
 /// The layout projects (.ccs, [ProjectFile]) and settings files (.ccf, [SettingsFile]) share: a
 /// zip archive holding
 ///
@@ -68,8 +77,12 @@ abstract final class ProjectArchive {
   /// `<path>.saving`, then moved in. [body] adds the entries, and the files it opens to read
   /// go in the list it is given, to be closed once the zip is written. When anything fails,
   /// each of those is let go on its own and the half-written file removed, and the failure
-  /// thrown on.
-  static void writeFile(String path, void Function(ZipEncoder zip, List<InputFileStream> opened) body) {
+  /// thrown on. [over]: the file it replaces, as last read or written there; another found in
+  /// its place as it is moved in (put there meanwhile, by another Curator or a sync folder) is
+  /// left, and [ChangedOnDisk] thrown. Returns the file written's size and time, as it was moved
+  /// in.
+  static ({int size, DateTime modified}) writeFile(String path, void Function(ZipEncoder zip, List<InputFileStream> opened) body,
+      {({int size, DateTime modified})? over}) {
     final temp = '$path.saving';
     final out = OutputFileStream(temp);
     // zlib's default level: ZipEncoder's own (1) is no faster here and makes a score 60 % bigger;
@@ -88,7 +101,13 @@ abstract final class ProjectArchive {
       File(temp).openSync(mode: FileMode.append)
         ..flushSync()
         ..closeSync();
+      if (over != null) {
+        final there = FileStat.statSync(path);
+        if (there.type == FileSystemEntityType.file && (there.size != over.size || there.modified != over.modified)) throw const ChangedOnDisk();
+      }
+      final wrote = FileStat.statSync(temp);
       File(temp).renameSync(path);
+      return (size: wrote.size, modified: wrote.modified);
     } catch (_) {
       // Each let go on its own: closing a file that couldn't be written fails again (the bytes it
       // couldn't write are still waiting), and the rest must go all the same.
@@ -114,32 +133,41 @@ abstract final class ProjectArchive {
     }
   }
 
+  /// What a file in CuraScript says first, written anew.
+  static const _heading = ['Written by Curator, in CuraScript: what the file is, then each of its modules.'];
+
+  /// The file in CuraScript: what it is, [fields] (a project's score and media), and [state] as
+  /// [modules] write it, their files to [files] (none: left out), its foreign modules as they came;
+  /// written over its text as the user last had it ([ProjectState.text]), kept wherever it still
+  /// says the same ([CuraData.merge]).
+  static String text(ProjectState state,
+      {required String mimeType, required List<ProjectModule> modules, Map<String, Object?> fields = const {}, ModuleFileWriter? files}) {
+    final written = <CuraModule>[];
+    for (final m in modules) {
+      if (!_isModuleId(m.id)) throw StateError('${m.id} is not a module’s id.');
+      if (state.foreign.containsKey(m.id)) continue; // a newer version's, kept (below)
+      final data = m.write(state, (entry, bytes, {compress = true}) => files?.call(_own(m.id, entry), bytes, compress: compress));
+      written.add((id: m.id, version: m.version, optional: m.optional, data: data));
+    }
+    for (final MapEntry(key: id, value: f) in state.foreign.entries) {
+      written.add((id: id, version: f.version, optional: true, data: f.json));
+    }
+    return CuraData.merge(state.text, {'format': mimeType, 'layout': layout, 'writer': writer, ...fields}, modules: written, heading: _heading);
+  }
+
   /// Adds the mimetype, the stubs (`project.json`, `manifest.json`) older Curators read, and the
-  /// file in CuraScript: what it is, [fields] (a project's score and media), and [state] as
-  /// [modules] write it, with their files. [state]'s foreign modules go in as they came.
+  /// file in CuraScript ([text]), with the modules' files and the foreign modules' as they came.
   static void write(ZipEncoder zip, ProjectState state,
       {required String mimeType, required String stub, required List<ProjectModule> modules, Map<String, Object?> fields = const {}}) {
     final files = <ArchiveFile>[];
     void addFile(String entry, Uint8List bytes, {bool compress = true}) =>
         files.add(ArchiveFile.bytes(entry, bytes)..compression = compress ? CompressionType.deflate : CompressionType.none);
-    final written = <CuraModule>[];
-    for (final m in modules) {
-      if (!_isModuleId(m.id)) throw StateError('${m.id} is not a module’s id.');
-      if (state.foreign.containsKey(m.id)) continue; // a newer version's, kept (below)
-      final data = m.write(state, (entry, bytes, {compress = true}) => addFile(_own(m.id, entry), bytes, compress: compress));
-      written.add((id: m.id, version: m.version, optional: m.optional, data: data));
-    }
-    for (final MapEntry(key: id, value: f) in state.foreign.entries) {
-      written.add((id: id, version: f.version, optional: true, data: f.json));
+    final document = text(state, mimeType: mimeType, modules: modules, fields: fields, files: addFile);
+    for (final f in state.foreign.values) {
       for (final MapEntry(key: entry, value: bytes) in f.files.entries) {
         addFile(entry, bytes);
       }
     }
-    final document = CuraData.write(
-      {'format': mimeType, 'layout': layout, 'writer': writer, ...fields},
-      modules: written,
-      heading: const ['Written by Curator, in CuraScript: what the file is, then each of its modules.'],
-    );
     zip.add(ArchiveFile.noCompress('mimetype', mimeType.length, ascii.encode(mimeType)));
     zip.add(ArchiveFile.string(stub, jsonEncode({'format': mimeType, 'version': stubVersion})));
     zip.add(ArchiveFile.string(_manifest, jsonEncode({'format': mimeType, 'layout': layout})));
@@ -245,7 +273,7 @@ abstract final class ProjectArchive {
             _ => null,
           });
     }
-    return (fields: listing.fields, state: state.copyWith(foreign: foreign), layout: listing.layout);
+    return (fields: listing.fields, state: state.copyWith(foreign: foreign, text: () => listing.text), layout: listing.layout);
   }
 
   /// Layout 1, before modules ([LegacyProject]: Curator 0.6.1 and before): the stub held all of
@@ -261,6 +289,7 @@ abstract final class ProjectArchive {
     return (
       fields: fields,
       layout: 1,
+      text: null,
       modules: {
         for (final MapEntry(key: id, value: data) in LegacyProject.modules(fields.map('state'), version).entries)
           if (known.containsKey(id)) id: (version: LegacyProject.moduleVersion, optional: false, data: data, file: null),
@@ -276,6 +305,7 @@ abstract final class ProjectArchive {
     return (
       fields: manifest,
       layout: 2,
+      text: null,
       modules: {
         for (final id in manifest.map('modules').keys)
           id: (
@@ -294,9 +324,10 @@ abstract final class ProjectArchive {
     final file = archive.findFile(name) ?? (throw FormatException('The project is damaged: $name is missing.'));
     // (Too big is said as ZipEntries says it, in the interface's language; not as damage.)
     final bytes = ZipEntries.read(file, limit: _maxDocumentBytes);
+    final String text;
     final CuraDocument document;
     try {
-      document = CuraData.read(utf8.decode(bytes));
+      document = CuraData.read(text = utf8.decode(bytes));
     } on FormatException catch (e) {
       throw FormatException('The project is damaged: $name, ${e.message}');
     }
@@ -306,6 +337,7 @@ abstract final class ProjectArchive {
     return (
       fields: fields,
       layout: 3,
+      text: text,
       modules: {
         for (final m in document.modules) m.id: (version: m.version, optional: m.optional, data: m.data, file: null),
       },
@@ -340,5 +372,8 @@ abstract final class ProjectArchive {
 typedef _Listing = ({
   JsonReader fields,
   int layout,
+
+  /// The file in CuraScript as it was read (layout 3).
+  String? text,
   Map<String, ({int version, bool optional, Map<String, Object?>? data, ArchiveFile? file})> modules,
 });

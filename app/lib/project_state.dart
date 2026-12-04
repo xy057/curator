@@ -644,6 +644,7 @@ class ProjectState {
       this.packages = const {},
       this.dataVersions = const {},
       this.script = '',
+      this.text,
       this.pdf,
       this.lilypond,
       ProjectKind? kind})
@@ -684,6 +685,11 @@ class ProjectState {
   /// what it did when it ran is.
   final String script;
 
+  /// The project's file in CuraScript as the user last had it: as it was read, or as they applied
+  /// it in the Script panel. A save writes over it, its text kept wherever it still says the same
+  /// ([CuraData.merge]); null: none (not saved yet, or saved in an older layout).
+  final String? text;
+
   ProjectState copyWith(
           {EditState? edits,
           Map<String, PatchImage>? images,
@@ -692,6 +698,7 @@ class ProjectState {
           Map<String, ExtensionPackage>? packages,
           Map<String, int>? dataVersions,
           String? script,
+          String? Function()? text,
           PdfScoreLayout? Function()? pdf,
           LilyPondProject? Function()? lilypond,
           ProjectKind? kind}) =>
@@ -703,6 +710,7 @@ class ProjectState {
           packages: packages ?? this.packages,
           dataVersions: dataVersions ?? this.dataVersions,
           script: script ?? this.script,
+          text: text == null ? this.text : text(),
           pdf: pdf == null ? this.pdf : pdf(),
           lilypond: lilypond == null ? this.lilypond : lilypond(),
           kind: kind ?? this.kind);

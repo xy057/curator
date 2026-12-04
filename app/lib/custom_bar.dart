@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'app_colors.dart';
 import 'app_icons.dart';
+import 'cura_bar.dart';
 import 'editor_controller.dart';
 import 'key_bindings.dart';
 import 'macros.dart';
@@ -165,7 +166,9 @@ class _CustomBarState extends State<CustomBar> {
           )
         // What isn't there now (no images, nothing selected) still has its place, a toolbar
         // button's (compact: 8 px under the control).
-        : widget.items.item(context, item) ??
+        : item.leftOut
+            ? const SizedBox.shrink()
+            : widget.items.item(context, item) ??
             SizedBox.square(
               dimension: AppStyle.of(context).control - 8,
               child: Center(child: Opacity(opacity: 0.45, child: BarItemIcon(item, size: 16))),
@@ -229,6 +232,8 @@ class BarItems {
       BarItem.undo => c.canUndo ? () => Plugins.doOwn(context, 'undo', c.undo) : null,
       BarItem.redo => c.canRedo ? () => Plugins.doOwn(context, 'redo', c.redo) : null,
       BarItem.findPhrase => !c.hasNotes ? null : () => Plugins.doOwn(context, 'findPhrase', () => PhraseSearchWindow.toggle(Overlay.of(context), c)),
+      // Its bar opened or closed whatever has the keyboard (the menu's key not while a field has it).
+      BarItem.cura => switch (CuraRun.of(c)) { final run? => () => Plugins.doOwn(context, 'cura', () => CuraBar.toggle(run)), null => null },
       _ => does(context, item.command!),
     };
   }
@@ -243,6 +248,7 @@ class BarItems {
   /// [item] as it is on the bar; null while it has nothing to show. [first] is the bar's first
   /// space, where a toolbar says what it has to say.
   Widget? item(BuildContext context, BarItem item, {bool first = false}) {
+    if (item.leftOut) return null;
     switch (item) {
       case BarItem.goToStart:
         return ToolbarButton(
@@ -264,6 +270,17 @@ class BarItems {
           tooltip: keyed(context, KeyCommand.metronome, (key) => 'Metronome ({key})'.fill({'key': key}), 'Metronome'.tr),
           selected: _selected(item),
           onPressed: _action(context, item),
+        );
+      case BarItem.cura:
+        final run = CuraRun.of(controller);
+        return ListenableBuilder(
+          listenable: Listenable.merge([CuraBar.shown, ?run]),
+          builder: (context, _) => ToolbarButton(
+            icon: AppIcon.cura.of(context),
+            tooltip: keyed(context, KeyCommand.cura, (key) => 'Cura ({key})'.fill({'key': key}), 'Cura'.tr),
+            selected: run != null && (CuraBar.shown.value == run || run.busy),
+            onPressed: _action(context, item),
+          ),
         );
       case BarItem.findPhrase:
         return ValueListenableBuilder(
@@ -305,6 +322,7 @@ class BarItems {
 
   /// [item] as rows of the menu at the bar's end; none while it has nothing to show.
   List<PopupMenuEntry<VoidCallback>> entries(BuildContext context, BarItem item) => switch (item) {
+        _ when item.leftOut => const [],
         BarItem.space => const [],
         BarItem.divider => [menuDivider(context)],
         _ when item.macro != null => [
@@ -410,6 +428,7 @@ class BarItemIcon extends StatelessWidget {
     BarItem.playPause: AppIcon.play,
     BarItem.goToEnd: AppIcon.toEnd,
     BarItem.findPhrase: AppIcon.search,
+    BarItem.cura: AppIcon.cura,
     BarItem.viewSwitch: AppIcon.score,
     BarItem.undo: AppIcon.undo,
     BarItem.redo: AppIcon.redo,

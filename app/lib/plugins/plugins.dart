@@ -17,6 +17,7 @@ import '../extensions/extension_form.dart';
 import '../extensions/extension_sheet.dart';
 import '../key_bindings.dart';
 import '../l10n/l10n.dart';
+import '../remote_ai.dart';
 import '../updater.dart' show appBuild, appRelease, appVersion;
 import 'bundled.dart';
 
@@ -242,6 +243,14 @@ class Plugins extends ChangeNotifier {
   final problems = ValueNotifier<List<ScriptProblem>>(const []);
   final log = ValueNotifier<List<String>>(const []);
 
+  /// [log]'s lines with the id of the plugin that printed each, and how many each has ever
+  /// printed: what Cura reads of one's own ([PackageLog]).
+  final _printed = <({String id, String line})>[], _printedBy = <String, int>{};
+  late final PackageLog packageLog = (
+    of: (id) => [for (final p in _printed) if (p.id == id) p.line],
+    printed: (id) => _printedBy[id] ?? 0,
+  );
+
   /// What is wrong with plugin [id] now: the last thing that went wrong in it.
   ScriptProblem? problemOf(String id) => problems.value.where((p) => p.extension == id && !p.warning).lastOrNull;
 
@@ -272,6 +281,9 @@ class Plugins extends ChangeNotifier {
     _later(() {
       final all = [...log.value, line];
       log.value = all.length > 500 ? all.sublist(all.length - 500) : all;
+      _printed.add((id: id, line: line));
+      if (_printed.length > 500) _printed.removeRange(0, _printed.length - 500);
+      _printedBy[id] = (_printedBy[id] ?? 0) + 1;
     });
   }
 
@@ -426,7 +438,7 @@ class Plugins extends ChangeNotifier {
   /// Does the command [name] names, the app's or a plugin's (`app.run`): false when it can't
   /// be chosen now; null when there is none.
   bool? run(String name, [List<Object?> args = const []]) {
-    if (PluginApi.command(name) case final own?) {
+    if (PluginApi.command(name) case final own? when !RemoteAi.leaves(own.id)) {
       final action = _window?.commands[own.id];
       if (action == null) return false;
       invoke(own.id, action);
@@ -524,7 +536,7 @@ class Plugins extends ChangeNotifier {
         final all = KeyCommand.values.asNameMap();
         return [
           LuaTable.list([
-            for (final c in PluginApi.commands)
+            for (final c in PluginApi.commands.where((c) => !RemoteAi.leaves(c.id)))
               LuaTable.map({
                 'id': c.id,
                 'title': c.title,
@@ -654,6 +666,35 @@ class Plugins extends ChangeNotifier {
         return const [];
       },
     });
+  }
+
+  /// The app's settings as [PluginApi.settings] names them, each as it is now (as Lua has it):
+  /// Cura's `settings`.
+  static Map<String, Object?> settingsOf(AppSettings settings) => {for (final MapEntry(:key, :value) in _settings.entries) key: value.get(settings)};
+
+  /// Those of [values] that differ from [settingsOf]'s set, all or nothing: null when done, else
+  /// what is wrong (a setting there isn't, a value it can't be), in English.
+  static String? setSettings(AppSettings settings, Map<String, Object?> values) {
+    final was = settingsOf(settings), set = <String>[];
+    // As it was, not as read: a named accent comes back named, not as a custom one of its colour.
+    final accent = settings.accent;
+    for (final MapEntry(:key, :value) in values.entries) {
+      if (value == was[key]) continue;
+      final setting = _settings[key];
+      final wrong = setting == null ? 'there is no setting "$key"' : setting.set(settings, value) ? null : '$key is ${PluginApi.setting(key)!.values}';
+      if (wrong != null) {
+        for (final name in set) {
+          if (name == 'accent') {
+            settings.accent = accent;
+          } else {
+            _settings[name]!.set(settings, was[name]);
+          }
+        }
+        return wrong;
+      }
+      set.add(key);
+    }
+    return null;
   }
 
   /// The app's settings a plugin reads and sets (`app.setting`, [PluginApi.settings]): each

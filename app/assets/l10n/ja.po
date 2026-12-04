@@ -193,7 +193,7 @@ msgstr "ページの公開"
 msgid "Recordings"
 msgstr "録音"
 
-#: lib/macros.dart lib/web_player/player.dart
+#: lib/macros.dart lib/main.dart lib/web_player/player.dart
 msgid "Show"
 msgstr "表示"
 
@@ -296,6 +296,7 @@ msgstr "垂直スペーサーを追加"
 msgid "Added: {names}"
 msgstr "追加：{names}"
 
+#: lib/settings_dialog.dart
 msgid "Add…"
 msgstr "追加…"
 
@@ -390,7 +391,7 @@ msgstr "すべての要素"
 msgid "Appearance"
 msgstr "外観"
 
-#: lib/edit_dialogs.dart lib/spacer_dialogs.dart assets/extensions/captions/src/lane.lua assets/extensions/chapters/src/lane.lua assets/extensions/tonality/src/lane.lua
+#: lib/edit_dialogs.dart lib/project_text_view.dart lib/spacer_dialogs.dart assets/extensions/captions/src/lane.lua assets/extensions/chapters/src/lane.lua assets/extensions/tonality/src/lane.lua
 msgid "Apply"
 msgstr "適用"
 
@@ -656,7 +657,7 @@ msgstr "音部記号"
 msgid "Clefs"
 msgstr "音部記号"
 
-#: lib/app_menus.dart lib/code_view.dart lib/export_dialog.dart lib/phrase_search_window.dart lib/script_editor.dart lib/settings_dialog.dart lib/update_dialog.dart lib/web_export_dialog.dart
+#: lib/app_menus.dart lib/code_view.dart lib/cura_bar.dart lib/cura_code.dart lib/export_dialog.dart lib/phrase_search_window.dart lib/script_editor.dart lib/settings_dialog.dart lib/update_dialog.dart lib/web_export_dialog.dart
 msgid "Close"
 msgstr "閉じる"
 
@@ -677,7 +678,7 @@ msgstr "歌詞の番の間隔を詰める"
 msgid "Closing barlines"
 msgstr "終止線"
 
-#: lib/phrase_search_window.dart
+#: lib/cura_bar.dart lib/phrase_search_window.dart
 msgid "Collapse"
 msgstr "折りたたむ"
 
@@ -1041,7 +1042,7 @@ msgstr "{n} 秒ごと"
 msgid "Exact"
 msgstr "正確"
 
-#: lib/phrase_search_window.dart
+#: lib/cura_bar.dart lib/phrase_search_window.dart
 msgid "Expand"
 msgstr "展開"
 
@@ -1234,7 +1235,7 @@ msgstr "2 分音符（7）"
 msgid "Height (staff spaces)"
 msgstr "高さ（譜線間隔）"
 
-#: lib/app_menus.dart lib/lane_script_view.dart lib/script_editor.dart
+#: lib/app_menus.dart lib/script_editor.dart
 msgid "Help"
 msgstr "ヘルプ"
 
@@ -1925,7 +1926,7 @@ msgstr "サンド"
 msgid "Saturation"
 msgstr "彩度"
 
-#: lib/ai_settings.dart lib/app_menus.dart assets/plugins/navigator/src/main.lua
+#: lib/ai_settings.dart lib/app_menus.dart lib/settings_dialog.dart assets/plugins/navigator/src/main.lua
 msgid "Save"
 msgstr "保存"
 
@@ -2020,7 +2021,7 @@ msgstr "設定"
 msgid "Settings Imported"
 msgstr "設定を読み込みました"
 
-#: lib/app_menus.dart lib/extensions/extension_actions.dart lib/plugins/plugin_actions.dart lib/web_export_dialog.dart
+#: lib/app_menus.dart lib/cura_bar.dart lib/cura_code.dart lib/extensions/extension_actions.dart lib/plugins/plugin_actions.dart lib/web_export_dialog.dart
 msgid "Settings…"
 msgstr "設定…"
 
@@ -3323,7 +3324,7 @@ msgstr "閉じる"
 msgid "Select a bar"
 msgstr "小節を選んでください"
 
-#: lib/lane_script_view.dart lib/pdf_import.dart
+#: lib/pdf_import.dart
 msgid "Lane"
 msgstr "レーン"
 
@@ -3678,7 +3679,7 @@ msgstr "まだモデルがありません。"
 msgid "No matching models"
 msgstr "一致するモデルはありません"
 
-#: lib/ai_settings.dart
+#: lib/ai_settings.dart lib/settings_dialog.dart
 msgid "Test"
 msgstr "テスト"
 
@@ -3747,6 +3748,43 @@ msgstr "リモート AI プロバイダー"
 
 msgid "Providers"
 msgstr "プロバイダー"
+
+#: lib/cura_bar.dart lib/cura_code.dart lib/custom_bar.dart
+msgid "Cura"
+msgstr "Cura"
+
+msgid "Context"
+msgstr "コンテキスト"
+
+msgid "Tokens a request may hold."
+msgstr "1回のリクエストに収まるトークン数。"
+
+msgid "Helpers"
+msgstr "ヘルパー"
+
+msgid "Parts of a task handed to helpers."
+msgstr "作業の一部をヘルパーに任せます。"
+
+msgid "Helpers can edit"
+msgstr "ヘルパーも編集可能"
+
+msgid "Instructions"
+msgstr "指示"
+
+msgid "Turn on a provider in Remote AI Provider."
+msgstr "リモート AI プロバイダーでプロバイダーをオンにしてください。"
+
+msgid "Statistics"
+msgstr "統計"
+
+msgid "Most used"
+msgstr "よく使うもの"
+
+msgid "By feature"
+msgstr "機能別"
+
+msgid "By model"
+msgstr "モデル別"
 
 #: lib/ai_providers.dart
 msgid "The server’s answer has no text."
@@ -3870,7 +3908,7 @@ msgstr "使用"
 msgid "Taking the exam… {n} of {count} pages"
 msgstr "テスト中… {count} ページ中 {n} ページ"
 
-#: lib/pdf_ai_model_dialog.dart
+#: lib/cura_bar.dart lib/cura_code.dart lib/pdf_ai_model_dialog.dart
 msgid "Stop"
 msgstr "停止"
 
@@ -3898,15 +3936,13 @@ msgstr ""
 msgid "Read with AI…"
 msgstr "AI で読み取る…"
 
-#: lib/ai_settings.dart
+#: lib/ai_providers.dart
 msgid "AI features are hidden"
 msgstr "AI 機能は非表示です"
 
-#: lib/ai_settings.dart
 msgid "Hide AI features"
 msgstr "AI 機能を隠す"
 
-#: lib/ai_settings.dart
 msgid "Restart to apply."
 msgstr "再起動すると反映されます。"
 
@@ -3989,7 +4025,7 @@ msgstr "浄書するものがありません。"
 msgid "Couldn’t Import LilyPond Score"
 msgstr "LilyPond の楽譜を読み込めませんでした"
 
-#: lib/lane_script_view.dart lib/lilypond_editor.dart lib/score_editor.dart lib/script_editor.dart
+#: lib/lilypond_editor.dart lib/project_text_view.dart lib/score_editor.dart lib/script_editor.dart
 msgid "Find ({key})"
 msgstr "検索（{key}）"
 
@@ -4544,6 +4580,12 @@ msgstr "スクリプトを実行"
 msgid "In the script."
 msgstr "スクリプト内。"
 
+msgid "Apply Script"
+msgstr "スクリプトを適用"
+
+msgid "In the Script panel."
+msgstr "スクリプトパネル内。"
+
 msgid "Run Macro 1"
 msgstr "マクロ 1 を実行"
 
@@ -4751,6 +4793,9 @@ msgstr "PDF の読み込み"
 msgid "LilyPond and MusicXML"
 msgstr "LilyPond と MusicXML"
 
+msgid "Code Editors"
+msgstr "コードエディタ"
+
 msgid "Shortcuts"
 msgstr "ショートカット"
 
@@ -4815,11 +4860,11 @@ msgstr "拡張機能は元のままです。"
 msgid "Reference"
 msgstr "リファレンス"
 
-#: lib/lane_script_view.dart lib/script_editor.dart
+#: lib/script_editor.dart
 msgid "Run ({key})"
 msgstr "実行（{key}）"
 
-#: lib/lane_script_view.dart lib/macros.dart lib/script_editor.dart
+#: lib/macros.dart lib/script_editor.dart
 msgid "Run"
 msgstr "実行"
 
@@ -4935,7 +4980,7 @@ msgstr "プラグイン"
 msgid "Tidy Up"
 msgstr "整理"
 
-#: lib/extensions/extension_actions.dart
+#: lib/extensions/extension_actions.dart lib/project_text_view.dart
 msgid "Revert"
 msgstr "元に戻す"
 
@@ -5834,19 +5879,16 @@ msgstr "字幕を楽譜の横に一覧表示します。表示中の字幕に印
 msgid "Side"
 msgstr "位置"
 
-#: lib/lane_script_view.dart lib/macros.dart
+#: lib/macros.dart lib/project_text_view.dart
 msgid "Nothing changed"
 msgstr "変更なし"
 
-#: lib/lane_script_view.dart
 msgid "Write the lanes as a script"
 msgstr "レーンをスクリプトとして書き出す"
 
-#: lib/lane_script_view.dart
 msgid "From Lanes"
 msgstr "レーンから作成"
 
-#: lib/panel_bar.dart
 msgid ""
 "Script\n"
 "Curate by writing"
@@ -6042,11 +6084,10 @@ msgstr "「録音を聴く」をこの前につなぐ"
 msgid "Disconnect"
 msgstr "切断"
 
-#: lib/lane_script_view.dart
 msgid "Script: {problem}"
 msgstr "スクリプト：{problem}"
 
-#: lib/lane_script_view.dart lib/macros.dart
+#: lib/macros.dart lib/project_text_view.dart
 msgctxt "status"
 msgid "Done"
 msgstr "完了しました"
@@ -6575,7 +6616,7 @@ msgstr "書き出しを中止して終了しますか？"
 msgid "Keep Exporting"
 msgstr "書き出しを続ける"
 
-#: lib/dialog_kit.dart
+#: lib/cura_chat.dart lib/dialog_kit.dart
 msgid "Stop and Quit"
 msgstr "中止して終了"
 
@@ -6622,3 +6663,199 @@ msgstr "プロジェクトまたは楽譜（{key}）"
 #: lib/home_screen.dart
 msgid "Project or score"
 msgstr "プロジェクトまたは楽譜"
+
+#: lib/settings_dialog.dart
+msgid "Auto ({size})"
+msgstr "自動（{size}）"
+
+#: lib/settings_dialog.dart
+msgid "Cura Instructions"
+msgstr "Cura への指示"
+
+#: lib/settings_dialog.dart
+msgid "No requests yet."
+msgstr "まだリクエストはありません。"
+
+#: lib/settings_dialog.dart
+msgid "Tokens"
+msgstr "トークン"
+
+#: lib/settings_dialog.dart
+msgid "{n} requests"
+msgstr "{n} 件のリクエスト"
+
+#: lib/settings_dialog.dart
+msgid "Input"
+msgstr "入力"
+
+#: lib/settings_dialog.dart
+msgid "{n} from cache"
+msgstr "うちキャッシュ {n}"
+
+#: lib/settings_dialog.dart
+msgid "Output"
+msgstr "出力"
+
+#: lib/settings_dialog.dart
+msgid "Read with AI"
+msgstr "AI で読み取る"
+
+#: lib/settings_dialog.dart
+msgid "Model exam"
+msgstr "モデルの試験"
+
+#: lib/settings_dialog.dart
+msgid "Reset Statistics?"
+msgstr "統計をリセットしますか？"
+
+#: lib/settings_dialog.dart
+msgid "Reset…"
+msgstr "リセット…"
+
+#: lib/settings_dialog.dart
+msgid "1 request"
+msgstr "1 件のリクエスト"
+
+#: lib/app_menus.dart
+msgid "Cura…"
+msgstr "Cura…"
+
+#: lib/cura_chat.dart
+msgid "New conversation: Cura’s settings changed."
+msgstr "Cura の設定が変わったため、新しい会話を始めました。"
+
+#: lib/cura_chat.dart
+msgid "Stopped."
+msgstr "停止しました。"
+
+#: lib/cura_chat.dart
+msgid "The answer was cut off."
+msgstr "回答が途中で切れました。"
+
+#: lib/cura_chat.dart
+msgid "The model refused."
+msgstr "モデルが応答を拒否しました。"
+
+#: lib/cura_chat.dart
+msgid "Out of requests for this prompt."
+msgstr "このプロンプトのリクエスト数の上限に達しました。"
+
+#: lib/cura_chat.dart
+msgid "Out of room: start a new conversation."
+msgstr "コンテキストが一杯です。新しい会話を始めてください。"
+
+#: lib/cura_chat.dart
+msgid "Cura’s model changed: send the prompt again."
+msgstr "Cura のモデルが変わりました。もう一度送信してください。"
+
+#: lib/cura_chat.dart
+msgid "Stop Cura and Close?"
+msgstr "Cura を中止して閉じますか？"
+
+#: lib/cura_chat.dart
+msgid "Stop Cura and Quit?"
+msgstr "Cura を中止して終了しますか？"
+
+#: lib/cura_chat.dart
+msgid "Keep Working"
+msgstr "続ける"
+
+#: lib/cura_chat.dart
+msgid "Stop and Close"
+msgstr "中止して閉じる"
+
+#: lib/cura_bar.dart lib/cura_code.dart
+msgid "New Conversation"
+msgstr "新しい会話"
+
+#: lib/cura_chat.dart
+msgid "Answer Cura"
+msgstr "Cura に答える"
+
+#: lib/cura_chat.dart
+msgid "Ask Cura"
+msgstr "Cura に頼む"
+
+#: lib/cura_bar.dart lib/cura_code.dart
+msgid "Choose Cura’s model in Settings ▸ Cura."
+msgstr "「設定 ▸ Cura」で Cura のモデルを選んでください。"
+
+#: lib/cura_bar.dart lib/cura_code.dart
+msgid "With the selection"
+msgstr "選択範囲付き"
+
+#: lib/custom_bar.dart lib/lilypond_editor.dart lib/script_editor.dart
+msgid "Cura ({key})"
+msgstr "Cura（{key}）"
+
+#: lib/main.dart
+msgid "Cura: {said}"
+msgstr "Cura：{said}"
+
+#: lib/main.dart
+msgid "“{name}” changed on disk."
+msgstr "「{name}」がディスク上で変更されました。"
+
+#: lib/main.dart
+msgid "Reload it? What you haven’t saved here would be lost."
+msgstr "再読み込みしますか？ ここで保存していない変更は失われます。"
+
+#: lib/main.dart
+msgid "Keep Mine"
+msgstr "こちらを残す"
+
+#: lib/main.dart
+msgid "Reload"
+msgstr "再読み込み"
+
+#: lib/main.dart
+msgid "Couldn’t reload “{name}”. {error}"
+msgstr "「{name}」を再読み込みできませんでした。{error}"
+
+#: lib/main.dart
+msgid "Reloaded “{name}”: it changed on disk."
+msgstr "ディスク上で変更されたため、「{name}」を再読み込みしました。"
+
+#: lib/editor/text_editing.dart
+msgid "{name} can’t be changed here."
+msgstr "{name} はここでは変更できません。"
+
+#: lib/editor/text_editing.dart
+msgid "There is no module {name}."
+msgstr "モジュール {name} はありません。"
+
+#: lib/editor/text_editing.dart
+msgid "{name} is a newer Curator’s."
+msgstr "{name} は新しい Curator のものです。"
+
+#: lib/editor/text_editing.dart
+msgid "{name} is version {version}."
+msgstr "{name} はバージョン {version} です。"
+
+#: lib/panel_bar.dart
+msgid ""
+"Script\n"
+"The project as text"
+msgstr ""
+"スクリプト\n"
+"テキストで見るプロジェクト"
+
+#: lib/project_text_view.dart
+msgid "Apply ({key})"
+msgstr "適用（{key}）"
+
+#: lib/main.dart
+msgid "The project stays as it was."
+msgstr "プロジェクトはそのままです。"
+
+#: lib/editor/text_editing.dart
+msgid "{name} isn’t read."
+msgstr "{name} は読み込まれません。"
+
+#: lib/editor/text_editing.dart
+msgid "{name} is read as {value}."
+msgstr "{name} は {value} として読み込まれます。"
+
+#: lib/cura_chat.dart
+msgid "Conversation summed up to make room."
+msgstr "コンテキストを空けるため、会話を要約しました。"

@@ -45,14 +45,19 @@ class LuaLimit extends LuaError {
 abstract class LuaFunction {
   String get name;
   List<Object?> call(List<Object?> args);
+
+  /// The values it keeps alive: a closure's upvalues, what a builtin was made over.
+  Iterable<Object?> get held => const [];
 }
 
 /// A function the host gives Lua.
 final class LuaBuiltin extends LuaFunction {
-  LuaBuiltin(this.name, this.fn);
+  LuaBuiltin(this.name, this.fn, [this.held = const []]);
   @override
   final String name;
   final LuaCall fn;
+  @override
+  final Iterable<Object?> held;
 
   @override
   List<Object?> call(List<Object?> args) => fn(args);

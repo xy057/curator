@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 
 import 'l10n/l10n.dart';
+import 'remote_ai.dart';
 
 /// The app's toolbars, each with items and a layout of its own: the one above the score
 /// ([editor]) and the timeline's, one for each of its tabs.
@@ -47,6 +48,9 @@ enum BarItem {
   /// The time and the bar.beat sounding, clicked to type where to go.
   readout('Go to bar or time', on: _editor),
   findPhrase('Find Phrase…', command: 'findPhrase'),
+
+  /// Cura's bar over the editor, lit while it shows or Cura works.
+  cura('Cura…', command: 'cura'),
 
   /// The score, its MIDI view or the player map in its place.
   viewSwitch('Score / Player Map', on: _editor),
@@ -158,6 +162,10 @@ enum BarItem {
   /// The app's command it does, by its id; null for a control of a toolbar's own.
   final String? command;
 
+  /// Whether it isn't there this run: its command asks a remote model while AI is hidden
+  /// ([RemoteAi.leaves]); in no palette, and where a layout has it, nothing.
+  bool get leftOut => command != null && RemoteAi.leaves(command!);
+
   /// The macro it runs, by its place in the app's list (0 the first); null for any other item.
   final int? macro;
 
@@ -226,8 +234,8 @@ class ToolbarLayout {
     ], []),
   };
 
-  /// The end of the timeline's bar in every tab: its zoom, then Project Settings….
-  static const _panelEnd = [BarItem.zoomOut, BarItem.zoomIn, BarItem.fit, BarItem.divider, BarItem.projectSettings];
+  /// The end of the timeline's bar in every tab: its zoom, then Project Settings…, then Cura.
+  static const _panelEnd = [BarItem.zoomOut, BarItem.zoomIn, BarItem.fit, BarItem.divider, BarItem.projectSettings, BarItem.cura];
 
   /// [kind]'s toolbar as the app comes.
   static ToolbarLayout standard(BarKind kind) => _standard[kind]!;
@@ -247,7 +255,7 @@ class ToolbarLayout {
   /// several of.
   List<BarItem> get palette => [
         for (final item in BarItem.values)
-          if (item.on.contains(kind) && (item.repeats || !(bar.contains(item) || menu.contains(item)))) item,
+          if (item.on.contains(kind) && !item.leftOut && (item.repeats || !(bar.contains(item) || menu.contains(item)))) item,
       ];
 
   /// [item] taken from [from] (null: from the palette) and put at [to] (null: back to the

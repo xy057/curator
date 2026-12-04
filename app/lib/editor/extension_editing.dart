@@ -28,6 +28,14 @@ class ExtensionEditing {
   final problems = ValueNotifier<List<ExtensionProblem>>(const []);
   final log = ValueNotifier<List<String>>(const []);
 
+  /// [log]'s lines with the id of the extension that printed each, and how many each has ever
+  /// printed: what Cura reads of one's own ([PackageLog]).
+  final _printed = <({String id, String line})>[], _printedBy = <String, int>{};
+  late final PackageLog packageLog = (
+    of: (id) => [for (final p in _printed) if (p.id == id) p.line],
+    printed: (id) => _printedBy[id] ?? 0,
+  );
+
   /// The extensions the project carries, by id.
   Map<String, ExtensionPackage> get carried => _carried;
 
@@ -268,12 +276,18 @@ class ExtensionEditing {
   void _print(String id, String line) {
     final all = [...log.value, line];
     log.value = List.unmodifiable(all.length > 200 ? all.sublist(all.length - 200) : all);
+    _printed.add((id: id, line: line));
+    if (_printed.length > 200) _printed.removeRange(0, _printed.length - 200);
+    _printedBy[id] = (_printedBy[id] ?? 0) + 1;
   }
 
   /// Forgets the problems and lines of extension [id] (all, when null): its code was run again.
   void clearProblems([String? id]) {
     problems.value = id == null ? const [] : List.unmodifiable(problems.value.where((p) => p.extension != id));
-    if (id == null) log.value = const [];
+    if (id == null) {
+      log.value = const [];
+      _printed.clear();
+    }
   }
 
   // MARK: Lanes

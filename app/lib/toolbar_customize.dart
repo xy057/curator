@@ -166,9 +166,20 @@ class _MenuListState extends State<_MenuList> {
   /// While an item is dragged over the list: the place it would go.
   int? _insertAt;
 
+  /// The menu's items shown, by their place in it: not one left out this run ([BarItem.leftOut]),
+  /// which stays where it is for when it is back.
+  List<int> get _shown => [for (final (i, item) in widget.layout.menu.indexed) if (!item.leftOut) i];
+
+  /// The row [global] is at, among those shown.
   int _placeAt(Offset global) {
     final box = _rows.currentContext!.findRenderObject()! as RenderBox;
-    return (box.globalToLocal(global).dy / _row).round().clamp(0, widget.layout.menu.length);
+    return (box.globalToLocal(global).dy / _row).round().clamp(0, _shown.length);
+  }
+
+  /// Row [place] among those shown, as a place in the menu.
+  int _indexOf(int place) {
+    final shown = _shown;
+    return place < shown.length ? shown[place] : widget.layout.menu.length;
   }
 
   void _over(int? place) {
@@ -177,7 +188,7 @@ class _MenuListState extends State<_MenuList> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.colors, menu = widget.layout.menu;
+    final colors = context.colors, menu = widget.layout.menu, shown = _shown;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Text('Overflow Menu'.tr, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: colors.textMuted)),
       const SizedBox(height: 8),
@@ -188,7 +199,7 @@ class _MenuListState extends State<_MenuList> {
           onMove: (details) => _over(details.data.item == BarItem.space ? null : _placeAt(details.offset)),
           onLeave: (_) => _over(null),
           onAcceptWithDetails: (details) {
-            final at = _placeAt(details.offset);
+            final at = _indexOf(_placeAt(details.offset));
             _over(null);
             widget.onLayout(widget.layout.moved(details.data.item, from: details.data.from, to: (area: BarArea.menu, index: at)));
           },
@@ -204,15 +215,15 @@ class _MenuListState extends State<_MenuList> {
             child: SingleChildScrollView(
               child: Stack(children: [
                 Column(key: _rows, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                  for (final (i, item) in menu.indexed) _MenuRow(item: item, index: i, height: _row),
-                  if (menu.isEmpty)
+                  for (final i in shown) _MenuRow(item: menu[i], index: i, height: _row),
+                  if (shown.isEmpty)
                     SizedBox(
                       height: _row * 6,
                       child: Center(child: Text('Drag items here'.tr, style: TextStyle(fontSize: 12, color: colors.textMuted))),
                     ),
                 ]),
-                if (_insertAt case final at? when menu.isNotEmpty)
-                  Positioned(left: 8, right: 8, top: (at * _row - 1).clamp(0, menu.length * _row - 2), height: 2, child: ColoredBox(color: colors.accent)),
+                if (_insertAt case final at? when shown.isNotEmpty)
+                  Positioned(left: 8, right: 8, top: (at * _row - 1).clamp(0, shown.length * _row - 2), height: 2, child: ColoredBox(color: colors.accent)),
               ]),
             ),
           ),

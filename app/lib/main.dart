@@ -14,8 +14,9 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:score_engine/score_engine.dart';
 
-import 'ai_providers.dart' show AiModel;
+import 'ai_providers.dart' show AiClient, AiModel;
 import 'ai_settings.dart' show AiSettingsPage;
+import 'ai_usage.dart';
 import 'app_colors.dart';
 import 'app_icons.dart';
 import 'app_menus.dart';
@@ -26,6 +27,8 @@ import 'bottom_panel.dart';
 import 'controller_settings.dart';
 import 'daw_follow_dialog.dart';
 import 'daw_link.dart';
+import 'cura_bar.dart';
+import 'cura_code.dart' show CuraCodeKinds, CuraCodeRuns;
 import 'dialog_kit.dart';
 import 'edit_dialogs.dart';
 import 'editor_controller.dart';
@@ -50,9 +53,11 @@ import 'plugins/plugin_actions.dart';
 import 'plugins/plugins.dart';
 import 'pdf_import.dart';
 import 'project_document.dart';
+import 'project_archive.dart' show ChangedOnDisk;
 import 'project_file.dart';
 import 'project_state.dart' show LilyPondProject;
 import 'project_tabs.dart';
+import 'remote_ai.dart';
 import 'score_editor.dart';
 import 'score_replacement.dart';
 import 'score_view.dart';
@@ -80,7 +85,11 @@ Future<void> main(List<String> arguments) async {
   unawaited(Isolate.run(() => ScratchSpace.sweep(keep: keep)).catchError((_) {}));
   FontResources.workDirectory = ScratchSpace.folder('fonts').path; // metrics of fonts not bundled
   LicenseRegistry.addLicense(bundledLicenses);
-  final (settings, _, _, _) = await (AppSettings.load(), _loadStrings(), BundledExtensions.load(rootBundle), BundledPlugins.load(rootBundle)).wait;
+  final (settings, usage, _, _, _) =
+      await (AppSettings.load(), AiUsage.load(), _loadStrings(), BundledExtensions.load(rootBundle), BundledPlugins.load(rootBundle)).wait;
+  RemoteAi.hidden = settings.aiHidden; // as AppSettings.load set it, before the keys were read
+  AiUsage.shared = usage;
+  AiClient.onUse = usage.add; // every request asking a model, counted where it leaves
   final plugins = await Plugins.load(settings);
   if (settings.rememberWindow) await WindowChrome.restoreFrame(settings.windowFrame);
   final updater = Updater(channel: settings.updateChannel);
@@ -176,6 +185,7 @@ class _CuratedScoreAppState extends State<CuratedScoreApp> with SingleTickerProv
   void initState() {
     super.initState();
     Strings.use(settings.language);
+    CuraCodeRuns.settings = settings;
     _appearance = _currentAppearance;
     settings.addListener(_appearanceChanged);
     WidgetsBinding.instance.addObserver(this);
@@ -803,8 +813,11 @@ class _AppWindowState extends State<AppWindow> implements PluginWindow {
     if (!await ensureLilyPond(context, downloadHub: _downloadHub) || !mounted) return;
     final textFont = await LilyPond.textFontFor(settings.textFont); // a new project's
     if (!mounted) return;
+    // Cura's conversation over it ends with the editor: it is of no project yet.
+    final owner = Object();
     final edit = await showLilyPondEditor(context, LilySource.blank('${'Untitled'.tr}.ly', part: 'Melody'.tr),
-        textFont: textFont, downloadHub: _downloadHub);
+        textFont: textFont, downloadHub: _downloadHub, cura: CuraCodeRuns.of(owner, 'lilypond', CuraCodeKinds.lilyPond));
+    CuraCodeRuns.forget(owner);
     if (edit == null || !mounted) return;
     final project = _add(_OpenProject.lilypond(edit));
     // A frame before its page is built and reads it (asking then itself: its _onItsWay): quitting
@@ -836,9 +849,11 @@ class _AppWindowState extends State<AppWindow> implements PluginWindow {
     final page = project.page;
     Future<bool> asks() async {
       // An editor's work on its way into it first, as quitting asks ([_ProjectPageState._onItsWay]).
-      for (final way in [if (asking) ...?page?._ways.reversed]) {
+      for (final way in [if (asking) ...?page?._ways.reversed, if (asking) ?page?._unapplied]) {
         if (!await way.ask() || !mounted || project.closing) return false;
       }
+      // Cura working on it: asked to stop first.
+      if (asking && page != null && (!await page._curaRun.mayClose() || !mounted || project.closing)) return false;
       if (asking && page != null && page.document.isDirty) {
         _show(project);
         if (!await page._confirmDiscard() || !mounted || project.closing) return false;
@@ -924,6 +939,7 @@ class _AppWindowState extends State<AppWindow> implements PluginWindow {
     await step(() async => widget.dawLink?.stop()); // its discovery file goes: no plug-in knocks at a port no longer ours
     // An Attacca being updated (by itself, at launch) is let finish: a few hundred milliseconds.
     await step(() => AttaccaPlugIns.idle.timeout(const Duration(seconds: 10)));
+    await step(() => AiUsage.shared.flush()); // what remote AI took, if not saved yet
     await step(() async {
       final frame = await WindowChrome.currentFrame(previous: settings.windowFrame);
       if (frame != null) await settings.saveWindowFrame(frame);
@@ -1005,6 +1021,8 @@ class _AppWindowState extends State<AppWindow> implements PluginWindow {
           'delete': edit != null && edit.delete ? commands!.delete : null,
           'selectAll': edit != null && commands!.canSelectAll ? commands.selectAll : null,
           'findPhrase': open && !_typing.value && free && page.controller.hasNotes ? page._findPhrase : null,
+          // Its key has no ⌘: not while a field has the keyboard, which types it (Cura's own too).
+          'cura': open && !_typing.value && free ? page._cura : null,
           'editMacros': open && free ? page._editMacros : null,
           'projectSettings': open ? page._projectSettings : null,
           'showPreview': open ? () => page._showPreview(!page._previewShown) : null,
@@ -1033,7 +1051,7 @@ class _AppWindowState extends State<AppWindow> implements PluginWindow {
           'nextTab': tabs.isEmpty || !free ? null : () => _step(1),
           // The editor's keys, in no menu.
           if (open && free) ...page._editorCommands,
-        };
+        }..removeWhere((id, _) => RemoteAi.leaves(id)); // none that asks a remote model while AI is hidden
         return AppMenus(
           keys: KeyMap.of(context),
           plugins: plugins,
@@ -1255,6 +1273,10 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
   late final controller = EditorController(vsync: this);
   AppSettings get settings => widget.settings;
   late final document = ProjectDocument(controller, settings)..onAutosaveError = _autosaveFailed;
+
+  /// Cura's conversation over this tab's project (Edit ▸ Cura…, `\`), made with the page so the
+  /// toolbar's button finds it ([CuraRun.of]).
+  late final CuraRun _curaRun;
   /// Where a file being dragged over the window would go; null: none is.
   _DropArea? _drop;
   _DropArea _lastDrop = _DropArea.home; // the hint's text while it fades out
@@ -1325,8 +1347,20 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
   void initState() {
     super.initState();
     controller.extensions.window = () => mounted ? context : null;
+    _curaRun = CuraRun(controller,
+        settings: settings,
+        title: () => document.title ?? '',
+        commandOf: _curaCommand,
+        free: () => mounted && (ModalRoute.of(context)?.isCurrent ?? true),
+        confirmStop: ({required closing}) async => !mounted || await confirmStopCura(context, closing: closing),
+        onAsked: () {
+          // Shown (under a dialog that's up), the keyboard left where it is while a field or a dialog has it.
+          if (mounted && widget.showing) CuraBar.show(_curaRun, focus: !textFieldFocused && (ModalRoute.of(context)?.isCurrent ?? true));
+        },
+        onFinished: _curaFinished);
     controller.extensionSettings = settings.extensionSettings;
     controller.saveExtensionSettings = settings.setExtensionSettings;
+    controller.text.unapplied.addListener(_unappliedChanged);
     FocusManager.instance.addListener(_focusChanged);
     document.addListener(_updateWindowTitle);
     document.addListener(_sampleChanged);
@@ -1337,6 +1371,8 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
     controller.takeSettings(settings);
     controller.showsMidiView = settings.midiView;
     controller.showsPlayerMap = settings.playerMap;
+    document.onChangedOnDisk = _changedOnDisk;
+    _resumed = AppLifecycleListener(onResume: _lookAtDisk);
     unawaited(_load());
     // Home had the keyboard: it comes here, as it does when the tab is shown again.
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -1351,7 +1387,10 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
     if (widget.showing) {
       _updateWindowTitle();
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && widget.showing) _keys.requestFocus();
+        if (!mounted || !widget.showing) return;
+        _keys.requestFocus();
+        // Asked once its tab shows, after the build that shows it: a dialog isn't pushed in a build.
+        if (document.changedOnDisk) unawaited(_changedOnDisk());
       });
     }
   }
@@ -1362,6 +1401,7 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
     controller.playback.pause();
     PhraseSearchWindow.close();
     closeEngravingWindow();
+    CuraBar.close(); // the run goes on
   }
 
   void _menusChanged() {
@@ -1418,6 +1458,10 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
 
   @override
   void dispose() {
+    controller.text.unapplied.removeListener(_unappliedChanged);
+    if (_unapplied case final way?) QuitGuards.remove(way.ask);
+    _resumed.dispose();
+    _diskLater?.cancel();
     FocusManager.instance.removeListener(_focusChanged);
     document.removeListener(_updateWindowTitle);
     document.removeListener(_sampleChanged);
@@ -1434,6 +1478,9 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
     _edit.dispose();
     _shown.dispose();
     _keys.dispose();
+    if (CuraBar.shown.value == _curaRun) CuraBar.close();
+    _curaRun.dispose();
+    CuraCodeRuns.forget(controller); // its code's conversations
     document.dispose();
     controller.dispose();
     super.dispose();
@@ -1479,15 +1526,7 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
         if (problem != null && mounted) _recordingProblem(problem);
       }, title: 'Couldn’t Open Sample'.tr);
     } else if (path.toLowerCase().endsWith('.${ProjectFile.extension}')) {
-      await _guard(() async {
-        final problem = await document.open(path);
-        // First: a notice waits for the one before it to be dismissed, and edits made meanwhile would be lost unwarned.
-        if (document.keepsNewerModules && mounted) _newerModules();
-        if (controller.fonts.music.isMissing && mounted) _fontMissing(controller.fonts.music.name);
-        if (problem != null && mounted) _recordingProblem(problem);
-        if (document.isOlderFormat && mounted) _olderFormat();
-        if (mounted) await promptForExtensions(context, controller);
-      }, title: 'Couldn’t Open Project'.tr);
+      await _guard(() async => _told(await document.open(path)), title: 'Couldn’t Open Project'.tr);
     } else if (path.toLowerCase().endsWith('.pdf')) {
       await _guard(() => _importPdf(path), title: 'Couldn’t Import PDF'.tr);
     } else if (LilyPond.isLilyPond(path)) {
@@ -1506,6 +1545,133 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
     if (_letGo) return widget.onDiscarded();
     if (controller.score == null) return widget.onFailed();
     widget.plugins?.emit('project.opened', [Plugins.projectTable(_asPlugins)]);
+  }
+
+  /// What opening a project (or reading it again) says: [problem] with its recording, and what it
+  /// keeps, lacks or carries.
+  Future<void> _told(String? problem) async {
+    // First: a notice waits for the one before it to be dismissed, and edits made meanwhile would be lost unwarned.
+    if (document.keepsNewerModules && mounted) _newerModules();
+    if (controller.fonts.music.isMissing && mounted) _fontMissing(controller.fonts.music.name);
+    if (problem != null && mounted) _recordingProblem(problem);
+    if (document.isOlderFormat && mounted) _olderFormat();
+    if (mounted) await promptForExtensions(context, controller);
+  }
+
+  // MARK: Changed on disk
+
+  late final AppLifecycleListener _resumed;
+
+  /// The project's file looked at as Curator comes back to the front.
+  void _lookAtDisk() {
+    if (document.path == null) return;
+    unawaited(document.checkDisk().then((changed) {
+      if (changed) unawaited(_changedOnDisk());
+    }, onError: (Object _) {}));
+  }
+
+  /// Whether the project is the page's to read again now: nothing over it (a dialog or an editor,
+  /// whose copy of what it edits would put back the project as it was), and nothing under way that
+  /// reads or changes it (Cura, an editor's work on its way, an align, recordings loading, a save,
+  /// a DAW writing a file for Curator), nor the DAW followed playing (reading it again would stop
+  /// the DAW, and move it back).
+  bool get _mayReload =>
+      mounted &&
+      !widget.closing &&
+      _closeAsked == null &&
+      (ModalRoute.of(context)?.isCurrent ?? true) &&
+      !_curaRun.busy &&
+      _ways.isEmpty &&
+      !_readingScore &&
+      !document.isSaving &&
+      !controller.isLoading &&
+      !controller.isLoadingAudio &&
+      controller.anchors.aligning == null &&
+      !DawLink.shared.busy &&
+      !controller.playback.followsDaw;
+
+  /// Looks again a second later while the project isn't the page's to read again ([_mayReload]).
+  Timer? _diskLater;
+
+  /// Whether the change is being read or asked about.
+  var _diskAsked = false;
+
+  /// Reload chosen before a save, to be done once it may be: over the edits as they were then
+  /// ([EditorController.editRevision]); edited since, it is asked again.
+  int? _reloadChosen;
+
+  /// Whether Reload was chosen over what is unsaved now.
+  bool get _reloadAgreed => _reloadChosen == controller.editRevision.value;
+
+  /// The project's file changed elsewhere ([ProjectDocument.changedOnDisk]): read again in place
+  /// when nothing here is unsaved, else asked; once its tab shows and it may be ([_mayReload]).
+  Future<void> _changedOnDisk() async {
+    if (_diskAsked || !mounted || !document.changedOnDisk) return;
+    // Once its tab shows: what reading it again says (its notices, the extensions it uses) is said over it.
+    if (!widget.showing) return;
+    if (!_mayReload) {
+      _diskLater ??= Timer(const Duration(seconds: 1), () {
+        _diskLater = null;
+        unawaited(_changedOnDisk());
+      });
+      return;
+    }
+    if (!document.isDirty && document.reloadFailed) return; // tried: again once it changes again
+    _diskAsked = true;
+    try {
+      // What may be replaced: what is unsaved as it is now, or as Reload was chosen.
+      final revision = controller.editRevision.value;
+      if (document.isDirty && !_reloadAgreed) {
+        final reload = await _askReload();
+        if (!mounted || reload == null) return;
+        if (!reload) {
+          _reloadChosen = null;
+          return await document.keepMine();
+        }
+      }
+      await _reload(revision);
+    } finally {
+      _diskAsked = false;
+    }
+  }
+
+  /// Reload, or Keep Mine (null: neither yet), when the project's file has changed elsewhere and
+  /// there are unsaved changes here.
+  Future<bool?> _askReload() => showAppDialog<bool>(
+        context: context,
+        builder: (context) => AppDialog(
+          title: Text('“{name}” changed on disk.'.fill({'name': document.title ?? ''})),
+          content: Text('Reload it? What you haven’t saved here would be lost.'.tr),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context, false), child: Text('Keep Mine'.tr)),
+            FilledButton(onPressed: () => Navigator.pop(context, true), child: Text('Reload'.tr)),
+          ],
+        ),
+      );
+
+  /// The project read again in place ([ProjectDocument.reload]), said; one that doesn't read left
+  /// as it is here, still changed on disk: an autosave doesn't write over it, and Save asks.
+  /// Edited here meanwhile ([EditedMeanwhile]), it is asked again, the edits kept.
+  Future<void> _reload(int revision) async {
+    _reloadChosen = null;
+    final name = document.title ?? '';
+    final String? problem;
+    try {
+      problem = await document.reload(revision);
+    } on EditedMeanwhile {
+      Timer.run(() => unawaited(_changedOnDisk())); // (once this question is over)
+      return;
+    } on Object catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Couldn’t reload “{name}”. {error}'.fill({'name': name, 'error': describeError(e)}))));
+      }
+      return;
+    }
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Reloaded “{name}”: it changed on disk.'.fill({'name': name}))));
+    await _told(problem);
+    if (mounted) widget.plugins?.emit('project.opened', [Plugins.projectTable(_asPlugins)]);
   }
 
   /// The project as plugins are told of it.
@@ -1576,7 +1742,12 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
     if (run == null || !mounted) return null;
     if (run.engraved) return (source: source, run: run);
     if (!await showLilyPondErrors(context, source.name, run, canEdit: true) || !mounted) return null;
-    return showLilyPondEditor(context, source, run: run, textFont: textFont, downloadHub: widget.onDownloadHub);
+    // Cura's conversation over it ends with the editor: the score isn't the project's yet.
+    final owner = Object();
+    final edit = await showLilyPondEditor(context, source,
+        run: run, textFont: textFont, downloadHub: widget.onDownloadHub, cura: CuraCodeRuns.of(owner, 'lilypond', CuraCodeKinds.lilyPond));
+    CuraCodeRuns.forget(owner);
+    return edit;
   }
 
   /// A LilyPond score: engraved by LilyPond (asked for when it isn't here), then a new project of
@@ -1651,6 +1822,25 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
   /// without changes.
   Future<bool> _save() async {
     if (!_canSave()) return false;
+    // Changed elsewhere since (or being written there): asked before it is written over.
+    if (document.path != null && await document.checkDisk(writing: true)) {
+      if (!mounted || _diskAsked) return false;
+      _diskAsked = true;
+      final revision = controller.editRevision.value;
+      final bool? reload;
+      try {
+        reload = await _askReload();
+      } finally {
+        _diskAsked = false;
+      }
+      if (!mounted || reload == null) return false;
+      _reloadChosen = reload ? revision : null;
+      if (reload) {
+        await _changedOnDisk(); // once it may be
+        return false;
+      }
+      await document.keepMine();
+    }
     return document.path == null ? _saveAs() : _write(null);
   }
 
@@ -1685,11 +1875,17 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
   }
 
   Future<bool> _write(String? path) async {
-    var saved = false;
+    var saved = false, changed = false;
     await _guard(() async {
-      await document.save(path);
-      saved = true;
+      try {
+        await document.save(path);
+        saved = true;
+      } on ChangedOnDisk {
+        changed = true;
+      }
     }, title: 'Couldn’t Save Project'.tr);
+    // Changed on disk as it was written over: left, and asked about.
+    if (changed && mounted) return _save();
     if (saved && mounted) widget.plugins?.emit('project.saved', [Plugins.projectTable(_asPlugins)]);
     return saved;
   }
@@ -1762,6 +1958,69 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
   void _findPhrase() {
     if (controller.score == null) return;
     PhraseSearchWindow.show(Overlay.of(context), controller);
+  }
+
+  /// Edit ▸ Cura… (`\`): its bar over the editor, the prompt given the keyboard.
+  void _cura() {
+    if (controller.score == null) return;
+    CuraBar.show(_curaRun);
+  }
+
+  /// A prompt's run ended with Cura's bar closed: what it came to, said under the tab while it
+  /// shows, Show opening the bar.
+  void _curaFinished() {
+    final last = _curaRun.lines.lastOrNull;
+    if (!mounted || !widget.showing || CuraBar.shown.value == _curaRun || last == null) return;
+    ScaffoldMessenger.maybeOf(context)
+      ?..clearSnackBars()
+      ..showSnackBar(SnackBar(
+        content: Text('Cura: {said}'.fill({'said': curaPlain(last.text)}), maxLines: 2, overflow: TextOverflow.ellipsis),
+        action: SnackBarAction(label: 'Show'.tr, onPressed: () => mounted && widget.showing ? CuraBar.show(_curaRun) : null),
+      ));
+  }
+
+  /// What app command [id] does now in this tab, for Cura ([CuraTools.commands]): as the menus and
+  /// keys do it, a plugin's wrapping it too; null while it can't be done, a plugin hid it, a dialog
+  /// is up over the tab, or another tab shows (a command acts on what the user sees, and some on
+  /// the window's: its panels, the app's settings).
+  VoidCallback? _curaCommand(String id) {
+    if (!mounted || !widget.showing || !_hasScore.value || !(ModalRoute.of(context)?.isCurrent ?? true)) return null;
+    final plugins = widget.plugins, action = _curaAction(id);
+    if (plugins == null) return action;
+    return plugins.hides(id) ? null : plugins.wrapped(id, action);
+  }
+
+  VoidCallback? _curaAction(String id) {
+    final midi = _midi.value;
+    VoidCallback? look(MidiLook Function(MidiLook) change) {
+      final now = midi?.look, next = now == null ? null : change(now);
+      return next == null || next == now ? null : () => unawaited(controller.setMidiLook(next));
+    }
+
+    return switch (id) {
+      'showPreview' => () => _showPreview(!_previewShown),
+      'showTimeline' => () => _showTimeline(!_timelineShown),
+      'maximizePreview' => () => _maximize(timeline: false),
+      'maximizeTimeline' => () => _maximize(timeline: true),
+      'showPlayerMap' => () => settings.playerMap = !settings.playerMap,
+      'showMidiView' => _hasMidiView.value
+          ? () {
+              settings.midiView = !settings.midiView;
+              settings.playerMap = false;
+            }
+          : null,
+      'showTabBar' => () => settings.tabBar = !settings.tabBar,
+      'midiVelocity' => look((l) => l.copyWith(velocity: !l.velocity)),
+      'midiSharedRange' => look((l) => l.copyWith(sharedRange: !l.sharedRange)),
+      'midiTallerRows' => look((l) => l.rows(1)),
+      'midiShorterRows' => look((l) => l.rows(-1)),
+      'midiWiderBeats' => look((l) => l.beats(1)),
+      'midiNarrowerBeats' => look((l) => l.beats(-1)),
+      'midiFileTempo' => midi == null || !midi.file || midi.fileTempo ? null : controller.useFileTempo,
+      'selectAll' => _commands.canSelectAll ? _commands.selectAll : null,
+      'delete' => _edit.value.delete ? _commands.delete : null,
+      _ => _editorCommands[id],
+    };
   }
 
   /// Paste: regions copied in the Instruments tab, while it shows; else Attach Image's image.
@@ -1996,6 +2255,40 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
   /// closes too.
   final _ways = <_OnItsWay>[];
 
+  /// The Script panel's text not applied ([TextEditing.unapplied]): asked about before quitting
+  /// or closing the tab as an editor's work on its way in is, the panel shown with it; not one of
+  /// [_ways], as reading the project again takes what changed into it.
+  _OnItsWay? _unapplied;
+
+  void _unappliedChanged() {
+    final pending = controller.text.unapplied.value != null;
+    if (pending == (_unapplied != null)) return;
+    if (!pending) {
+      QuitGuards.remove(_unapplied!.ask);
+      _unapplied = null;
+      return;
+    }
+    final way = _unapplied = _OnItsWay(asksAgain: true, () async {
+      if (!mounted || _letGo || controller.text.unapplied.value == null) return true;
+      final shown = ModalRoute.of(context)?.isCurrent ?? true;
+      if (shown) {
+        widget.onShow();
+        // The Script shown with it where it can be left again: its button on the Instruments
+        // tab's bar ([_settingsChanged]), the timeline shown.
+        if (settings.toolbarOf(BarKind.instruments).holds(BarItem.script)) {
+          if (!_timelineShown) _showTimeline(true);
+          controller
+            ..tab = BottomTab.instruments
+            ..lanes.scripting = true;
+        }
+      }
+      return confirmDiscard(context,
+          title: shown ? null : 'Discard Your Changes to “{name}”?'.fill({'name': document.title ?? widget.label.value.name}),
+          content: 'The project stays as it was.'.tr);
+    });
+    QuitGuards.add(way.ask);
+  }
+
   /// Closing's questions for this tab while they are asked (its save question, a Save panel), then
   /// whether it went ([_AppWindowState._close]): "Replace with …?" and an import's warnings wait
   /// for the answer ([_putInPlace]), and aren't put over another tab once it has gone.
@@ -2071,7 +2364,10 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
     final textFont = await LilyPond.textFontFor(controller.fonts.text);
     if (!mounted) return;
     final edit = await showLilyPondEditor(context, source,
-        run: LilyPondRun(svg: lilypond.svg, data: lilypond.data), textFont: textFont, downloadHub: widget.onDownloadHub);
+        run: LilyPondRun(svg: lilypond.svg, data: lilypond.data),
+        textFont: textFont,
+        downloadHub: widget.onDownloadHub,
+        cura: CuraCodeRuns.of(controller, 'lilypond', CuraCodeKinds.lilyPond, controller: controller));
     if (edit == null || !mounted) return;
     await _guard(
         () => _onItsWay((way) async => _putInPlace(
@@ -2150,67 +2446,70 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
   Widget build(BuildContext context) {
     // Closed: the editor goes before the document it shows does.
     if (widget.closing) return const SizedBox.shrink();
-    return CallbackShortcuts(
-      bindings: _typing ? const {} : _bindings(KeyMap.of(context)),
-      child: Focus(
-        focusNode: _keys,
-        autofocus: true,
-        // A click outside a field of the window's (the time, Starts at) hands the keyboard
-        // back to its shortcuts, not to the route above them, where Space, T, ⌘Z… would stop.
-        child: Actions(
-          actions: {
-            EditableTextTapOutsideIntent: CallbackAction<EditableTextTapOutsideIntent>(onInvoke: (intent) {
-              if (intent.focusNode.hasFocus) _keys.requestFocus();
-              return null;
-            }),
-          },
-          child: DropTarget(
-            enable: widget.showing,
-            onDragEntered: (d) => _dragAt(d.globalPosition),
-            onDragUpdated: (d) => _dragAt(d.globalPosition),
-            onDragExited: (_) => setState(() => _drop = null),
-            onDragDone: (details) {
-              final area = _areaAt(details.globalPosition);
-              setState(() => _drop = null);
-              // Projects and scores dropped together open in a tab each; an image, a recording
-              // or a MIDI tempo map is one, the first.
-              final opens = area == _DropArea.project || area == _DropArea.home;
-              for (final file in opens ? details.files : details.files.take(1)) {
-                _dropped(file.path, area, details.globalPosition);
-              }
+    return CuraBarPortal(
+      run: _curaRun,
+      child: CallbackShortcuts(
+        bindings: _typing ? const {} : _bindings(KeyMap.of(context)),
+        child: Focus(
+          focusNode: _keys,
+          autofocus: true,
+          // A click outside a field of the window's (the time, Starts at) hands the keyboard
+          // back to its shortcuts, not to the route above them, where Space, T, ⌘Z… would stop.
+          child: Actions(
+            actions: {
+              EditableTextTapOutsideIntent: CallbackAction<EditableTextTapOutsideIntent>(onInvoke: (intent) {
+                if (intent.focusNode.hasFocus) _keys.requestFocus();
+                return null;
+              }),
             },
-            // Rebuilt when a score opens, not at every edit: the toolbar, the score and the
-            // timeline each follow what they show.
-            child: Select(
-              listenable: Listenable.merge([controller, _shown]),
-              select: () => (score: controller.score, loading: controller.isLoading, shown: _shown.value),
-              builder: (context, _) => Scaffold(
-                body: Stack(
-                  key: _dropStack,
-                  children: [
-                    AnimatedSwitcher(
-                      duration: motion(context, 320),
-                      switchInCurve: Curves.easeOutCubic,
-                      switchOutCurve: Curves.easeInCubic,
-                      // Semantics stay through the fade (see showAppDialog: the size slider).
-                      transitionBuilder: (child, animation) => FadeTransition(
-                        opacity: animation,
-                        alwaysIncludeSemantics: true,
-                        child: ScaleTransition(scale: Tween(begin: 0.985, end: 1.0).animate(animation), child: child),
+            child: DropTarget(
+              enable: widget.showing,
+              onDragEntered: (d) => _dragAt(d.globalPosition),
+              onDragUpdated: (d) => _dragAt(d.globalPosition),
+              onDragExited: (_) => setState(() => _drop = null),
+              onDragDone: (details) {
+                final area = _areaAt(details.globalPosition);
+                setState(() => _drop = null);
+                // Projects and scores dropped together open in a tab each; an image, a recording
+                // or a MIDI tempo map is one, the first.
+                final opens = area == _DropArea.project || area == _DropArea.home;
+                for (final file in opens ? details.files : details.files.take(1)) {
+                  _dropped(file.path, area, details.globalPosition);
+                }
+              },
+              // Rebuilt when a score opens, not at every edit: the toolbar, the score and the
+              // timeline each follow what they show.
+              child: Select(
+                listenable: Listenable.merge([controller, _shown]),
+                select: () => (score: controller.score, loading: controller.isLoading, shown: _shown.value),
+                builder: (context, _) => Scaffold(
+                  body: Stack(
+                    key: _dropStack,
+                    children: [
+                      AnimatedSwitcher(
+                        duration: motion(context, 320),
+                        switchInCurve: Curves.easeOutCubic,
+                        switchOutCurve: Curves.easeInCubic,
+                        // Semantics stay through the fade (see showAppDialog: the size slider).
+                        transitionBuilder: (child, animation) => FadeTransition(
+                          opacity: animation,
+                          alwaysIncludeSemantics: true,
+                          child: ScaleTransition(scale: Tween(begin: 0.985, end: 1.0).animate(animation), child: child),
+                        ),
+                        child: controller.score == null
+                            ? const SizedBox.expand(key: ValueKey('opening'))
+                            : KeyedSubtree(key: const ValueKey('editor'), child: _editor(context)),
                       ),
-                      child: controller.score == null
-                          ? const SizedBox.expand(key: ValueKey('opening'))
-                          : KeyedSubtree(key: const ValueKey('editor'), child: _editor(context)),
-                    ),
-                    // Until it has opened, too: the score is read before it is engraved.
-                    _Busy(visible: controller.isLoading || controller.score == null, stage: controller.loadStage),
-                    _DropHint(
-                        area: _lastDrop,
-                        visible: _drop != null,
-                        rect: _dropRect(_lastDrop),
-                        attachImage: controller.images.enabled,
-                        onScore: controller.automation.scoreInPlace.value),
-                  ],
+                      // Until it has opened, too: the score is read before it is engraved.
+                      _Busy(visible: controller.isLoading || controller.score == null, stage: controller.loadStage),
+                      _DropHint(
+                          area: _lastDrop,
+                          visible: _drop != null,
+                          rect: _dropRect(_lastDrop),
+                          attachImage: controller.images.enabled,
+                          onScore: controller.automation.scoreInPlace.value),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -2620,17 +2919,22 @@ class _DropHint extends StatelessWidget {
 /// An editor's work on its way into the project, once the editor has gone
 /// ([_ProjectPageState._onItsWay]): asked about before quitting until it is in.
 class _OnItsWay {
-  _OnItsWay(this._confirm);
+  _OnItsWay(this._confirm, {this.asksAgain = false});
 
   /// Discard Your Changes?: true lets it go.
   final Future<bool> Function() _confirm;
+
+  /// Whether a Discard answers only the question it was given to, the work staying where it is
+  /// (the Script panel's text: a close or quit given up at a later question keeps it, and the
+  /// next asks again).
+  final bool asksAgain;
 
   bool _arrived = false, _discarded = false;
   Future<bool>? _asking;
 
   /// Quitting's question ([QuitGuards]): asked again while it is up, the answer is that one's;
   /// nothing asked once it is in the project or let go. True: the app may quit.
-  Future<bool> ask() => _arrived || _discarded
+  Future<bool> ask() => _arrived || _discarded && !asksAgain
       ? Future.value(true)
       : _asking ??= _confirm().then((discard) => _discarded = discard).whenComplete(() => _asking = null);
 

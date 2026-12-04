@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
@@ -110,8 +111,173 @@ ExtensionPackage package({Map<String, String>? sources, List<List<String>> wires
       readme: '# Notes\n',
     );
 
+/// Curator as Cura's test reaches it: the lanes (text), the display (written) and a PDF (read
+/// only); what was run and asked, and how often a prompt began and ended.
+class CuraTestHost extends CuraHost {
+  final store = <String, Object?>{
+    'lanes': 'show "Flute 1" 1-2\n',
+    'display': {'transition': 0.3, 'barNumbers': true, 'firstBar': 1},
+    'pdf': {'pages': 2},
+  };
+  final scripts = <String>[], commands = <String>[], asked = <(String, List<String>)>[];
+
+  /// What the user answers, it giving null: no answer, ever; none: "Strings".
+  String? Function(String question)? answer;
+  int begun = 0, ended = 0;
+  var daw = false;
+
+  @override
+  List<CuraArea> get areas => const [
+        (name: 'lanes', about: 'which staves show when, as a lanes script', writes: false, core: true),
+        (name: 'display', about: 'transition, bar numbers, first bar', writes: true, core: true),
+        (name: 'pdf', about: 'the PDF score', writes: false, core: false),
+      ];
+  @override
+  String get status => 'Test · 3 bars';
+  @override
+  LoadedScore? get score => null;
+  @override
+  ScoreTimeline? get timeline => null;
+  @override
+  BeatGrid? get beats => null;
+  @override
+  Object? read(String area) => store[area];
+  @override
+  Future<String?> write(String area, Map<String, Object?> data) async {
+    if (data['firstBar'] case final n? when n is! int) return 'display.firstBar: not a whole number';
+    store[area] = data;
+    return null;
+  }
+
+  @override
+  Future<({List<LaneScriptProblem> problems, bool changed})> lanes(String script, {bool check = false}) async {
+    scripts.add(script);
+    final problems = LaneScript.parse(script).problems;
+    return (problems: problems, changed: problems.isEmpty && !check);
+  }
+
+  @override
+  Future<String?> command(String id) async {
+    commands.add(id);
+    return null;
+  }
+
+  @override
+  Future<String?> ask(String question, List<String> choices) async {
+    asked.add((question, choices));
+    if (answer == null) return 'Strings';
+    return answer!(question) ?? await Completer<String?>().future;
+  }
+
+  @override
+  bool get drivesDaw => daw;
+  @override
+  List<CuraSkill> get skills => const [(name: 'tidy', when: 'tidying the display', text: 'transition 0.3\nbarNumbers true')];
+  @override
+  void begin() => begun++;
+  @override
+  void end() => ended++;
+}
+
+/// Cura's test host with its source as files: the display (under a note, its transition kept to
+/// 5 at most) and the PDF (read only).
+class CuraSourceHost extends CuraTestHost {
+  @override
+  Set<String> get sources => const {'display', 'pdf'};
+  @override
+  List<String> note(String area) => area == 'display' ? const ['The first bar\nas numbered'] : const [];
+  @override
+  Future<String?> write(String area, Map<String, Object?> data) =>
+      super.write(area, {...data, if (data['transition'] case final num t when t > 5) 'transition': 5});
+}
+
+/// Code as Cura's test reaches it: files in memory (a README read only), a check that finds
+/// `oops` (and `todo`, a warning), a run that prints, the plugin docs as topics; [open] while its
+/// editor is.
+class CuraTestCode extends CuraCode {
+  CuraTestCode({this.runs = true});
+  final bool runs;
+  final texts = <String, String>{'src/main.lua': 'function opened()\n  print("hi")\nend\n', 'README.md': '# Notes\n'};
+  final printed = <String>[];
+  var open = true, ranTimes = 0;
+  static final _docs = CuraTools.sections(PluginApi.docs('# Writing a plugin\n'));
+
+  @override
+  CuraCodeKind get kind => (name: 'extension', language: 'Lua: a Curator extension', about: 'It runs in its project.', runs: runs);
+  @override
+  List<CuraFile> get files => open ? [for (final p in texts.keys) (path: p, writes: p != 'README.md')] : const [];
+  @override
+  String? get newFiles => 'src/<name>.lua';
+  @override
+  bool isNewFile(String path) => RegExp(r'^src/\w+\.lua$').hasMatch(path) && !texts.containsKey(path);
+  @override
+  String? text(String path) => open ? texts[path] : null;
+  @override
+  Future<String?> put(String path, String? text) async {
+    if (!open) return 'the editor is closed';
+    text == null ? texts.remove(path) : texts[path] = text;
+    return null;
+  }
+
+  @override
+  Future<List<CuraProblem>> check() async => [
+        for (final MapEntry(key: path, value: t) in texts.entries)
+          for (final (i, line) in t.split('\n').indexed)
+            for (final (word, warning) in const [('oops', false), ('todo', true)])
+              if (line.contains(word)) (path: path, line: i + 1, column: line.indexOf(word) + 1, message: '$word is not a word', warning: warning),
+      ];
+  @override
+  List<String> get log => printed;
+  @override
+  Future<String?> run() async {
+    ranTimes++;
+    printed.add('hi');
+    return null;
+  }
+
+  @override
+  List<String> get topics => [for (final s in _docs) s.topic];
+  @override
+  Future<String?> doc(String topic) async => [for (final s in _docs) if (s.topic == topic) s.text].firstOrNull;
+}
+
+/// An editor's host: [code] alone, or beside a project with no areas ([project]).
+class CuraCodeHost extends CuraHost {
+  CuraCodeHost(this.code, {this.project = false});
+  @override
+  final CuraTestCode code;
+  @override
+  final bool project;
+  @override
+  List<CuraArea> get areas => const [];
+  @override
+  String get status => 'Extension Notes';
+  @override
+  LoadedScore? get score => null;
+  @override
+  ScoreTimeline? get timeline => null;
+  @override
+  BeatGrid? get beats => null;
+  @override
+  Object? read(String area) => null;
+  @override
+  Future<String?> write(String area, Map<String, Object?> data) async => 'no';
+  @override
+  Future<String?> ask(String question, List<String> choices) async => 'yes';
+}
+
+/// A model that answers as Anthropic's API does, each request with the next of [replies], and
+/// keeps a copy of each body it was sent in [bodies].
+CuraPost scripted(List<Map<String, Object?>> replies, List<Map<String, dynamic>> bodies) {
+  var next = 0;
+  return (body) async {
+    bodies.add(jsonDecode(jsonEncode(body)) as Map<String, dynamic>);
+    return replies[next++];
+  };
+}
+
 void main() {
-  test('extensions and plugins: a .cpe read as written, one run with its wires, what is wrong with one listed and found, what Lua adds and gives, the API described; a .cgp read as written, a plugin’s commands, changes and events', () {
+  test('extensions and plugins: a .cpe read as written, one run with its wires, what is wrong with one listed and found, what Lua adds and gives, the API described; a .cgp read as written, a plugin’s commands, changes and events; Cura’s tools, turns, helpers and wires', () async {
     // A .cpe is read as it was written, what this build doesn’t know kept.
     {
       final p = package(wires: [
@@ -496,6 +662,692 @@ void main() {
       expect(docs, allOf(contains('`app.command(spec) → id`'), contains('`"project.opened"`'), contains('`exportVideo`: Export Video…'), contains('`score.bars() → list`')));
       expect(docs, isNot(contains('score.music')), reason: 'the editor’s own');
       expect((PluginApi.toJson()['commands'] as List).length, PluginApi.commands.length);
+    }
+
+    // Cura reaches Curator through its tools alone: what it reads, merges, runs and is refused, a
+    // prompt with a plan, a helper and a question, room made, a stop, each wire's turns.
+    {
+      final host = CuraTestHost(), system = CuraTools.system(host);
+      expect(system, allOf(contains('- display*: transition'), contains('Also: pdf. '), isNot(contains('- pdf'))));
+      // The skills: listed in the system text, each read whole when it fits; counted as read skill.
+      expect(system, contains('\n\nSkills, a recipe each for a kind of task (read skill <name>): read the one that fits before you begin.\n'
+          '- tidy: tidying the display\n\nHow to work:'));
+      final skilled = CuraTools(host);
+      expect([await skilled.read('skill tidy'), await skilled.read('?')], ['transition 0.3\nbarNumbers true', contains('\nskills: tidy\nhelp: ')]);
+      await expectLater(skilled.read('skill neat'), throwsA(isA<FormatException>().having((e) => e.message, 'message', 'there is no skill "neat": read ?')));
+      expect(skilled.useOf((id: 'x', name: 'read', args: {'at': 'skill tidy'})), (tool: 'read', area: 'skill'));
+      for (final s in LaneScriptApi.statements) {
+        expect(system, contains(s.syntax));
+      }
+      expect([for (final t in CuraTools.tools) t.name], ['read', 'write', 'run', 'plan', 'agent', 'ask']);
+      expect(CuraTools.toolsFor(), CuraTools.tools, reason: "a project's without code as they were");
+      expect({for (final c in PluginApi.commands) c.id}.containsAll(CuraTools.commands), isTrue);
+      expect(CuraTools.commands.intersection({'save', 'open', 'exportVideo', 'paste', 'undo', 'settings'}), isEmpty, reason: 'nothing past the project');
+
+      var ids = 0;
+      Map<String, Object?> using(List<(String, Map<String, Object?>)> calls, {List<Map<String, Object?>> before = const [], int input = 10}) => {
+            'content': [
+              ...before,
+              for (final (name, input) in calls) {'type': 'tool_use', 'id': 'u${ids++}', 'name': name, 'input': input},
+            ],
+            'stop_reason': 'tool_use',
+            'usage': {'input_tokens': input, 'output_tokens': 5},
+          };
+      Map<String, Object?> said(String text, {int input = 10}) => {
+            'content': [
+              {'type': 'text', 'text': text},
+            ],
+            'stop_reason': 'end_turn',
+            'usage': {'input_tokens': input, 'cache_read_input_tokens': 4, 'output_tokens': 5},
+          };
+      List<dynamic> results(Map<String, dynamic> body) => (body['messages'] as List).last['content'] as List;
+      String strip(Object? json) => jsonEncode(json).replaceAll(',"cache_control":{"type":"ephemeral"}', '');
+
+      final bodies = <Map<String, dynamic>>[], events = <CuraEvent>[];
+      final session = CuraSession(host, wire: CuraWire.anthropic, model: 'claude-test', budget: 2000, onEvent: events.add, post: scripted([
+        using([
+          ('read', {'at': 'display/firstBar'}),
+          ('read', {'at': '?'}),
+          ('read', {'at': 'help lanes'}),
+          ('plan', {'steps': 'Read\nWrite'}),
+        ], before: [
+          {'type': 'thinking', 'thinking': '', 'signature': 's1'},
+        ]),
+        using([
+          ('write', {'at': 'display', 'data': 'firstBar 0\nbarNumbers none'}),
+          ('write', {'at': 'display', 'data': 'firstBar 2.5'}),
+          ('write', {'at': 'pdf', 'data': 'pages 1'}),
+          ('run', {'lang': 'lanes', 'code': 'shw "Flute 1"'}),
+          ('run', {'lang': 'lua', 'code': 'print(io, os.execute, debug, app, project, ui)\nx = "kept"\nreturn "first " .. cura.read("display").firstBar'}),
+          ('run', {'lang': 'cmd', 'code': 'selectAll\nsave'}),
+          ('read', {'at': 'display/colour'}),
+        ]),
+        using([
+          ('agent', {'task': 'Say how many lanes there are'}),
+          ('ask', {'question': 'Strings or winds?', 'choices': ['Strings', 'Winds']}),
+        ]),
+        using([
+          ('write', {'at': 'display', 'data': 'firstBar 5'}),
+          ('run', {'lang': 'lua', 'code': 'string.upper = nil return x'}),
+        ]),
+        said('One lane.'),
+        said('Done.', input: 3000),
+        using([
+          ('read', {'at': 'lanes'}),
+        ]),
+        using([
+          ('run', {'lang': 'lua', 'code': 'return x .. string.upper("!")'}),
+        ]),
+        said('Kept.', input: 3000),
+        {'content': [], 'stop_reason': 'max_tokens', 'usage': {'input_tokens': 10, 'output_tokens': 5}},
+        said('Third.'),
+      ], bodies));
+      expect(await session.send('Tidy the display'), (text: 'Done.', end: CuraEnd.done));
+      expect(bodies, hasLength(6));
+      expect(bodies[0]['system'][0]['cache_control'], {'type': 'ephemeral'});
+      expect(bodies[0]['tools'][0]['input_schema'], CuraTools.tools[0].parameters);
+      // The first prompt comes with the project as it is: what the first reads would give.
+      const brief = "[the project as it is now, as read gives it but for line numbers: work from it, and read only what isn't here]\n"
+          '=== lanes ===\nshow "Flute 1" 1-2\nhelp: lanes, lua, engraving, commands';
+      expect(bodies[0]['messages'], [
+        {
+          'role': 'user',
+          'content': [
+            {'type': 'text', 'text': '$brief\n\n[now] Test · 3 bars\n\nTidy the display', 'cache_control': {'type': 'ephemeral'}},
+          ],
+        },
+      ]);
+      // What was read: a field, the areas and topics, a long help a page at a time; the plan kept.
+      var r = results(bodies[1]);
+      expect([for (final x in r) x['content']], [
+        'firstBar 1',
+        allOf(contains('display*: '), contains('pdf: '), endsWith('help: lanes, lua, engraving, commands')),
+        allOf(contains('- `show <lanes>'), contains('\n[lines 1-')),
+        'ok',
+      ]);
+      expect(r.last['cache_control'], isNotNull, reason: 'the cache mark moves on');
+      expect(bodies[1]['messages'][0]['content'][0]['cache_control'], {'type': 'ephemeral'}, reason: 'the prompt keeps its mark');
+      expect(bodies[1]['messages'][1]['content'][0], {'type': 'thinking', 'thinking': '', 'signature': 's1'}, reason: 'sent back as it came');
+      expect((r[2]['content'] as String).length, lessThanOrEqualTo(session.tools.most));
+      expect(session.plan, 'Read\nWrite');
+      // What was written and run: merged, refused, its problems by line; Lua that reads and changes nothing.
+      r = results(bodies[2]);
+      expect([for (final x in r) x['content']], [
+        'ok',
+        'display.firstBar: not a whole number',
+        "pdf can't be written",
+        startsWith('Line 1: '),
+        'nil\tnil\tnil\tnil\tnil\tnil\nfirst 0',
+        "save isn't Cura's to run: read help commands",
+        'there is no display/colour',
+      ]);
+      expect([for (final x in r) x['is_error'] ?? false], [false, true, true, true, false, true, true]);
+      expect(host.store['display'], {'transition': 0.3, 'firstBar': 0});
+      expect([host.scripts, host.commands], [['shw "Flute 1"'], isEmpty]);
+      // A helper: the same cached system and tools, a fresh context, its own Lua globals, and only reading.
+      expect([bodies[3]['system'], bodies[3]['tools']], [bodies[0]['system'], bodies[0]['tools']]);
+      expect(bodies[3]['messages'], hasLength(1));
+      expect(bodies[3]['messages'][0]['content'][0]['text'], allOf(startsWith('$brief\n\n[helper] '), contains(' Change nothing.'), endsWith('\n\nSay how many lanes there are')), reason: 'the project as it is too');
+      expect([for (final x in results(bodies[4])) x['content']], ['this helper changes nothing: report what to change', 'nil']);
+      expect([for (final x in results(bodies[5])) x['content']], ['One lane.', 'answer: Strings']);
+      expect([host.asked.single.$1, host.asked.single.$2], ['Strings or winds?', ['Strings', 'Winds']]);
+      expect(strip(bodies[5]['messages']), startsWith(strip(bodies[2]['messages']).replaceFirst(RegExp(r']$'), '')), reason: 'a run only adds');
+      expect((host.begun, host.ended), (1, 1));
+      expect({for (final e in events) e.kind}, containsAll([CuraEventKind.said, CuraEventKind.called, CuraEventKind.plan, CuraEventKind.asked, CuraEventKind.report]));
+      expect(events.firstWhere((e) => e.kind == CuraEventKind.report).depth, 1);
+      // What each call used, as the app counts Cura's most used: areas the host has, help, run's languages.
+      expect({for (final e in events) if (e.use case (:final tool, :final area)) '$tool ${area ?? ''}'.trim()},
+          {'read display', 'read help', 'plan', 'write display', 'write pdf', 'run lanes', 'run lua', 'run cmd', 'agent', 'ask'});
+      expect(CuraTools(host).useOf((id: 'x', name: 'read', args: {'at': 'nowhere/x'})), (tool: 'read', area: null));
+      expect(CuraTools(host).useOf((id: 'x', name: 'shell', args: const {})), isNull);
+      expect([CuraTools(host).useOf((id: 'x', name: 'read', args: {'at': '/display/firstBar'})), CuraTools(host).useOf((id: 'x', name: 'write', args: {'at': '?'}))],
+          [(tool: 'read', area: 'display'), (tool: 'write', area: null)]);
+      expect([session.used.input > 3000, session.used.cached, session.busy], [isTrue, 8, isFalse]);
+
+      // The next prompt past the budget asks for the conversation summed up first: the same system text, tools and history,
+      // read from the cache, the ask after them. A summary that calls a tool instead fails: room made as before, results
+      // spent, thinking dropped; Lua's globals still there.
+      expect(await session.send('Again'), (text: 'Kept.', end: CuraEnd.done));
+      expect([bodies[6]['system'], bodies[6]['tools'], (bodies[6]['messages'] as List).last['content'].last['text']], [bodies[0]['system'], bodies[0]['tools'], CuraSession.compactAsk]);
+      expect(strip(bodies[6]['messages']), startsWith(strip(bodies[5]['messages']).replaceFirst(RegExp(r']$'), '')), reason: 'the history read from the cache');
+      expect(bodies[7]['messages'][2]['content'][2]['content'], startsWith('[spent: read, '));
+      expect(jsonEncode(bodies[7]), isNot(contains('signature')));
+      expect(bodies[7]['messages'][0]['role'], 'user');
+      expect(results(bodies[8]).single['content'], 'kept!', reason: 'a helper’s Lua is a world of its own');
+      expect(session.turns.where((t) => t.role == CuraRole.user), hasLength(2));
+      // And the next past it again, its summary cut off: the oldest run a line, the latest kept.
+      expect(await session.send('Third'), (text: 'Third.', end: CuraEnd.done));
+      expect(bodies[10]['messages'][0]['content'][0]['text'], '[earlier: "Tidy the display" -> "Done."]');
+      expect(session.turns.where((t) => t.role == CuraRole.user), hasLength(2));
+      expect((bodies[10]['messages'] as List).last['content'].last['text'], startsWith('$brief\n\n[now] '), reason: 'what it was given went with the run: all of it again');
+      expect((bodies[7]['messages'] as List).last['content'].last['text'], startsWith('[now] '), reason: 'nothing changed: nothing given');
+      expect(events.where((e) => e.kind == CuraEventKind.compacted), isEmpty);
+
+      // A summary that comes: in place of the conversation, the project given whole again with the prompt; within a run past
+      // an eighth again of the budget too, the prompt under way after it and the run going on; a helper's never.
+      final summed = <Map<String, dynamic>>[], told = <CuraEvent>[];
+      final roomier = CuraSession(host, wire: CuraWire.anthropic, model: 'claude-test', budget: 1500, onEvent: told.add, post: scripted([
+        said('First done.', input: 1600),
+        said('Asked: first. Changed: nothing.'),
+        using([
+          ('read', {'at': 'lanes'}),
+        ], input: 1800),
+        said('Asked: first, second. Under way: second, lanes read.'),
+        said('Second done.'),
+      ], summed));
+      await roomier.send('First');
+      expect(await roomier.send('Second'), (text: 'Second done.', end: CuraEnd.done));
+      expect([summed, (summed[1]['messages'] as List).last['content'].last['text']], [hasLength(5), CuraSession.compactAsk]);
+      expect(summed[2]['messages'], [
+        {
+          'role': 'user',
+          'content': [
+            {'type': 'text', 'text': '[the conversation so far, summed up]\nAsked: first. Changed: nothing.'},
+            {'type': 'text', 'text': '$brief\n\n[now] Test · 3 bars\n\nSecond', 'cache_control': {'type': 'ephemeral'}},
+          ],
+        },
+      ]);
+      final within = (summed[3]['messages'] as List).last['content'] as List;
+      expect([within.first['type'], within.last['text']], ['tool_result', CuraSession.compactAsk], reason: 'the ask after the results');
+      expect([for (final b in summed[4]['messages'].single['content']) b['text']], [
+        '[the conversation so far, summed up]\nAsked: first, second. Under way: second, lanes read.',
+        '$brief\n\n[now] Test · 3 bars\n\n[still under way: go on from the summary] Second',
+      ]);
+      expect([for (final e in told) if (e.kind == CuraEventKind.compacted) e.depth], [0, 0]);
+      // A stop while it is summed up: nothing more asked, the run stopped.
+      late final CuraSession halting;
+      final halted = <Map<String, dynamic>>[], halts = scripted([said('One.', input: 1600), said('Summary.')], halted);
+      halting = CuraSession(host, wire: CuraWire.anthropic, model: 'claude-test', budget: 1500, post: (body) {
+        if (jsonEncode(body).contains('[compact]')) halting.stop();
+        return halts(body);
+      });
+      await halting.send('One');
+      expect([(await halting.send('Two')).end, halted.length], [CuraEnd.stopped, 2]);
+      expect(halting.turns.first.prompt, 'One', reason: 'not summed up');
+      // Summed up for a run's last request: that it is the last still said; not to the next prompt, the request cut off.
+      final lasting = <Map<String, dynamic>>[];
+      final last = CuraSession(host, wire: CuraWire.anthropic, model: 'claude-test', budget: 1500, post: scripted([
+        for (var i = 1; i < CuraSession.steps - 1; i++)
+          using([
+            ('read', {'at': 'lanes'}),
+          ]),
+        using([
+          ('read', {'at': 'lanes'}),
+        ], input: 2400),
+        said('Summary.'),
+        {'content': [], 'stop_reason': 'max_tokens', 'usage': {'input_tokens': 10, 'output_tokens': 5}},
+        said('Done.'),
+      ], lasting));
+      await last.send('Long');
+      expect([lasting.length, (lasting.last['messages'] as List).last['content'].last['text']],
+          [CuraSession.steps + 1, endsWith('[still under way: go on from the summary] Long\n\n[1 request left: finish, or say what is left.]')]);
+      await last.send('Next');
+      expect(jsonEncode(lasting.last), allOf(contains('[still under way: go on from the summary] Long'), isNot(contains('request left'))));
+
+      // A stop: the question unanswered, the calls after it not made, no more requests.
+      final stopped = <Map<String, dynamic>>[];
+      late final CuraSession other;
+      host.answer = (q) {
+        other.stop();
+        return null;
+      };
+      other = CuraSession(host, wire: CuraWire.anthropic, model: 'claude-test', post: scripted([
+        using([
+          ('ask', {'question': 'Which?'}),
+          ('read', {'at': 'lanes'}),
+        ]),
+      ], stopped));
+      expect((await other.send('Pick')).end, CuraEnd.stopped);
+      expect([for (final x in other.turns.last.results) (x.content, x.error)], [('no answer', false), ('stopped by the user', true)]);
+      expect(stopped, hasLength(1));
+      other.clear();
+      expect(other.turns, isEmpty);
+      host.answer = null;
+
+      // Helpers that only read run three at a time; one that writes, alone.
+      var now = 0;
+      final open = <int>[], crowded = scripted([
+        using([
+          for (final t in ['a', 'b', 'c', 'd']) ('agent', {'task': t}),
+          ('agent', {'task': 'w', 'writes': true}),
+        ]),
+        for (final t in ['a', 'b', 'c', 'd', 'w']) said(t),
+        said('Done.'),
+      ], []);
+      final crowd = CuraSession(host, wire: CuraWire.anthropic, model: 'claude-test', post: (body) async {
+        open.add(++now);
+        await Future<void>.delayed(Duration.zero);
+        final reply = await crowded(body);
+        now--;
+        return reply;
+      });
+      await crowd.send('Go');
+      expect(open, [1, 1, 2, 3, 1, 1, 1]);
+      expect([for (final x in crowd.turns[2].results) x.content], ['a', 'b', 'c', 'd', 'w']);
+
+      // A run that ran out of room leaves no call unanswered for the next: its work goes, a line in its place.
+      final roomy = <Map<String, dynamic>>[];
+      final tight = CuraSession(host, wire: CuraWire.anthropic, model: 'claude-test', budget: 300, post: scripted([
+        using([
+          ('read', {'at': 'lanes'}),
+        ], before: [
+          {'type': 'thinking', 'thinking': '', 'signature': 's2'},
+        ], input: 1000),
+        {'content': [], 'stop_reason': 'max_tokens', 'usage': {'input_tokens': 10, 'output_tokens': 5}},
+        using([
+          ('read', {'at': 'lanes'}),
+        ]),
+        said('ok'),
+      ], roomy));
+      expect((await tight.send('Look')).end, CuraEnd.room);
+      expect(await tight.send('Go on'), (text: 'ok', end: CuraEnd.done));
+      expect([for (final b in roomy.sublist(1, 3)) jsonEncode(b).contains('[compact]')], [true, true], reason: 'summed up within the run and at the next prompt; neither came');
+      expect(jsonEncode(roomy[3]), allOf(isNot(contains('tool_use')), isNot(contains('signature')), contains('[that run stopped after: read lanes]')));
+      // Its size counted with a character past ASCII as a token, as Chinese or Japanese comes to.
+      expect([CuraTurn.user('abcd').size, CuraTurn.user('楽譜é').size, CuraTurn.results(const [(id: 'r', name: 'read', content: '音', error: false)]).size], [4, 12, 24]);
+
+      // The user's settings: no helpers (no agent offered, none run), helpers that change nothing, their own instructions last.
+      final plain = <Map<String, dynamic>>[];
+      final alone = CuraSession(host, wire: CuraWire.anthropic, model: 'claude-test', useHelpers: false, instructions: ' Answer in French. ', post: scripted([
+        using([
+          ('agent', {'task': 'x'}),
+        ]),
+        said('Non.'),
+      ], plain));
+      expect(await alone.send('Go'), (text: 'Non.', end: CuraEnd.done));
+      expect([for (final t in plain[0]['tools'] as List) t['name']], ['read', 'write', 'run', 'plan', 'ask']);
+      expect([alone.system.endsWith('\nAnswer in French.'), alone.system.contains('(agent)'), system.contains('(agent)')], [true, false, true]);
+      expect(results(plain[1]).single['content'], 'there is no tool agent');
+      // Instructions past the most cut there, a character of two UTF-16 units kept whole or not at all.
+      expect(CuraSession(host, wire: CuraWire.anthropic, model: 'm', post: (_) async => null, instructions: '${'a' * 1998}😀x').system, endsWith('\n${'a' * 1998}…'));
+      final looking = <Map<String, dynamic>>[];
+      final careful = CuraSession(host, wire: CuraWire.anthropic, model: 'claude-test', helpersWrite: false, post: scripted([
+        using([
+          ('agent', {'task': 'Fix it', 'writes': true}),
+        ]),
+        said('Looked.'),
+        said('Done.'),
+      ], looking));
+      await careful.send('Go');
+      expect((looking[0]['tools'] as List).firstWhere((t) => t['name'] == 'agent')['input_schema']['properties'], {'task': {'type': 'string'}});
+      expect(jsonEncode(looking[1]['messages']), contains(' Change nothing.'));
+
+      // Lua: what it gives cut short, its error first, what it keeps bounded; commands that would move a DAW refused while it is driven.
+      final tools = CuraTools(host), me = Object();
+      expect((await tools.run('lua', 'local s = string.rep("x", 1 << 20) local t = {} for i = 1, 100 do t[i] = s print(s) end return t', owner: me)).length,
+          lessThan(3 * tools.most));
+      await expectLater(tools.run('lua', 'for i = 1, 2000 do print(i) end error("the real reason")', owner: me),
+          throwsA(isA<FormatException>().having((e) => e.message.split('\n').first, 'first line', contains('the real reason'))));
+      expect(await tools.run('lua', 'keep = {} for i = 1, 3 do keep[i] = string.rep("x" .. i, 1 << 21) end return #keep', owner: me), '(your globals held more than 4M characters: they were cleared)\n3');
+      expect(await tools.run('lua', 'return keep', owner: me), 'nil');
+      // What a function keeps, and what strings' own table holds, are counted too.
+      for (final code in ['local s = string.rep("y", 5 << 20) f = function() return s end', 'string.big = string.rep("z", 5 << 20)']) {
+        expect(await tools.run('lua', code, owner: me), startsWith('(your globals held'));
+      }
+      expect(await tools.run('lua', 'return f, string.big', owner: me), 'nil\nnil');
+      host.daw = true;
+      await expectLater(tools.run('cmd', 'metronome\nplayPause', owner: me), throwsA(isA<FormatException>().having((e) => e.message, 'message', "playPause would move the DAW's transport: not while Curator drives it")));
+      host.daw = false;
+      expect(host.commands, isEmpty, reason: 'checked before any ran');
+
+      // Code in an editor: its own tools and system text, the same however its files change.
+      final code = CuraTestCode(), coder = CuraCodeHost(code), edits = CuraTools(coder);
+      expect([for (final t in CuraTools.toolsFor(project: false, code: true)) t.name], ['read', 'edit', 'find', 'run', 'plan', 'agent', 'ask']);
+      expect([for (final t in CuraTools.toolsFor(code: true)) t.name], ['read', 'write', 'edit', 'find', 'run', 'plan', 'agent', 'ask']);
+      final coding = CuraTools.system(coder);
+      expect(coding, allOf(contains('on Lua: a Curator extension, in its editor. It runs in its project.'), contains('Run it (run code)'), isNot(contains('Areas'))));
+      code.texts['src/other.lua'] = '';
+      expect(CuraTools.system(coder), coding, reason: 'no file in it: cached');
+      code.texts.remove('src/other.lua');
+      expect(CuraTools.system(CuraCodeHost(CuraTestCode(runs: false))), contains("It isn't yours to run"));
+      expect(CuraTools.system(CuraCodeHost(code, project: true)), allOf(contains('\n\nCode: Lua: a Curator extension, in its editor beside the project.'), contains('Areas')));
+      // Read: the files, one numbered, the docs' topics and one, nothing else.
+      expect(await edits.read('files'), 'src/main.lua: 3 lines\nREADME.md: 1 line, read only\nnew files: src/<name>.lua');
+      expect(await edits.read('./src/main.lua'), '1\tfunction opened()\n2\t  print("hi")\n3\tend');
+      expect(await edits.read('docs'), allOf(startsWith('writing-a-plugin\nreference\n'), contains('\nreference/libraries/score\n')));
+      expect(await edits.read('docs/reference/libraries/score'), allOf(startsWith('### `score`'), contains('score.bars()')));
+      await expectLater(edits.read('display'), throwsA(isA<FormatException>().having((e) => e.message, 'message', 'there is no display: read ?')));
+      // Edit: old found once, exactly, a problem it made said; CRLF and pasted line numbers taken as meant.
+      expect(await edits.edit('src/main.lua', old: '  print("hi")', text: '  print("hello")\n  oops'),
+          'ok: src/main.lua\n1\tfunction opened()\n2\t  print("hello")\n3\t  oops\n4\tend\nproblems now:\nsrc/main.lua:3:3: oops is not a word');
+      expect(await edits.edit('src/main.lua', old: '  print("hello")\r\n  oops\r\n', text: '  print("hello")\r\n'), endsWith('\nno problems'));
+      expect(await edits.edit('src/main.lua', old: '3\tend', text: '3\tend -- opened'), startsWith('ok: '));
+      expect(code.texts['src/main.lua'], 'function opened()\n  print("hello")\nend -- opened\n');
+      Future<String> refused(Future<String> edit) => edit.then((_) => 'done', onError: (Object e) => (e as FormatException).message);
+      expect(await refused(edits.edit('src/main.lua', old: 'e', text: 'E')), 'old is in src/main.lua 6 times (lines 1, 2, 3): give more of the text around it');
+      expect(await refused(edits.edit('src/main.lua', old: '    print("hello")', text: 'x')),
+          "old isn't in src/main.lua as it is now (its first line is like line 2): read it again (spaces and indents count)");
+      expect(await refused(edits.edit('README.md', text: '#')), "README.md can't be changed: it is read only");
+      expect(await refused(edits.edit('lib/x.lua', text: 'x')), 'there is no file lib/x.lua: read files (a new one is named src/<name>.lua)');
+      expect(await refused(edits.edit('src/big.lua', text: 'x\n' * 401)), 'a whole file of 401 lines: write at most 400 at once, then the rest with old and new');
+      expect(await edits.edit('src/util.lua', text: 'return {}\n'), 'ok: src/util.lua made, 1 line\nno problems');
+      expect(await edits.edit('src/util.lua', remove: true), 'ok: src/util.lua taken out');
+      expect(code.texts.keys, ['src/main.lua', 'README.md']);
+      // Find: in the files and the docs, a line each.
+      expect(await edits.find('PRINT'), 'src/main.lua:2: print("hello")');
+      expect(await edits.find('score.bars()', where: 'docs'), contains('docs/reference/libraries/score:'));
+      expect(await edits.find('nowhere'), 'no match');
+      code.texts['src/many.lua'] = 'local x\n' * 5000;
+      expect((await edits.find('X', path: 'src/many.lua')).split('\n').skip(59), ['src/many.lua:60: local x', '[4940 more: find something narrower]']);
+      code.texts.remove('src/many.lua');
+      // Run: refused before the host where it isn't Cura's, and while check finds errors; then what it printed.
+      await expectLater(CuraTools(CuraCodeHost(CuraTestCode(runs: false))).run('code', '', owner: me), throwsA(isA<FormatException>()));
+      code.texts['src/main.lua'] = 'oops\n-- todo\n';
+      expect(await refused(edits.run('code', '', owner: me)), 'not run: fix these first\nsrc/main.lua:1:1: oops is not a word');
+      expect(await refused(edits.run('code', '', check: true, owner: me)), 'src/main.lua:1:1: oops is not a word\nsrc/main.lua:2:4: warning: todo is not a word');
+      code.texts['src/main.lua'] = '-- todo\n';
+      expect(await edits.run('code', '', owner: me), 'ok: ran\nit printed:\nhi');
+      expect(code.ranTimes, 1);
+      // The log read from its latest lines, as many as a page holds.
+      code.printed.addAll([for (var i = 1; i <= 200; i++) 'line $i ${'·' * 36}']);
+      final tail = await edits.read('log');
+      expect([tail.endsWith('line 200 ${'·' * 36}'), tail.contains('read from'), tail.length > 3000], [true, false, true]);
+      code.printed.length = 1;
+      // Every problem read, however many.
+      code.texts['src/main.lua'] = 'oops\n' * 45;
+      final problems = await edits.read('problems');
+      expect([problems.contains('src/main.lua:45:1:'), problems.contains('more')], [true, false]);
+      code.texts['src/main.lua'] = '-- todo\n';
+      await expectLater(edits.run('lanes', 'show all', owner: me), throwsA(isA<FormatException>().having((e) => e.message, 'message', 'there is no lang "lanes": lua or code')));
+      code.open = false;
+      expect([await edits.read('files'), await refused(edits.edit('src/main.lua', text: 'x'))], ['(none: its editor is closed)', 'there is no file src/main.lua: read files (a new one is named src/<name>.lua)']);
+      code.open = true;
+      // A session over code: its tools, forty requests, a helper that only reads refused an edit; what each call used.
+      final paired = <Map<String, dynamic>>[], seen = <CuraEvent>[];
+      final pair = CuraSession(coder, wire: CuraWire.anthropic, model: 'claude-test', onEvent: seen.add, post: scripted([
+        using([
+          ('read', {'at': 'problems'}),
+          ('find', {'text': 'score.bars', 'in': 'docs'}),
+          ('edit', {'path': 'src/main.lua', 'old': '-- todo', 'new': '-- done'}),
+          ('run', {'lang': 'code'}),
+          ('write', {'at': 'display', 'data': 'x 1'}),
+          ('agent', {'task': 'Tidy main.lua'}),
+        ]),
+        using([
+          ('edit', {'path': 'src/main.lua', 'old': '-- done', 'new': ''}),
+        ]),
+        said('I change nothing.'),
+        said('Done.'),
+        said('Again.'),
+      ], paired));
+      expect(await pair.send('Tidy'), (text: 'Done.', end: CuraEnd.done));
+      expect([pair.requests, pair.system, [for (final t in paired[0]['tools'] as List) t['name']]], [40, coding, ['read', 'edit', 'find', 'run', 'plan', 'agent', 'ask']]);
+      expect([for (final x in results(paired[3])) x['content']], [
+        'check:\nsrc/main.lua:1:4: warning: todo is not a word',
+        contains('docs/reference/libraries/score:'),
+        'ok: src/main.lua\n1\t-- done\nno problems',
+        'ok: ran\nit printed:\nhi',
+        'there is no tool write',
+        'I change nothing.',
+      ]);
+      expect(results(paired[2]).single['content'], 'this helper changes nothing: report what to change');
+      expect(code.texts['src/main.lua'], '-- done\n');
+      expect({for (final e in seen) if (e.use case (:final tool, :final area)) '$tool ${area ?? ''}'.trim()}, {'read problems', 'find docs', 'edit extension', 'run code', 'agent'});
+      expect([for (final e in seen) if (e.kind == CuraEventKind.called) e.text].take(3), ['read problems', 'find in docs "score.bars"', 'edit src/main.lua']);
+      // The next prompt is given what changed: the problems that went, not the file Cura changed, which reads as it made it.
+      expect(await pair.send('And?'), (text: 'Again.', end: CuraEnd.done));
+      expect((paired.last['messages'] as List).last['content'].last['text'], startsWith('[changed since you last saw it]\n=== problems ===\ncheck: no problems\n\n[now] '));
+      // The brief: the code as it is, each block whole or named; after, only what changed, what is new and what is gone.
+      final briefed = CuraTestCode(), shown = <String, String>{}, briefing = CuraTools(CuraCodeHost(briefed));
+      expect(await briefing.brief(60000, shown, first: true), allOf([
+        startsWith("[the code as it is now, as read gives it but for line numbers: work from it, and read only what isn't here]\n=== files ===\n"),
+        contains('\n=== src/main.lua ===\nfunction opened()\n  print("hi")\nend\n=== README.md ===\n# Notes\n=== problems ===\ncheck: no problems\n=== docs ===\nwriting-a-plugin\n'),
+        endsWith('\nhelp: lua'),
+      ]));
+      expect(await briefing.brief(60000, shown, first: false), isNull, reason: 'nothing changed since');
+      briefed.texts
+        ..['src/main.lua'] = 'oops\n'
+        ..remove('README.md')
+        ..['src/big.lua'] = 'x\n' * 3000;
+      expect(await briefing.brief(4000, shown, first: false),
+          '[changed since you last saw it]\n=== files ===\nsrc/main.lua: 1 line\nsrc/big.lua: 3000 lines\nnew files: src/<name>.lua\n=== src/main.lua ===\noops\n'
+          '=== problems ===\ncheck:\nsrc/main.lua:1:1: oops is not a word\nnew, read them: src/big.lua (3000 lines)\ngone: README.md');
+      expect(await briefing.brief(4000, shown, first: false), isNull);
+      briefed.texts['src/big.lua'] = 'z\n' * 3000;
+      expect(await briefing.brief(4000, shown, first: false), '[changed since you last saw it]\nchanged, read them: src/big.lua (3000 lines)', reason: 'one only named, said once it changes');
+      briefed.texts['src/big.lua'] = 'y\n';
+      expect(await briefing.brief(4000, shown, first: false),
+          '[changed since you last saw it]\n=== files ===\nsrc/main.lua: 1 line\nsrc/big.lua: 1 line\nnew files: src/<name>.lua\n=== src/big.lua ===\ny', reason: 'and given whole once it fits');
+      // An edit by old and new over a file changed since it was given (the user typing as Cura works): given again with the
+      // next prompt.
+      final typing = CuraTestCode(), typed = <Map<String, dynamic>>[];
+      final typedReplies = scripted([
+        using([
+          ('edit', {'path': 'src/main.lua', 'old': 'end', 'new': 'end -- x'}),
+        ]),
+        said('Edited.'),
+        said('Seen.'),
+      ], typed);
+      final busy = CuraSession(CuraCodeHost(typing), wire: CuraWire.anthropic, model: 'claude-test', post: (body) {
+        if (typed.isEmpty) typing.texts['src/main.lua'] = '-- mine\n${typing.texts['src/main.lua']}';
+        return typedReplies(body);
+      });
+      await busy.send('Edit');
+      await busy.send('Again');
+      expect((typed.last['messages'] as List).last['content'].last['text'], contains('\n=== src/main.lua ===\n-- mine\nfunction opened()\n  print("hi")\nend -- x\n'));
+      // A project's code, which its brief doesn't give, isn't said to be gone once Cura has written it.
+      final scripted2 = <Map<String, dynamic>>[];
+      final inProject = CuraSession(CuraCodeHost(CuraTestCode(), project: true), wire: CuraWire.anthropic, model: 'claude-test', post: scripted([
+        using([
+          ('edit', {'path': 'src/main.lua', 'new': 'function opened()\nend\n'}),
+        ]),
+        said('Edited.'),
+        said('Seen.'),
+      ], scripted2));
+      await inProject.send('Edit');
+      await inProject.send('Again');
+      expect((scripted2.last['messages'] as List).last['content'].last['text'], startsWith('[now] '));
+      // A run cut short, its calls gone as room is made: what it changed given again with the next prompt.
+      final cutShort = <Map<String, dynamic>>[];
+      final short = CuraSession(CuraCodeHost(CuraTestCode()), wire: CuraWire.anthropic, model: 'claude-test', budget: 300, post: scripted([
+        using([
+          ('edit', {'path': 'src/main.lua', 'old': 'end', 'new': 'end -- x'}),
+        ], input: 1000),
+        {'content': [], 'stop_reason': 'max_tokens', 'usage': {'input_tokens': 10, 'output_tokens': 5}},
+        {'content': [], 'stop_reason': 'max_tokens', 'usage': {'input_tokens': 10, 'output_tokens': 5}},
+        said('ok'),
+      ], cutShort));
+      expect((await short.send('Edit')).end, CuraEnd.room);
+      await short.send('Go on');
+      expect([cutShort.length, (cutShort.last['messages'] as List).last['content'].last['text']], [4, startsWith('[the code as it is now, ')]);
+      // A project's source: an area a file, under its note, found in and edited as text and put as write puts the area; what
+      // doesn't read refused by its line, a read-only one and taking one out refused; only data kept.
+      final project = CuraSourceHost(), source = CuraTools(project);
+      expect(await source.brief(60000, {}, first: true),
+          allOf(contains('\n=== lanes ===\nshow "Flute 1" 1-2\n=== display.cura ===\n# The first bar as numbered\ntransition 0.3\nbarNumbers true\nfirstBar 1\n=== pdf.cura ===\npages 2\nhelp: ')));
+      expect([for (final t in CuraSession(project, wire: CuraWire.anthropic, model: 'm', post: (_) async => const {}).offered) t.name],
+          ['read', 'write', 'edit', 'find', 'run', 'plan', 'agent', 'ask']);
+      expect([CuraTools.system(project), CuraTools.system(host)],
+          [contains('\n\nSource: the project as its file saves it, an area a file, <area>.cura: display, pdf. '), isNot(contains('Source:'))]);
+      expect(await source.read('files'), 'display.cura: 4 lines\npdf.cura: 1 line, read only');
+      expect(await source.read('./display.cura'), '1\t# The first bar as numbered\n2\ttransition 0.3\n3\tbarNumbers true\n4\tfirstBar 1');
+      expect(await source.find('BAR'), 'display.cura:1: # The first bar as numbered\ndisplay.cura:3: barNumbers true\ndisplay.cura:4: firstBar 1');
+      expect(await refused(source.edit('display.cura', old: 'firstBar 1', text: 'firstBar 2\nbarNumbers false')), 'display.cura, line 5: “barNumbers” is here twice: nothing changed');
+      expect(await source.edit('display.cura', old: 'firstBar 1', text: 'firstBar 2'), 'ok: display.cura\n2\ttransition 0.3\n3\tbarNumbers true\n4\tfirstBar 2');
+      expect(project.store['display'], {'transition': 0.3, 'barNumbers': true, 'firstBar': 2});
+      expect(await refused(source.edit('display.cura', old: 'firstBar 2', text: 'firstBar 2.5')), 'display.firstBar: not a whole number');
+      expect(await source.edit('display.cura', old: 'transition 0.3', text: 'transition 0.30 # slow'), 'ok: nothing changed (only data is kept, not comments or layout)');
+      expect(await refused(source.edit('pdf.cura', old: 'pages 2', text: 'pages 1')), "pdf.cura can't be changed: it is read only");
+      expect(await refused(source.edit('display.cura', remove: true)), "display.cura can't be taken out: it is the project's display (take out fields instead)");
+      expect(await refused(source.edit('lanes.cura', text: 'x')), 'there is no file lanes.cura: read files');
+      expect(await refused(source.edit('display.cura', text: 'firstBar 1\n' * 401)),
+          'a whole file of 401 lines: change display.cura a part at a time with old and new (a whole file is put as the whole area)');
+      expect(await source.edit('display.cura', text: 'barNumbers false\ntransition 1'), 'ok: display.cura written, 3 lines', reason: 'kept as written, its note aside');
+      expect(project.store['display'], {'barNumbers': false, 'transition': 1}, reason: 'the whole file the whole area');
+      expect(await source.edit('display.cura', old: 'transition 1', text: 'transition 9'), 'ok: display.cura, as the project keeps it\n1\t# The first bar as numbered\n2\tbarNumbers false\n3\ttransition 5');
+      expect([
+        for (final (name, args) in [('edit', {'path': 'display.cura'}), ('find', {'text': 'x'}), ('find', {'text': 'x', 'path': 'pdf.cura'}), ('read', {'at': 'files'})])
+          source.useOf((id: 'x', name: name, args: args)),
+      ], [(tool: 'edit', area: 'display'), (tool: 'find', area: 'files'), (tool: 'find', area: 'pdf'), (tool: 'read', area: 'files')]);
+
+      // The docs as topics: a heading's path, none in a fenced block, joined the docs whole.
+      const md = 'Intro\n# Guide\nText\n## How it runs\n```lua\n# not a heading\n```\n## How it runs\n# Reference\n## Libraries\n### `score`\nscore.bars()\n#### deeper\n';
+      expect([for (final s in CuraTools.sections(md)) s.topic], ['guide', 'guide/how-it-runs', 'guide/how-it-runs-2', 'reference', 'reference/libraries', 'reference/libraries/score']);
+      for (final docs in [md, PluginApi.docs('# Writing a plugin\n'), LaneScriptApi.docs('# Curating by script\n')]) {
+        expect(CuraTools.sections(docs).map((s) => s.text).join(), docs);
+      }
+
+      // Each wire's turns, and its replies read.
+      const turns = [
+        CuraTurn.user('hi'),
+        CuraTurn.model('', calls: [(id: 'c1', name: 'read', args: {'at': 'lanes'})]),
+        CuraTurn.results([(id: 'c1', name: 'read', content: 'x', error: true)], text: 'go on'),
+      ];
+      const tool = (name: 'read', description: 'Read.', parameters: <String, Object?>{'type': 'object'});
+      final openai = CuraWire.openai.body('m', 'S', [tool], turns);
+      expect([for (final m in openai['messages'] as List) m['role']], ['system', 'user', 'assistant', 'tool', 'user']);
+      expect((openai['messages'] as List)[2], {
+        'role': 'assistant',
+        'content': null,
+        'tool_calls': [
+          {'id': 'c1', 'type': 'function', 'function': {'name': 'read', 'arguments': '{"at":"lanes"}'}},
+        ],
+      });
+      expect(((openai['messages'] as List)[3]['content'], (openai['tools'] as List).single['type']), ('error: x', 'function'));
+      expect(CuraWire.openai.body('m', 'S', [], const [CuraTurn.user('a'), CuraTurn.model(''), CuraTurn.user('b')])['messages'], [
+        {'role': 'system', 'content': 'S'},
+        {'role': 'user', 'content': 'a\n\nb'},
+      ], reason: 'an empty turn left out, one side’s turns joined');
+      var read = CuraWire.openai.reply({
+        'choices': [
+          {
+            'message': {
+              'content': null,
+              'tool_calls': [
+                {'id': 'a', 'function': {'name': 'read', 'arguments': '{"at":"lanes"}'}},
+                {'id': 'b', 'function': {'name': 'read', 'arguments': '{"at": cut'}},
+              ],
+            },
+            'finish_reason': 'tool_calls',
+          },
+        ],
+        'usage': {'prompt_tokens': 100, 'prompt_tokens_details': {'cached_tokens': 80}, 'completion_tokens': 5},
+      });
+      expect([read.turn.calls.first.args, read.turn.calls.last.args, read.usage, read.end], [{'at': 'lanes'}, isNull, (input: 100, cached: 80, output: 5), isNull]);
+      expect(CuraWire.openai.reply({'choices': [{'message': {'content': 'a'}, 'finish_reason': 'length'}]}).end, CuraEnd.cut);
+      expect(() => CuraWire.openai.reply({'error': 'no'}), throwsFormatException);
+
+      final anthropic = CuraWire.anthropic.body('m', 'S', [tool], turns)['messages'] as List;
+      expect([for (final m in anthropic) m['role']], ['user', 'assistant', 'user']);
+      expect(anthropic.last['content'], [
+        {'type': 'tool_result', 'tool_use_id': 'c1', 'content': 'x', 'is_error': true},
+        {'type': 'text', 'text': 'go on', 'cache_control': {'type': 'ephemeral'}},
+      ]);
+      read = CuraWire.anthropic.reply({'content': [], 'stop_reason': 'end_turn', 'usage': {'input_tokens': 10, 'cache_read_input_tokens': 90, 'output_tokens': 5}});
+      expect([read.usage, read.turn.empty], [(input: 100, cached: 90, output: 5), isTrue]);
+      expect([for (final why in ['max_tokens', 'refusal']) CuraWire.anthropic.reply({'content': [], 'stop_reason': why}).end], [CuraEnd.cut, CuraEnd.refused]);
+
+      // The cache each wire asks: Anthropic's marks on the system text, the latest two prompts (an hour where asked, before the
+      // latest turn's five minutes) and the latest turn, four at most; OpenRouter's Claude the same in OpenAI's format, each user
+      // turn a part of its own (a mark moved changes nothing else) and the latest turn by the top-level mark; a helper's prompt
+      // unmarked; OpenAI's key; DeepSeek's and Gemini's nothing.
+      const run = [
+        CuraTurn.user('[now] a\n\nfirst', prompt: 'first'),
+        CuraTurn.model('ok'),
+        CuraTurn.user('[now] b\n\nsecond', prompt: 'second'),
+        CuraTurn.model('', calls: [(id: 'c2', name: 'read', args: {'at': 'lanes'})]),
+        CuraTurn.results([(id: 'c2', name: 'read', content: 'y', error: false)]),
+        CuraTurn.model('done'),
+        CuraTurn.user('[now] c\n\nthird', prompt: 'third'),
+        CuraTurn.model('', calls: [(id: 'c3', name: 'read', args: {'at': 'lanes'})]),
+        CuraTurn.results([(id: 'c3', name: 'read', content: 'z', error: false)]),
+      ];
+      List<Object?> marks(Object? json) => [
+            if (json case final Map m) ...[?m['cache_control'], for (final v in m.values) ...marks(v)],
+            if (json case final List l) for (final v in l) ...marks(v),
+          ];
+      String unmarked(Object? json) => jsonEncode(json).replaceAll(RegExp(r',?"cache_control":\{[^}]*\}'), '');
+      const hour = {'type': 'ephemeral', 'ttl': '1h'}, five = {'type': 'ephemeral'};
+      const long = (marks: true, hour: true, prompts: true, key: null);
+      final claude = CuraWire.anthropic.body('m', 'S', [tool], run, cache: long), sent = claude['messages'] as List;
+      expect(marks(claude), [hour, hour, hour, five]);
+      expect([for (final i in [0, 2, 6]) sent[i]['content'][0]['cache_control'], sent.last['content'].last['cache_control']], [null, hour, hour, five]);
+      expect([
+        marks(CuraWire.anthropic.body('m', 'S', [tool], run)),
+        marks(CuraWire.anthropic.body('m', 'S', [tool], run.sublist(0, 7), cache: long)),
+        marks(CuraWire.anthropic.body('m', 'S', [tool], run, cache: (marks: true, hour: true, prompts: false, key: null))),
+      ], [
+        [five, five, five, five],
+        [hour, hour, hour],
+        [hour, five],
+      ], reason: 'five minutes each where not asked; the latest turn a prompt, no mark of its own; a helper only its latest turn');
+      final router = CuraWire.openai.body('m', 'S', [tool], run, cache: (marks: true, hour: true, prompts: true, key: 'k'));
+      expect([router['cache_control'], router['prompt_cache_key'], marks(router['messages'])], [five, 'k', [hour, hour, hour]]);
+      expect([for (final m in router['messages'] as List) if (m['role'] == 'user') m['content'].length], [1, 1, 1], reason: 'each user turn a part');
+      expect(unmarked(router['messages']), startsWith(unmarked(CuraWire.openai.body('m', 'S', [tool], run.sublist(0, 3), cache: long)['messages']).replaceFirst(RegExp(r']$'), '')));
+      expect(CuraWire.openai.body('m', 'S', [tool], run.sublist(0, 7), cache: long).containsKey('cache_control'), isFalse);
+      final bare = CuraWire.openai.body('m', 'S', [tool], run);
+      expect([marks(bare), bare.containsKey('prompt_cache_key'), (bare['messages'] as List)[0]['content']], [isEmpty, isFalse, 'S']);
+      expect(marks(CuraWire.gemini.body('m', 'S', [tool], run)), isEmpty);
+      final keyed = <Map<String, dynamic>>[];
+      final cached = CuraSession(CuraTestHost(), wire: CuraWire.openai, model: 'm', caching: (marks: false, hour: false, key: true), post: scripted([
+        {'choices': [{'message': {'content': 'Hi.'}, 'finish_reason': 'stop'}]},
+      ], keyed));
+      await cached.send('Hello');
+      expect([keyed.single['prompt_cache_key'], cached.cacheKey.length], [cached.cacheKey, 37]);
+      expect(CuraSession(CuraTestHost(), wire: CuraWire.openai, model: 'n', post: (_) async => null).cacheKey, cached.cacheKey, reason: "the system text's and the tools'");
+
+      final gemini = CuraWire.gemini.body('m', 'S', [tool], turns);
+      expect([gemini.containsKey('model'), [for (final c in gemini['contents'] as List) c['role']]], [isFalse, ['user', 'model', 'user']]);
+      expect((gemini['contents'] as List)[1]['parts'].single['functionCall'], {'name': 'read', 'args': {'at': 'lanes'}, 'id': 'c1'});
+      expect((gemini['contents'] as List)[2]['parts'], [
+        {'functionResponse': {'name': 'read', 'id': 'c1', 'response': {'error': 'x'}}},
+        {'text': 'go on'},
+      ]);
+      read = CuraWire.gemini.reply({
+        'candidates': [
+          {
+            'content': {
+              'role': 'model',
+              'parts': [
+                {'text': 'thinking', 'thought': true},
+                {'text': 'ok'},
+                {'functionCall': {'name': 'read', 'args': {'at': 'lanes'}}},
+              ],
+            },
+            'finishReason': 'STOP',
+          },
+        ],
+        'usageMetadata': {'promptTokenCount': 50, 'cachedContentTokenCount': 20, 'candidatesTokenCount': 3, 'thoughtsTokenCount': 4},
+      });
+      expect((read.turn.text, read.turn.calls.single.id, read.usage), ('ok', '#2', (input: 50, cached: 20, output: 7)));
+      final back = CuraWire.gemini.body('m', 'S', [], [
+        const CuraTurn.user('hi'),
+        read.turn,
+        CuraTurn.results([(id: '#2', name: 'read', content: 'y', error: false)]),
+      ])['contents'] as List;
+      expect((back[1]['parts'] as List).first, {'text': 'thinking', 'thought': true}, reason: 'sent back as it came');
+      expect(back[2]['parts'], [
+        {'functionResponse': {'name': 'read', 'response': {'result': 'y'}}},
+      ]);
+      expect(CuraWire.gemini.reply({'candidates': [{'finishReason': 'MAX_TOKENS'}]}).end, CuraEnd.cut);
+      expect(CuraWire.gemini.reply({'promptFeedback': {'blockReason': 'SAFETY'}}).end, CuraEnd.refused);
+      expect(() => CuraWire.gemini.reply({'candidates': [{'finishReason': 'MALFORMED_FUNCTION_CALL'}]}), throwsFormatException);
+      expect(CuraWire.gemini.reply({'candidates': [{'content': {'parts': [{'functionCall': {'name': 'plan'}}]}}]}).turn.calls.single.args, isEmpty);
+      expect(CuraWire.anthropic.reply({'content': [], 'stop_reason': 'model_context_window_exceeded'}).end, CuraEnd.room);
+      // The tokens any answer says it took, every request's (the app counts them all), never a throw.
+      expect(CuraWire.openai.usageOf({'usage': {'prompt_tokens': 90, 'prompt_cache_hit_tokens': 60, 'completion_tokens': 4}}), (input: 90, cached: 60, output: 4));
+      expect(CuraWire.anthropic.usageOf({'usage': {'input_tokens': 5, 'cache_read_input_tokens': 900, 'output_tokens': 1}}), (input: 905, cached: 900, output: 1));
+      for (final odd in [null, 'x', {'usage': 'x'}, jsonDecode('{"usage":{"prompt_tokens":1e400,"completion_tokens":-3}}'), {'usage': {'prompt_tokens': 9223372036854775807}}]) {
+        expect(CuraWire.openai.usageOf(odd), CuraWire.none);
+      }
+      expect(CuraWire.gemini.usageOf({'usageMetadata': {'promptTokenCount': 3, 'cachedContentTokenCount': 9}}), (input: 3, cached: 3, output: 0));
+      // What an OpenAI-format server needs back within a tool loop goes back.
+      read = CuraWire.openai.reply({
+        'choices': [
+          {
+            'message': {
+              'content': null,
+              'reasoning_content': 'why',
+              'tool_calls': [
+                {'id': 'a', 'function': {'name': 'read', 'arguments': '{}'}, 'extra_content': {'google': {'thought_signature': 'sig'}}},
+              ],
+            },
+          },
+        ],
+      });
+      final again = (CuraWire.openai.body('m', 'S', [], [const CuraTurn.user('hi'), read.turn])['messages'] as List)[2] as Map;
+      expect([again['reasoning_content'], (again['tool_calls'] as List).single['extra_content']], ['why', {'google': {'thought_signature': 'sig'}}]);
     }
   });
 }

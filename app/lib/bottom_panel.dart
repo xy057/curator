@@ -5,7 +5,7 @@ import 'app_colors.dart';
 import 'audio_panel.dart';
 import 'extensions/extension_lane.dart';
 import 'editor_controller.dart';
-import 'lane_script_view.dart';
+import 'project_text_view.dart';
 import 'lanes_common.dart';
 import 'panel_bar.dart';
 import 'spacer_lane.dart';
@@ -108,7 +108,7 @@ class BottomPanel extends StatelessWidget {
                       BottomTab.audio => AudioLanes(key: const ValueKey('audio'), controller: c),
                       BottomTab.video => Align(alignment: Alignment.topCenter, child: VideoLanes(key: const ValueKey('video'), controller: c)),
                       BottomTab.instruments when c.lanes.scripting =>
-                        ViewportGestures.apart(key: const ValueKey('script'), child: LaneScriptView(controller: c)),
+                        ViewportGestures.apart(key: const ValueKey('script'), child: ProjectTextView(controller: c)),
                       BottomTab.instruments => InstrumentLanes(key: const ValueKey('instruments'), controller: c),
                     },
                   ),

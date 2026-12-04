@@ -193,7 +193,7 @@ msgstr "Publicar una página"
 msgid "Recordings"
 msgstr "Grabaciones"
 
-#: lib/macros.dart lib/web_player/player.dart
+#: lib/macros.dart lib/main.dart lib/web_player/player.dart
 msgid "Show"
 msgstr "Mostrar"
 
@@ -296,6 +296,7 @@ msgstr "Añadir espaciador vertical"
 msgid "Added: {names}"
 msgstr "Se ha añadido: {names}"
 
+#: lib/settings_dialog.dart
 msgid "Add…"
 msgstr "Añadir…"
 
@@ -390,7 +391,7 @@ msgstr "Cualquier cosa"
 msgid "Appearance"
 msgstr "Aspecto"
 
-#: lib/edit_dialogs.dart lib/spacer_dialogs.dart assets/extensions/captions/src/lane.lua assets/extensions/chapters/src/lane.lua assets/extensions/tonality/src/lane.lua
+#: lib/edit_dialogs.dart lib/project_text_view.dart lib/spacer_dialogs.dart assets/extensions/captions/src/lane.lua assets/extensions/chapters/src/lane.lua assets/extensions/tonality/src/lane.lua
 msgid "Apply"
 msgstr "Aplicar"
 
@@ -656,7 +657,7 @@ msgstr "Clave"
 msgid "Clefs"
 msgstr "Claves"
 
-#: lib/app_menus.dart lib/code_view.dart lib/export_dialog.dart lib/phrase_search_window.dart lib/script_editor.dart lib/settings_dialog.dart lib/update_dialog.dart lib/web_export_dialog.dart
+#: lib/app_menus.dart lib/code_view.dart lib/cura_bar.dart lib/cura_code.dart lib/export_dialog.dart lib/phrase_search_window.dart lib/script_editor.dart lib/settings_dialog.dart lib/update_dialog.dart lib/web_export_dialog.dart
 msgid "Close"
 msgstr "Cerrar"
 
@@ -677,7 +678,7 @@ msgstr "Acercar las estrofas"
 msgid "Closing barlines"
 msgstr "Barras de compás finales"
 
-#: lib/phrase_search_window.dart
+#: lib/cura_bar.dart lib/phrase_search_window.dart
 msgid "Collapse"
 msgstr "Contraer"
 
@@ -1041,7 +1042,7 @@ msgstr "Cada {n} segundos"
 msgid "Exact"
 msgstr "Exacto"
 
-#: lib/phrase_search_window.dart
+#: lib/cura_bar.dart lib/phrase_search_window.dart
 msgid "Expand"
 msgstr "Expandir"
 
@@ -1234,7 +1235,7 @@ msgstr "Blanca (7)"
 msgid "Height (staff spaces)"
 msgstr "Altura (en espacios de pentagrama)"
 
-#: lib/app_menus.dart lib/lane_script_view.dart lib/script_editor.dart
+#: lib/app_menus.dart lib/script_editor.dart
 msgid "Help"
 msgstr "Ayuda"
 
@@ -1925,7 +1926,7 @@ msgstr "Arena"
 msgid "Saturation"
 msgstr "Saturación"
 
-#: lib/ai_settings.dart lib/app_menus.dart assets/plugins/navigator/src/main.lua
+#: lib/ai_settings.dart lib/app_menus.dart lib/settings_dialog.dart assets/plugins/navigator/src/main.lua
 msgid "Save"
 msgstr "Guardar"
 
@@ -2020,7 +2021,7 @@ msgstr "Ajustes"
 msgid "Settings Imported"
 msgstr "Ajustes importados"
 
-#: lib/app_menus.dart lib/extensions/extension_actions.dart lib/plugins/plugin_actions.dart lib/web_export_dialog.dart
+#: lib/app_menus.dart lib/cura_bar.dart lib/cura_code.dart lib/extensions/extension_actions.dart lib/plugins/plugin_actions.dart lib/web_export_dialog.dart
 msgid "Settings…"
 msgstr "Ajustes…"
 
@@ -3323,7 +3324,7 @@ msgstr "Cerrar"
 msgid "Select a bar"
 msgstr "Selecciona un compás"
 
-#: lib/lane_script_view.dart lib/pdf_import.dart
+#: lib/pdf_import.dart
 msgid "Lane"
 msgstr "Pista"
 
@@ -3678,7 +3679,7 @@ msgstr "Aún no hay modelos."
 msgid "No matching models"
 msgstr "No hay modelos coincidentes"
 
-#: lib/ai_settings.dart
+#: lib/ai_settings.dart lib/settings_dialog.dart
 msgid "Test"
 msgstr "Prueba"
 
@@ -3747,6 +3748,43 @@ msgstr "Proveedor de IA remota"
 
 msgid "Providers"
 msgstr "Proveedores"
+
+#: lib/cura_bar.dart lib/cura_code.dart lib/custom_bar.dart
+msgid "Cura"
+msgstr ""
+
+msgid "Context"
+msgstr ""
+
+msgid "Tokens a request may hold."
+msgstr ""
+
+msgid "Helpers"
+msgstr ""
+
+msgid "Parts of a task handed to helpers."
+msgstr ""
+
+msgid "Helpers can edit"
+msgstr ""
+
+msgid "Instructions"
+msgstr ""
+
+msgid "Turn on a provider in Remote AI Provider."
+msgstr ""
+
+msgid "Statistics"
+msgstr ""
+
+msgid "Most used"
+msgstr ""
+
+msgid "By feature"
+msgstr ""
+
+msgid "By model"
+msgstr ""
 
 #: lib/ai_providers.dart
 msgid "The server’s answer has no text."
@@ -3870,7 +3908,7 @@ msgstr "Utilice"
 msgid "Taking the exam… {n} of {count} pages"
 msgstr "Realizando el examen… {n} de las páginas {count}"
 
-#: lib/pdf_ai_model_dialog.dart
+#: lib/cura_bar.dart lib/cura_code.dart lib/pdf_ai_model_dialog.dart
 msgid "Stop"
 msgstr "Terminar"
 
@@ -3898,15 +3936,13 @@ msgstr "{n}%"
 msgid "Read with AI…"
 msgstr "Leer con IA…"
 
-#: lib/ai_settings.dart
+#: lib/ai_providers.dart
 msgid "AI features are hidden"
 msgstr "Las funciones de IA están ocultas"
 
-#: lib/ai_settings.dart
 msgid "Hide AI features"
 msgstr "Ocultar funciones de IA"
 
-#: lib/ai_settings.dart
 msgid "Restart to apply."
 msgstr "Reiniciar para aplicar."
 
@@ -3989,7 +4025,7 @@ msgstr "No hay nada que maquetar."
 msgid "Couldn’t Import LilyPond Score"
 msgstr "No se ha podido importar la partitura de LilyPond"
 
-#: lib/lane_script_view.dart lib/lilypond_editor.dart lib/score_editor.dart lib/script_editor.dart
+#: lib/lilypond_editor.dart lib/project_text_view.dart lib/score_editor.dart lib/script_editor.dart
 msgid "Find ({key})"
 msgstr "Buscar ({key})"
 
@@ -4544,6 +4580,12 @@ msgstr ""
 msgid "In the script."
 msgstr ""
 
+msgid "Apply Script"
+msgstr ""
+
+msgid "In the Script panel."
+msgstr ""
+
 msgid "Run Macro 1"
 msgstr ""
 
@@ -4751,6 +4793,9 @@ msgstr "Importación de PDF"
 msgid "LilyPond and MusicXML"
 msgstr "LilyPond y MusicXML"
 
+msgid "Code Editors"
+msgstr ""
+
 msgid "Shortcuts"
 msgstr "Atajos de teclado"
 
@@ -4815,11 +4860,11 @@ msgstr ""
 msgid "Reference"
 msgstr ""
 
-#: lib/lane_script_view.dart lib/script_editor.dart
+#: lib/script_editor.dart
 msgid "Run ({key})"
 msgstr ""
 
-#: lib/lane_script_view.dart lib/macros.dart lib/script_editor.dart
+#: lib/macros.dart lib/script_editor.dart
 msgid "Run"
 msgstr ""
 
@@ -4935,7 +4980,7 @@ msgstr ""
 msgid "Tidy Up"
 msgstr ""
 
-#: lib/extensions/extension_actions.dart
+#: lib/extensions/extension_actions.dart lib/project_text_view.dart
 msgid "Revert"
 msgstr ""
 
@@ -5834,19 +5879,16 @@ msgstr ""
 msgid "Side"
 msgstr ""
 
-#: lib/lane_script_view.dart lib/macros.dart
+#: lib/macros.dart lib/project_text_view.dart
 msgid "Nothing changed"
 msgstr ""
 
-#: lib/lane_script_view.dart
 msgid "Write the lanes as a script"
 msgstr ""
 
-#: lib/lane_script_view.dart
 msgid "From Lanes"
 msgstr ""
 
-#: lib/panel_bar.dart
 msgid ""
 "Script\n"
 "Curate by writing"
@@ -6040,11 +6082,10 @@ msgstr ""
 msgid "Disconnect"
 msgstr ""
 
-#: lib/lane_script_view.dart
 msgid "Script: {problem}"
 msgstr ""
 
-#: lib/lane_script_view.dart lib/macros.dart
+#: lib/macros.dart lib/project_text_view.dart
 msgctxt "status"
 msgid "Done"
 msgstr ""
@@ -6573,7 +6614,7 @@ msgstr ""
 msgid "Keep Exporting"
 msgstr ""
 
-#: lib/dialog_kit.dart
+#: lib/cura_chat.dart lib/dialog_kit.dart
 msgid "Stop and Quit"
 msgstr ""
 
@@ -6619,4 +6660,198 @@ msgstr ""
 
 #: lib/home_screen.dart
 msgid "Project or score"
+msgstr ""
+
+#: lib/settings_dialog.dart
+msgid "Auto ({size})"
+msgstr ""
+
+#: lib/settings_dialog.dart
+msgid "Cura Instructions"
+msgstr ""
+
+#: lib/settings_dialog.dart
+msgid "No requests yet."
+msgstr ""
+
+#: lib/settings_dialog.dart
+msgid "Tokens"
+msgstr ""
+
+#: lib/settings_dialog.dart
+msgid "{n} requests"
+msgstr ""
+
+#: lib/settings_dialog.dart
+msgid "Input"
+msgstr ""
+
+#: lib/settings_dialog.dart
+msgid "{n} from cache"
+msgstr ""
+
+#: lib/settings_dialog.dart
+msgid "Output"
+msgstr ""
+
+#: lib/settings_dialog.dart
+msgid "Read with AI"
+msgstr ""
+
+#: lib/settings_dialog.dart
+msgid "Model exam"
+msgstr ""
+
+#: lib/settings_dialog.dart
+msgid "Reset Statistics?"
+msgstr ""
+
+#: lib/settings_dialog.dart
+msgid "Reset…"
+msgstr ""
+
+#: lib/settings_dialog.dart
+msgid "1 request"
+msgstr ""
+
+#: lib/app_menus.dart
+msgid "Cura…"
+msgstr ""
+
+#: lib/cura_chat.dart
+msgid "New conversation: Cura’s settings changed."
+msgstr ""
+
+#: lib/cura_chat.dart
+msgid "Stopped."
+msgstr ""
+
+#: lib/cura_chat.dart
+msgid "The answer was cut off."
+msgstr ""
+
+#: lib/cura_chat.dart
+msgid "The model refused."
+msgstr ""
+
+#: lib/cura_chat.dart
+msgid "Out of requests for this prompt."
+msgstr ""
+
+#: lib/cura_chat.dart
+msgid "Out of room: start a new conversation."
+msgstr ""
+
+#: lib/cura_chat.dart
+msgid "Cura’s model changed: send the prompt again."
+msgstr ""
+
+#: lib/cura_chat.dart
+msgid "Stop Cura and Close?"
+msgstr ""
+
+#: lib/cura_chat.dart
+msgid "Stop Cura and Quit?"
+msgstr ""
+
+#: lib/cura_chat.dart
+msgid "Keep Working"
+msgstr ""
+
+#: lib/cura_chat.dart
+msgid "Stop and Close"
+msgstr ""
+
+#: lib/cura_bar.dart lib/cura_code.dart
+msgid "New Conversation"
+msgstr ""
+
+#: lib/cura_chat.dart
+msgid "Answer Cura"
+msgstr ""
+
+#: lib/cura_chat.dart
+msgid "Ask Cura"
+msgstr ""
+
+#: lib/cura_bar.dart lib/cura_code.dart
+msgid "Choose Cura’s model in Settings ▸ Cura."
+msgstr ""
+
+#: lib/cura_bar.dart lib/cura_code.dart
+msgid "With the selection"
+msgstr ""
+
+#: lib/custom_bar.dart lib/lilypond_editor.dart lib/script_editor.dart
+msgid "Cura ({key})"
+msgstr ""
+
+#: lib/main.dart
+msgid "Cura: {said}"
+msgstr ""
+
+#: lib/main.dart
+msgid "“{name}” changed on disk."
+msgstr ""
+
+#: lib/main.dart
+msgid "Reload it? What you haven’t saved here would be lost."
+msgstr ""
+
+#: lib/main.dart
+msgid "Keep Mine"
+msgstr ""
+
+#: lib/main.dart
+msgid "Reload"
+msgstr ""
+
+#: lib/main.dart
+msgid "Couldn’t reload “{name}”. {error}"
+msgstr ""
+
+#: lib/main.dart
+msgid "Reloaded “{name}”: it changed on disk."
+msgstr ""
+
+#: lib/editor/text_editing.dart
+msgid "{name} can’t be changed here."
+msgstr ""
+
+#: lib/editor/text_editing.dart
+msgid "There is no module {name}."
+msgstr ""
+
+#: lib/editor/text_editing.dart
+msgid "{name} is a newer Curator’s."
+msgstr ""
+
+#: lib/editor/text_editing.dart
+msgid "{name} is version {version}."
+msgstr ""
+
+#: lib/panel_bar.dart
+msgid ""
+"Script\n"
+"The project as text"
+msgstr ""
+
+#: lib/project_text_view.dart
+msgid "Apply ({key})"
+msgstr ""
+
+#: lib/main.dart
+msgid "The project stays as it was."
+msgstr ""
+
+#: lib/editor/text_editing.dart
+msgid "{name} isn’t read."
+msgstr ""
+
+#: lib/editor/text_editing.dart
+msgid "{name} is read as {value}."
+msgstr ""
+
+#: lib/cura_chat.dart
+msgid "Conversation summed up to make room."
 msgstr ""

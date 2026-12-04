@@ -3,7 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/rendering.dart';
-import 'package:flutter/services.dart' show KeyDownEvent, KeyEvent, LogicalKeyboardKey;
+import 'package:flutter/services.dart' show HardwareKeyboard, KeyDownEvent, KeyEvent, LogicalKeyboardKey;
 import 'package:material_ui/material_ui.dart';
 
 import 'app_colors.dart';
@@ -135,13 +135,16 @@ class TypingArea extends StatelessWidget {
 /// scope's own. A field with the keyboard keeps Return (it submits), and so does a button
 /// reached with Tab (it is pressed).
 class DialogKeys extends StatefulWidget {
-  const DialogKeys({super.key, this.onReturn, this.onEscape, required this.child});
+  const DialogKeys({super.key, this.onReturn, this.onEscape, this.keys = const {}, required this.child});
 
   /// Return (Enter), with nothing in the dialog holding the keyboard; null: nothing.
   final VoidCallback? onReturn;
 
   /// Esc, which nothing in the dialog took; null: the route's own (it closes, if it can).
   final VoidCallback? onEscape;
+
+  /// Other keys, which nothing in the dialog took, whatever holds the keyboard.
+  final Map<ShortcutActivator, VoidCallback> keys;
   final Widget child;
 
   @override
@@ -183,6 +186,12 @@ class _DialogKeysState extends State<DialogKeys> {
               ? widget.onReturn
               : null;
       if (action != null) {
+        action();
+        return KeyEventResult.handled;
+      }
+    }
+    for (final MapEntry(key: activator, value: action) in widget.keys.entries) {
+      if (activator.accepts(event, HardwareKeyboard.instance)) {
         action();
         return KeyEventResult.handled;
       }

@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:re_editor/re_editor.dart';
 import 'package:score_engine/score_engine.dart' show ApiFunction, ApiLibrary, ExtensionApi, PluginApi;
 
+import 'cura_code.dart' show CuraCodeController;
 import 'lilypond_language.dart' show LineStates, lilyPondTheme;
 
 /// Lua as the extension editor reads it: its text in a controller that colours each line as it
@@ -12,11 +13,12 @@ import 'lilypond_language.dart' show LineStates, lilyPondTheme;
 /// comment (`[[ ]]`, `--[==[ ]==]`), the only things that run over lines ([LineStates] keeps
 /// where each line starts, read again from the first line that changed).
 
-/// The extension editor's text of a Lua file, [text] to begin with.
+/// The extension editor's text of a Lua file, [text] to begin with (Cura's changes a step of
+/// their own: [CuraCodeController]).
 CodeLineEditingController luaCode(String text) {
   late final CodeLineEditingController code;
   final states = LineStates(() => code.codeLines, (line, state) => luaTokens(line, state: state).state);
-  return code = CodeLineEditingController(
+  return CuraCodeController(code = CodeLineEditingController(
     codeLines: CodeLines.fromText(text),
     options: const CodeLineOptions(indentSize: 2),
     spanBuilder: ({required context, required index, required codeLine, required textSpan, required style}) {
@@ -27,7 +29,7 @@ CodeLineEditingController luaCode(String text) {
         for (final (scope, text) in tokens.runs) TextSpan(text: text, style: scope == null ? null : theme[scope]),
       ]);
     },
-  );
+  ));
 }
 
 final _themes = <Brightness, Map<String, TextStyle>>{};

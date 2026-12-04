@@ -523,8 +523,8 @@ class LaneEditing {
   /// Align does): what it waits for is got first, with nothing changed and Align's progress
   /// showing ([SyncEditing.aligning]), and then it runs at once, one Undo step. Where an Align
   /// is under way it says so at the line that waits, and nothing where the project was changed
-  /// for another meanwhile.
-  Future<({List<LaneScriptProblem> problems, bool changed})> runScriptReady(String source) async {
+  /// for another meanwhile; nor once [cancelled] says so (Cura stopped while it waited).
+  Future<({List<LaneScriptProblem> problems, bool changed})> runScriptReady(String source, {bool Function()? cancelled}) async {
     final script = LaneScript.parse(source), host = _ScriptHost(_editor);
     if (!script.waits) return runScript(source);
     const nothing = (problems: <LaneScriptProblem>[], changed: false);
@@ -538,7 +538,7 @@ class LaneEditing {
       return script.ready(host);
     });
     await _editor._betweenGestures();
-    if (got == null || _editor._disposed || _curation == null || _editor._sync != sync || _editor.track != track) return nothing;
+    if (got == null || _editor._disposed || _curation == null || _editor._sync != sync || _editor.track != track || (cancelled?.call() ?? false)) return nothing;
     return got.problems.isNotEmpty ? (problems: got.problems, changed: false) : _ran(script, host, ready: got.ready);
   }
 
@@ -605,8 +605,8 @@ class LaneEditing {
   /// checked before anything is done; what only the hearing finds (a recording that can't be
   /// read, no score heard in it) leaves what was done at once done. Where an Align is under
   /// way it says so at the step that waits, with nothing done; nothing more where the recording
-  /// or the project is another by then.
-  Future<({List<MacroProblem> problems, bool changed})> runMacroReady(LaneMacro macro, {String? asked}) async {
+  /// or the project is another by then, or once [cancelled] says so (Cura stopped meanwhile).
+  Future<({List<MacroProblem> problems, bool changed})> runMacroReady(LaneMacro macro, {String? asked, bool Function()? cancelled}) async {
     const nothing = (problems: <MacroProblem>[], changed: false);
     if (_curation == null || _editor._sync == null) return nothing;
     final lanes = selectedPartIds;
@@ -633,7 +633,9 @@ class LaneEditing {
     });
     await _editor._betweenGestures();
     host._heard();
-    if (got == null || _editor._disposed || _curation == null || _editor._sync != sync || _editor.track != track) return (problems: const <MacroProblem>[], changed: changed);
+    if (got == null || _editor._disposed || _curation == null || _editor._sync != sync || _editor.track != track || (cancelled?.call() ?? false)) {
+      return (problems: const <MacroProblem>[], changed: changed);
+    }
     if (got.problems.isNotEmpty) return (problems: LaneMacro.problemsOf(got.problems, order), changed: changed);
     final ran = _macroRan(_ran(script, host, ready: got.ready, only: lines(later)), order, lanes);
     return (problems: ran.problems, changed: changed || ran.changed);

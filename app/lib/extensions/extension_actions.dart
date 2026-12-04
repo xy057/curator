@@ -6,6 +6,7 @@ import 'package:score_engine/score_engine.dart';
 
 import '../app_colors.dart';
 import '../app_icons.dart';
+import '../cura_code.dart' show CuraCodeKinds, CuraCodeRuns;
 import '../dialog_kit.dart';
 import '../edit_dialogs.dart' show saveFileAs;
 import '../editor_controller.dart';
@@ -94,6 +95,8 @@ abstract final class ExtensionActions {
       calls: () => controller.extensions.runtime(package.id)?.calls,
       problems: controller.extensions.problems,
       log: controller.extensions.log,
+      packageLog: controller.extensions.packageLog,
+      cura: CuraCodeRuns.of(controller, 'extension ${package.id}', CuraCodeKinds.extension, controller: controller),
     );
     if (edited != null) {
       controller.extensions.clearProblems(edited.id);

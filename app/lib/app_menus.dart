@@ -7,6 +7,7 @@ import 'file_names.dart';
 import 'key_bindings.dart';
 import 'l10n/l10n.dart';
 import 'plugins/plugins.dart';
+import 'remote_ai.dart';
 
 /// The MIDI menu as it is now ([AppMenus.midi]): what is on ([velocity]: louder notes darker;
 /// [sharedRange]: every row's height the same span of pitches; [fileTempo]: it plays by its
@@ -98,6 +99,7 @@ class AppMenus extends StatelessWidget {
   /// One of the app's own items, by its command's id ([PluginApi.commands]), as plugins have
   /// it: gone when one hid it, named as one renamed it, doing what one put around it.
   PlatformMenuItem? _own(String id, String label, {MenuSerializableShortcut? shortcut}) {
+    if (RemoteAi.leaves(id)) return null;
     final onSelected = does[id];
     final plugins = this.plugins;
     if (plugins == null) return _MenuItem(id, label: label, shortcut: shortcut, onSelected: onSelected);
@@ -201,6 +203,7 @@ class AppMenus extends StatelessWidget {
           ]),
           PlatformMenuItemGroup(members: [
             ?_own('findPhrase', 'Find Phrase…'.tr, shortcut: _keyOf(KeyCommand.findPhrase)),
+            ?_own('cura', 'Cura…'.tr, shortcut: _keyOf(KeyCommand.cura)),
           ]),
           PlatformMenuItemGroup(members: [
             ?_own('editMacros', 'Macros…'.tr, shortcut: _keyOf(KeyCommand.editMacros)),

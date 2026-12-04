@@ -817,10 +817,14 @@ abstract base class _OwnData extends ProjectModule {
         _ => empty,
       };
 
+  /// Nothing in it: none of the extension's data (as a project without the module has; written
+  /// as [empty]), so a write of nothing (Cura's, every chapter taken out) clears it. Only this
+  /// module puts its extension's data ([ProjectModules.ownData]).
   @override
-  ProjectState read(JsonReader r, ProjectState state, ModuleFileReader files) => r.json.isEmpty
-      ? state
-      : state.copyWith(edits: state.edits.copyWith(extensionData: Map.unmodifiable({...state.edits.extensionData, extension: r.json})));
+  ProjectState read(JsonReader r, ProjectState state, ModuleFileReader files) => state.copyWith(
+      edits: state.edits.copyWith(
+          extensionData: Map.unmodifiable(
+              r.json.isEmpty ? ({...state.edits.extensionData}..remove(extension)) : {...state.edits.extensionData, extension: r.json})));
 }
 
 /// Key areas (Tonality), `[start, end, tonic, mode]` and the user's marking after them if there
@@ -904,7 +908,8 @@ final class _PlayerMap extends ProjectModule {
 
   @override
   ProjectState read(JsonReader r, ProjectState state, ModuleFileReader files) {
-    if (r.isAbsent('map')) return state;
+    // None saved: none (a project's starts so; a Cura write that leaves it out takes it away).
+    if (r.isAbsent('map')) return state.copyWith(edits: state.edits.copyWith(playerMap: null));
     try {
       return state.copyWith(edits: state.edits.copyWith(playerMap: PlayerMap.fromJson(r.map('map'), '${r.where}.map')));
     } on FormatException catch (e) {
@@ -927,7 +932,7 @@ final class _Automation extends ProjectModule {
 
   @override
   ProjectState read(JsonReader r, ProjectState state, ModuleFileReader files) {
-    if (r.isAbsent('lanes')) return state;
+    if (r.isAbsent('lanes')) return state.copyWith(edits: state.edits.copyWith(automation: null));
     try {
       final automation = Automation.fromJson(r.map('lanes'), '${r.where}.lanes', targets: automationTargets);
       return state.copyWith(edits: state.edits.copyWith(automation: automation.isEmpty ? null : automation));
@@ -1093,5 +1098,5 @@ final class _Midi extends ProjectModule {
 
   @override
   ProjectState read(JsonReader r, ProjectState state, ModuleFileReader files) =>
-      r.isAbsent('look') ? state : state.copyWith(edits: state.edits.copyWith(midiLook: MidiLook.fromJson(r.map('look'))));
+      state.copyWith(edits: state.edits.copyWith(midiLook: r.isAbsent('look') ? const MidiLook() : MidiLook.fromJson(r.map('look'))));
 }

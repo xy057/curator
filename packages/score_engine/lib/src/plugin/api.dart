@@ -14,7 +14,7 @@ import '../extension/api.dart';
 /// A command of the app's own: something its menus or its keys do, which a plugin can run,
 /// hide, rename, give another key or wrap.
 class ApiCommand {
-  const ApiCommand(this.id, this.title, this.menu, {this.rebind = true, this.since = 1});
+  const ApiCommand(this.id, this.title, this.menu, {this.rebind = true, this.ai = false, this.since = 1});
 
   /// What a plugin calls it by: "exportVideo".
   final String id;
@@ -28,6 +28,10 @@ class ApiCommand {
   /// Whether its key can be changed (`app.rebind`): those the user can change in Settings ▸
   /// Shortcuts.
   final bool rebind;
+
+  /// Whether it asks a remote model: left out of the app while AI features are hidden (no
+  /// menu item, key, toolbar button, or plugin's run of it).
+  final bool ai;
   final int since;
 }
 
@@ -121,6 +125,7 @@ abstract final class PluginApi {
     ApiCommand('delete', 'Delete', 'Edit', rebind: false),
     ApiCommand('selectAll', 'Select All', 'Edit', rebind: false),
     ApiCommand('findPhrase', 'Find Phrase…', 'Edit'),
+    ApiCommand('cura', 'Cura…', 'Edit', ai: true),
     ApiCommand('editMacros', 'Macros…', 'Edit'),
     ApiCommand('projectSettings', 'Project Settings…', 'Edit'),
     ApiCommand('showPreview', 'Hide / Show Preview', 'View'),
@@ -246,7 +251,7 @@ abstract final class PluginApi {
       ('platform', '"macos", "windows" or "linux".'),
     ]),
     const ApiLibrary('project', 'The project showing: its file and its playback. The score library reads its score.', [
-      ApiFunction('project.open', 'project.open() → boolean', 'Whether a project shows (false on Home). The rest need one.'),
+      ApiFunction('project.open', 'project.open() → boolean', 'Whether a project shows (false on Home). play, pause, time, seek and duration need its score open: score.open() (false while it opens).'),
       ApiFunction('project.name', 'project.name() → text', 'Its name, as its tab has it.'),
       ApiFunction('project.path', 'project.path() → text', 'Its file; nil until it is saved.'),
       ApiFunction('project.edited', 'project.edited() → boolean', 'Whether it has changes not saved.'),
@@ -279,7 +284,7 @@ abstract final class PluginApi {
   static Map<String, Object?> toJson() => {
         'level': level,
         'commands': [
-          for (final c in commands) {'id': c.id, 'title': c.title, 'menu': c.menu, 'rebind': c.rebind, 'since': c.since},
+          for (final c in commands) {'id': c.id, 'title': c.title, 'menu': c.menu, 'rebind': c.rebind, if (c.ai) 'ai': true, 'since': c.since},
         ],
         'events': [
           for (final e in events) {'name': e.name, 'signature': e.signature, 'summary': e.summary, 'since': e.since},

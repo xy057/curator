@@ -193,7 +193,7 @@ msgstr "發佈網頁"
 msgid "Recordings"
 msgstr "錄音"
 
-#: lib/macros.dart lib/web_player/player.dart
+#: lib/macros.dart lib/main.dart lib/web_player/player.dart
 msgid "Show"
 msgstr "顯示"
 
@@ -296,6 +296,7 @@ msgstr "加入縱向間隔"
 msgid "Added: {names}"
 msgstr "新增：{names}"
 
+#: lib/settings_dialog.dart
 msgid "Add…"
 msgstr "加入…"
 
@@ -390,7 +391,7 @@ msgstr "任意元素"
 msgid "Appearance"
 msgstr "外觀"
 
-#: lib/edit_dialogs.dart lib/spacer_dialogs.dart assets/extensions/captions/src/lane.lua assets/extensions/chapters/src/lane.lua assets/extensions/tonality/src/lane.lua
+#: lib/edit_dialogs.dart lib/project_text_view.dart lib/spacer_dialogs.dart assets/extensions/captions/src/lane.lua assets/extensions/chapters/src/lane.lua assets/extensions/tonality/src/lane.lua
 msgid "Apply"
 msgstr "套用"
 
@@ -656,7 +657,7 @@ msgstr "譜號"
 msgid "Clefs"
 msgstr "譜號"
 
-#: lib/app_menus.dart lib/code_view.dart lib/export_dialog.dart lib/phrase_search_window.dart lib/script_editor.dart lib/settings_dialog.dart lib/update_dialog.dart lib/web_export_dialog.dart
+#: lib/app_menus.dart lib/code_view.dart lib/cura_bar.dart lib/cura_code.dart lib/export_dialog.dart lib/phrase_search_window.dart lib/script_editor.dart lib/settings_dialog.dart lib/update_dialog.dart lib/web_export_dialog.dart
 msgid "Close"
 msgstr "關閉"
 
@@ -677,7 +678,7 @@ msgstr "收攏歌詞段落"
 msgid "Closing barlines"
 msgstr "結束小節線"
 
-#: lib/phrase_search_window.dart
+#: lib/cura_bar.dart lib/phrase_search_window.dart
 msgid "Collapse"
 msgstr "收合"
 
@@ -1041,7 +1042,7 @@ msgstr "每 {n} 秒"
 msgid "Exact"
 msgstr "精確"
 
-#: lib/phrase_search_window.dart
+#: lib/cura_bar.dart lib/phrase_search_window.dart
 msgid "Expand"
 msgstr "展開"
 
@@ -1234,7 +1235,7 @@ msgstr "二分音符（7）"
 msgid "Height (staff spaces)"
 msgstr "高度（譜間距）"
 
-#: lib/app_menus.dart lib/lane_script_view.dart lib/script_editor.dart
+#: lib/app_menus.dart lib/script_editor.dart
 msgid "Help"
 msgstr "輔助說明"
 
@@ -1925,7 +1926,7 @@ msgstr "沙色"
 msgid "Saturation"
 msgstr "飽和度"
 
-#: lib/ai_settings.dart lib/app_menus.dart assets/plugins/navigator/src/main.lua
+#: lib/ai_settings.dart lib/app_menus.dart lib/settings_dialog.dart assets/plugins/navigator/src/main.lua
 msgid "Save"
 msgstr "儲存"
 
@@ -2020,7 +2021,7 @@ msgstr "設定"
 msgid "Settings Imported"
 msgstr "已匯入設定"
 
-#: lib/app_menus.dart lib/extensions/extension_actions.dart lib/plugins/plugin_actions.dart lib/web_export_dialog.dart
+#: lib/app_menus.dart lib/cura_bar.dart lib/cura_code.dart lib/extensions/extension_actions.dart lib/plugins/plugin_actions.dart lib/web_export_dialog.dart
 msgid "Settings…"
 msgstr "設定…"
 
@@ -3323,7 +3324,7 @@ msgstr "忽略"
 msgid "Select a bar"
 msgstr "選擇一個小節"
 
-#: lib/lane_script_view.dart lib/pdf_import.dart
+#: lib/pdf_import.dart
 msgid "Lane"
 msgstr "軌道"
 
@@ -3678,7 +3679,7 @@ msgstr "還沒有模型。"
 msgid "No matching models"
 msgstr "沒有符合的模型"
 
-#: lib/ai_settings.dart
+#: lib/ai_settings.dart lib/settings_dialog.dart
 msgid "Test"
 msgstr "測試"
 
@@ -3747,6 +3748,43 @@ msgstr "遠端 AI 供應商"
 
 msgid "Providers"
 msgstr "供應商"
+
+#: lib/cura_bar.dart lib/cura_code.dart lib/custom_bar.dart
+msgid "Cura"
+msgstr "Cura"
+
+msgid "Context"
+msgstr "上下文"
+
+msgid "Tokens a request may hold."
+msgstr "單次請求可容納的詞元數。"
+
+msgid "Helpers"
+msgstr "助手"
+
+msgid "Parts of a task handed to helpers."
+msgstr "把任務的一部分交給助手。"
+
+msgid "Helpers can edit"
+msgstr "助手可以編輯"
+
+msgid "Instructions"
+msgstr "指示"
+
+msgid "Turn on a provider in Remote AI Provider."
+msgstr "請在「遠端 AI 供應商」中開啟一個供應商。"
+
+msgid "Statistics"
+msgstr "統計"
+
+msgid "Most used"
+msgstr "最常用"
+
+msgid "By feature"
+msgstr "依功能"
+
+msgid "By model"
+msgstr "依模型"
 
 #: lib/ai_providers.dart
 msgid "The server’s answer has no text."
@@ -3870,7 +3908,7 @@ msgstr "使用"
 msgid "Taking the exam… {n} of {count} pages"
 msgstr "正在測試… 第 {n} 頁，共 {count} 頁"
 
-#: lib/pdf_ai_model_dialog.dart
+#: lib/cura_bar.dart lib/cura_code.dart lib/pdf_ai_model_dialog.dart
 msgid "Stop"
 msgstr "停止"
 
@@ -3898,15 +3936,13 @@ msgstr ""
 msgid "Read with AI…"
 msgstr "用 AI 讀取…"
 
-#: lib/ai_settings.dart
+#: lib/ai_providers.dart
 msgid "AI features are hidden"
 msgstr "AI 功能已隱藏"
 
-#: lib/ai_settings.dart
 msgid "Hide AI features"
 msgstr "隱藏 AI 功能"
 
-#: lib/ai_settings.dart
 msgid "Restart to apply."
 msgstr "重新啟動後生效。"
 
@@ -3989,7 +4025,7 @@ msgstr "沒有可刻譜的內容。"
 msgid "Couldn’t Import LilyPond Score"
 msgstr "無法匯入 LilyPond 樂譜"
 
-#: lib/lane_script_view.dart lib/lilypond_editor.dart lib/score_editor.dart lib/script_editor.dart
+#: lib/lilypond_editor.dart lib/project_text_view.dart lib/score_editor.dart lib/script_editor.dart
 msgid "Find ({key})"
 msgstr "尋找（{key}）"
 
@@ -4544,6 +4580,12 @@ msgstr "執行腳本"
 msgid "In the script."
 msgstr "在腳本中。"
 
+msgid "Apply Script"
+msgstr "套用腳本"
+
+msgid "In the Script panel."
+msgstr "在腳本面板中。"
+
 msgid "Run Macro 1"
 msgstr "執行巨集 1"
 
@@ -4751,6 +4793,9 @@ msgstr "PDF 匯入"
 msgid "LilyPond and MusicXML"
 msgstr "LilyPond 與 MusicXML"
 
+msgid "Code Editors"
+msgstr "程式碼編輯器"
+
 msgid "Shortcuts"
 msgstr "快速鍵"
 
@@ -4815,11 +4860,11 @@ msgstr "延伸功能保持原狀。"
 msgid "Reference"
 msgstr "參考"
 
-#: lib/lane_script_view.dart lib/script_editor.dart
+#: lib/script_editor.dart
 msgid "Run ({key})"
 msgstr "執行（{key}）"
 
-#: lib/lane_script_view.dart lib/macros.dart lib/script_editor.dart
+#: lib/macros.dart lib/script_editor.dart
 msgid "Run"
 msgstr "執行"
 
@@ -4935,7 +4980,7 @@ msgstr "外掛模組"
 msgid "Tidy Up"
 msgstr "整理"
 
-#: lib/extensions/extension_actions.dart
+#: lib/extensions/extension_actions.dart lib/project_text_view.dart
 msgid "Revert"
 msgstr "回復"
 
@@ -5834,19 +5879,16 @@ msgstr "在樂譜旁以列表顯示字幕：標出目前字幕，點按即可跳
 msgid "Side"
 msgstr "位置"
 
-#: lib/lane_script_view.dart lib/macros.dart
+#: lib/macros.dart lib/project_text_view.dart
 msgid "Nothing changed"
 msgstr "沒有變化"
 
-#: lib/lane_script_view.dart
 msgid "Write the lanes as a script"
 msgstr "把軌道寫成腳本"
 
-#: lib/lane_script_view.dart
 msgid "From Lanes"
 msgstr "從軌道產生"
 
-#: lib/panel_bar.dart
 msgid ""
 "Script\n"
 "Curate by writing"
@@ -6042,11 +6084,10 @@ msgstr "把「聆聽錄音」連到它前面"
 msgid "Disconnect"
 msgstr "斷開"
 
-#: lib/lane_script_view.dart
 msgid "Script: {problem}"
 msgstr "腳本：{problem}"
 
-#: lib/lane_script_view.dart lib/macros.dart
+#: lib/macros.dart lib/project_text_view.dart
 msgctxt "status"
 msgid "Done"
 msgstr "已完成"
@@ -6575,7 +6616,7 @@ msgstr "停止匯出並結束？"
 msgid "Keep Exporting"
 msgstr "繼續匯出"
 
-#: lib/dialog_kit.dart
+#: lib/cura_chat.dart lib/dialog_kit.dart
 msgid "Stop and Quit"
 msgstr "停止並結束"
 
@@ -6622,3 +6663,199 @@ msgstr "專案或樂譜（{key}）"
 #: lib/home_screen.dart
 msgid "Project or score"
 msgstr "專案或樂譜"
+
+#: lib/settings_dialog.dart
+msgid "Auto ({size})"
+msgstr "自動（{size}）"
+
+#: lib/settings_dialog.dart
+msgid "Cura Instructions"
+msgstr "給 Cura 的指示"
+
+#: lib/settings_dialog.dart
+msgid "No requests yet."
+msgstr "尚無請求。"
+
+#: lib/settings_dialog.dart
+msgid "Tokens"
+msgstr "詞元"
+
+#: lib/settings_dialog.dart
+msgid "{n} requests"
+msgstr "{n} 次請求"
+
+#: lib/settings_dialog.dart
+msgid "Input"
+msgstr "輸入"
+
+#: lib/settings_dialog.dart
+msgid "{n} from cache"
+msgstr "其中快取 {n}"
+
+#: lib/settings_dialog.dart
+msgid "Output"
+msgstr "輸出"
+
+#: lib/settings_dialog.dart
+msgid "Read with AI"
+msgstr "用 AI 讀取"
+
+#: lib/settings_dialog.dart
+msgid "Model exam"
+msgstr "模型測驗"
+
+#: lib/settings_dialog.dart
+msgid "Reset Statistics?"
+msgstr "重設統計？"
+
+#: lib/settings_dialog.dart
+msgid "Reset…"
+msgstr "重設…"
+
+#: lib/settings_dialog.dart
+msgid "1 request"
+msgstr "1 次請求"
+
+#: lib/app_menus.dart
+msgid "Cura…"
+msgstr "Cura…"
+
+#: lib/cura_chat.dart
+msgid "New conversation: Cura’s settings changed."
+msgstr "Cura 的設定已變更，已開始新對話。"
+
+#: lib/cura_chat.dart
+msgid "Stopped."
+msgstr "已停止。"
+
+#: lib/cura_chat.dart
+msgid "The answer was cut off."
+msgstr "回答被截斷了。"
+
+#: lib/cura_chat.dart
+msgid "The model refused."
+msgstr "模型拒絕了要求。"
+
+#: lib/cura_chat.dart
+msgid "Out of requests for this prompt."
+msgstr "本次提示的請求次數已用完。"
+
+#: lib/cura_chat.dart
+msgid "Out of room: start a new conversation."
+msgstr "上下文已滿，請開始新對話。"
+
+#: lib/cura_chat.dart
+msgid "Cura’s model changed: send the prompt again."
+msgstr "Cura 的模型已變更，請重新傳送。"
+
+#: lib/cura_chat.dart
+msgid "Stop Cura and Close?"
+msgstr "停止 Cura 並關閉？"
+
+#: lib/cura_chat.dart
+msgid "Stop Cura and Quit?"
+msgstr "停止 Cura 並結束？"
+
+#: lib/cura_chat.dart
+msgid "Keep Working"
+msgstr "繼續工作"
+
+#: lib/cura_chat.dart
+msgid "Stop and Close"
+msgstr "停止並關閉"
+
+#: lib/cura_bar.dart lib/cura_code.dart
+msgid "New Conversation"
+msgstr "新對話"
+
+#: lib/cura_chat.dart
+msgid "Answer Cura"
+msgstr "回答 Cura"
+
+#: lib/cura_chat.dart
+msgid "Ask Cura"
+msgstr "讓 Cura 來做"
+
+#: lib/cura_bar.dart lib/cura_code.dart
+msgid "Choose Cura’s model in Settings ▸ Cura."
+msgstr "請在「設定 ▸ Cura」中選擇 Cura 的模型。"
+
+#: lib/cura_bar.dart lib/cura_code.dart
+msgid "With the selection"
+msgstr "附帶所選內容"
+
+#: lib/custom_bar.dart lib/lilypond_editor.dart lib/script_editor.dart
+msgid "Cura ({key})"
+msgstr "Cura（{key}）"
+
+#: lib/main.dart
+msgid "Cura: {said}"
+msgstr "Cura：{said}"
+
+#: lib/main.dart
+msgid "“{name}” changed on disk."
+msgstr "「{name}」在磁碟上已變更。"
+
+#: lib/main.dart
+msgid "Reload it? What you haven’t saved here would be lost."
+msgstr "要重新載入嗎？這裡未儲存的更動將會遺失。"
+
+#: lib/main.dart
+msgid "Keep Mine"
+msgstr "保留我的"
+
+#: lib/main.dart
+msgid "Reload"
+msgstr "重新載入"
+
+#: lib/main.dart
+msgid "Couldn’t reload “{name}”. {error}"
+msgstr "無法重新載入「{name}」。{error}"
+
+#: lib/main.dart
+msgid "Reloaded “{name}”: it changed on disk."
+msgstr "「{name}」在磁碟上已變更，已重新載入。"
+
+#: lib/editor/text_editing.dart
+msgid "{name} can’t be changed here."
+msgstr "{name} 不能在這裡更改。"
+
+#: lib/editor/text_editing.dart
+msgid "There is no module {name}."
+msgstr "沒有模組 {name}。"
+
+#: lib/editor/text_editing.dart
+msgid "{name} is a newer Curator’s."
+msgstr "{name} 屬於更新版本的 Curator。"
+
+#: lib/editor/text_editing.dart
+msgid "{name} is version {version}."
+msgstr "{name} 的版本是 {version}。"
+
+#: lib/panel_bar.dart
+msgid ""
+"Script\n"
+"The project as text"
+msgstr ""
+"腳本\n"
+"以文字檢視專案"
+
+#: lib/project_text_view.dart
+msgid "Apply ({key})"
+msgstr "套用（{key}）"
+
+#: lib/main.dart
+msgid "The project stays as it was."
+msgstr "專案保持原樣。"
+
+#: lib/editor/text_editing.dart
+msgid "{name} isn’t read."
+msgstr "{name} 未被讀取。"
+
+#: lib/editor/text_editing.dart
+msgid "{name} is read as {value}."
+msgstr "{name} 被讀取為 {value}。"
+
+#: lib/cura_chat.dart
+msgid "Conversation summed up to make room."
+msgstr "已總結對話，以騰出上下文空間。"

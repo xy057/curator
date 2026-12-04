@@ -52,7 +52,7 @@ void _openString(Lua lua) {
             }
           }
           return const [null];
-        }),
+        }, [s]),
       ];
     },
     'gsub': (a) {
@@ -88,6 +88,7 @@ void _openString(Lua lua) {
               } else if (d >= 0x30 && d <= 0x39) {
                 final capture = d == 0x30 ? whole : m.capture(d - 0x31, at, e);
                 b.write(Lua.show(capture));
+                if (b.length + out.length > Lua.maxLength) throw lua._tooBig();
               } else {
                 throw LuaError("invalid use of '%' in replacement string");
               }
@@ -139,8 +140,23 @@ List<Object?> _find(Lua lua, List<Object?> a, bool find) {
   if (init > s.length + 1) return const [null];
   const specials = r'^$*+?.([%-';
   if (find && (a.truthy(3) || !pattern.split('').any(specials.contains))) {
-    final at = s.indexOf(pattern, init - 1);
-    return at < 0 ? const [null] : [at + 1, at + pattern.length];
+    final m = pattern.length;
+    if (m <= 1) {
+      final at = s.indexOf(pattern, init - 1);
+      lua.spend((at < 0 ? s.length : at + m) - init + 1);
+      return at < 0 ? const [null] : [at + 1, at + m];
+    }
+    // A window of places at a time, each paid for as it is gone through (indexOf may compare the
+    // whole pattern at each): no one indexOf compares more than about a million characters, and
+    // the steps are looked at between them.
+    final window = (1 << 20) ~/ m + 1;
+    for (var from = init - 1; from <= s.length - m; from += window) {
+      final end = math.min(s.length, from + window + m - 1), at = s.substring(from, end).indexOf(pattern);
+      lua.spend((at < 0 ? end - from - m + 1 : at + 1) * m);
+      if (at >= 0) return [from + at + 1, from + at + m];
+      if (lua.steps < 0) throw lua._tooLong();
+    }
+    return const [null];
   }
   final anchor = pattern.startsWith('^');
   if (anchor) pattern = pattern.substring(1);
@@ -291,24 +307,30 @@ final class _Matcher {
     final l = digit - 0x31;
     if (l < 0 || l >= level || _length[l] == _unfinished) throw LuaError('invalid capture index %${l + 1}');
     final n = _length[l];
-    if (src.length - s >= n && src.substring(_start[l], _start[l] + n) == src.substring(s, s + n)) return s + n;
-    return -1;
+    if (src.length - s < n) return -1;
+    lua.spend(n); // what is compared
+    return src.substring(_start[l], _start[l] + n) == src.substring(s, s + n) ? s + n : -1;
   }
 
   int _balance(int s, int p) {
     if (p + 1 >= pat.length) throw LuaError("malformed pattern (missing arguments to '%b')");
     if (s >= src.length || src.codeUnitAt(s) != pat.codeUnitAt(p)) return -1;
     final open = pat.codeUnitAt(p), close = pat.codeUnitAt(p + 1);
+    final from = s;
     var depth = 1;
-    while (++s < src.length) {
-      final c = src.codeUnitAt(s);
-      if (c == close) {
-        if (--depth == 0) return s + 1;
-      } else if (c == open) {
-        depth++;
+    try {
+      while (++s < src.length) {
+        final c = src.codeUnitAt(s);
+        if (c == close) {
+          if (--depth == 0) return s + 1;
+        } else if (c == open) {
+          depth++;
+        }
       }
+      return -1;
+    } finally {
+      lua.spend(s - from); // the characters it went through
     }
-    return -1;
   }
 
   int _classEnd(int p) {

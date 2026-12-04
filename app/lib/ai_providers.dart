@@ -4,9 +4,18 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
+import 'package:score_engine/score_engine.dart' show CuraUsage, CuraWire;
 
 import 'l10n/l10n.dart';
+import 'remote_ai.dart';
 import 'updater.dart' show appVersion;
+
+/// What asks a remote model, as its tokens are counted: Cura, the PDF import's Read with AI, its
+/// exam of a model, and Settings' Test.
+enum AiFeature { cura, pdfRead, pdfExam, test }
+
+/// A request's tokens: what asked, the provider and model asked, and what the answer says it took.
+typedef AiUse = ({AiFeature feature, AiProvider provider, String model, CuraUsage tokens});
 
 /// The API a provider speaks: how a request is made, how its models are listed, where its key
 /// goes, and the path a chat request takes unless the provider says otherwise.
@@ -186,6 +195,20 @@ class AiProvider {
 
   /// One of [builtIns]: it can't be removed, and speaks only its own format.
   bool get builtIn => builtIns.any((p) => p.id == id);
+
+  /// The built-in provider this one is ([builtIns]); null: one of the user's.
+  AiProvider? get own => builtIns.where((p) => p.id == id).firstOrNull;
+
+  /// The path a chat request takes: its own, or its format's while it has none.
+  String get chatPath => path.trim().isEmpty ? format.path : path.trim();
+
+  /// Whether it is asked where it was as it came: in its own format, at its own base URL and API
+  /// path (as they are asked at: "https://api.openai.com/v1/" is OpenAI's).
+  bool get ownAddress {
+    final own = this.own;
+    String at(String base, String path) => '${AiClient._bare(base)}${path.startsWith('/') ? path : '/$path'}';
+    return own != null && own.format == format && at(own.baseUrl, own.path) == at(baseUrl, chatPath);
+  }
 
   /// The ones the app comes with, in this order, off until turned on.
   static const builtIns = [
@@ -411,9 +434,16 @@ class AiError implements Exception {
 /// Talks to one [provider]'s API: its model list ([models]) and a one-word request to a model
 /// ([test]). The key goes only to the provider's own base URL: redirects are not followed.
 class AiClient {
-  AiClient(this.provider, {this.timeout = const Duration(seconds: 30), this.mostBytes = 32 << 20});
+  AiClient(this.provider, this.feature, {this.timeout = const Duration(seconds: 30), this.mostBytes = 32 << 20});
 
   final AiProvider provider;
+
+  /// What asks, as Settings ▸ Cura ▸ Statistics counts its tokens.
+  final AiFeature feature;
+
+  /// Told of each answer to a request asking a model, with the tokens it says it took (the app's
+  /// [AiUsage.add], set at launch): every request's, whatever asked, counted where it leaves.
+  static void Function(AiUse use)? onUse;
 
   /// How long a server may take to answer (a model reading a page: minutes).
   final Duration timeout;
@@ -638,6 +668,12 @@ class AiClient {
     }));
   }
 
+  /// [body], a request made whole elsewhere (Cura's, `CuraWire.body`), sent to [model] through
+  /// the provider's API path with its custom body merged in: the JSON it answers. Throws an
+  /// [AiError] when it doesn't answer.
+  Future<Object?> post(String model, Map<String, Object?> body) =>
+      _send(model, 'POST', _at(_chatPath.replaceAll('{model}', Uri.encodeComponent(model))), _bodyFor(model, body));
+
   /// Asks [model] [prompt] about [images] (PNG pictures, put before the words), through the
   /// provider's API path; the text it answers. Throws an [AiError] when it doesn't answer.
   Future<String> ask(String model, String prompt, {List<Uint8List> images = const []}) async {
@@ -742,10 +778,24 @@ class AiClient {
     }
   }
 
+  /// [onUse] told of the answer [json] to a request asking [model]: billed, so counted, even one
+  /// its caller then finds cut off. What the hook throws is the zone's, never the request's.
+  void _used(String model, Object? json) {
+    if (onUse case final hook?) {
+      try {
+        hook((feature: feature, provider: provider, model: model, tokens: CuraWire.values.byName(provider.format.name).usageOf(json)));
+      } catch (e, stack) {
+        Zone.current.handleUncaughtError(e, stack);
+      }
+    }
+  }
+
   /// The JSON a request (asking [model], when it does) answers with; an [AiError] with the
   /// server's message when it refuses.
   Future<Object?> _send(String? model, String method, Uri uri, [Object? body]) async {
     if (_closed) throw StateError('closed');
+    // Nothing leaves while AI is hidden, whatever asked: before a key is read or a socket opened.
+    if (RemoteAi.hidden) throw AiError('AI features are hidden'.tr);
     final headers = _headersFor(model); // before anything is opened: a key that can't be sent
     var connected = false;
     final client = HttpClient()
@@ -797,6 +847,7 @@ class AiClient {
             });
       }
       if (json == null && text.isNotEmpty) throw AiError('The server’s answer isn’t JSON.'.tr);
+      if (method == 'POST' && model != null) _used(model, json);
       return json;
     } on AiError {
       rethrow;
@@ -823,19 +874,9 @@ class AiClient {
     return connected || own != null && _bare(own.baseUrl) == _bare(provider.baseUrl) ? null : AiSetting.baseUrl;
   }
 
-  /// The built-in provider this one is ([AiProvider.builtIns]); null: one of the user's.
-  AiProvider? get _own => AiProvider.builtIns.where((p) => p.id == provider.id).firstOrNull;
-
-  /// The path a chat request takes: the provider's, or its format's while it has none.
-  String get _chatPath => provider.path.trim().isEmpty ? provider.format.path : provider.path.trim();
-
-  /// Whether it is asked where it was as it came: in its own format, at its own base URL and API
-  /// path (as they are asked at: "https://api.openai.com/v1/" is OpenAI's).
-  bool get _ownAddress {
-    final own = _own;
-    String at(String base, String path) => '${_bare(base)}${path.startsWith('/') ? path : '/$path'}';
-    return own != null && own.format == provider.format && at(own.baseUrl, own.path) == at(provider.baseUrl, _chatPath);
-  }
+  AiProvider? get _own => provider.own;
+  String get _chatPath => provider.chatPath;
+  bool get _ownAddress => provider.ownAddress;
 
   /// Where the credential a refusal is about was set: the model's custom headers, or the
   /// provider's, where they name the header the key goes in (theirs then goes in its place),

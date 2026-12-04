@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -15,6 +16,7 @@ import 'package:curated_score/project_file.dart';
 import 'package:curated_score/project_modules.dart';
 import 'package:curated_score/settings_file.dart';
 import 'package:curated_score/project_state.dart';
+import 'package:curated_score/project_watch.dart';
 import 'package:curated_score/score_replacement.dart';
 import 'package:curated_score/updater.dart' show appBuild;
 import 'package:flutter_test/flutter_test.dart';
@@ -170,9 +172,11 @@ void main() {
 
       final c2 = EditorController(vsync: const TestVSync());
       final doc2 = ProjectDocument(c2, AppSettings.memory()..autosave = Duration.zero);
+      ProjectWatch.every = const Duration(hours: 1); // a change told by the folder's watch, not its poll
       addTearDown(() {
         doc2.dispose();
         c2.dispose();
+        ProjectWatch.every = const Duration(seconds: 5);
       });
       await doc2.open(path);
       expect(jsonEncode(ProjectModules.toJson(c2.projectState)), jsonEncode(ProjectModules.toJson(saved)));
@@ -283,6 +287,71 @@ void main() {
       final loud = PlayerPulses.strengthOf(ScoreDynamics.read(xml, tl.measureStarts).at(link.part, first.start));
       expect(pulses.level(link, on + PlayerPulses.attack), closeTo(loud, 1e-9), reason: 'as far as its dynamic says');
       expect(pulses.level(link, on + 0.1), greaterThan(pulses.level(link, on + 0.2)));
+
+      // Changed elsewhere (another window saves it): told by its folder's watch, and read again in place, the tab, the
+      // playhead and the timeline's zoom kept; a document's own save, or the file written back the same, no change. With
+      // unsaved changes an autosave doesn't write over it, told once (again only when it changes again); set aside (Keep
+      // Mine), the next save does.
+      final told = Completer<void>();
+      var tellings = 0;
+      doc2.onChangedOnDisk = () {
+        tellings++;
+        if (!told.isCompleted) told.complete();
+      };
+      expect(await doc2.checkDisk(), isFalse, reason: 'as it was opened');
+      c2.tab = BottomTab.audio;
+      c2.playback.seek(3);
+      c2.viewport.zoom(2);
+      final timeline = c2.viewport.view;
+      c.renamePart(part, name: 'Flauto piccolo', abbreviation: 'Ottavino');
+      await doc.save();
+      await told.future.timeout(const Duration(seconds: 20));
+      expect([doc2.changedOnDisk, await doc.checkDisk()], [true, false], reason: "a document's own save is no change to it");
+      // Edited here as it is read: given up, the edit kept.
+      final reading = doc2.reload(c2.editRevision.value);
+      Timer.run(() => c2.renamePart(part, name: 'Meanwhile', abbreviation: 'Mw.'));
+      await expectLater(reading, throwsA(isA<EditedMeanwhile>()));
+      expect([c2.partName(part), doc2.isDirty, doc2.changedOnDisk, doc2.reloadFailed], ['Meanwhile', true, true, false]);
+      c2.text.unapplied.value = (shown: 'as given', text: 'theirs');
+      expect(await doc2.reload(c2.editRevision.value), isNull);
+      expect([c2.partName(part), c2.tab, c2.playback.time.value, c2.viewport.view, doc2.isDirty, doc2.changedOnDisk, await doc2.checkDisk(), c2.text.unapplied.value?.text],
+          ['Flauto piccolo', BottomTab.audio, 3.0, timeline, false, false, false, 'theirs'], reason: 'the Script left unapplied kept, to take what changed in');
+      c2.text.unapplied.value = null;
+      c2.viewport.keep((pxPerSec: timeline.pxPerSec, origin: 1e6, fitted: false), duration: c2.playback.duration);
+      expect(c2.viewport.view.origin, lessThan(c2.playback.duration), reason: 'a view kept within a piece read shorter');
+      File(path).setLastModifiedSync(DateTime(2001));
+      expect(await doc2.checkDisk(), isFalse, reason: 'written back the same');
+      final before = tellings;
+      c.renamePart(part, name: 'Piccolo', abbreviation: 'Picc.');
+      await doc.save();
+      c2.renamePart(part, name: 'Mine', abbreviation: 'M.');
+      await doc2.autosave();
+      await Future<void>.delayed(ProjectWatch.settle * 2); // (the folder's watch has looked too)
+      await doc2.autosave();
+      expect([doc2.changedOnDisk, (module(path, 'instruments')['names'] as Map)[part.id], tellings - before], [true, ['Piccolo', 'Picc.'], 1]);
+      await doc2.keepMine();
+      await doc2.autosave();
+      expect([doc2.changedOnDisk, (module(path, 'instruments')['names'] as Map)[part.id]], [false, ['Mine', 'M.']]);
+      // One still being written elsewhere (its time moving as it is looked at) isn't written over by an autosave, and Save
+      // asks; once it settles as it was, the autosave writes.
+      c2.renamePart(part, name: 'Later', abbreviation: 'L.');
+      File(path).setLastModifiedSync(DateTime(2002));
+      final writing = Timer.periodic(const Duration(milliseconds: 40), (t) => File(path).setLastModifiedSync(DateTime(2002, 1, 1, 0, 0, t.tick)));
+      await doc2.autosave();
+      expect([doc2.changedOnDisk, doc2.isDirty, (module(path, 'instruments')['names'] as Map)[part.id], await doc2.checkDisk(writing: true)],
+          [false, true, ['Mine', 'M.'], true]);
+      writing.cancel();
+      await doc2.autosave();
+      expect([doc2.changedOnDisk, doc2.isDirty, (module(path, 'instruments')['names'] as Map)[part.id]], [false, false, ['Later', 'L.']]);
+      // One that doesn't read (a newer Curator's, say): reading it again fails and leaves it changed, and an autosave doesn't
+      // write over it.
+      File(path).writeAsStringSync('not a project');
+      expect([await doc2.checkDisk(), doc2.reloadFailed], [true, false]);
+      await expectLater(doc2.reload(c2.editRevision.value), throwsA(anything));
+      c2.renamePart(part, name: 'After', abbreviation: 'A.');
+      await doc2.autosave();
+      expect([doc2.changedOnDisk, doc2.reloadFailed, doc2.isDirty, c2.partName(part), File(path).readAsStringSync()],
+          [true, true, true, 'After', 'not a project']);
     }
 
     // A failed save leaves the previous file untouched.
@@ -299,6 +368,12 @@ void main() {
       );
       expect(File(path).readAsBytesSync(), before);
       expect(File('$path.saving').existsSync(), isFalse);
+      // Nor one found changed on disk as it is moved in over it: that is left as it is.
+      final there = File(path).statSync();
+      await expectLater(ProjectFile.write(path, contents(), over: (size: there.size, modified: DateTime(2001))), throwsA(isA<ChangedOnDisk>()));
+      expect([File(path).readAsBytesSync(), File('$path.saving').existsSync()], [before, false]);
+      final wrote = await ProjectFile.write(path, contents(), over: (size: there.size, modified: there.modified));
+      expect([wrote.size, wrote.modified], [File(path).lengthSync(), File(path).lastModifiedSync()]);
     }
 
     // Every recording travels in the project, each in a folder of its own.
@@ -349,7 +424,7 @@ void main() {
     }
   });
 
-  test('older formats and modules: a project in CuraScript, Curator 0.1 to 0.11.0-beta1 ask for an update, every format kept in test/formats opens as the same project and the newest is written again as it was, a project or settings file saved before modules or in JSON opens, a module unknown here kept or refused, a kind, a MIDI project, a PDF’s new project unsaved, damage said where', () async {
+  test('older formats and modules: a project in CuraScript, Curator 0.1 to 0.11.0-beta1 ask for an update, every format kept in test/formats opens as the same project and the newest is written again as it was, a project or settings file saved before modules or in JSON opens, a module unknown here kept or refused, a kind, a MIDI project, a PDF’s new project unsaved, damage said where, a hand edit’s text kept where it says the same', () async {
     // A project is in CuraScript: its fields, then every module. Curator 0.1 to 0.6.1 know a
     // project in modules, and 0.7 to 0.11.0-beta1 one in a later layout, and ask for an update.
     {
@@ -422,10 +497,11 @@ void main() {
             };
             ProjectMedia media(String path) => ProjectMedia(name: File(path).uri.pathSegments.last, embedFrom: path);
             if (newest == null) {
+              // (Written anew, not over the text it was read as: as this build writes it.)
               await ProjectFile.write(again, ProjectContents(
                 scoreName: opened.scoreName,
                 scoreBytes: opened.scoreBytes,
-                state: s,
+                state: s.copyWith(text: () => null),
                 media: media(opened.media!.path!),
                 takes: opened.takes.map((id, path) => MapEntry(id, media(path))),
                 stems: opened.stems.map((id, path) => MapEntry(id, media(path))),
@@ -824,8 +900,38 @@ void main() {
       expect(edited, contains('\r\n\t\td1 "hello"\r\n'));
       expect(jsonEncode([CuraData.read(edited).fields, [for (final m in CuraData.read(edited).modules) [m.id, m.version, m.optional, m.data]]]),
           jsonEncode([fields, [for (final m in modules) [m.id, m.version, m.optional, m.data]]]));
+      // Written over it, the text is kept where it says the same (its comment and tabs; its line
+      // ends and mark as CuraScript writes them); a field that says something else is written
+      // again in its place, indented as its module's fields are; one gone goes; a new module goes
+      // after the one before it. Rebased, the user's text takes in what changed meanwhile, a
+      // field at a time (one inside a field too), theirs where they changed it. A field's line is
+      // found.
+      final kept = edited.substring(1).replaceAll('\r\n', '\n');
+      expect(CuraData.merge(edited, fields, modules: modules), kept);
+      final changed = <CuraModule>[
+        for (final m in modules)
+          if (m.id == 'texts') (id: 'texts', version: 1, optional: false, data: {...m.data, 'edits': <String, Object?>{'d1': 'bye', 'd2': 'new'}}) else if (m.id != 'sync') m,
+        (id: 'later', version: 2, optional: true, data: <String, Object?>{'a': [1, 'two']}),
+      ];
+      final merged = CuraData.merge(edited, {...fields, 'writer': 'x'}, modules: changed);
+      expect([merged.contains('\n  # The texts changed.\nmodule texts version 1\n\tedits\n\t  d1 "bye"\n'), merged.contains('module sync'), merged.contains('\nwriter "x"\n')],
+          [true, false, true]);
+      expect(merged, endsWith('\nmodule later version 2 optional\n  a [1, "two"]\n'));
+      expect(CuraData.read(merged).modules.map((m) => m.id), [for (final m in modules) if (m.id != 'sync') m.id, 'later']);
+      final mine = CuraData.read(kept.replaceFirst('d1 "hello"', 'd1 "mine"'));
+      final rebased = CuraData.rebase(CuraData.read(kept), mine, (fields: {...fields, 'writer': 'x'}, modules: changed));
+      expect([rebased.fields['writer'], rebased.modules.firstWhere((m) => m.id == 'texts').data['edits'], [for (final m in rebased.modules) m.id].where((id) => id == 'sync' || id == 'later')],
+          ['x', {'d1': 'mine', 'd2': 'new'}, ['later']]);
+      expect([CuraData.lineOf(edited, module: 'texts'), CuraData.lineOf(edited, module: 'texts', field: 'edits'), CuraData.lineOf(edited, field: 'nothing')],
+          [kept.split('\n').indexOf('module texts version 1') + 1, kept.split('\n').indexOf('\tedits') + 1, null]);
       rewrite(path, {'project.cura': utf8.encode(edited)});
-      expect((await open(path)).state.edits.textEdits, {'d1': 'hello'});
+      final handEdited = await open(path);
+      expect(handEdited.state.edits.textEdits, {'d1': 'hello'});
+      // Saved, it is written over as it was read: kept but for which build wrote it.
+      String text(String path) => utf8.decode(ZipDecoder().decodeBytes(File(path).readAsBytesSync()).findFile('project.cura')!.content);
+      await ProjectFile.write(path, ProjectContents(scoreName: 'Score.musicxml', scoreBytes: handEdited.scoreBytes, state: handEdited.state));
+      expect(text(path), kept.replaceFirst(RegExp(r'^writer .*$', multiLine: true), 'writer "${ProjectArchive.writer}"'));
+      expect(ProjectFile.text(ProjectContents(scoreName: 'Score.musicxml', scoreBytes: handEdited.scoreBytes, state: handEdited.state)), text(path));
       recura(path, fields, [
         for (final m in modules) m.id == 'sync' ? (id: 'sync', version: 1, optional: false, data: {'anchors': [[1, 'x']]}) : m,
       ]);
