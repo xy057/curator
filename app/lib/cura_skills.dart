@@ -369,7 +369,8 @@ Read problems first: check, what is wrong now (a file that doesn't read as Lua, 
 - "X has no function Y (wired to node.port)": the file doesn't give Y: put it in the table the file returns, or make it global.
 - "The connector names X, which isn't in the extension.": a wire to a file there isn't.
 - "data[3] is nil: a list saved has no gaps", "… is a function, which can't be saved": curator.save keeps plain data only.
-- "'score.bars' needs a score, and none is open"; "the script ran too long and was stopped": a loop that doesn't end.
+- "'score.bars' needs a score, and none is open": check score.open() first.
+- "the script ran too long and was stopped": a loop that doesn't end.
 - Nothing happens: the function isn't wired (connect.json), or the extension is off in this project.
 ```lua
 local function notes()
