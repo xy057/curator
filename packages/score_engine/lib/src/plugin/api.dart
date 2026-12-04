@@ -251,7 +251,7 @@ abstract final class PluginApi {
       ('platform', '"macos", "windows" or "linux".'),
     ]),
     const ApiLibrary('project', 'The project showing: its file and its playback. The score library reads its score.', [
-      ApiFunction('project.open', 'project.open() → boolean', 'Whether a project shows (false on Home). The rest need one.'),
+      ApiFunction('project.open', 'project.open() → boolean', 'Whether a project shows (false on Home). play, pause, time, seek and duration need its score open: score.open() (false while it opens).'),
       ApiFunction('project.name', 'project.name() → text', 'Its name, as its tab has it.'),
       ApiFunction('project.path', 'project.path() → text', 'Its file; nil until it is saved.'),
       ApiFunction('project.edited', 'project.edited() → boolean', 'Whether it has changes not saved.'),
