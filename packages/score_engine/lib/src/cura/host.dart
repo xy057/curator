@@ -42,6 +42,14 @@ abstract class CuraCode {
   /// Whether [path] is a free name a new file may take.
   bool isNewFile(String path) => false;
 
+  /// Why [path] isn't one of its files now, where it can say (its editor is closed); null: it
+  /// isn't one.
+  String? missing(String path) => null;
+
+  /// Whether its files hold the host's source files' text too (the project's whole file): a find
+  /// in no one file leaves the source files out, which would say each thing twice.
+  bool get holdsSources => false;
+
   /// [path]'s text, lines between \n; null: no such file.
   String? text(String path);
 

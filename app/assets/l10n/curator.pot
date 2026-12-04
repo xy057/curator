@@ -380,7 +380,7 @@ msgstr ""
 msgid "Appearance"
 msgstr ""
 
-#: lib/edit_dialogs.dart lib/spacer_dialogs.dart assets/extensions/captions/src/lane.lua assets/extensions/chapters/src/lane.lua assets/extensions/tonality/src/lane.lua
+#: lib/edit_dialogs.dart lib/project_text_view.dart lib/spacer_dialogs.dart assets/extensions/captions/src/lane.lua assets/extensions/chapters/src/lane.lua assets/extensions/tonality/src/lane.lua
 msgid "Apply"
 msgstr ""
 
@@ -1224,7 +1224,7 @@ msgstr ""
 msgid "Height (staff spaces)"
 msgstr ""
 
-#: lib/app_menus.dart lib/lane_script_view.dart lib/script_editor.dart
+#: lib/app_menus.dart lib/script_editor.dart
 msgid "Help"
 msgstr ""
 
@@ -3313,7 +3313,7 @@ msgstr ""
 msgid "Select a bar"
 msgstr ""
 
-#: lib/lane_script_view.dart lib/pdf_import.dart
+#: lib/pdf_import.dart
 msgid "Lane"
 msgstr ""
 
@@ -4002,7 +4002,7 @@ msgstr ""
 msgid "Couldn’t Import LilyPond Score"
 msgstr ""
 
-#: lib/lane_script_view.dart lib/lilypond_editor.dart lib/score_editor.dart lib/script_editor.dart
+#: lib/lilypond_editor.dart lib/project_text_view.dart lib/score_editor.dart lib/script_editor.dart
 msgid "Find ({key})"
 msgstr ""
 
@@ -4557,6 +4557,12 @@ msgstr ""
 msgid "In the script."
 msgstr ""
 
+msgid "Apply Script"
+msgstr ""
+
+msgid "In the Script panel."
+msgstr ""
+
 msgid "Run Macro 1"
 msgstr ""
 
@@ -4831,11 +4837,11 @@ msgstr ""
 msgid "Reference"
 msgstr ""
 
-#: lib/lane_script_view.dart lib/script_editor.dart
+#: lib/script_editor.dart
 msgid "Run ({key})"
 msgstr ""
 
-#: lib/lane_script_view.dart lib/macros.dart lib/script_editor.dart
+#: lib/macros.dart lib/script_editor.dart
 msgid "Run"
 msgstr ""
 
@@ -4951,7 +4957,7 @@ msgstr ""
 msgid "Tidy Up"
 msgstr ""
 
-#: lib/extensions/extension_actions.dart
+#: lib/extensions/extension_actions.dart lib/project_text_view.dart
 msgid "Revert"
 msgstr ""
 
@@ -5850,19 +5856,16 @@ msgstr ""
 msgid "Side"
 msgstr ""
 
-#: lib/lane_script_view.dart lib/macros.dart
+#: lib/macros.dart lib/project_text_view.dart
 msgid "Nothing changed"
 msgstr ""
 
-#: lib/lane_script_view.dart
 msgid "Write the lanes as a script"
 msgstr ""
 
-#: lib/lane_script_view.dart
 msgid "From Lanes"
 msgstr ""
 
-#: lib/panel_bar.dart
 msgid ""
 "Script\n"
 "Curate by writing"
@@ -6056,11 +6059,10 @@ msgstr ""
 msgid "Disconnect"
 msgstr ""
 
-#: lib/lane_script_view.dart
 msgid "Script: {problem}"
 msgstr ""
 
-#: lib/lane_script_view.dart lib/macros.dart
+#: lib/macros.dart lib/project_text_view.dart
 msgctxt "status"
 msgid "Done"
 msgstr ""
@@ -6803,4 +6805,14 @@ msgstr ""
 
 #: lib/editor/text_editing.dart
 msgid "{name} is version {version}."
+msgstr ""
+
+#: lib/panel_bar.dart
+msgid ""
+"Script\n"
+"The project as text"
+msgstr ""
+
+#: lib/project_text_view.dart
+msgid "Apply ({key})"
 msgstr ""

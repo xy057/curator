@@ -15,7 +15,6 @@ import 'app_settings.dart';
 import 'cura_code.dart' show CuraCodeKinds;
 import 'edit_history.dart' show HistoryMark;
 import 'editor_controller.dart';
-import 'lane_script_view.dart' show laneScriptGuideAsset;
 import 'macros.dart' show macroName;
 import 'project_modules.dart';
 import 'plugins/plugins.dart';
@@ -273,32 +272,42 @@ class AppCuraHost extends CuraHost {
 
 // MARK: The script
 
-/// The Instruments tab's Script panel as Cura reaches it ([ScriptCode.site]): its text, put as
-/// Cura's changes are (a step of its own Undo), run as its Run does, what is selected in it.
+/// The guide to the lanes' script, the docs of the project's file's `script` module.
+const laneScriptGuideAsset = 'assets/help/script.md';
+
+/// The Instruments tab's Script panel as Cura reaches it ([ScriptCode.site]): the project's file
+/// as it shows it, put as Cura's changes are (a step of its own Undo), what is wrong with it,
+/// applied as its Apply does, what is selected in it.
 abstract class ScriptSite {
   String get text;
 
-  /// [text] in the script's place: null when done, else why not.
+  /// [text] in the file's place: null when done, else why not.
   String? put(String text);
   ({String path, int from, int to, String text})? get selection;
 
-  /// What its last Run found wrong, and whether the script has changed since; null: not run.
-  ({List<LaneScriptProblem> problems, bool stale})? get ran;
+  /// What is wrong with the text as it is, by line ([TextEditing.check]).
+  List<TextProblem> check();
 
-  /// Run as its Run does: why it didn't (null: it ran), and what came of it; nothing changed
-  /// once [cancelled] says so (Cura stopped while it heard the recording).
-  Future<({String? refused, String said})> run({bool Function()? cancelled});
+  /// What its last Apply found wrong, and whether the text has changed since; null: not applied.
+  ({List<TextProblem> problems, bool stale})? get ran;
+
+  /// Apply as its Apply does: why it didn't (null: it did), and what came of it.
+  Future<({String? refused, String said})> run();
 }
 
-/// The project's lanes script as Cura has it beside the project ([AppCuraHost.code]): read
-/// whenever, changed and run only while the Script panel is open ([site]), where its Undo is.
-/// Heard as the panel opens or closes and as a selection in it begins or ends (the bar's With the
+/// The project's file in CuraScript, `project.cura`, as Cura has it beside the project
+/// ([AppCuraHost.code]): there, read, changed and applied only while the Script panel is open
+/// ([site]), where its Undo is (the `<area>.cura` files are the project's whenever). Heard as
+/// the panel opens or closes and as a selection in it begins or ends (the bar's With the
 /// selection).
 class ScriptCode extends CuraCode with ChangeNotifier {
   ScriptCode(this.host) {
     _load();
   }
   final AppCuraHost host;
+
+  /// Its file's name.
+  static const file = 'project.cura';
 
   /// The Script panel, while it is open.
   ScriptSite? get site => _site;
@@ -313,26 +322,35 @@ class ScriptCode extends CuraCode with ChangeNotifier {
   /// A selection in the Script panel began or ended.
   void selected() => notifyListeners();
 
-  static const _closed = 'the Script panel is closed: ask the user to open it (Instruments tab, Script), where its Undo is; or run lanes';
+  static const _closed =
+      'the Script panel is closed: ask the user to open it (Instruments tab, Script), where its Undo is; or edit the <area>.cura files';
 
   @override
-  CuraCodeKind get kind => CuraCodeKinds.lanes;
+  CuraCodeKind get kind => CuraCodeKinds.project;
 
   @override
-  List<CuraFile> get files => const [(path: 'script', writes: true)];
+  List<CuraFile> get files => site == null ? const [] : const [(path: file, writes: true)];
   @override
   String? get newFiles => null;
   @override
   bool isNewFile(String path) => false;
+
   @override
-  String? text(String path) => path != 'script' ? null : site?.text ?? (host._open ? host.c.lanes.script : '');
+  String? missing(String path) => path == file && site == null ? _closed : null;
+
+  /// The whole file, while it is there: the source files' text is in it too.
+  @override
+  bool get holdsSources => site != null;
+
+  @override
+  String? text(String path) => path != file ? null : site?.text;
 
   @override
   Future<String?> put(String path, String? text) async {
-    if (path != 'script') return 'there is no file $path: the script is the only one';
-    if (text == null) return "the script can't be taken out";
     final s = site;
     if (s == null) return _closed;
+    if (path != file) return 'there is no file $path here: $file is the project';
+    if (text == null) return "$file can't be taken out";
     if (!host.free()) return AppCuraHost._covered;
     return s.put(text);
   }
@@ -341,10 +359,10 @@ class ScriptCode extends CuraCode with ChangeNotifier {
   ({String path, int from, int to, String text})? get selection => site?.selection;
 
   @override
-  Future<List<CuraProblem>> check() async => host._open ? _problems(host.c.lanes.checkScript(text('script') ?? '')) : const [];
+  Future<List<CuraProblem>> check() async => host._open ? _problems(site?.check() ?? const []) : const [];
 
-  static List<CuraProblem> _problems(List<LaneScriptProblem> problems) =>
-      [for (final p in problems) (path: 'script', line: p.line, column: null, message: '${p.message}', warning: false)];
+  static List<CuraProblem> _problems(List<TextProblem> problems) =>
+      [for (final p in problems) (path: file, line: p.line, column: null, message: '${p.message}', warning: false)];
 
   @override
   ({List<CuraProblem> problems, bool stale})? get ran => switch (site?.ran) {
@@ -352,7 +370,7 @@ class ScriptCode extends CuraCode with ChangeNotifier {
         null => null,
       };
 
-  /// What each run came to, the latest last.
+  /// What each Apply came to, the latest last.
   final _said = <String>[];
   var _runs = 0;
 
@@ -369,7 +387,7 @@ class ScriptCode extends CuraCode with ChangeNotifier {
     await host.c.betweenGestures(); // not inside the user's drag
     if (site != s) return _closed;
     if (!host.free()) return AppCuraHost._covered;
-    final (:refused, :said) = await host._counted(() => s.run(cancelled: () => host._stopped));
+    final (:refused, :said) = await host._counted(s.run);
     if (refused != null) return refused;
     _runs++;
     _said.add(said);

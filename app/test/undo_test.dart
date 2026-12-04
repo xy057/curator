@@ -19,7 +19,7 @@ import 'package:curated_score/daw_link.dart';
 import 'package:curated_score/editor_controller.dart';
 import 'package:curated_score/file_names.dart';
 import 'package:curated_score/l10n/l10n.dart';
-import 'package:curated_score/lane_script_view.dart' show laneScriptCode;
+import 'package:curated_score/curascript_language.dart' show curaScriptCode;
 import 'package:curated_score/lilypond_cura.dart';
 import 'package:curated_score/lua_language.dart' show luaCode;
 import 'package:curated_score/macros.dart' show macroRanText;
@@ -1139,29 +1139,30 @@ void main() {
       c.undo();
       expect(c.curation!.transition, 3, reason: 'one step in a full history too');
       c.undoLimit = 200;
-      // The lanes script as code beside the project: read whenever; changed and run only while its panel shows, an edit a step of
-      // the panel's own Undo, a run one step of the project's; what is selected in it told with a prompt.
+      // The project's file as code beside the project, project.cura: there only while the Script panel shows, an edit a step of
+      // the panel's own Undo, Apply (run code) one step of the project's; found in instead of the source files it holds too; what
+      // is selected in it told with a prompt.
       Future<String> said(Future<String> call) => call.then((r) => r, onError: (Object e) => (e as FormatException).message);
-      c.lanes.script = 'hide all from 2\n';
-      expect([await tools.read('files'), await tools.read('script')],
-          [allOf(startsWith('instruments.cura: '), contains('\nfonts.cura: '), contains(', read only'), endsWith('\nscript: 1 line')), contains('1\thide all from 2')]);
-      expect(await said(tools.edit('script', old: 'from 2', text: 'from 3')), startsWith('the Script panel is closed'));
-      final panel = _ScriptPanel(laneScriptCode(c.lanes.script), c), was = c.curation!.lanes;
+      c.fileText = () => ProjectFile.text(ProjectContents(scoreName: 'Score.musicxml', scoreBytes: Uint8List(0), state: c.projectState));
+      expect(await tools.read('files'), allOf(startsWith('instruments.cura: '), contains('\nfonts.cura: '), contains(', read only'), isNot(contains('project.cura'))));
+      expect(await said(tools.edit('project.cura', old: 'a', text: 'b')), startsWith('the Script panel is closed'));
+      final panel = _ScriptPanel(curaScriptCode(c.text.now!), c), was = c.curation!.transition;
       host.code.site = panel;
+      expect(await tools.read('files'), matches(RegExp(r'\nproject\.cura: \d+ lines$')));
+      final inFile = RegExp(r'^  transition .*$', multiLine: true).firstMatch(panel.text)![0]!;
       host.begin();
-      expect(await tools.edit('script', old: 'hide all from 2', text: 'show all from 2'), startsWith('ok: script'));
+      expect(await tools.edit('project.cura', old: inFile, text: '  transition 2.5'), startsWith('ok: project.cura'));
       panel.code.undo();
-      expect(codeText(panel.code), 'hide all from 2\n', reason: "an edit a step of the panel's Undo");
+      expect(codeText(panel.code), panel.shown, reason: "an edit a step of the panel's Undo");
       panel.code.redo();
-      expect(await tools.run('code', '', owner: Object()), 'ok: ran\nit printed:\nthe lanes changed');
-      expect(panel.cancelled?.call(), isFalse);
-      host.stop();
-      expect(panel.cancelled?.call(), isTrue, reason: 'Stop reaches a run hearing the recording');
-      expect(await tools.edit('script', old: 'from 2', text: 'frm 2'), contains('problems'));
+      expect(await tools.find('transition'), allOf(contains('project.cura:'), isNot(contains('display.cura:'))));
+      expect(await tools.run('code', '', owner: Object()), 'ok: ran\nit printed:\nthe project changed');
+      expect(c.curation!.transition, 2.5);
+      expect(await tools.edit('project.cura', old: '  transition 2.5', text: '  transition 2.5.'), contains('problems'));
       expect(await said(tools.run('code', '', owner: Object())), startsWith('not run: fix these first'));
       host.end();
       c.undo();
-      expect(c.curation!.lanes, was, reason: "a run one step of the project's");
+      expect(c.curation!.transition, was, reason: "Apply one step of the project's");
       expect(host.status, endsWith(' · Script panel open'));
       host.code.site = null;
       expect(await said(tools.run('code', '', owner: Object())), startsWith('the Script panel is closed'));
@@ -1195,7 +1196,7 @@ void main() {
         ..addListener(() => told++)
         ..site = panel;
       panel.code.selection = const CodeLineSelection(baseIndex: 0, baseOffset: 0, extentIndex: 0, extentOffset: 8);
-      expect([curaSelection(c), run.selection], [isNull, 'script line 1:\nshow all']);
+      expect([curaSelection(c), run.selection], [isNull, 'project.cura line 1:\n${panel.text.substring(0, 8)}']);
       run.host.code.site = null;
       await null;
       expect(told, 2, reason: "the bar's With the selection told as the panel opens and closes");
@@ -1439,11 +1440,13 @@ void main() {
   });
 }
 
-/// The Instruments tab's Script panel as Cura reaches it: [code] put as Cura's changes are, run as its Run does.
+/// The Instruments tab's Script panel as Cura reaches it: [code], the project's file as [shown] it, put as Cura's changes are,
+/// applied as its Apply does.
 class _ScriptPanel implements ScriptSite {
-  _ScriptPanel(this.code, this.c);
+  _ScriptPanel(this.code, this.c) : shown = codeText(code);
   final CodeLineEditingController code;
   final EditorController c;
+  String shown;
 
   @override
   String get text => codeText(code);
@@ -1455,17 +1458,19 @@ class _ScriptPanel implements ScriptSite {
 
   @override
   ({String path, int from, int to, String text})? get selection =>
-      code.selection.isCollapsed ? null : (path: 'script', from: code.selection.startIndex + 1, to: code.selection.endIndex + 1, text: code.selectedText);
+      code.selection.isCollapsed ? null : (path: ScriptCode.file, from: code.selection.startIndex + 1, to: code.selection.endIndex + 1, text: code.selectedText);
   @override
-  ({List<LaneScriptProblem> problems, bool stale})? get ran => null;
-  /// What the latest run was told to stop by.
-  bool Function()? cancelled;
+  List<TextProblem> check() => c.text.check(text, shown: shown);
+  @override
+  ({List<TextProblem> problems, bool stale})? get ran => null;
 
   @override
-  Future<({String? refused, String said})> run({bool Function()? cancelled}) async {
-    this.cancelled = cancelled;
-    final (:problems, :changed) = await c.lanes.runScriptReady(code.text, cancelled: cancelled);
-    return (refused: null, said: problems.isNotEmpty ? 'it found problems' : changed ? 'the lanes changed' : 'nothing changed');
+  Future<({String? refused, String said})> run() async {
+    final draft = text;
+    final (:problems, :changed) = await c.text.apply(draft, shown: shown);
+    if (problems.isNotEmpty) return (refused: 'it found problems', said: '');
+    shown = draft;
+    return (refused: null, said: changed ? 'the project changed' : 'only the text changed');
   }
 }
 

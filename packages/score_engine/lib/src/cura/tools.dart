@@ -351,6 +351,7 @@ How to work:
     if (at.startsWith('help ')) return _page(_help(at.substring(5).trim()), from ?? 1);
     if (code != null || _hasSource) {
       if (await _readFiles(code, at, from) case final text?) return text;
+      if (code?.missing(_clean(at)) case final why?) throw FormatException(why);
       if (!host.project) throw FormatException('there is no $at: read ?');
     }
     return _readArea(at, from ?? 1);
@@ -429,6 +430,11 @@ How to work:
     final name = p.substring(0, p.length - 5);
     return host.sources.contains(name) ? host.areas.where((a) => a.name == name).firstOrNull : null;
   }
+
+  /// There is no file at [path]: why, where the code says (its editor closed), else so; a new one
+  /// named as [newFiles] says.
+  Never _noFile(String path, {String? newFiles}) =>
+      throw FormatException(host.code?.missing(path) ?? 'there is no file $path: read files${newFiles == null ? '' : ' (a new one is named $newFiles)'}');
 
   /// The file at [path] (a leading ./ or / not counted); null: none.
   CuraFile? _fileOf(String path) {
@@ -656,7 +662,7 @@ How to work:
     path = _clean(path);
     if (file != null && !file.writes) throw FormatException("$path can't be changed: it is read only");
     if (remove) {
-      if (file == null) throw FormatException('there is no file $path: read files');
+      if (file == null) _noFile(path);
       if (old != null || text != null) throw const FormatException('remove takes no old or new');
       await _put(path, null);
       return 'ok: $path taken out';
@@ -665,7 +671,7 @@ How to work:
     text = _lf(text);
     if (old == null || old.isEmpty) {
       if (file == null && (source || code == null || !code.isNewFile(path))) {
-        throw FormatException('there is no file $path: read files${code?.newFiles == null ? '' : ' (a new one is named ${code!.newFiles})'}');
+        _noFile(path, newFiles: code?.newFiles);
       }
       final lines = _lines(text);
       if (lines > wholeLines) {
@@ -680,7 +686,7 @@ How to work:
       if (source) return _kept(path, before!, text, 1, lines, whole: true);
       return 'ok: $path ${file == null ? 'made' : 'written'}, ${_count(lines, 'line')}${await _after(code!, path)}';
     }
-    if (file == null) throw FormatException('there is no file $path: read files');
+    if (file == null) _noFile(path);
     final current = _lf(_textOf(path) ?? '');
     old = _lf(old);
     var at = _indexes(current, old);
@@ -778,8 +784,8 @@ How to work:
     switch (where) {
       case 'code':
         final file = path == null ? null : _fileOf(path);
-        if (path != null && file == null) throw FormatException('there is no file ${_clean(path)}: read files');
-        for (final f in file == null ? _files : [file]) {
+        if (path != null && file == null) _noFile(_clean(path));
+        for (final f in file != null ? [file] : _files.where((f) => code?.holdsSources != true || _sourceOf(f.path) == null)) {
           look(f.path, _lf(_textOf(f.path) ?? ''));
         }
       case 'docs':

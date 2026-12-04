@@ -391,7 +391,7 @@ msgstr "任意元素"
 msgid "Appearance"
 msgstr "外观"
 
-#: lib/edit_dialogs.dart lib/spacer_dialogs.dart assets/extensions/captions/src/lane.lua assets/extensions/chapters/src/lane.lua assets/extensions/tonality/src/lane.lua
+#: lib/edit_dialogs.dart lib/project_text_view.dart lib/spacer_dialogs.dart assets/extensions/captions/src/lane.lua assets/extensions/chapters/src/lane.lua assets/extensions/tonality/src/lane.lua
 msgid "Apply"
 msgstr "应用"
 
@@ -1235,7 +1235,7 @@ msgstr "二分音符（7）"
 msgid "Height (staff spaces)"
 msgstr "高度（谱间距）"
 
-#: lib/app_menus.dart lib/lane_script_view.dart lib/script_editor.dart
+#: lib/app_menus.dart lib/script_editor.dart
 msgid "Help"
 msgstr "帮助"
 
@@ -3324,7 +3324,7 @@ msgstr "忽略"
 msgid "Select a bar"
 msgstr "选择一个小节"
 
-#: lib/lane_script_view.dart lib/pdf_import.dart
+#: lib/pdf_import.dart
 msgid "Lane"
 msgstr "轨道"
 
@@ -4025,7 +4025,7 @@ msgstr "没有可刻谱的内容。"
 msgid "Couldn’t Import LilyPond Score"
 msgstr "无法导入 LilyPond 乐谱"
 
-#: lib/lane_script_view.dart lib/lilypond_editor.dart lib/score_editor.dart lib/script_editor.dart
+#: lib/lilypond_editor.dart lib/project_text_view.dart lib/score_editor.dart lib/script_editor.dart
 msgid "Find ({key})"
 msgstr "查找（{key}）"
 
@@ -4580,6 +4580,12 @@ msgstr "运行脚本"
 msgid "In the script."
 msgstr "在脚本中。"
 
+msgid "Apply Script"
+msgstr "应用脚本"
+
+msgid "In the Script panel."
+msgstr "在脚本面板中。"
+
 msgid "Run Macro 1"
 msgstr "运行宏 1"
 
@@ -4854,11 +4860,11 @@ msgstr "扩展保持原样。"
 msgid "Reference"
 msgstr "参考"
 
-#: lib/lane_script_view.dart lib/script_editor.dart
+#: lib/script_editor.dart
 msgid "Run ({key})"
 msgstr "运行（{key}）"
 
-#: lib/lane_script_view.dart lib/macros.dart lib/script_editor.dart
+#: lib/macros.dart lib/script_editor.dart
 msgid "Run"
 msgstr "运行"
 
@@ -4974,7 +4980,7 @@ msgstr "插件"
 msgid "Tidy Up"
 msgstr "整理"
 
-#: lib/extensions/extension_actions.dart
+#: lib/extensions/extension_actions.dart lib/project_text_view.dart
 msgid "Revert"
 msgstr "还原"
 
@@ -5873,19 +5879,16 @@ msgstr "在乐谱旁以列表显示字幕：标出当前字幕，点击即可跳
 msgid "Side"
 msgstr "位置"
 
-#: lib/lane_script_view.dart lib/macros.dart
+#: lib/macros.dart lib/project_text_view.dart
 msgid "Nothing changed"
 msgstr "没有变化"
 
-#: lib/lane_script_view.dart
 msgid "Write the lanes as a script"
 msgstr "把轨道写成脚本"
 
-#: lib/lane_script_view.dart
 msgid "From Lanes"
 msgstr "从轨道生成"
 
-#: lib/panel_bar.dart
 msgid ""
 "Script\n"
 "Curate by writing"
@@ -6081,11 +6084,10 @@ msgstr "把“聆听录音”连到它前面"
 msgid "Disconnect"
 msgstr "断开"
 
-#: lib/lane_script_view.dart
 msgid "Script: {problem}"
 msgstr "脚本：{problem}"
 
-#: lib/lane_script_view.dart lib/macros.dart
+#: lib/macros.dart lib/project_text_view.dart
 msgctxt "status"
 msgid "Done"
 msgstr "已完成"
@@ -6829,3 +6831,15 @@ msgstr "{name} 属于更新版本的 Curator。"
 #: lib/editor/text_editing.dart
 msgid "{name} is version {version}."
 msgstr "{name} 的版本是 {version}。"
+
+#: lib/panel_bar.dart
+msgid ""
+"Script\n"
+"The project as text"
+msgstr ""
+"脚本\n"
+"以文本查看项目"
+
+#: lib/project_text_view.dart
+msgid "Apply ({key})"
+msgstr "应用（{key}）"

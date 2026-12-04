@@ -1,11 +1,10 @@
 <!-- Made by app/tool/script_docs.dart (make script-docs): edit app/assets/help/script.md and LaneScriptApi instead. -->
 # Curating by script
 
-The Instruments tab's Script shows a script in the lanes' place (its button is added to the
-tab's bar with View ▸ Customize Toolbar…). A script, in CuraScript, Curator's own language, says when each lane is shown, a statement a line. Run (⌘R) does them all as one Undo
-step, and what they do is what the tab's tools do: `show` is Draw, `hide` is Erase, `auto` is
-Auto-Curate. What is wrong with a script is listed under it with its line, and then nothing
-is changed.
+A script, in CuraScript, Curator's own language, says when each lane is shown, a statement a
+line. Cura runs one as one Undo step (`run lanes`), and what its statements do is what the
+Instruments tab's tools do: `show` is Draw, `hide` is Erase, `auto` is Auto-Curate. What is wrong
+with a script is said with its line, and then nothing is changed.
 
 ```
 # The strings open; the winds come in at B.
@@ -17,8 +16,9 @@ hide "Viola" 9.3-12
 show "Piano" 17-24 transition in 0.5 without staff 2
 ```
 
-From Lanes writes the lanes as they are as a script that makes them again: somewhere to start
-from, and a way to take one project's lanes to another. The script is kept with the project.
+Cura reads the lanes as they are as a script that makes them again (`read lanes`): somewhere
+to start from, and a way to take one project's lanes to another. A project keeps a script of its
+own, the text of its file's `script` module.
 
 ## Lanes
 
@@ -51,7 +51,10 @@ from, and a way to take one project's lanes to another. The script is kept with 
   first, which takes a while (the Audio tab's Align shows how far it has got), and then runs.
 - A project is kept in CuraScript too: a .ccs is a zip, and its `project.cura` holds all of the
   project but its files (the score, the recordings, pictures), a field a line, what is in a
-  field indented under it.
+  field indented under it. The Instruments tab's Script shows it (its button is added to the
+  tab's bar with View ▸ Customize Toolbar…), each change of the project's in it as the next save
+  writes it; Apply (⌘R) puts what you change in it into the project, as one Undo step. Your
+  comments and layout are kept with the project.
 
 ## Macros
 

@@ -50,7 +50,7 @@ class CuraRun extends CuraChat {
     final script = host.code.selection;
     final lines = script == null || script.text.trim().isEmpty
         ? null
-        : 'script ${script.from == script.to ? 'line ${script.from}' : 'lines ${script.from}-${script.to}'}:\n'
+        : '${script.path} ${script.from == script.to ? 'line ${script.from}' : 'lines ${script.from}-${script.to}'}:\n'
             '${script.text.length > 4000 ? '${script.text.substring(0, 4000)}…' : script.text}';
     return switch ((curaSelection(controller), lines)) {
       (null, null) => null,

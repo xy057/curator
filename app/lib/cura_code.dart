@@ -265,12 +265,15 @@ abstract final class CuraCodeKinds {
         'words.',
     runs: false,
   );
-  static const lanes = (
-    name: 'script',
-    language: 'a lanes script',
-    about: "Its editor is the Instruments tab's Script panel: the script changes and runs only while that is open, where its Undo "
-        "is (run lanes changes the lanes whenever). It says which instruments' staves show when, a statement a line. Run, it "
-        "changes the project's lanes, one step of the project's Undo. The docs are its guide and every statement.",
+  static const project = (
+    name: 'project',
+    language: "CuraScript: the project's file",
+    about: "It is project.cura, the project's whole file as a save writes it, in the Instruments tab's Script panel: there, and "
+        "changed, only while that is open, where its Undo is. Comments, layout and order are the user's and kept; each field the "
+        "project changes is written again in its place. Run, it applies what was changed: each module changed goes into the "
+        "project, all or nothing, one step of the project's Undo (script and view with no step); kind, score and recordings, and "
+        "the pdf, lilypond, fonts, images, takes, stems, packages and extensiondata modules, aren't changed here. The <area>.cura "
+        "files change the project at once, panel open or not. The docs are the lanes script's (the script module's text).",
     runs: true,
   );
 }

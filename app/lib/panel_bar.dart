@@ -193,7 +193,7 @@ class PanelItems extends BarItems {
       BarItem.tidy => TidyMenu(controller: c, lanes: c.lanes.selectedPartIds.length),
       BarItem.script => ToolbarButton(
           glyph: BarItemIcon(item),
-          tooltip: 'Script\nCurate by writing'.tr,
+          tooltip: 'Script\nThe project as text'.tr,
           selected: c.lanes.scripting,
           onPressed: () => c.lanes.scripting = !c.lanes.scripting,
         ),

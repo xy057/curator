@@ -391,7 +391,7 @@ msgstr "すべての要素"
 msgid "Appearance"
 msgstr "外観"
 
-#: lib/edit_dialogs.dart lib/spacer_dialogs.dart assets/extensions/captions/src/lane.lua assets/extensions/chapters/src/lane.lua assets/extensions/tonality/src/lane.lua
+#: lib/edit_dialogs.dart lib/project_text_view.dart lib/spacer_dialogs.dart assets/extensions/captions/src/lane.lua assets/extensions/chapters/src/lane.lua assets/extensions/tonality/src/lane.lua
 msgid "Apply"
 msgstr "適用"
 
@@ -1235,7 +1235,7 @@ msgstr "2 分音符（7）"
 msgid "Height (staff spaces)"
 msgstr "高さ（譜線間隔）"
 
-#: lib/app_menus.dart lib/lane_script_view.dart lib/script_editor.dart
+#: lib/app_menus.dart lib/script_editor.dart
 msgid "Help"
 msgstr "ヘルプ"
 
@@ -3324,7 +3324,7 @@ msgstr "閉じる"
 msgid "Select a bar"
 msgstr "小節を選んでください"
 
-#: lib/lane_script_view.dart lib/pdf_import.dart
+#: lib/pdf_import.dart
 msgid "Lane"
 msgstr "レーン"
 
@@ -4025,7 +4025,7 @@ msgstr "浄書するものがありません。"
 msgid "Couldn’t Import LilyPond Score"
 msgstr "LilyPond の楽譜を読み込めませんでした"
 
-#: lib/lane_script_view.dart lib/lilypond_editor.dart lib/score_editor.dart lib/script_editor.dart
+#: lib/lilypond_editor.dart lib/project_text_view.dart lib/score_editor.dart lib/script_editor.dart
 msgid "Find ({key})"
 msgstr "検索（{key}）"
 
@@ -4580,6 +4580,12 @@ msgstr "スクリプトを実行"
 msgid "In the script."
 msgstr "スクリプト内。"
 
+msgid "Apply Script"
+msgstr "スクリプトを適用"
+
+msgid "In the Script panel."
+msgstr "スクリプトパネル内。"
+
 msgid "Run Macro 1"
 msgstr "マクロ 1 を実行"
 
@@ -4854,11 +4860,11 @@ msgstr "拡張機能は元のままです。"
 msgid "Reference"
 msgstr "リファレンス"
 
-#: lib/lane_script_view.dart lib/script_editor.dart
+#: lib/script_editor.dart
 msgid "Run ({key})"
 msgstr "実行（{key}）"
 
-#: lib/lane_script_view.dart lib/macros.dart lib/script_editor.dart
+#: lib/macros.dart lib/script_editor.dart
 msgid "Run"
 msgstr "実行"
 
@@ -4974,7 +4980,7 @@ msgstr "プラグイン"
 msgid "Tidy Up"
 msgstr "整理"
 
-#: lib/extensions/extension_actions.dart
+#: lib/extensions/extension_actions.dart lib/project_text_view.dart
 msgid "Revert"
 msgstr "元に戻す"
 
@@ -5873,19 +5879,16 @@ msgstr "字幕を楽譜の横に一覧表示します。表示中の字幕に印
 msgid "Side"
 msgstr "位置"
 
-#: lib/lane_script_view.dart lib/macros.dart
+#: lib/macros.dart lib/project_text_view.dart
 msgid "Nothing changed"
 msgstr "変更なし"
 
-#: lib/lane_script_view.dart
 msgid "Write the lanes as a script"
 msgstr "レーンをスクリプトとして書き出す"
 
-#: lib/lane_script_view.dart
 msgid "From Lanes"
 msgstr "レーンから作成"
 
-#: lib/panel_bar.dart
 msgid ""
 "Script\n"
 "Curate by writing"
@@ -6081,11 +6084,10 @@ msgstr "「録音を聴く」をこの前につなぐ"
 msgid "Disconnect"
 msgstr "切断"
 
-#: lib/lane_script_view.dart
 msgid "Script: {problem}"
 msgstr "スクリプト：{problem}"
 
-#: lib/lane_script_view.dart lib/macros.dart
+#: lib/macros.dart lib/project_text_view.dart
 msgctxt "status"
 msgid "Done"
 msgstr "完了しました"
@@ -6829,3 +6831,15 @@ msgstr "{name} は新しい Curator のものです。"
 #: lib/editor/text_editing.dart
 msgid "{name} is version {version}."
 msgstr "{name} はバージョン {version} です。"
+
+#: lib/panel_bar.dart
+msgid ""
+"Script\n"
+"The project as text"
+msgstr ""
+"スクリプト\n"
+"テキストで見るプロジェクト"
+
+#: lib/project_text_view.dart
+msgid "Apply ({key})"
+msgstr "適用（{key}）"
