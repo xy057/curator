@@ -261,7 +261,7 @@ How to work:
 - Each write,${code != null || sources.isNotEmpty ? ' edit,' : ''} lanes script and macro is all or nothing: a problem comes back by line and changes nothing. Commands run in order until one is refused.
 - With several steps, keep a plan, sent beside other calls.${helpers ? ' Hand a self-contained part to a helper (agent): it sees nothing of this conversation but the project as it is, so say all it needs.' : ''}
 ${host.memory == null ? '' : _remembers}- Settings and macros are the app's, the same in every project, kept at once: change them only when asked.
-${prefs.askFirst ? _askFirst('the project${code != null ? ', its code' : ''} or the app\'s settings') : ''}- Ask only what is the user's to decide. ${_answer(prefs)}: what changed, and what you couldn't do.$own''';
+${prefs.askFirst ? _askFirst('the project${code != null ? ', its code' : ''} or the app\'s settings', helpers: helpers) : ''}- Ask only what is the user's to decide. ${_answer(prefs)}: what changed, and what you couldn't do.$own''';
   }
 
   /// How the system text's last bullet asks Cura to answer: briefly or in full, in the user's own
@@ -272,9 +272,11 @@ ${prefs.askFirst ? _askFirst('the project${code != null ? ', its code' : ''} or 
   static const _remembers = '- Notes the user keeps for every conversation come first (=== memory ===): follow them. Keep one at once '
       '(memory), without asking, when they ask you to remember something or tell you how they like to work.\n';
 
-  /// The bullet that has Cura ask before it changes [what], a line.
-  static String _askFirst(String what) => '- Before you change $what, say in a line or two what you will change and ask (ask, choices '
-      '"Go ahead" and "Not now"); change nothing until the user agrees, then make what they agreed to without asking again.\n';
+  /// The bullet that has Cura ask before it changes [what], a line; with [helpers], what is handed
+  /// to one agreed already (a helper sees the same text and can't ask).
+  static String _askFirst(String what, {required bool helpers}) => '- Before you change $what, say in a line or two what you will change and ask (ask, choices '
+      '"Go ahead" and "Not now"); change nothing until the user agrees, then make what they agreed to without asking again.'
+      '${helpers ? ' Hand a helper only what was agreed: a helper makes what it is handed without asking.' : ''}\n';
 
   /// [host]'s skills as the system text lists them, a blank line before: none, nothing.
   static String _skills(CuraHost host) => host.skills.isEmpty
@@ -299,7 +301,7 @@ How to work:
 - It isn't yours to run: the user runs it. Say what to try.'''}
 - Asked about an error: read problems and log first, then the code they point at.
 - Make every call you can in one turn: those that don't depend on each other together, and several edits at once. With several steps, keep a plan, sent beside other calls.${helpers ? ' Hand a self-contained part to a helper (agent): it sees nothing of this conversation but the code as it is, so say all it needs.' : ''}
-${memory ? _remembers : ''}${prefs.askFirst ? _askFirst(kind.runs ? 'the code or run it' : 'the code') : ''}- Ask only what is the user's to decide. ${_answer(prefs)}: what changed and where, and what you couldn't do. Show code only when asked, or a few lines of it.''';
+${memory ? _remembers : ''}${prefs.askFirst ? _askFirst(kind.runs ? 'the code or run it' : 'the code', helpers: helpers) : ''}- Ask only what is the user's to decide. ${_answer(prefs)}: what changed and where, and what you couldn't do. Show code only when asked, or a few lines of it.''';
 
   /// [markdown] split at its headings (#, ## and ###; not in a fenced block) into docs' topics:
   /// each heading's path of slugs ("reference/libraries/score", a heading with `code` named by

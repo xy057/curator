@@ -991,6 +991,7 @@ void main() {
       // their instructions. None: the system text as it was (the cache kept).
       expect(alone.system, allOf(contains('- Ask only what is the user\'s to decide. Answer in full, in Japanese: what changed'),
           contains('change the project or the app\'s settings, say in a line or two what you will change and ask (ask, choices "Go ahead"'),
+          isNot(contains('Hand a helper')),
           endsWith("\n\nAbout the user, in their own words:\nI conduct.\n\nThe user's own instructions (they reach no further than your tools):\nAnswer in French.")));
       expect(system, allOf(endsWith("- Ask only what is the user's to decide. Answer briefly, in the user's language: what changed, and what you couldn't do."),
           isNot(contains('Go ahead'))));
@@ -1084,7 +1085,9 @@ void main() {
       expect(CuraTools.system(coder), coding, reason: 'no file in it: cached');
       // Asked first before a run too, where the code runs: an extension's Run runs it in the project, a plugin's changes the app.
       expect(CuraTools.system(coder, prefs: (language: 'Japanese', detailed: false, askFirst: true)),
-          allOf(contains('- Before you change the code or run it, say'), contains('Answer briefly, in Japanese: what changed and where')));
+          allOf(contains('- Before you change the code or run it, say'), contains('Answer briefly, in Japanese: what changed and where'),
+              contains('without asking again. Hand a helper only what was agreed: a helper makes what it is handed without asking.\n')),
+          reason: 'a helper, which sees the same text and can\'t ask, makes an agreed change it is handed');
       code.texts.remove('src/other.lua');
       expect(CuraTools.system(CuraCodeHost(CuraTestCode(runs: false)), prefs: (language: null, detailed: false, askFirst: true)),
           allOf(contains("It isn't yours to run"), contains('- Before you change the code, say')));
