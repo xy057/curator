@@ -1137,6 +1137,10 @@ void main() {
       expect([c.partName(part), c.partAbbreviation(part), c.curation!.transition], ['Renamed', 'Rn.', 0.75]);
       c.undo();
       expect([c.partName(part), c.curation!.transition], [part.name, 3], reason: 'the prompt one step');
+      expect(await tools.edit('display.cura', old: transitionLine, text: ''), startsWith('ok: display.cura, as the project keeps it'));
+      expect(c.curation!.transition, c.defaultTransition, reason: 'left out: the default, as a project opened without one');
+      c.undo();
+      expect(c.curation!.transition, 3);
       // Cura asks twice in a prompt: each answered.
       final run = CuraRun(c, settings: settings, title: () => 'Demo', commandOf: (_) => null, confirmStop: ({required closing}) async => true);
       var told = 0;

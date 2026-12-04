@@ -2742,7 +2742,9 @@ class EditorController extends ChangeNotifier {
     final committed = _committed, now = _editState;
     final EditState next;
     try {
-      next = _fitted(module.read(JsonReader(json, module.id), projectState.copyWith(edits: now), (_, {required limit}) => null).edits, score);
+      final read = module.read(JsonReader(json, module.id), projectState.copyWith(edits: now), (_, {required limit}) => null).edits;
+      // A transition left out is the default, as a project opened without one has it ([_install]): Undo's states have one.
+      next = _fitted(read.transition == null ? read.copyWith(transition: defaultTransition) : read, score);
     } on FormatException catch (e) {
       return e.message;
     }
