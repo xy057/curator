@@ -223,7 +223,7 @@ anchors
     name: 'captions',
     when: 'text shown over the video',
     text: r'''
-Captions are lines of text over the video, one at a time: the captions area, captions, each [from, to, "text"], from and to in quarter notes (run lua: score.parse("9") is where bar 9 starts), from 0 on, to after from; *italic* and **bold** in the text. Give them whole (a list), in order: one that overlaps the next ends where it begins.
+Captions are lines of text over the video, one at a time: the captions area, captions, each [from, to, "text"], from and to in quarter notes (run lua: score.parse("9") is where bar 9 starts), from 0 on, to after from; *italic* and **bold** in the text. Give them whole (a list), in order: one that overlaps the next ends where it begins. They show only while the project has the Captions extension on (the extensions area, enabled): asked for captions, turn it on too.
 ```run lua
 return {score.parse("9"), score.parse("17")}
 ```
@@ -231,6 +231,10 @@ return {score.parse("9"), score.parse("17")}
 captions
   - [0, 24, "Allegro con brio"]
   - [24, 48, "*dolce*"]
+```
+```write extensions
+enabled
+  captions true
 ```''',
   );
 
@@ -238,12 +242,16 @@ captions
     name: 'chapters',
     when: "the video's chapters",
     text: r'''
-Chapters name the video's sections (an export's chapters): the chapters area, chapters, each [at, "name"], at in quarter notes from the start (run lua: score.parse("17") is where bar 17 starts; score.rehearsal_marks() where the marks are), one a place, in order, names of 80 characters at most. Give them whole (a list).
+Chapters name the video's sections (an export's chapters): the chapters area, chapters, each [at, "name"], at in quarter notes from the start (run lua: score.parse("17") is where bar 17 starts; score.rehearsal_marks() where the marks are), one a place, in order, names of 80 characters at most. Give them whole (a list). An export has them only while the project has the Chapters extension on (the extensions area, enabled): asked for chapters, turn it on too.
 ```write chapters
 chapters
   - [0, "Introduction"]
   - [48, "Theme"]
   - [96, "Coda"]
+```
+```write extensions
+enabled
+  chapters true
 ```''',
   );
 
@@ -251,12 +259,16 @@ chapters
     name: 'keys',
     when: 'the keys over time',
     text: r'''
-The keys over time (the Tonality band over the score): the tonality area, areas, each [from, to, tonic, mode], from and to in quarter notes, the tonic as fifths from C (G 1, D 2, F -1, B♭ -2, F♯ 6, A 3), mode "major" or "minor", and after them the user's own marking in place of the key's name, if any. No key past seven sharps or flats. A later area paints over what it covers. Give them whole (a list).
+The keys over time (the Tonality band over the score): the tonality area, areas, each [from, to, tonic, mode], from and to in quarter notes, the tonic as fifths from C (G 1, D 2, F -1, B♭ -2, F♯ 6, A 3), mode "major" or "minor", and after them the user's own marking in place of the key's name, if any. No key past seven sharps or flats. A later area paints over what it covers. Give them whole (a list). The band shows only while the project has the Tonality extension on (the extensions area, enabled): asked for keys shown, turn it on too.
 ```write tonality
 areas
   - [0, 48, 0, "major"]
   - [48, 96, 1, "major"]
   - [96, 132, 3, "minor"]
+```
+```write extensions
+enabled
+  tonality true
 ```''',
   );
 
