@@ -15,7 +15,7 @@ msgstr ""
 "X-Crowdin-File-ID: 21\n"
 "Language-Team: Chinese Simplified\n"
 "Language: zh_CN\n"
-"PO-Revision-Date: 2026-12-04 12:36\n"
+"PO-Revision-Date: 2026-12-04 23:31\n"
 
 #: lib/condensing_editor.dart lib/instrument_lanes/lane_header.dart
 msgid " and "
@@ -876,7 +876,7 @@ msgstr "虚线长度"
 msgid "Default"
 msgstr "默认"
 
-#: lib/ai_settings.dart lib/app_menus.dart lib/macros.dart lib/player_map_view.dart lib/script_editor.dart
+#: lib/ai_settings.dart lib/app_menus.dart lib/macros.dart lib/player_map_view.dart lib/script_editor.dart lib/settings_dialog.dart
 msgid "Delete"
 msgstr "删除"
 
@@ -3307,7 +3307,7 @@ msgstr "速度标记"
 msgid "Staves without an instrument"
 msgstr "没有乐器的谱表"
 
-#: lib/extensions/extension_actions.dart lib/pdf_import.dart lib/player_map_view.dart lib/plugins/plugin_actions.dart lib/web_export_dialog.dart
+#: lib/extensions/extension_actions.dart lib/pdf_import.dart lib/player_map_view.dart lib/plugins/plugin_actions.dart lib/settings_dialog.dart lib/web_export_dialog.dart
 msgid "More"
 msgstr "更多"
 
@@ -3752,6 +3752,39 @@ msgid "Parts of a task handed to helpers."
 msgstr ""
 
 msgid "Helpers can edit"
+msgstr ""
+
+msgid "Answer in"
+msgstr ""
+
+msgid "Detailed answers"
+msgstr ""
+
+msgid "Ask before changing"
+msgstr ""
+
+msgid "About you"
+msgstr ""
+
+msgid "Commands"
+msgstr ""
+
+msgid "No commands yet."
+msgstr ""
+
+msgid "Prompt"
+msgstr ""
+
+msgid "Taken"
+msgstr ""
+
+msgid "{input}: what is typed after the name."
+msgstr ""
+
+msgid "Memory"
+msgstr ""
+
+msgid "Given to Cura in every conversation."
 msgstr ""
 
 msgid "Instructions"
@@ -6747,7 +6780,7 @@ msgstr ""
 msgid "Stop and Close"
 msgstr ""
 
-#: lib/cura_bar.dart lib/cura_code.dart
+#: lib/cura_bar.dart lib/cura_chat.dart lib/cura_code.dart
 msgid "New Conversation"
 msgstr ""
 
@@ -6838,5 +6871,77 @@ msgstr ""
 
 #: lib/cura_chat.dart
 msgid "Conversation summed up to make room."
+msgstr ""
+
+#: lib/settings_dialog.dart
+msgid "About You"
+msgstr ""
+
+#: lib/settings_dialog.dart
+msgid "Prompt’s language"
+msgstr ""
+
+#: lib/settings_dialog.dart
+msgid "Curator’s language"
+msgstr ""
+
+#: lib/settings_dialog.dart
+msgid "Note"
+msgstr ""
+
+#: lib/settings_dialog.dart
+msgid "Add Note"
+msgstr ""
+
+#: lib/settings_dialog.dart
+msgid "Forget All Notes?"
+msgstr ""
+
+#: lib/settings_dialog.dart
+msgid "Forget All"
+msgstr ""
+
+#: lib/settings_dialog.dart
+msgid "Forget All…"
+msgstr ""
+
+#: lib/cura_chat.dart
+msgid "Add to memory"
+msgstr ""
+
+#: lib/cura_chat.dart
+msgid "Memory is off."
+msgstr ""
+
+#: lib/cura_chat.dart
+msgid "A note is {n} characters at most."
+msgstr ""
+
+#: lib/cura_chat.dart lib/settings_dialog.dart
+msgid "Memory is full."
+msgstr ""
+
+#: lib/cura_chat.dart
+msgid "Kept in memory."
+msgstr ""
+
+#: lib/cura_chat.dart
+msgid "No command /{name}."
+msgstr ""
+
+#: lib/settings_dialog.dart
+msgid "New Command…"
+msgstr ""
+
+#: lib/settings_dialog.dart
+msgid "New Command"
+msgstr ""
+
+#: lib/settings_dialog.dart
+msgid "Edit Command"
+msgstr ""
+
+#: lib/settings_dialog.dart
+msgid "Couldn’t Keep the Note"
 msgstr ""
 
