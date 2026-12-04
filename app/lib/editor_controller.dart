@@ -502,6 +502,8 @@ class EditorController extends ChangeNotifier {
   ///
   /// Either the project opens or nothing changes: the score is engraved before anything is
   /// replaced. A recording that can't be loaded doesn't stop it; the reason is returned.
+  /// [installing]: called once it is engraved, before anything is replaced (what it throws stops
+  /// it, nothing replaced); [installed]: once the score is in place, before its recordings load.
   Future<String?> openProject({
     required String name,
     required Uint8List scoreBytes,
@@ -509,6 +511,8 @@ class EditorController extends ChangeNotifier {
     String? mediaPath,
     Map<String, String> takePaths = const {},
     Map<String, String> stemPaths = const {},
+    VoidCallback? installing,
+    VoidCallback? installed,
   }) async {
     // Each extension checks what it saved: one that can't read its data stops the project here.
     state = checkedExtensionData(state);
@@ -541,10 +545,19 @@ class EditorController extends ChangeNotifier {
       score = await _engrave(ScoreFile.decodeMusicXML(scoreBytes), _requestFor(edits));
     }
     final arts = await ImageEditing._decodeAll(state.images);
+    try {
+      installing?.call();
+    } catch (_) {
+      score.pdf?.dispose();
+      if (pages != _pdfPages) pages?.close();
+      arts.values.forEach(ImageEditing._dispose);
+      rethrow;
+    }
     // Loading from the moment the score shows until its recordings are read.
     _loadingAudio = mediaPath != null || takePaths.isNotEmpty;
     try {
       await _install(name, scoreBytes, score, state, arts: arts, pages: pages);
+      installed?.call();
       stems._opened(stemPaths);
       if (_disposed) return null; // nothing to play it in: the window closed
       return await _loadTakes(mediaPath, takePaths);

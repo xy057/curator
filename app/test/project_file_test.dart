@@ -305,7 +305,12 @@ void main() {
       await doc.save();
       await told.future.timeout(const Duration(seconds: 20));
       expect([doc2.changedOnDisk, await doc.checkDisk()], [true, false], reason: "a document's own save is no change to it");
-      expect(await doc2.reload(), isNull);
+      // Edited here as it is read: given up, the edit kept.
+      final reading = doc2.reload(c2.editRevision.value);
+      Timer.run(() => c2.renamePart(part, name: 'Meanwhile', abbreviation: 'Mw.'));
+      await expectLater(reading, throwsA(isA<EditedMeanwhile>()));
+      expect([c2.partName(part), doc2.isDirty, doc2.changedOnDisk, doc2.reloadFailed], ['Meanwhile', true, true, false]);
+      expect(await doc2.reload(c2.editRevision.value), isNull);
       expect([c2.partName(part), c2.tab, c2.playback.time.value, c2.viewport.view, doc2.isDirty, doc2.changedOnDisk, await doc2.checkDisk()],
           ['Flauto piccolo', BottomTab.audio, 3.0, timeline, false, false, false]);
       File(path).setLastModifiedSync(DateTime(2001));
@@ -336,7 +341,7 @@ void main() {
       // write over it.
       File(path).writeAsStringSync('not a project');
       expect([await doc2.checkDisk(), doc2.reloadFailed], [true, false]);
-      await expectLater(doc2.reload(), throwsA(anything));
+      await expectLater(doc2.reload(c2.editRevision.value), throwsA(anything));
       c2.renamePart(part, name: 'After', abbreviation: 'A.');
       await doc2.autosave();
       expect([doc2.changedOnDisk, doc2.reloadFailed, doc2.isDirty, c2.partName(part), File(path).readAsStringSync()],

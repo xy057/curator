@@ -36,6 +36,14 @@ String blankMusicXml({required String part, int bars = 4}) {
   return b.toString();
 }
 
+/// A reload given up: the project was edited here while it was read ([ProjectDocument.reload]).
+class EditedMeanwhile implements Exception {
+  const EditedMeanwhile();
+
+  @override
+  String toString() => 'The project was edited meanwhile.';
+}
+
 /// The open project: where it is saved, whether it has unsaved changes, and autosave.
 class ProjectDocument extends ChangeNotifier {
   ProjectDocument(this.controller, this.settings) {
@@ -186,18 +194,22 @@ class ProjectDocument extends ChangeNotifier {
   /// Reads the project's file again in place ([changedOnDisk]): the tab, the playhead, the
   /// score's and the timeline's zoom and whether it plays kept; its Undo history and what is
   /// selected go, as opening's do. Either it reloads, or (it throws and) nothing changes. Returns
-  /// what went wrong with the recording, as [open].
-  Future<String?> reload() => _oneAtATime(() async {
+  /// what went wrong with the recording, as [open]. [revision]: the edits it may replace, as they
+  /// were when it was decided ([EditorController.editRevision]); edited since (a gesture ending,
+  /// an edit as it is read), it throws [EditedMeanwhile], the edits kept. An edit made as its
+  /// recordings load is unsaved after.
+  Future<String?> reload(int revision) => _oneAtATime(() async {
         final path = _path;
         if (path == null || _isSample) return null;
         final c = controller;
         await c.betweenGestures();
+        if (c.editRevision.value != revision) throw const EditedMeanwhile();
         final tab = c.tab, time = c.playback.time.value, timeline = c.viewport.view, playing = c.playback.isPlaying && !c.playback.followsDaw;
         final String? problem;
         try {
-          problem = await _open(path, reloading: true);
-        } catch (_) {
-          _failed = _seen;
+          problem = await _open(path, reloading: revision);
+        } catch (e) {
+          if (e is! EditedMeanwhile) _failed = _seen;
           rethrow;
         }
         c.tab = tab;
@@ -230,9 +242,10 @@ class ProjectDocument extends ChangeNotifier {
   /// still opens without it.
   Future<String?> open(String path) => _oneAtATime(() => _open(path));
 
-  /// [reloading]: the file read again in place ([reload]): the view as it is here, not as saved,
-  /// and not counted as opened again among the recent.
-  Future<String?> _open(String path, {bool reloading = false}) async {
+  /// [reloading]: the file read again in place ([reload]), over the edits as they were at that
+  /// revision: the view as it is here, not as saved, and not counted as opened again among the
+  /// recent.
+  Future<String?> _open(String path, {int? reloading}) async {
     final String? recordingProblem;
     final Map<String, String>? unreadTakes, unreadStems;
     final MissingMedia? missingMedia;
@@ -240,15 +253,23 @@ class ProjectDocument extends ChangeNotifier {
     final mediaDirectory = ScratchSpace.folder('project');
     // Marked before it is read: a change meanwhile is a change since.
     final mark = await fileMarkOf(path);
+    void still() {
+      if (reloading != null && controller.editRevision.value != reloading) throw const EditedMeanwhile();
+    }
+
+    var installed = -1;
     try {
       final project = await ProjectFile.read(path, mediaDirectory: mediaDirectory.path);
+      still();
       final problem = await controller.openProject(
         name: project.scoreName,
         scoreBytes: project.scoreBytes,
-        state: reloading ? project.state.copyWith(view: controller.projectState.view) : project.state,
+        state: reloading != null ? project.state.copyWith(view: controller.projectState.view) : project.state,
         mediaPath: project.media?.path,
         takePaths: project.takes,
         stemPaths: project.stems,
+        installing: still,
+        installed: () => installed = controller.editRevision.value,
       );
       final missing = project.media?.missingPath;
       recordingProblem = problem ?? (missing == null ? null : 'Can’t find the linked recording:\n{file}'.fill({'file': missing}));
@@ -269,8 +290,9 @@ class ProjectDocument extends ChangeNotifier {
     _known = mark;
     _seen = null;
     _isSample = false;
-    _markSaved(controller.editRevision.value);
-    if (!reloading) settings.addRecent(path);
+    // Read again while the user works on: an edit made as its recordings load is theirs.
+    _markSaved(reloading != null ? installed : controller.editRevision.value);
+    if (reloading == null) settings.addRecent(path);
     return recordingProblem;
   }
 

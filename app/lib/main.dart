@@ -1604,12 +1604,14 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
     if (!document.isDirty && document.reloadFailed) return; // tried: again once it changes again
     _diskAsked = true;
     try {
+      // What may be replaced: what is unsaved as it is now, or as Reload was chosen.
+      final revision = controller.editRevision.value;
       if (document.isDirty && !_reloadChosen) {
         final reload = await _askReload();
         if (!mounted || reload == null) return;
         if (!reload) return await document.keepMine();
       }
-      await _reload();
+      await _reload(revision);
     } finally {
       _diskAsked = false;
     }
@@ -1631,12 +1633,16 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
 
   /// The project read again in place ([ProjectDocument.reload]), said; one that doesn't read left
   /// as it is here, still changed on disk: an autosave doesn't write over it, and Save asks.
-  Future<void> _reload() async {
+  /// Edited here meanwhile ([EditedMeanwhile]), it is asked again, the edits kept.
+  Future<void> _reload(int revision) async {
     _reloadChosen = false;
     final name = document.title ?? '';
     final String? problem;
     try {
-      problem = await document.reload();
+      problem = await document.reload(revision);
+    } on EditedMeanwhile {
+      Timer.run(() => unawaited(_changedOnDisk())); // (once this question is over)
+      return;
     } on Object catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
