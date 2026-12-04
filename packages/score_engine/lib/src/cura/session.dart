@@ -342,11 +342,12 @@ class _Agent {
           final path = need<String>('path', 'text');
           final done = await s.tools.edit(path, old: may<String>('old', 'text'), text: may<String>('new', 'text'), remove: may<bool>('remove', 'true or false') ?? false);
           if (helper && done.startsWith('ok: ') && !done.startsWith('ok: nothing')) changed.add(path.trim());
-          // A file it made read as it made it, it knows as it is: not given again with the next prompt (but one it was only told of).
-          if (s.tools.edited case (:final path, :final text) when briefed) {
+          // A file it made read as it made it, it knows as it is: not given again with the next prompt (but one it was only told
+          // of, or changed by old and new over what it wasn't given: the user's typing, a helper's edit).
+          if (s.tools.edited case (:final path, :final text, :final over) when briefed) {
             if (text == null) {
               shown.remove(path);
-            } else if (shown[path] != null || !shown.containsKey(path)) {
+            } else if (over == null ? shown[path] != null || !shown.containsKey(path) : shown[path] == over) {
               shown[path] = text;
             }
           }

@@ -1084,6 +1084,23 @@ void main() {
       briefed.texts['src/big.lua'] = 'y\n';
       expect(await briefing.brief(4000, shown, first: false), '[changed since you last saw it]\n=== files ===\nsrc/main.lua: 1 line\nsrc/big.lua: 1 line\nnew files: src/<name>.lua',
           reason: 'one only named before goes on unsaid');
+      // An edit by old and new over a file changed since it was given (the user typing as Cura works): given again with the
+      // next prompt.
+      final typing = CuraTestCode(), typed = <Map<String, dynamic>>[];
+      final typedReplies = scripted([
+        using([
+          ('edit', {'path': 'src/main.lua', 'old': 'end', 'new': 'end -- x'}),
+        ]),
+        said('Edited.'),
+        said('Seen.'),
+      ], typed);
+      final busy = CuraSession(CuraCodeHost(typing), wire: CuraWire.anthropic, model: 'claude-test', post: (body) {
+        if (typed.isEmpty) typing.texts['src/main.lua'] = '-- mine\n${typing.texts['src/main.lua']}';
+        return typedReplies(body);
+      });
+      await busy.send('Edit');
+      await busy.send('Again');
+      expect((typed.last['messages'] as List).last['content'].last['text'], contains('\n=== src/main.lua ===\n-- mine\nfunction opened()\n  print("hi")\nend -- x\n'));
       // A project's source: an area a file, under its note, found in and edited as text and put as write puts the area; what
       // doesn't read refused by its line, a read-only one and taking one out refused; only data kept.
       final project = CuraSourceHost(), source = CuraTools(project);

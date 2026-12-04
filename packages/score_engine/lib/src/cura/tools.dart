@@ -701,10 +701,11 @@ How to work:
     ].join('\n');
   }
 
-  /// The file the latest [edit] left reading exactly as it made it, whole (null: taken out), so
-  /// that a model that made it knows it as it is; null: none (it read otherwise, or failed).
-  ({String path, String? text})? get edited => _edited;
-  ({String path, String? text})? _edited;
+  /// The file the latest [edit] left reading exactly as it made it, whole (null: taken out), and
+  /// the text it was made on ([over], by old and new; null: written whole), so that a model that
+  /// knew that knows it as it is; null: none (it read otherwise, or failed).
+  ({String path, String? text, String? over})? get edited => _edited;
+  ({String path, String? text, String? over})? _edited;
 
   // MARK: write
 
@@ -771,7 +772,7 @@ How to work:
       if (file == null) _noFile(path);
       if (old != null || text != null) throw const FormatException('remove takes no old or new');
       await _put(path, null);
-      _edited = (path: path, text: null);
+      _edited = (path: path, text: null, over: null);
       return 'ok: $path taken out';
     }
     if (text == null) throw const FormatException('edit needs new (text), or remove');
@@ -813,15 +814,15 @@ How to work:
     final next = current.replaceRange(at.single, at.single + old.length, text);
     if (next == current) return 'ok: nothing changed';
     await _put(path, next);
-    _exact(path, next);
+    _exact(path, next, over: current);
     final first = _lineAt(current, at.single), last = _lineAt(next, at.single + text.length);
     if (source) return _kept(path, current, next, first, last);
     return 'ok: $path\n${_around(next, first, last)}${await _after(code!, path)}';
   }
 
-  /// [path] put as [wrote]: [edited] while it reads so.
-  void _exact(String path, String wrote) {
-    if (_lf(_textOf(path) ?? '') == wrote) _edited = (path: path, text: wrote);
+  /// [path] put as [wrote] (by old and new [over] that): [edited] while it reads so.
+  void _exact(String path, String wrote, {String? over}) {
+    if (_lf(_textOf(path) ?? '') == wrote) _edited = (path: path, text: wrote, over: over);
   }
 
   /// Where [part] is in [text], 20 places at most.
