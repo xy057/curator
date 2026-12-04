@@ -506,6 +506,7 @@ class EditorController extends ChangeNotifier {
   /// replaced. A recording that can't be loaded doesn't stop it; the reason is returned.
   /// [installing]: called once it is engraved, before anything is replaced (what it throws stops
   /// it, nothing replaced); [installed]: once the score is in place, before its recordings load.
+  /// [again]: the same project read again from its file ([_install]'s).
   Future<String?> openProject({
     required String name,
     required Uint8List scoreBytes,
@@ -515,6 +516,7 @@ class EditorController extends ChangeNotifier {
     Map<String, String> stemPaths = const {},
     VoidCallback? installing,
     VoidCallback? installed,
+    bool again = false,
   }) async {
     // Each extension checks what it saved: one that can't read its data stops the project here.
     state = checkedExtensionData(state);
@@ -558,7 +560,7 @@ class EditorController extends ChangeNotifier {
     // Loading from the moment the score shows until its recordings are read.
     _loadingAudio = mediaPath != null || takePaths.isNotEmpty;
     try {
-      await _install(name, scoreBytes, score, state, arts: arts, pages: pages);
+      await _install(name, scoreBytes, score, state, arts: arts, pages: pages, again: again);
       installed?.call();
       stems._opened(stemPaths);
       if (_disposed) return null; // nothing to play it in: the window closed
@@ -693,7 +695,7 @@ class EditorController extends ChangeNotifier {
     }
     // A PDF read again is the same PDF: its pages stay open. Another PDF's take their place.
     await _install(replacement.name, replacement.bytes, replacement.score, replacement.state,
-        arts: arts, keepRecording: true, pages: replacement.pages);
+        arts: arts, keepRecording: true, pages: replacement.pages, again: true);
     _edited(); // unsaved
     return true;
   }
@@ -752,8 +754,10 @@ class EditorController extends ChangeNotifier {
   /// Replaces what is open with [score] and the edits and view in [state], all at once
   /// (the recording too, unless [keepRecording]). Nothing in here fails, so a project is
   /// never left half open.
+  /// [again]: the same project, read again from its file ([openProject]'s) or its score replaced:
+  /// what the Script panel holds unapplied stays, to take it in ([TextEditing.unapplied]).
   Future<void> _install(String name, Uint8List bytes, LoadedScore score, ProjectState state,
-      {Map<String, PatchArt> arts = const {}, bool keepRecording = false, PdfPages? pages}) async {
+      {Map<String, PatchArt> arts = const {}, bool keepRecording = false, PdfPages? pages, bool again = false}) async {
     if (_disposed) {
       // The window closed while engraving.
       score.pdf?.dispose();
@@ -768,6 +772,7 @@ class EditorController extends ChangeNotifier {
     }
     final art = _score?.pdf;
     _closeDocument();
+    if (!again) text.unapplied.value = null;
     if (art != score.pdf) art?.dispose();
     if (_pdfPages != pages) _pdfPages?.close();
     _pdfPages = pages;
@@ -850,6 +855,7 @@ class EditorController extends ChangeNotifier {
     await audio.unload();
     stems._reset();
     _closeDocument();
+    text.unapplied.value = null;
     playback.time.value = 0;
     notifyListeners();
   }
@@ -862,7 +868,6 @@ class EditorController extends ChangeNotifier {
     _history.clear();
     _committed = null;
     _text = null;
-    text.unapplied.value = null;
     _gestures = 0;
     _gesturesOver();
     _syncedTake = null;

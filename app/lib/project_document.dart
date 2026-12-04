@@ -272,6 +272,7 @@ class ProjectDocument extends ChangeNotifier {
         stemPaths: project.stems,
         installing: still,
         installed: () => installed = controller.editRevision.value,
+        again: reloading != null,
       );
       final missing = project.media?.missingPath;
       recordingProblem = problem ?? (missing == null ? null : 'Can’t find the linked recording:\n{file}'.fill({'file': missing}));
