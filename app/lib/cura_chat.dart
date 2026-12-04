@@ -92,12 +92,16 @@ abstract class CuraChat extends ChangeNotifier {
   }
 
   /// The commands what is typed begins (`/` and part of a name), for the picker: each its name and
-  /// what it does (the built-ins' in a word or two, the user's its prompt's first line), the
-  /// built-ins first (`/remember` while memory is on); none while Cura asks, or no model is chosen.
+  /// what it does (the built-ins' in a word or two, the user's its prompt's first line); the one
+  /// typed in full first, so that ↩ runs it (`/re` with a command `re` of the user's, not
+  /// `/remember`), then the built-ins (`/remember` while memory is on), then the user's; none while
+  /// Cura asks, or no model is chosen.
   List<({String name, String about})> get typing {
     if (!ready || question != null) return const [];
     final own = {for (final c in settings.curaCommands) c.name: c.text};
-    final names = CuraCommands.matching(draft.text, ['clear', if (settings.curaMemoryOn) 'remember', ...own.keys]) ?? const [];
+    final listed = CuraCommands.matching(draft.text, ['clear', if (settings.curaMemoryOn) 'remember', ...own.keys]) ?? const [];
+    final typed = CuraCommands.of(draft.text)?.name;
+    final names = [...listed.where((n) => n == typed), ...listed.where((n) => n != typed)];
     return [
       for (final n in names)
         (name: n, about: switch (n) { 'clear' => 'New Conversation'.tr, 'remember' => 'Add to memory'.tr, _ => own[n]!.split('\n').first }),

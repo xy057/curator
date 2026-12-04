@@ -1345,12 +1345,16 @@ void main() {
       settings
         ..aiProviders = [for (final p in settings.aiProviders) p.id == 'anthropic' ? p.copyWith(enabled: true, models: ['m']) : p]
         ..curaModel = 'anthropic/m'
-        ..curaCommands = [(name: 'tidy', text: 'Tidy {input} up.'), (name: 'clear', text: 'x')];
+        ..curaCommands = [(name: 'tidy', text: 'Tidy {input} up.'), (name: 'clear', text: 'x'), (name: 're', text: 'Review.')];
       run.draft.text = '/';
-      expect([for (final t in run.typing) (t.name, t.about)], [('clear', 'New Conversation'), ('remember', 'Add to memory'), ('tidy', 'Tidy {input} up.')]);
+      expect([for (final t in run.typing) (t.name, t.about)],
+          [('clear', 'New Conversation'), ('remember', 'Add to memory'), ('tidy', 'Tidy {input} up.'), ('re', 'Review.')]);
       KeyEventResult key(LogicalKeyboardKey k) => CuraPromptField.onKey(run, KeyDownEvent(physicalKey: PhysicalKeyboardKey.keyA, logicalKey: k, timeStamp: Duration.zero));
-      expect([key(LogicalKeyboardKey.arrowUp), run.pick.value, key(LogicalKeyboardKey.tab), run.draft.text], [KeyEventResult.handled, 2, KeyEventResult.handled, '/tidy ']);
+      expect([key(LogicalKeyboardKey.arrowUp), key(LogicalKeyboardKey.arrowUp), run.pick.value, key(LogicalKeyboardKey.tab), run.draft.text],
+          [KeyEventResult.handled, KeyEventResult.handled, 2, KeyEventResult.handled, '/tidy ']);
       expect([run.typing, key(LogicalKeyboardKey.arrowUp)], [isEmpty, KeyEventResult.ignored], reason: 'nothing to pick past the name');
+      run.draft.text = '/re';
+      expect([for (final t in run.typing) t.name], ['re', 'remember'], reason: 'the one typed in full first, ↩ running it');
       run.draft.text = '/nope x';
       CuraPromptField.sendDraft(run);
       expect([run.draft.text, run.lines.last.text], ['/nope x', 'No command /nope.']);
