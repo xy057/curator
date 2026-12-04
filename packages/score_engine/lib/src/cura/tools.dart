@@ -482,11 +482,12 @@ How to work:
 
   /// What an edit of source file [path] came to, [before] as it read and [wrote] as Cura wrote it
   /// (lines [first] to [last] changed; [whole]: all of it): what the project keeps of it (its
-  /// data, not comments or layout), shown as it now reads.
+  /// data, not comments or layout), shown as it now reads; said to be kept otherwise only when
+  /// its data is (a value made another, a field left out), not its comments or layout.
   String _kept(String path, String before, String wrote, int first, int last, {bool whole = false}) {
     final kept = _lf(_textOf(path) ?? '');
     if (kept == before) return 'ok: nothing changed (only data is kept, not comments or layout)';
-    final as = kept == wrote ? '' : ', as the project keeps it';
+    final as = _same(CuraData.read(wrote).fields, host.read(_sourceOf(path)!.name)) ? '' : ', as the project keeps it';
     if (whole) return 'ok: $path written, ${_count(_lines(kept), 'line')}$as${as.isEmpty ? '' : ': read it again'}';
     return 'ok: $path$as\n${_around(kept, first, math.min(last, math.max(1, _lines(kept))))}';
   }

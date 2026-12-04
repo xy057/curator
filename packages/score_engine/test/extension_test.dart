@@ -177,12 +177,16 @@ class CuraTestHost extends CuraHost {
   void end() => ended++;
 }
 
-/// Cura's test host with its source as files: the display (under a note) and the PDF (read only).
+/// Cura's test host with its source as files: the display (under a note, its transition kept to
+/// 5 at most) and the PDF (read only).
 class CuraSourceHost extends CuraTestHost {
   @override
   Set<String> get sources => const {'display', 'pdf'};
   @override
   List<String> note(String area) => area == 'display' ? const ['The first bar\nas numbered'] : const [];
+  @override
+  Future<String?> write(String area, Map<String, Object?> data) =>
+      super.write(area, {...data, if (data['transition'] case final num t when t > 5) 'transition': 5});
 }
 
 /// Code as Cura's test reaches it: files in memory (a README read only), a check that finds
@@ -1005,8 +1009,9 @@ void main() {
       expect(await refused(source.edit('lanes.cura', text: 'x')), 'there is no file lanes.cura: read files');
       expect(await refused(source.edit('display.cura', text: 'firstBar 1\n' * 401)),
           'a whole file of 401 lines: change display.cura a part at a time with old and new (a whole file is put as the whole area)');
-      expect(await source.edit('display.cura', text: 'barNumbers false\ntransition 1'), 'ok: display.cura written, 3 lines, as the project keeps it: read it again');
+      expect(await source.edit('display.cura', text: 'barNumbers false\ntransition 1'), 'ok: display.cura written, 3 lines', reason: 'kept as written, its note aside');
       expect(project.store['display'], {'barNumbers': false, 'transition': 1}, reason: 'the whole file the whole area');
+      expect(await source.edit('display.cura', old: 'transition 1', text: 'transition 9'), 'ok: display.cura, as the project keeps it\n1\t# The first bar as numbered\n2\tbarNumbers false\n3\ttransition 5');
       expect([
         for (final (name, args) in [('edit', {'path': 'display.cura'}), ('find', {'text': 'x'}), ('find', {'text': 'x', 'path': 'pdf.cura'}), ('read', {'at': 'files'})])
           source.useOf((id: 'x', name: name, args: args)),
