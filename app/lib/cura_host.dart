@@ -165,6 +165,8 @@ class AppCuraHost extends CuraHost {
     return ProjectModules.toJson(c.projectState, [module])[module.id];
   }
 
+  /// The project in short: what changes only as it is edited (the tab and the playhead are in
+  /// [status]), so that a prompt isn't given it again for nothing.
   Map<String, Object?> _project() => {
         'title': title(),
         'kind': c.isPdf ? 'PDF' : c.isMidi ? 'MIDI' : c.isLilyPond ? 'LilyPond' : 'MusicXML',
@@ -174,8 +176,6 @@ class AppCuraHost extends CuraHost {
           for (final p in c.laneRows) {'id': p.id, 'name': c.laneName(p), 'staves': p.staffNumbers.length},
         ],
         'recording': c.track != null,
-        'tab': c.tab.name,
-        'playhead': double.parse(c.playback.time.value.toStringAsFixed(2)),
       };
 
   @override

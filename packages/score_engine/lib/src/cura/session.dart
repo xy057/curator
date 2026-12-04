@@ -4,6 +4,7 @@ library;
 
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'host.dart';
 import 'tools.dart';
@@ -72,6 +73,11 @@ class CuraSession {
   /// Requests a prompt may take: [steps], or [codeSteps] where Cura works on code alone.
   final int requests;
 
+  /// The characters a prompt's brief may take ([CuraTools.brief]): the budget's tokens as
+  /// characters (a quarter of them), [briefMost] at most.
+  int get briefChars => math.min(budget, briefMost);
+  static const briefMost = 60000;
+
   /// Requests a prompt may take, and one on code alone, and a helper; helpers a prompt, and at
   /// once; calls a turn run; characters of a helper's report and of the plan; of the status line.
   static const steps = 24, codeSteps = 40, helperSteps = 12, helpers = 6, together = 3, callsPerTurn = 8, report = 1500, planChars = 1000, statusChars = 200,
@@ -100,21 +106,26 @@ class CuraSession {
   /// FormatException for an answer that isn't one, and a StateError while [busy].
   Future<CuraReply> send(String prompt) async {
     if (_busy) throw StateError('Cura is busy');
-    // A run that ended early may have told the model it had a request or two left: not this one.
-    if (_main.turns.lastOrNull case final last? when last.role == CuraRole.results && last.text.isNotEmpty) {
-      _main.turns.last = CuraTurn.results(last.results);
-    }
-    _main.makeRoom();
-    _main.turns.add(CuraTurn.user('[now] ${_cut(host.status, statusChars)}\n\n$prompt'));
-    host.begin();
     _busy = true;
     _helpers = 0;
     _halt = Completer();
     try {
-      return await _main.run(requests);
+      // A run that ended early may have told the model it had a request or two left: not this one.
+      if (_main.turns.lastOrNull case final last? when last.role == CuraRole.results && last.text.isNotEmpty) {
+        _main.turns.last = CuraTurn.results(last.results);
+      }
+      _main.makeRoom();
+      // The project as it is (all of it the first time, what changed since after), then the status and the prompt.
+      final brief = await _main.brief();
+      _main.turns.add(CuraTurn.user('${brief == null ? '' : '$brief\n\n'}[now] ${_cut(host.status, statusChars)}\n\n$prompt', prompt: prompt));
+      host.begin();
+      try {
+        return await _main.run(requests);
+      } finally {
+        host.end();
+      }
     } finally {
       _busy = false;
-      host.end();
     }
   }
 
@@ -185,6 +196,19 @@ class _Agent {
 
   /// What runs made room for took: a line each, before the first turn.
   var earlier = '';
+
+  /// What the model was given of the host as it was ([CuraTools.brief]): each block's text, null
+  /// where only named; [briefed] once it has been given all of it.
+  final shown = <String, String?>{};
+  var briefed = false;
+
+  /// What a prompt is given of the host now: all of it the first time (and the first since room
+  /// was made), what changed since after.
+  Future<String?> brief() async {
+    final text = await session.tools.brief(session.briefChars, shown, first: !briefed);
+    briefed = true;
+    return text;
+  }
 
   /// The tokens the provider counted for the turns up to [at]; null: none since room was made.
   ({int tokens, int at})? measured;
@@ -272,6 +296,14 @@ class _Agent {
           final path = need<String>('path', 'text');
           final done = await s.tools.edit(path, old: may<String>('old', 'text'), text: may<String>('new', 'text'), remove: may<bool>('remove', 'true or false') ?? false);
           if (helper && done.startsWith('ok: ') && !done.startsWith('ok: nothing')) changed.add(path.trim());
+          // A file it made read as it made it, it knows as it is: not given again with the next prompt (but one it was only told of).
+          if (s.tools.edited case (:final path, :final text) when briefed) {
+            if (text == null) {
+              shown.remove(path);
+            } else if (shown[path] != null || !shown.containsKey(path)) {
+              shown[path] = text;
+            }
+          }
           return _result(c, done, false);
         case 'find':
           return _result(c, await s.tools.find(need<String>('text', 'text'), where: may<String>('in', 'code or docs') ?? 'code', path: may<String>('path', 'text')), false);
@@ -325,10 +357,11 @@ class _Agent {
     final s = session;
     if (helper) throw const FormatException("a helper can't hand work on");
     if (++s._helpers > CuraSession.helpers) throw const FormatException('at most ${CuraSession.helpers} helpers a prompt');
-    final h = _Agent(s, depth: 1, writes: writes)
-      ..turns.add(CuraTurn.user('[helper] Do this task, then report in a few lines, under ${CuraSession.report} characters, what you found or '
-          "changed and what you couldn't do. You can't ask the user or hand work on: say what is theirs to decide in your report."
-          '${writes ? '' : ' Change nothing.'}\n[now] ${CuraSession._cut(s.host.status, CuraSession.statusChars)}\n\n$task'));
+    final h = _Agent(s, depth: 1, writes: writes), brief = await h.brief();
+    h.turns.add(CuraTurn.user('${brief == null ? '' : '$brief\n\n'}[helper] Do this task, then report in a few lines, under ${CuraSession.report} '
+        "characters, what you found or changed and what you couldn't do. You can't ask the user or hand work on: say what is theirs to "
+        "decide in your report.${writes ? '' : ' Change nothing.'}\n[now] ${CuraSession._cut(s.host.status, CuraSession.statusChars)}\n\n$task",
+        prompt: task));
     final CuraReply r;
     try {
       r = await h.run(CuraSession.helperSteps);
@@ -368,7 +401,7 @@ class _Agent {
       final note = CuraSession._cut('[that run stopped after: ${calls.join(', ')}]', 600);
       turns
         ..removeRange(open + 1, turns.length)
-        ..[open] = CuraTurn.user('${turns[open].text}\n$note');
+        ..[open] = CuraTurn.user('${turns[open].text}\n$note', prompt: turns[open].prompt);
     }
     for (final (i, t) in turns.indexed) {
       if (t.role == CuraRole.results && t.results.any((r) => r.content.length > 200)) {
@@ -389,11 +422,13 @@ class _Agent {
     while (estimate > s.budget ~/ 2) {
       final next = turns.indexWhere((t) => t.role == CuraRole.user, 1);
       if (next < 0) break;
-      final prompt = turns.first.text, at = prompt.indexOf('\n\n');
+      final first = turns.first, at = first.text.indexOf('\n\n'), prompt = first.prompt ?? first.text.substring(at < 0 ? 0 : at + 2);
       final last = turns.take(next).lastWhere((t) => t.role == CuraRole.model && t.text.isNotEmpty, orElse: () => const CuraTurn.model('')).text;
-      earlier = '${earlier.isEmpty ? '' : '$earlier\n'}[earlier: "${CuraSession._cut(prompt.substring(at < 0 ? 0 : at + 2).trim(), 80)}" -> '
+      earlier = '${earlier.isEmpty ? '' : '$earlier\n'}[earlier: "${CuraSession._cut(prompt.trim(), 80)}" -> '
           '"${CuraSession._cut(last.trim(), 160)}"]';
       turns.removeRange(0, next);
+      // What it was given of the project may have gone with it: all of it again with the next prompt.
+      briefed = false;
     }
     // The oldest lines go too, whole, past the budget's characters (a quarter of it in tokens).
     while (earlier.length > s.budget && earlier.contains('\n[earlier: ')) {

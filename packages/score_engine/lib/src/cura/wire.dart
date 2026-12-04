@@ -32,21 +32,25 @@ typedef CuraUsage = ({int input, int cached, int output});
 /// go on: the next prompt makes room), [stopped] (CuraSession.stop).
 enum CuraEnd { done, cut, refused, steps, room, stopped }
 
-/// One turn, never changed once made: the user's [text]; the model's [text] and [calls], with
-/// [native] its content as the server gave it (Anthropic's blocks, Gemini's content: sent back as
-/// they were, thinking and signatures with them; null: made again from text and calls); or the
-/// [results] of its calls, [text] after them.
+/// One turn, never changed once made: the user's [text] (their [prompt] in it, where it holds
+/// more); the model's [text] and [calls], with [native] its content as the server gave it
+/// (Anthropic's blocks, Gemini's content: sent back as they were, thinking and signatures with
+/// them; null: made again from text and calls); or the [results] of its calls, [text] after them.
 @immutable
 final class CuraTurn {
-  const CuraTurn.user(this.text) : role = CuraRole.user, calls = const [], results = const [], native = null;
-  const CuraTurn.model(this.text, {this.calls = const [], this.native}) : role = CuraRole.model, results = const [];
-  const CuraTurn.results(this.results, {this.text = ''}) : role = CuraRole.results, calls = const [], native = null;
+  const CuraTurn.user(this.text, {this.prompt}) : role = CuraRole.user, calls = const [], results = const [], native = null;
+  const CuraTurn.model(this.text, {this.calls = const [], this.native}) : role = CuraRole.model, results = const [], prompt = null;
+  const CuraTurn.results(this.results, {this.text = ''}) : role = CuraRole.results, calls = const [], native = null, prompt = null;
 
   final CuraRole role;
   final String text;
   final List<CuraCall> calls;
   final List<CuraResult> results;
   final Object? native;
+
+  /// The user's own words in a prompt's [text], which holds the project as it is and the status
+  /// too: what room made keeps of it. Null: the text is all theirs.
+  final String? prompt;
 
   /// Its characters (text, calls' names and arguments, results), as a history's size is
   /// estimated (about four a token).

@@ -733,11 +733,14 @@ void main() {
       expect(bodies, hasLength(6));
       expect(bodies[0]['system'][0]['cache_control'], {'type': 'ephemeral'});
       expect(bodies[0]['tools'][0]['input_schema'], CuraTools.tools[0].parameters);
+      // The first prompt comes with the project as it is: what the first reads would give.
+      const brief = "[the project as it is now, as read gives it but for line numbers: work from it, and read only what isn't here]\n"
+          '=== lanes ===\nshow "Flute 1" 1-2\nhelp: lanes, lua, engraving, commands';
       expect(bodies[0]['messages'], [
         {
           'role': 'user',
           'content': [
-            {'type': 'text', 'text': '[now] Test · 3 bars\n\nTidy the display', 'cache_control': {'type': 'ephemeral'}},
+            {'type': 'text', 'text': '$brief\n\n[now] Test · 3 bars\n\nTidy the display', 'cache_control': {'type': 'ephemeral'}},
           ],
         },
       ]);
@@ -771,7 +774,7 @@ void main() {
       // A helper: the same cached system and tools, a fresh context, its own Lua globals, and only reading.
       expect([bodies[3]['system'], bodies[3]['tools']], [bodies[0]['system'], bodies[0]['tools']]);
       expect(bodies[3]['messages'], hasLength(1));
-      expect(bodies[3]['messages'][0]['content'][0]['text'], allOf(startsWith('[helper] '), contains(' Change nothing.'), endsWith('\n\nSay how many lanes there are')));
+      expect(bodies[3]['messages'][0]['content'][0]['text'], allOf(startsWith('$brief\n\n[helper] '), contains(' Change nothing.'), endsWith('\n\nSay how many lanes there are')), reason: 'the project as it is too');
       expect([for (final x in results(bodies[4])) x['content']], ['this helper changes nothing: report what to change', 'nil']);
       expect([for (final x in results(bodies[5])) x['content']], ['One lane.', 'answer: Strings']);
       expect([host.asked.single.$1, host.asked.single.$2], ['Strings or winds?', ['Strings', 'Winds']]);
@@ -799,6 +802,8 @@ void main() {
       expect(await session.send('Third'), (text: 'Third.', end: CuraEnd.done));
       expect(bodies[8]['messages'][0]['content'][0]['text'], '[earlier: "Tidy the display" -> "Done."]');
       expect(session.turns.where((t) => t.role == CuraRole.user), hasLength(2));
+      expect((bodies[8]['messages'] as List).last['content'].last['text'], startsWith('$brief\n\n[now] '), reason: 'what it was given went with the run: all of it again');
+      expect((bodies[6]['messages'] as List).last['content'].last['text'], startsWith('[now] '), reason: 'nothing changed: nothing given');
 
       // A stop: the question unanswered, the calls after it not made, no more requests.
       final stopped = <Map<String, dynamic>>[];
@@ -977,6 +982,7 @@ void main() {
         ]),
         said('I change nothing.'),
         said('Done.'),
+        said('Again.'),
       ], paired));
       expect(await pair.send('Tidy'), (text: 'Done.', end: CuraEnd.done));
       expect([pair.requests, pair.system, [for (final t in paired[0]['tools'] as List) t['name']]], [40, coding, ['read', 'edit', 'find', 'run', 'plan', 'agent', 'ask']]);
@@ -992,9 +998,32 @@ void main() {
       expect(code.texts['src/main.lua'], '-- done\n');
       expect({for (final e in seen) if (e.use case (:final tool, :final area)) '$tool ${area ?? ''}'.trim()}, {'read problems', 'find docs', 'edit extension', 'run code', 'agent'});
       expect([for (final e in seen) if (e.kind == CuraEventKind.called) e.text].take(3), ['read problems', 'find in docs "score.bars"', 'edit src/main.lua']);
+      // The next prompt is given what changed: the problems that went, not the file Cura changed, which reads as it made it.
+      expect(await pair.send('And?'), (text: 'Again.', end: CuraEnd.done));
+      expect((paired.last['messages'] as List).last['content'].last['text'], startsWith('[changed since you last saw it]\n=== problems ===\ncheck: no problems\n\n[now] '));
+      // The brief: the code as it is, each block whole or named; after, only what changed, what is new and what is gone.
+      final briefed = CuraTestCode(), shown = <String, String?>{}, briefing = CuraTools(CuraCodeHost(briefed));
+      expect(await briefing.brief(60000, shown, first: true), allOf([
+        startsWith("[the code as it is now, as read gives it but for line numbers: work from it, and read only what isn't here]\n=== files ===\n"),
+        contains('\n=== src/main.lua ===\nfunction opened()\n  print("hi")\nend\n=== README.md ===\n# Notes\n=== problems ===\ncheck: no problems\n=== docs ===\nwriting-a-plugin\n'),
+        endsWith('\nhelp: lua'),
+      ]));
+      expect(await briefing.brief(60000, shown, first: false), isNull, reason: 'nothing changed since');
+      briefed.texts
+        ..['src/main.lua'] = 'oops\n'
+        ..remove('README.md')
+        ..['src/big.lua'] = 'x\n' * 3000;
+      expect(await briefing.brief(4000, shown, first: false),
+          '[changed since you last saw it]\n=== files ===\nsrc/main.lua: 1 line\nsrc/big.lua: 3000 lines\nnew files: src/<name>.lua\n=== src/main.lua ===\noops\n'
+          '=== problems ===\ncheck:\nsrc/main.lua:1:1: oops is not a word\nnew, read them: src/big.lua (3000 lines)\ngone: README.md');
+      briefed.texts['src/big.lua'] = 'y\n';
+      expect(await briefing.brief(4000, shown, first: false), '[changed since you last saw it]\n=== files ===\nsrc/main.lua: 1 line\nsrc/big.lua: 1 line\nnew files: src/<name>.lua',
+          reason: 'one only named before goes on unsaid');
       // A project's source: an area a file, under its note, found in and edited as text and put as write puts the area; what
       // doesn't read refused by its line, a read-only one and taking one out refused; only data kept.
       final project = CuraSourceHost(), source = CuraTools(project);
+      expect(await source.brief(60000, {}, first: true),
+          allOf(contains('\n=== lanes ===\nshow "Flute 1" 1-2\n=== display.cura ===\n# The first bar as numbered\ntransition 0.3\nbarNumbers true\nfirstBar 1\n=== pdf.cura ===\npages 2\nhelp: ')));
       expect([for (final t in CuraSession(project, wire: CuraWire.anthropic, model: 'm', post: (_) async => const {}).offered) t.name],
           ['read', 'write', 'edit', 'find', 'run', 'plan', 'agent', 'ask']);
       expect([CuraTools.system(project), CuraTools.system(host)],
