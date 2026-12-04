@@ -1570,7 +1570,8 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
   /// Whether the project is the page's to read again now: nothing over it (a dialog or an editor,
   /// whose copy of what it edits would put back the project as it was), and nothing under way that
   /// reads or changes it (Cura, an editor's work on its way, an align, recordings loading, a save,
-  /// a DAW writing a file for Curator).
+  /// a DAW writing a file for Curator), nor the DAW followed playing (reading it again would stop
+  /// the DAW, and move it back).
   bool get _mayReload =>
       mounted &&
       !widget.closing &&
@@ -1583,7 +1584,8 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
       !controller.isLoading &&
       !controller.isLoadingAudio &&
       controller.anchors.aligning == null &&
-      !DawLink.shared.busy;
+      !DawLink.shared.busy &&
+      !controller.playback.followsDaw;
 
   /// Looks again a second later while the project isn't the page's to read again ([_mayReload]).
   Timer? _diskLater;
