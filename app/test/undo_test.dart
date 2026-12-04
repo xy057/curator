@@ -1223,6 +1223,11 @@ void main() {
       expect(c.extensions.data('chapters'), {'chapters': [[0, 'Intro']]});
       expect(await tools.edit('chapters.cura', text: ''), startsWith('ok: chapters.cura written'));
       expect(c.extensions.data('chapters'), isNull, reason: 'every chapter taken out');
+      // An extension's own data put as its project.load takes it: refused as written, not as the project next opens.
+      expect(await said(tools.edit('chapters.cura', text: 'chapters\n  - [-4, "Intro"]')), contains('chapters[0] starts before the score.'));
+      expect(await said(tools.write('captions', 'captions\n  - [8, 4, "Late"]')), 'captions.captions[0] ends before it starts.');
+      expect(await tools.write('captions', 'captions\n  - [0, 16, "A"]\n  - [8, 24, "B"]'), 'ok');
+      expect((c.extensions.data('captions') as Map)['captions'], [[0, 8, 'A'], [8, 24, 'B']], reason: 'kept apart, as it opens');
       // Cura asks twice in a prompt: each answered.
       final run = CuraRun(c, settings: settings, title: () => 'Demo', commandOf: (_) => null, confirmStop: ({required closing}) async => true);
       var told = 0;

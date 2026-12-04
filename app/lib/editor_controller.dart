@@ -2789,6 +2789,16 @@ class EditorController extends ChangeNotifier {
       var read = state.edits;
       if (read.transition == null) read = read.copyWith(transition: defaultTransition);
       if (read.lanes == null) read = read.copyWith(lanes: now.lanes);
+      // An extension's own data (captions, chapters, keys) as its project.load takes it, as the
+      // project opening does ([checkedExtensionData]): what it refuses refused here, not as the
+      // project next opens.
+      if (put.keys.any(ProjectModules.ownData.containsValue)) {
+        try {
+          read = checkedExtensionData(state.copyWith(edits: read)).edits;
+        } on FormatException catch (e) {
+          return e.message.replaceFirst('The project is damaged: ', '');
+        }
+      }
       next = _fitted(read, score);
     } on FormatException catch (e) {
       return e.message;
