@@ -772,7 +772,7 @@ How to work:
       if (file == null) _noFile(path);
       if (old != null || text != null) throw const FormatException('remove takes no old or new');
       await _put(path, null);
-      _edited = (path: path, text: null, over: null);
+      if (_given(path)) _edited = (path: path, text: null, over: null);
       return 'ok: $path taken out';
     }
     if (text == null) throw const FormatException('edit needs new (text), or remove');
@@ -820,10 +820,15 @@ How to work:
     return 'ok: $path\n${_around(next, first, last)}${await _after(code!, path)}';
   }
 
-  /// [path] put as [wrote] (by old and new [over] that): [edited] while it reads so.
+  /// [path] put as [wrote] (by old and new [over] that): [edited] while it reads so, and [brief]
+  /// gives it.
   void _exact(String path, String wrote, {String? over}) {
-    if (_lf(_textOf(path) ?? '') == wrote) _edited = (path: path, text: wrote, over: over);
+    if (_given(path) && _lf(_textOf(path) ?? '') == wrote) _edited = (path: path, text: wrote, over: over);
   }
+
+  /// Whether [brief] gives [path]: code's every file, a project's only its source (not its code,
+  /// project.cura, which would say all of it twice).
+  bool _given(String path) => !host.project || _sourceOf(path) != null;
 
   /// Where [part] is in [text], 20 places at most.
   static List<int> _indexes(String text, String part) => [
