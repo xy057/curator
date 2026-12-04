@@ -824,14 +824,14 @@ void main() {
       expect(events.where((e) => e.kind == CuraEventKind.compacted), isEmpty);
 
       // A summary that comes: in place of the conversation, the project given whole again with the prompt; within a run past
-      // half as much again as the budget too, the prompt under way after it and the run going on; a helper's never.
+      // an eighth again of the budget too, the prompt under way after it and the run going on; a helper's never.
       final summed = <Map<String, dynamic>>[], told = <CuraEvent>[];
       final roomier = CuraSession(host, wire: CuraWire.anthropic, model: 'claude-test', budget: 1500, onEvent: told.add, post: scripted([
         said('First done.', input: 1600),
         said('Asked: first. Changed: nothing.'),
         using([
           ('read', {'at': 'lanes'}),
-        ], input: 2400),
+        ], input: 1800),
         said('Asked: first, second. Under way: second, lanes read.'),
         said('Second done.'),
       ], summed));

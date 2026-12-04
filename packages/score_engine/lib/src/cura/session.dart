@@ -59,8 +59,9 @@ class CuraSession {
   final String model;
   final CuraPost post;
 
-  /// The tokens the history may take before a prompt makes room (the app may set it from the
-  /// model's context).
+  /// The tokens the history may take before a prompt sums it up or makes room (the app sets it
+  /// from the model's context: three quarters of what an answer leaves); a run sums it up past an
+  /// eighth again, and stops past a quarter again.
   final int budget;
   final void Function(CuraEvent event)? onEvent;
 
@@ -270,10 +271,10 @@ class _Agent {
     var words = '', tried = false;
     for (var step = 1; step <= steps; step++) {
       if (s._halted) return (text: words, end: CuraEnd.stopped);
-      // Cura's run past half as much again as the budget: summed up, the project given again and
-      // the prompt under way after it, and on (once a run where it fails; a helper's isn't).
+      // Cura's run past an eighth again of the budget: summed up, the project given again and the
+      // prompt under way after it, and on (once a run where it fails; a helper's isn't).
       final open = turns.lastIndexWhere((t) => t.role == CuraRole.user), prompt = open < 0 ? null : turns[open].prompt;
-      if (step > 1 && !helper && !tried && prompt != null && estimate > s.budget * 3 ~/ 2) {
+      if (step > 1 && !helper && !tried && prompt != null && estimate > s.budget * 9 ~/ 8) {
         if (await compact()) {
           final brief = await this.brief(), left = _left(steps - step + 1);
           turns.add(CuraTurn.user('${brief == null ? '' : '$brief\n\n'}[now] ${CuraSession._cut(s.host.status, CuraSession.statusChars)}\n\n'
@@ -283,7 +284,7 @@ class _Agent {
         }
         if (s._halted) return (text: words, end: CuraEnd.stopped);
       }
-      if (step > 1 && estimate > 2 * s.budget) return (text: words, end: CuraEnd.room);
+      if (step > 1 && estimate > s.budget * 5 ~/ 4) return (text: words, end: CuraEnd.room);
       final json = await s._unlessHalted(s.post(s.wire.body(s.model, s.system, s.offered, _sent, cache: s._cache(helper: helper))));
       if (s._halted) return (text: words, end: CuraEnd.stopped);
       final (:turn, :usage, :end) = s.wire.reply(json);

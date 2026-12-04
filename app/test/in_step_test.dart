@@ -214,14 +214,14 @@ void main() {
       }
       expect([full.models.length, full.models.containsKey('${local.id}/m${AiUsage.mostModels}'), full.models.containsKey('${local.id}/m0')], [AiUsage.mostModels, true, false]);
       expect((count..reset()).isEmpty, isTrue);
-      // Cura's window: Auto the model's context up to 256K (64K unknown), a size chosen never past the context; the
-      // history's budget half what is left after an answer.
+      // Cura's window: Auto the model's context (64K unknown), a size chosen never past the context; the history's budget
+      // three quarters of what is left after an answer.
       final sized = local.copyWith(models: ['big', 'small', 'm'], details: {'big': const AiModelInfo(context: 1000000), 'small': const AiModelInfo(context: 32000)});
       final cura = AppSettings.memory();
       List<int> window() => [for (final m in ['big', 'small', 'm']) cura.curaWindow((provider: sized, model: m))];
-      expect([window(), cura.curaBudget((provider: sized, model: 'big'))], [[256000, 32000, 64000], (256000 - CuraWire.maxTokens) ~/ 2]);
+      expect([window(), cura.curaBudget((provider: sized, model: 'big'))], [[1000000, 32000, 64000], (1000000 - CuraWire.maxTokens) * 3 ~/ 4]);
       cura.curaContext = 600000;
-      expect([window(), cura.curaBudget((provider: sized, model: 'small'))], [[600000, 32000, 600000], (32000 - CuraWire.maxTokens) ~/ 2]);
+      expect([window(), cura.curaBudget((provider: sized, model: 'small'))], [[600000, 32000, 600000], (32000 - CuraWire.maxTokens) * 3 ~/ 4]);
       // The cache each provider is asked for: Anthropic's own an hour's marks, another of its format marks alone; OpenRouter's
       // a key, and an hour's marks for a Claude; OpenAI's a key; DeepSeek's, Gemini's and OpenAI's format at another address nothing.
       AiProvider builtIn(String id) => AiProvider.builtIns.firstWhere((p) => p.id == id);

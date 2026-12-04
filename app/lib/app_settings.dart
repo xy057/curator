@@ -685,16 +685,16 @@ class AppSettings extends ChangeNotifier {
   static const curaContexts = [0, 64000, 128000, 256000, 400000, 600000];
 
   /// The tokens a request of Cura's asking [model] may hold: [curaContext], or with Auto the
-  /// model's context up to 256K (64K when it isn't known); never more than the model's context.
+  /// model's context (64K when it isn't known); never more than the model's context.
   int curaWindow(AiModel model) {
     final context = model.provider.infoOf(model.model).context;
-    final chosen = _curaContext == 0 ? math.min(context ?? 64000, 256000) : _curaContext;
+    final chosen = _curaContext == 0 ? context ?? 64000 : _curaContext;
     return context == null ? chosen : math.min(chosen, context);
   }
 
-  /// The budget a Cura session asking [model] is given ([CuraSession.budget]): half of what
-  /// [curaWindow] leaves after an answer (a run goes on to twice the budget), never under 4K.
-  int curaBudget(AiModel model) => math.max(4000, (curaWindow(model) - CuraWire.maxTokens) ~/ 2);
+  /// The budget a Cura session asking [model] is given ([CuraSession.budget]): three quarters of
+  /// what [curaWindow] leaves after an answer (a run goes on to a quarter again), never under 4K.
+  int curaBudget(AiModel model) => math.max(4000, (curaWindow(model) - CuraWire.maxTokens) * 3 ~/ 4);
 
   /// Settings ▸ Cura ▸ Helpers: whether Cura may hand a part of a task to a helper.
   bool get curaHelpers => _curaHelpers;
