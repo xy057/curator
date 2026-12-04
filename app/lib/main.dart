@@ -1797,8 +1797,8 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
   /// without changes.
   Future<bool> _save() async {
     if (!_canSave()) return false;
-    // Changed elsewhere since: asked before it is written over.
-    if (document.path != null && await document.checkDisk()) {
+    // Changed elsewhere since (or being written there): asked before it is written over.
+    if (document.path != null && await document.checkDisk(writing: true)) {
       if (!mounted || _diskAsked) return false;
       _diskAsked = true;
       final bool? reload;

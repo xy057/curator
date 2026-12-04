@@ -131,28 +131,33 @@ class ProjectDocument extends ChangeNotifier {
 
   /// Whether the project's file has changed elsewhere ([changedOnDisk]), looked at in turn with
   /// opening and saving (so that this document's own save is never taken for a change).
-  Future<bool> checkDisk() => _oneAtATime(() async {
-        if (!_outside && await _differs()) {
+  /// [writing]: about to be written over (Save), so that one still being written elsewhere counts
+  /// as changed.
+  Future<bool> checkDisk({bool writing = false}) => _oneAtATime(() async {
+        if (_outside) return true;
+        final differs = await _differs();
+        if (differs == true) {
           _outside = true;
           notifyListeners();
         }
-        return _outside;
+        return _outside || writing && differs == null;
       });
 
   /// Whether the file differs from [_known]: its size or time, then its contents' digest (a file
-  /// written back the same is the same, and taken as known). One gone (moved away, or about to
-  /// be put back) isn't a change; one still being written is looked at again once it settles.
-  Future<bool> _differs() async {
+  /// written back the same is the same, and taken as known). One gone (moved away) isn't a
+  /// change; one still being written (or gone, or put back, as it was looked at) can't be told
+  /// yet: null, and looked at again once it settles.
+  Future<bool?> _differs() async {
     final path = _path, known = _known;
     if (path == null || known == null || _isSample) return false;
     final now = await fileMarkOf(path, print: false);
-    if (now == null || sameStat(now, known)) return false;
+    if (now != null && sameStat(now, known)) return false;
     await Future<void>.delayed(settling);
     final settled = await fileMarkOf(path);
-    if (settled == null) return false;
-    if (!sameStat(settled, now)) {
+    if (now == null && settled == null) return false;
+    if (now == null || settled == null || !sameStat(settled, now)) {
       _watch.soon();
-      return false;
+      return null;
     }
     if (settled.print != null && settled.print == known.print) {
       _known = settled;
@@ -472,9 +477,14 @@ class ProjectDocument extends ChangeNotifier {
   Future<void> autosave() => _oneAtATime(() async {
     // Asked after whatever ran before it: an open may have changed the answers.
     if (_path == null || !_dirty || _isSample) return;
-    // Never over a change made elsewhere: that is asked first.
-    if (_outside || await _differs()) {
-      _outside = true;
+    // Never over a change made elsewhere (that is asked first), nor a file still being written
+    // (the next autosave tries again).
+    if (!_outside) {
+      final differs = await _differs();
+      if (differs == null) return;
+      _outside = differs;
+    }
+    if (_outside) {
       notifyListeners();
       onChangedOnDisk?.call();
       return;

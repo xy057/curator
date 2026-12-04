@@ -314,6 +314,17 @@ void main() {
       await doc2.keepMine();
       await doc2.autosave();
       expect([doc2.changedOnDisk, (module(path, 'instruments')['names'] as Map)[part.id]], [false, ['Mine', 'M.']]);
+      // One still being written elsewhere (its time moving as it is looked at) isn't written over by an autosave, and Save
+      // asks; once it settles as it was, the autosave writes.
+      c2.renamePart(part, name: 'Later', abbreviation: 'L.');
+      File(path).setLastModifiedSync(DateTime(2002));
+      final writing = Timer.periodic(const Duration(milliseconds: 40), (t) => File(path).setLastModifiedSync(DateTime(2002, 1, 1, 0, 0, t.tick)));
+      await doc2.autosave();
+      expect([doc2.changedOnDisk, doc2.isDirty, (module(path, 'instruments')['names'] as Map)[part.id], await doc2.checkDisk(writing: true)],
+          [false, true, ['Mine', 'M.'], true]);
+      writing.cancel();
+      await doc2.autosave();
+      expect([doc2.changedOnDisk, doc2.isDirty, (module(path, 'instruments')['names'] as Map)[part.id]], [false, false, ['Later', 'L.']]);
     }
 
     // A failed save leaves the previous file untouched.
