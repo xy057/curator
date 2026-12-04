@@ -145,6 +145,11 @@ class CuraSession {
       // A run that ended early may have told the model it had a request or two left: not this one.
       if (_main.turns.lastOrNull case final last? when last.role == CuraRole.results && last.text.isNotEmpty) {
         _main.turns.last = CuraTurn.results(last.results);
+      } else if (_main.turns.lastOrNull case final last? when last.role == CuraRole.user) {
+        // (or the prompt under way after a summary, which nothing answered)
+        for (final told in ['\n\n${_Agent._left(1)}', '\n\n${_Agent._left(2)}']) {
+          if (last.text.endsWith(told)) _main.turns.last = CuraTurn.user(last.text.substring(0, last.text.length - told.length), prompt: last.prompt);
+        }
       }
       // Past the budget: the conversation summed up by the model, or else its oldest runs cut short.
       if (_main.estimate > budget && !await _main.compact()) _main.makeRoom();
