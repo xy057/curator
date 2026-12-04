@@ -457,7 +457,7 @@ Each edit gives back the file's problems as written (braces, strings, comments, 
     when: "LilyPond's errors and warnings",
     text: r'''
 Read problems: check, the shape of each file now (a { or << never closed, a } that closes nothing, a string, comment or Scheme never ended), and LilyPond's own as the user last engraved, file:line:column (before the latest changes, when it says so). Read the lines there, and the one before.
-- "unknown escaped string: \x": a command misspelt, or one docs/words doesn't list.
+- "unknown escaped string: \x": a command misspelt, or one docs/words/commands doesn't list.
 - "syntax error, unexpected …": a note, duration or brace out of place.
 - "barcheck failed": the bar's durations don't add up to its time signature.
 - "not a note name": a pitch named in another language than the file's \language.
