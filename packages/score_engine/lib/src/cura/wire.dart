@@ -61,6 +61,15 @@ final class CuraTurn {
   bool get empty => role == CuraRole.model && text.isEmpty && calls.isEmpty;
 }
 
+/// How a request asks its server to keep what it sends for the next ([CuraWire.body]): [marks],
+/// cache_control marks on the system text, the latest two prompts ([prompts]: a helper's aren't,
+/// over in minutes) and the latest turn (Anthropic's format; OpenRouter's Claude in OpenAI's, the
+/// latest turn by its top-level mark); [hour], those on the system text and the prompts kept an
+/// hour, the latest turn's five minutes (Anthropic's own API and OpenRouter's: another server of
+/// Anthropic's format may refuse a ttl); [key], OpenAI's prompt_cache_key (its own API's, and
+/// OpenRouter's, which keeps a key's requests on one provider).
+typedef CuraCache = ({bool marks, bool hour, bool prompts, String? key});
+
 /// The three ways a provider's chat API is asked, by AiFormat's names.
 enum CuraWire {
   openai,
@@ -71,7 +80,7 @@ enum CuraWire {
   /// otherwise.
   static const maxTokens = 16000;
 
-  static const _mark = {'type': 'ephemeral'};
+  static const _mark = {'type': 'ephemeral'}, _hour = {'type': 'ephemeral', 'ttl': '1h'};
 
   /// No tokens: what a reply that says none took.
   static const CuraUsage none = (input: 0, cached: 0, output: 0);
@@ -109,30 +118,41 @@ enum CuraWire {
 
   /// The request's body: [system] and [tools] first, the same each time (the part a provider
   /// caches), then [turns], neighbours of one side joined into one message; [model] in it for
-  /// OpenAI's and Anthropic's (Gemini's is in the path); Anthropic's two cache marks.
-  Map<String, Object?> body(String model, String system, List<CuraTool> tools, List<CuraTurn> turns) {
+  /// OpenAI's and Anthropic's (Gemini's is in the path); [cache] as it asks (none: Anthropic's
+  /// format its marks, five minutes each; the others nothing, a prefix sent again cached by the
+  /// server). At most four marks, those kept an hour before the others, as Anthropic's API asks;
+  /// a mark that moves on changes nothing else of what was sent.
+  Map<String, Object?> body(String model, String system, List<CuraTool> tools, List<CuraTurn> turns, {CuraCache? cache}) {
     final kept = [for (final t in turns) if (!t.empty) t];
+    final c = cache ?? (marks: this == anthropic, hour: false, prompts: true, key: null);
+    // The latest two prompts marked, so that a pause longer than the latest turn's five minutes
+    // costs only what came after the prompt before (more than the cache's 20 blocks back, the
+    // latest's mark wouldn't find it); the latest turn marked unless it is one of them.
+    final marked = c.marks && c.prompts ? {...[for (final (i, t) in kept.indexed) if (t.role == CuraRole.user && t.prompt != null) i].reversed.take(2)} : const <int>{};
+    final stay = c.hour ? _hour : _mark, tail = c.marks && kept.isNotEmpty && !marked.contains(kept.length - 1);
     return switch (this) {
       openai => {
           'model': model,
           'messages': [
-            {'role': 'system', 'content': system},
-            ..._openai(kept),
+            {'role': 'system', 'content': c.marks ? [{'type': 'text', 'text': system, 'cache_control': stay}] : system},
+            ..._openai(kept, parts: c.marks, marked: marked, mark: stay),
           ],
           'tools': [
             for (final t in tools) {'type': 'function', 'function': {'name': t.name, 'description': t.description, 'parameters': t.parameters}},
           ],
+          if (tail) 'cache_control': _mark,
+          'prompt_cache_key': ?c.key,
         },
       anthropic => {
           'model': model,
           'max_tokens': maxTokens,
           'system': [
-            {'type': 'text', 'text': system, 'cache_control': _mark},
+            {'type': 'text', 'text': system, if (c.marks) 'cache_control': stay},
           ],
           'tools': [
             for (final t in tools) {'name': t.name, 'description': t.description, 'input_schema': t.parameters},
           ],
-          'messages': _anthropic(kept),
+          'messages': _anthropic(kept, marked: marked, mark: stay, tail: tail),
         },
       gemini => {
           'systemInstruction': {
@@ -150,21 +170,30 @@ enum CuraWire {
     };
   }
 
-  static List<Map<String, Object?>> _openai(List<CuraTurn> turns) {
+  /// [turns] as OpenAI's messages; with [parts] each user turn a text part of its own (the
+  /// [marked] ones with [mark]), so that a mark moved changes nothing else.
+  static List<Map<String, Object?>> _openai(List<CuraTurn> turns, {bool parts = false, Set<int> marked = const {}, Map<String, Object?>? mark}) {
     final out = <Map<String, Object?>>[];
-    void say(String text) {
+    void say(String text, [Map<String, Object?>? marking]) {
       if (text.isEmpty) return;
-      if (out.lastOrNull case {'role': 'user', 'content': final String before}) {
+      if (parts) {
+        final part = {'type': 'text', 'text': text, 'cache_control': ?marking};
+        if (out.lastOrNull case {'role': 'user', 'content': final List<Object?> before}) {
+          before.add(part);
+        } else {
+          out.add({'role': 'user', 'content': [part]});
+        }
+      } else if (out.lastOrNull case {'role': 'user', 'content': final String before}) {
         out.last = {'role': 'user', 'content': '$before\n\n$text'};
       } else {
         out.add({'role': 'user', 'content': text});
       }
     }
 
-    for (final t in turns) {
+    for (final (i, t) in turns.indexed) {
       switch (t.role) {
         case CuraRole.user:
-          say(t.text);
+          say(t.text, marked.contains(i) ? mark : null);
         case CuraRole.model:
           // What some servers of this format need back within a tool loop, kept from the message as
           // it came: DeepSeek's and OpenRouter's reasoning, Gemini's signature on each call.
@@ -199,7 +228,9 @@ enum CuraWire {
     return out;
   }
 
-  static List<Map<String, Object?>> _anthropic(List<CuraTurn> turns) {
+  /// [turns] as Anthropic's messages, the [marked] prompts with [mark], the last block with a
+  /// five minutes' one while [tail].
+  static List<Map<String, Object?>> _anthropic(List<CuraTurn> turns, {Set<int> marked = const {}, Map<String, Object?> mark = _mark, bool tail = true}) {
     final out = <Map<String, Object?>>[];
     void user(List<Map<String, Object?>> blocks) {
       if (blocks.isEmpty) return;
@@ -210,10 +241,10 @@ enum CuraWire {
       }
     }
 
-    for (final t in turns) {
+    for (final (i, t) in turns.indexed) {
       switch (t.role) {
         case CuraRole.user:
-          user([if (t.text.isNotEmpty) {'type': 'text', 'text': t.text}]);
+          user([if (t.text.isNotEmpty) {'type': 'text', 'text': t.text, if (marked.contains(i)) 'cache_control': mark}]);
         case CuraRole.model:
           out.add({
             'role': 'assistant',
@@ -230,9 +261,9 @@ enum CuraWire {
           ]);
       }
     }
-    // The cache's second mark, on the last block: it moves on with each request (a mark moved is
+    // The latest turn's mark, on the last block: it moves on with each request (a mark moved is
     // no change to what was sent), so what came before it is read from the cache.
-    if (out.lastOrNull case {'role': 'user', 'content': final List<Map<String, Object?>> blocks} when blocks.isNotEmpty) {
+    if (out.lastOrNull case {'role': 'user', 'content': final List<Map<String, Object?>> blocks} when tail && blocks.isNotEmpty) {
       blocks.last = {...blocks.last, 'cache_control': _mark};
     }
     return out;

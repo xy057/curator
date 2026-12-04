@@ -762,7 +762,7 @@ void main() {
         'ok',
       ]);
       expect(r.last['cache_control'], isNotNull, reason: 'the cache mark moves on');
-      expect(bodies[1]['messages'][0]['content'][0]['cache_control'], isNull);
+      expect(bodies[1]['messages'][0]['content'][0]['cache_control'], {'type': 'ephemeral'}, reason: 'the prompt keeps its mark');
       expect(bodies[1]['messages'][1]['content'][0], {'type': 'thinking', 'thinking': '', 'signature': 's1'}, reason: 'sent back as it came');
       expect((r[2]['content'] as String).length, lessThanOrEqualTo(session.tools.most));
       expect(session.plan, 'Read\nWrite');
@@ -1114,6 +1114,56 @@ void main() {
       read = CuraWire.anthropic.reply({'content': [], 'stop_reason': 'end_turn', 'usage': {'input_tokens': 10, 'cache_read_input_tokens': 90, 'output_tokens': 5}});
       expect([read.usage, read.turn.empty], [(input: 100, cached: 90, output: 5), isTrue]);
       expect([for (final why in ['max_tokens', 'refusal']) CuraWire.anthropic.reply({'content': [], 'stop_reason': why}).end], [CuraEnd.cut, CuraEnd.refused]);
+
+      // The cache each wire asks: Anthropic's marks on the system text, the latest two prompts (an hour where asked, before the
+      // latest turn's five minutes) and the latest turn, four at most; OpenRouter's Claude the same in OpenAI's format, each user
+      // turn a part of its own (a mark moved changes nothing else) and the latest turn by the top-level mark; a helper's prompt
+      // unmarked; OpenAI's key; DeepSeek's and Gemini's nothing.
+      const run = [
+        CuraTurn.user('[now] a\n\nfirst', prompt: 'first'),
+        CuraTurn.model('ok'),
+        CuraTurn.user('[now] b\n\nsecond', prompt: 'second'),
+        CuraTurn.model('', calls: [(id: 'c2', name: 'read', args: {'at': 'lanes'})]),
+        CuraTurn.results([(id: 'c2', name: 'read', content: 'y', error: false)]),
+        CuraTurn.model('done'),
+        CuraTurn.user('[now] c\n\nthird', prompt: 'third'),
+        CuraTurn.model('', calls: [(id: 'c3', name: 'read', args: {'at': 'lanes'})]),
+        CuraTurn.results([(id: 'c3', name: 'read', content: 'z', error: false)]),
+      ];
+      List<Object?> marks(Object? json) => [
+            if (json case final Map m) ...[?m['cache_control'], for (final v in m.values) ...marks(v)],
+            if (json case final List l) for (final v in l) ...marks(v),
+          ];
+      String unmarked(Object? json) => jsonEncode(json).replaceAll(RegExp(r',?"cache_control":\{[^}]*\}'), '');
+      const hour = {'type': 'ephemeral', 'ttl': '1h'}, five = {'type': 'ephemeral'};
+      const long = (marks: true, hour: true, prompts: true, key: null);
+      final claude = CuraWire.anthropic.body('m', 'S', [tool], run, cache: long), sent = claude['messages'] as List;
+      expect(marks(claude), [hour, hour, hour, five]);
+      expect([for (final i in [0, 2, 6]) sent[i]['content'][0]['cache_control'], sent.last['content'].last['cache_control']], [null, hour, hour, five]);
+      expect([
+        marks(CuraWire.anthropic.body('m', 'S', [tool], run)),
+        marks(CuraWire.anthropic.body('m', 'S', [tool], run.sublist(0, 7), cache: long)),
+        marks(CuraWire.anthropic.body('m', 'S', [tool], run, cache: (marks: true, hour: true, prompts: false, key: null))),
+      ], [
+        [five, five, five, five],
+        [hour, hour, hour],
+        [hour, five],
+      ], reason: 'five minutes each where not asked; the latest turn a prompt, no mark of its own; a helper only its latest turn');
+      final router = CuraWire.openai.body('m', 'S', [tool], run, cache: (marks: true, hour: true, prompts: true, key: 'k'));
+      expect([router['cache_control'], router['prompt_cache_key'], marks(router['messages'])], [five, 'k', [hour, hour, hour]]);
+      expect([for (final m in router['messages'] as List) if (m['role'] == 'user') m['content'].length], [1, 1, 1], reason: 'each user turn a part');
+      expect(unmarked(router['messages']), startsWith(unmarked(CuraWire.openai.body('m', 'S', [tool], run.sublist(0, 3), cache: long)['messages']).replaceFirst(RegExp(r']$'), '')));
+      expect(CuraWire.openai.body('m', 'S', [tool], run.sublist(0, 7), cache: long).containsKey('cache_control'), isFalse);
+      final bare = CuraWire.openai.body('m', 'S', [tool], run);
+      expect([marks(bare), bare.containsKey('prompt_cache_key'), (bare['messages'] as List)[0]['content']], [isEmpty, isFalse, 'S']);
+      expect(marks(CuraWire.gemini.body('m', 'S', [tool], run)), isEmpty);
+      final keyed = <Map<String, dynamic>>[];
+      final cached = CuraSession(CuraTestHost(), wire: CuraWire.openai, model: 'm', caching: (marks: false, hour: false, key: true), post: scripted([
+        {'choices': [{'message': {'content': 'Hi.'}, 'finish_reason': 'stop'}]},
+      ], keyed));
+      await cached.send('Hello');
+      expect([keyed.single['prompt_cache_key'], cached.cacheKey.length], [cached.cacheKey, 37]);
+      expect(CuraSession(CuraTestHost(), wire: CuraWire.openai, model: 'n', post: (_) async => null).cacheKey, cached.cacheKey, reason: "the system text's and the tools'");
 
       final gemini = CuraWire.gemini.body('m', 'S', [tool], turns);
       expect([gemini.containsKey('model'), [for (final c in gemini['contents'] as List) c['role']]], [isFalse, ['user', 'model', 'user']]);

@@ -196,6 +196,20 @@ class AiProvider {
   /// One of [builtIns]: it can't be removed, and speaks only its own format.
   bool get builtIn => builtIns.any((p) => p.id == id);
 
+  /// The built-in provider this one is ([builtIns]); null: one of the user's.
+  AiProvider? get own => builtIns.where((p) => p.id == id).firstOrNull;
+
+  /// The path a chat request takes: its own, or its format's while it has none.
+  String get chatPath => path.trim().isEmpty ? format.path : path.trim();
+
+  /// Whether it is asked where it was as it came: in its own format, at its own base URL and API
+  /// path (as they are asked at: "https://api.openai.com/v1/" is OpenAI's).
+  bool get ownAddress {
+    final own = this.own;
+    String at(String base, String path) => '${AiClient._bare(base)}${path.startsWith('/') ? path : '/$path'}';
+    return own != null && own.format == format && at(own.baseUrl, own.path) == at(baseUrl, chatPath);
+  }
+
   /// The ones the app comes with, in this order, off until turned on.
   static const builtIns = [
     AiProvider(id: 'openai', name: 'OpenAI', format: AiFormat.openai, baseUrl: 'https://api.openai.com/v1', path: '/chat/completions'),
@@ -860,19 +874,9 @@ class AiClient {
     return connected || own != null && _bare(own.baseUrl) == _bare(provider.baseUrl) ? null : AiSetting.baseUrl;
   }
 
-  /// The built-in provider this one is ([AiProvider.builtIns]); null: one of the user's.
-  AiProvider? get _own => AiProvider.builtIns.where((p) => p.id == provider.id).firstOrNull;
-
-  /// The path a chat request takes: the provider's, or its format's while it has none.
-  String get _chatPath => provider.path.trim().isEmpty ? provider.format.path : provider.path.trim();
-
-  /// Whether it is asked where it was as it came: in its own format, at its own base URL and API
-  /// path (as they are asked at: "https://api.openai.com/v1/" is OpenAI's).
-  bool get _ownAddress {
-    final own = _own;
-    String at(String base, String path) => '${_bare(base)}${path.startsWith('/') ? path : '/$path'}';
-    return own != null && own.format == provider.format && at(own.baseUrl, own.path) == at(provider.baseUrl, _chatPath);
-  }
+  AiProvider? get _own => provider.own;
+  String get _chatPath => provider.chatPath;
+  bool get _ownAddress => provider.ownAddress;
 
   /// Where the credential a refusal is about was set: the model's custom headers, or the
   /// provider's, where they name the header the key goes in (theirs then goes in its place),

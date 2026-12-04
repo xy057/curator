@@ -6,6 +6,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
 
+import 'package:crypto/crypto.dart';
+
 import 'host.dart';
 import 'tools.dart';
 import 'wire.dart';
@@ -29,6 +31,11 @@ enum CuraEventKind { said, called, plan, asked, report }
 /// most used.
 typedef CuraEvent = ({CuraEventKind kind, String text, int depth, CuraUse? use});
 
+/// How a session's requests ask their server to keep what they send for the next ([CuraCache]):
+/// cache marks ([marks]), those on what stays kept an hour ([hour]), and a prompt_cache_key
+/// ([key]: the session's, [CuraSession.cacheKey]).
+typedef CuraCaching = ({bool marks, bool hour, bool key});
+
 /// A conversation with Cura over [host]: the user's prompts, turn after turn ([send]), and what
 /// the model does about them with Curator's tools, a plan, helpers and questions back.
 class CuraSession {
@@ -40,6 +47,7 @@ class CuraSession {
       this.useHelpers = true,
       this.helpersWrite = true,
       String instructions = '',
+      this.caching,
       this.onEvent})
       : tools = CuraTools(host, most: CuraTools.forBudget(budget)),
         offered = CuraTools.toolsFor(helpers: useHelpers, helpersWrite: helpersWrite, project: host.project, code: host.code != null, source: host.project && host.sources.isNotEmpty),
@@ -55,6 +63,21 @@ class CuraSession {
   /// model's context).
   final int budget;
   final void Function(CuraEvent event)? onEvent;
+
+  /// How the requests ask the server to cache them; null: as the wire's format does without
+  /// asking ([CuraWire.body]).
+  final CuraCaching? caching;
+
+  /// The prompt_cache_key the requests carry where [caching] asks for one: the same while the
+  /// system text and the tools are, so that a server keeps them where it keeps the last.
+  late final String cacheKey = 'cura-${sha256.convert(utf8.encode(jsonEncode([system, for (final t in offered) [t.name, t.description, t.parameters]]))).toString().substring(0, 32)}';
+
+  /// The cache asked for by a request of Cura's or, [helper], of a helper's (its prompts not
+  /// marked: it is over in minutes).
+  CuraCache _cache({required bool helper}) {
+    final c = caching ?? (marks: wire == CuraWire.anthropic, hour: false, key: false);
+    return (marks: c.marks, hour: c.hour, prompts: !helper, key: c.key ? cacheKey : null);
+  }
 
   /// Whether the model may hand work to helpers ([useHelpers]), and they change things when it
   /// asks ([helpersWrite]): the user's settings, fixed for the session (the system text and the
@@ -233,7 +256,7 @@ class _Agent {
     for (var step = 1; step <= steps; step++) {
       if (s._halted) return (text: words, end: CuraEnd.stopped);
       if (step > 1 && estimate > 2 * s.budget) return (text: words, end: CuraEnd.room);
-      final json = await s._unlessHalted(s.post(s.wire.body(s.model, s.system, s.offered, _sent)));
+      final json = await s._unlessHalted(s.post(s.wire.body(s.model, s.system, s.offered, _sent, cache: s._cache(helper: helper))));
       if (s._halted) return (text: words, end: CuraEnd.stopped);
       final (:turn, :usage, :end) = s.wire.reply(json);
       s._used = (input: s._used.input + usage.input, cached: s._used.cached + usage.cached, output: s._used.output + usage.output);

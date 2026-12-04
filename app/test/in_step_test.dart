@@ -13,6 +13,7 @@ import 'dart:io';
 import 'package:crypto/crypto.dart';
 
 import 'package:curated_score/ai_providers.dart';
+import 'package:curated_score/cura_chat.dart' show curaCaching;
 import 'package:curated_score/app_settings.dart';
 import 'package:curated_score/ai_usage.dart';
 import 'package:curated_score/cura_code.dart' show CuraCodeKinds, CuraCodeRuns;
@@ -221,6 +222,26 @@ void main() {
       expect([window(), cura.curaBudget((provider: sized, model: 'big'))], [[256000, 32000, 64000], (256000 - CuraWire.maxTokens) ~/ 2]);
       cura.curaContext = 600000;
       expect([window(), cura.curaBudget((provider: sized, model: 'small'))], [[600000, 32000, 600000], (32000 - CuraWire.maxTokens) ~/ 2]);
+      // The cache each provider is asked for: Anthropic's own an hour's marks, another of its format marks alone; OpenRouter's
+      // a key, and an hour's marks for a Claude; OpenAI's a key; DeepSeek's, Gemini's and OpenAI's format at another address nothing.
+      AiProvider builtIn(String id) => AiProvider.builtIns.firstWhere((p) => p.id == id);
+      expect([
+        curaCaching(builtIn('anthropic'), 'claude-x'),
+        curaCaching(builtIn('anthropic').copyWith(baseUrl: 'https://proxy.example/v1'), 'claude-x'),
+        curaCaching(builtIn('openrouter'), 'anthropic/claude-x'),
+        curaCaching(builtIn('openrouter'), 'deepseek/x'),
+        curaCaching(builtIn('openai'), 'gpt-x'),
+        curaCaching(builtIn('deepseek'), 'x'),
+        curaCaching(builtIn('gemini'), 'x'),
+        curaCaching(sized, 'big'),
+      ], [
+        (marks: true, hour: true, key: false),
+        (marks: true, hour: false, key: false),
+        (marks: true, hour: true, key: true),
+        (marks: false, hour: false, key: true),
+        (marks: false, hour: false, key: true),
+        for (var i = 0; i < 3; i++) (marks: false, hour: false, key: false),
+      ]);
     } finally {
       AiClient.onUse = null;
       await server.close(force: true);

@@ -19,6 +19,22 @@ import 'l10n/l10n.dart';
 import 'markdown_text.dart';
 import 'ui_kit.dart';
 
+/// How Cura asks [provider] to keep what its requests send for the next ([CuraCaching]), for
+/// [model]: Anthropic's own API marks, those on what stays kept an hour; another server of
+/// Anthropic's format marks without a ttl (it may refuse one); OpenRouter's own a key it keeps a
+/// conversation's requests on one provider by, and an hour's marks for a Claude (its others cache
+/// on their own); OpenAI's own a key; any other nothing asked (DeepSeek's and Gemini's cache a
+/// prefix sent again on their own, and an unknown field may be refused).
+CuraCaching curaCaching(AiProvider provider, String model) {
+  final own = provider.ownAddress ? provider.id : null, claude = model.startsWith('anthropic/');
+  return switch ((provider.format, own)) {
+    (AiFormat.anthropic, _) => (marks: true, hour: own == 'anthropic', key: false),
+    (AiFormat.openai, 'openrouter') => (marks: claude, hour: claude, key: true),
+    (AiFormat.openai, 'openai') => (marks: false, hour: false, key: true),
+    _ => (marks: false, hour: false, key: false),
+  };
+}
+
 /// A line of what shows a conversation: the user's [prompt] (or an answer to a question), the
 /// model's words, a call, its plan, a question, a helper's report, how a run ended short of done,
 /// what went wrong.
@@ -63,7 +79,7 @@ abstract class CuraChat extends ChangeNotifier {
   static const mostLines = 400;
 
   CuraSession? _session;
-  ({String key, int budget, bool helpers, bool helpersWrite, String instructions})? _made;
+  ({String key, int budget, bool helpers, bool helpersWrite, String instructions, CuraCaching cache})? _made;
   AiClient? _client;
   final _lines = <CuraLine>[];
   var _busy = false, _disposed = false;
@@ -106,6 +122,7 @@ abstract class CuraChat extends ChangeNotifier {
       helpers: settings.curaHelpers,
       helpersWrite: settings.curaHelpersWrite,
       instructions: settings.curaInstructions,
+      cache: curaCaching(ai.provider, ai.model),
     );
     if (made != _made) {
       if (_session != null) _add(CuraLineKind.ended, 'New conversation: Cura’s settings changed.'.tr);
@@ -118,6 +135,7 @@ abstract class CuraChat extends ChangeNotifier {
           useHelpers: made.helpers,
           helpersWrite: made.helpersWrite,
           instructions: made.instructions,
+          caching: made.cache,
           onEvent: _event);
     }
     final selection = this.selection;
