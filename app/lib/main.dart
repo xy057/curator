@@ -2268,7 +2268,7 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
       _unapplied = null;
       return;
     }
-    final way = _unapplied = _OnItsWay(() async {
+    final way = _unapplied = _OnItsWay(asksAgain: true, () async {
       if (!mounted || _letGo || controller.text.unapplied.value == null) return true;
       final shown = ModalRoute.of(context)?.isCurrent ?? true;
       if (shown) {
@@ -2914,17 +2914,22 @@ class _DropHint extends StatelessWidget {
 /// An editor's work on its way into the project, once the editor has gone
 /// ([_ProjectPageState._onItsWay]): asked about before quitting until it is in.
 class _OnItsWay {
-  _OnItsWay(this._confirm);
+  _OnItsWay(this._confirm, {this.asksAgain = false});
 
   /// Discard Your Changes?: true lets it go.
   final Future<bool> Function() _confirm;
+
+  /// Whether a Discard answers only the question it was given to, the work staying where it is
+  /// (the Script panel's text: a close or quit given up at a later question keeps it, and the
+  /// next asks again).
+  final bool asksAgain;
 
   bool _arrived = false, _discarded = false;
   Future<bool>? _asking;
 
   /// Quitting's question ([QuitGuards]): asked again while it is up, the answer is that one's;
   /// nothing asked once it is in the project or let go. True: the app may quit.
-  Future<bool> ask() => _arrived || _discarded
+  Future<bool> ask() => _arrived || _discarded && !asksAgain
       ? Future.value(true)
       : _asking ??= _confirm().then((discard) => _discarded = discard).whenComplete(() => _asking = null);
 
