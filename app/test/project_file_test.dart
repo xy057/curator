@@ -902,12 +902,13 @@ void main() {
       // ends and mark as CuraScript writes them); a field that says something else is written
       // again in its place, indented as its module's fields are; one gone goes; a new module goes
       // after the one before it. Rebased, the user's text takes in what changed meanwhile, a
-      // field at a time, theirs where they changed it. A field's line is found.
+      // field at a time (one inside a field too), theirs where they changed it. A field's line is
+      // found.
       final kept = edited.substring(1).replaceAll('\r\n', '\n');
       expect(CuraData.merge(edited, fields, modules: modules), kept);
       final changed = <CuraModule>[
         for (final m in modules)
-          if (m.id == 'texts') (id: 'texts', version: 1, optional: false, data: {...m.data, 'edits': <String, Object?>{'d1': 'bye'}}) else if (m.id != 'sync') m,
+          if (m.id == 'texts') (id: 'texts', version: 1, optional: false, data: {...m.data, 'edits': <String, Object?>{'d1': 'bye', 'd2': 'new'}}) else if (m.id != 'sync') m,
         (id: 'later', version: 2, optional: true, data: <String, Object?>{'a': [1, 'two']}),
       ];
       final merged = CuraData.merge(edited, {...fields, 'writer': 'x'}, modules: changed);
@@ -918,7 +919,7 @@ void main() {
       final mine = CuraData.read(kept.replaceFirst('d1 "hello"', 'd1 "mine"'));
       final rebased = CuraData.rebase(CuraData.read(kept), mine, (fields: {...fields, 'writer': 'x'}, modules: changed));
       expect([rebased.fields['writer'], rebased.modules.firstWhere((m) => m.id == 'texts').data['edits'], [for (final m in rebased.modules) m.id].where((id) => id == 'sync' || id == 'later')],
-          ['x', {'d1': 'mine'}, ['later']]);
+          ['x', {'d1': 'mine', 'd2': 'new'}, ['later']]);
       expect([CuraData.lineOf(edited, module: 'texts'), CuraData.lineOf(edited, module: 'texts', field: 'edits'), CuraData.lineOf(edited, field: 'nothing')],
           [kept.split('\n').indexOf('module texts version 1') + 1, kept.split('\n').indexOf('\tedits') + 1, null]);
       rewrite(path, {'project.cura': utf8.encode(edited)});

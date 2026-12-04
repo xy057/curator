@@ -243,17 +243,23 @@ abstract final class CuraData {
   }
 
   /// [mine], the user's from [was], with what has changed from [was] to [now] taken in, a field at
-  /// a time: a field (of the file's own or a module's) that [mine] changed, added or took out is
-  /// as [mine] has it; any other, as [now] has it. A module [mine] added, took out, or gave another
-  /// version or `optional` is [mine]'s whole.
+  /// a time: a field (of the file's own or a module's, or of a field's, at any depth) that [mine]
+  /// changed, added or took out is as [mine] has it; any other, as [now] has it. A module [mine]
+  /// added, took out, or gave another version or `optional` is [mine]'s whole.
   static CuraDocument rebase(CuraDocument was, CuraDocument mine, CuraDocument now) {
-    Map<String, Object?> fieldsOf(Map<String, Object?> was, Map<String, Object?> mine, Map<String, Object?> now) => {
-          for (final key in {...now.keys, ...mine.keys})
-            if (same(was[key], mine[key]) && was.containsKey(key) == mine.containsKey(key)
-                ? now.containsKey(key)
-                : mine.containsKey(key))
-              key: same(was[key], mine[key]) && was.containsKey(key) == mine.containsKey(key) ? now[key] : mine[key],
-        };
+    Map<String, Object?> fieldsOf(Map<String, Object?> was, Map<String, Object?> mine, Map<String, Object?> now) {
+      bool kept(String key) => was.containsKey(key) == mine.containsKey(key) && same(was[key], mine[key]);
+      return {
+        for (final key in {...now.keys, ...mine.keys})
+          if (kept(key) ? now.containsKey(key) : mine.containsKey(key))
+            key: switch ((was[key], mine[key], now[key])) {
+              _ when kept(key) => now[key],
+              (final Map<String, Object?> w, final Map<String, Object?> m, final Map<String, Object?> n) => fieldsOf(w, m, n),
+              _ => mine[key],
+            },
+      };
+    }
+
     final wasModules = {for (final m in was.modules) m.id: m}, mineModules = {for (final m in mine.modules) m.id: m};
     final nowModules = {for (final m in now.modules) m.id: m};
     final modules = <CuraModule>[];
