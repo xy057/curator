@@ -109,7 +109,7 @@ changing how a score is engraved, what a project stores, or how edits are made.
 | `sections_editor.dart` | Project Settings ▸ Sections: the instruments as staves, their brackets dragged, drawn or set on a selection |
 | `motion_settings.dart` | Project Settings ▸ Animation: the motion's rows (`MotionSetting.all`), a slider or a curve each, and the Custom Curve dialog; `SettingSlider`, a setting's slider set when let go, its number typed over in a `SliderValueField` (also Scroll follow's and Export's Score size) |
 | `typography_settings.dart` | Project Settings ▸ Engraving ▸ Typography: a row per property of each kind of text (`TypographySetting.all`), a slider or a style each |
-| `cura_host.dart` | Curator as Cura reaches it in the app (`AppCuraHost`, over a tab's `EditorController`): the project in short (`project`), the lanes as a script (`lanes`, changed by `run lanes`), the project's modules as they are saved (`ProjectModules.toJson`: instruments, display, engraving, `video` (the Video tab's views, `automation`), sync, the player map, captions, chapters, tonality, texts, spacers, the MIDI view's look and extensions written, what a write leaves out taken away; stems, takes, fonts and a PDF's layout only read), each of them its source file, `<area>.cura` (`sources`; `note`: instruments.cura the score's own names by part id, engraving.cura where its options' defaults are), a write put in place by `EditorController.applyModule` (read as a project's module is, fitted to the score as an opened one is, `_fitted`, a transition left out the default, captions, chapters or tonality with nothing in them none; once no gesture lasts, what the gesture changed meanwhile kept field by field, a field both changed refused; all or nothing; what the user selected kept), nothing of the project changed while a dialog is over it (`free`: the dialog's own copy would put it back), the app's settings as plugins have them (`Plugins.settingsOf`, `setSettings`, all or nothing) and its macros (run by name, as ⌃1–9 runs one); app commands as the tab does them now (`commandOf`: only while it shows, as plugins have them, hidden or wrapped); what a prompt changes one Undo step (`begin`, `end`: `EditHistory.mark` and `join`, a full history's forgotten steps counted apart, only while every step since was Cura's, counted where it is recorded, `EditorController.countingSteps` (a zone of Cura's, its awaits in it): the user's own edits meanwhile, a drag ending while a write waits for it, an Undo, keep theirs); and what the user selected, said in a few lines with a prompt (`curaSelection`: regions by lane and beats, lanes, anchors, a tempo change, a recording's region, a view, an image, a spacer); the project's file as code beside it (`ScriptCode`, `project.cura`: there, read, changed and applied only while the Script panel is open, `ScriptSite`, why it isn't said while the panel is closed, `missing`; find in no one file searches it alone, not the `<area>.cura` files it holds, `holdsSources`) |
+| `cura_host.dart`, `cura_skills.dart` | Curator as Cura reaches it in the app (`AppCuraHost`, over a tab's `EditorController`): the project in short (`project`), the lanes as a script (`lanes`, changed by `run lanes`), the project's modules as they are saved (`ProjectModules.toJson`: instruments, display, engraving, `video` (the Video tab's views, `automation`), sync, the player map, captions, chapters, tonality, texts, spacers, the MIDI view's look and extensions written, what a write leaves out taken away; stems, takes, fonts and a PDF's layout only read), each of them its source file, `<area>.cura` (`sources`; `note`: instruments.cura the score's own names by part id, engraving.cura where its options' defaults are), a write put in place by `EditorController.applyModule` (read as a project's module is, fitted to the score as an opened one is, `_fitted`, a transition left out the default, captions, chapters or tonality with nothing in them none; once no gesture lasts, what the gesture changed meanwhile kept field by field, a field both changed refused; all or nothing; what the user selected kept), nothing of the project changed while a dialog is over it (`free`: the dialog's own copy would put it back), the app's settings as plugins have them (`Plugins.settingsOf`, `setSettings`, all or nothing) and its macros (run by name, as ⌃1–9 runs one); app commands as the tab does them now (`commandOf`: only while it shows, as plugins have them, hidden or wrapped); what a prompt changes one Undo step (`begin`, `end`: `EditHistory.mark` and `join`, a full history's forgotten steps counted apart, only while every step since was Cura's, counted where it is recorded, `EditorController.countingSteps` (a zone of Cura's, its awaits in it): the user's own edits meanwhile, a drag ending while a write waits for it, an Undo, keep theirs); and what the user selected, said in a few lines with a prompt (`curaSelection`: regions by lane and beats, lanes, anchors, a tempo change, a recording's region, a view, an image, a spacer); the project's file as code beside it (`ScriptCode`, `project.cura`: there, read, changed and applied only while the Script panel is open, `ScriptSite`, why it isn't said while the panel is closed, `missing`; find in no one file searches it alone, not the `<area>.cura` files it holds, `holdsSources`); Cura's skills, `CuraSkills` (a project's; each code kind's, `CuraSkills.of`) |
 | `cura_bar.dart` | Cura in a tab (Edit ▸ Cura…, `\` (a key with no ⌘, as Delete's: greyed out while a field has the keyboard, which types it), the button at the right end of the timeline's bar in every tab, `BarItem.cura`, lit while the bar shows or Cura works; all of it gone while AI is hidden, `ApiCommand.ai`): a tab's conversation (`CuraRun`, a `CuraChat`, made with the page, `CuraRun.of`: the session made at the first prompt with Settings ▸ Cura as it is then, and again at the next after they change, said in a line; a client of its own a prompt, `AiClient.post`, closed as it ends or is stopped; what is selected (`curaSelection`) sent with the prompt as `[selected]`; Cura's calls counted, `AiUsage.called`), run in the background: the bar closes (Esc) and the run goes on, a question back (`ask`) opening it on the tab showing, a run ended with the bar closed said under the tab (Show opens it), quitting (`QuitGuards`) and closing the tab (`_close`) asking first while it runs (`confirmStopCura`: Stop and Quit, Stop and Close), the run stopped then. The bar (`CuraBar`, over the editor, one at a time, closed as its tab stops showing; drawn through the page's `CuraBarPortal`, an `OverlayPortal`, so a dialog opened over the tab draws over it: an `OverlayEntry` of its own would be put back over every route as the Navigator rearranges): slim (Cura's icon, the prompt, ↩ sending and ⇧↩ a new line but while a character is composed, Stop while it runs, the latest line under it, "With the selection" while something is), or opened out to the conversation (the prompts, the model's words as Markdown, each call a line, the plan in place of the one before, a helper's report indented, how a run ended short, what went wrong; New Conversation), Cura's question above the prompt with its choices as buttons; no model chosen, a line saying where and Settings… |
 | `cura_chat.dart`, `cura_code.dart` | A conversation with Cura apart from what shows it (`CuraChat`: the draft, the lines, the question, send, stop, clear, the quit guard; `CuraLines`, `curaLineView`, `CuraQuestionView`, `CuraPromptField`), and Cura beside a code editor (see *Cura works on code beside its editor*): `CuraCodeRun` over `AppCodeHost`, kept by `CuraCodeRuns`, what an editor attaches (`CodeSite`), each kind (`CuraCodeKinds`), the panel (`CuraPanel`), how a change lands (`putText`, `CuraCodeController`) |
 | `ai_usage.dart` | What remote AI took, since the last Reset (`AiUsage.shared`, Settings ▸ Cura ▸ Statistics): every request asking a model, told by `AiClient.onUse` (`add`), by what asked (`AiFeature`) and by model (its provider's name as it was then), and Cura's calls by tool and what on (`called`, a `CuraUse`); 64 models and 128 of Cura's at most, the least used going; kept as JSON in the preferences (`aiUsage`), apart from `AppSettings`, whose listeners are the whole app's: saved two seconds after a change and as the app quits (`flush`); what of it doesn't read is left out |
@@ -2094,20 +2094,50 @@ it, and every model is examined again).
 
 **Cura reaches Curator through its tools alone** (`cura/`, in the engine; in the app over a tab's
 project, `AppCuraHost`, asked from its bar, `CuraBar`; its settings are there, Settings ▸ Cura, gone while AI is hidden: the model it
-asks (`AppSettings.curaModel`, `curaAi`), the context (`curaContext`: Auto or a size, the budget a
-session is given, `curaBudget`: Auto half of what the model's context leaves after an answer, at
-most 64K, never more than fits), Helpers, Helpers can edit, and Instructions; beside them, a tab
+asks (`AppSettings.curaModel`, `curaAi`), the context (`curaContext`: the window a request may
+fill, Auto or 64K to 600K, `curaWindow`: Auto the model's context up to 256K, 64K where it isn't
+known, never past the model's; the budget a session is given, `curaBudget`, half of what the window
+leaves after an answer), Helpers, Helpers can edit, and Instructions; beside them, a tab
 of its own, Statistics: what remote AI took since the last Reset (`AiUsage.shared`, live: the
 tokens in all, Cura's most used tools and areas, by feature, by model; Reset… asks first). A `CuraSession` takes the user's prompts turn after turn and sends
 the model the same system text and six tools every time (`CuraTools.system`, `CuraTools.tools`:
-read, write, run, plan, agent, ask; about 1.3k tokens, the part a provider caches: Anthropic by
-its two marks, `CuraWire.body`, OpenAI and Gemini by themselves), so nothing in them changes from
-one request to the next: no date, project or plan. What is open goes before each prompt instead
-(`[now]`, `CuraHost.status`). Curator is a list of areas (`CuraArea`), the host's: each read as
+read, write, run, plan, agent, ask; with the skills' list below, the part a provider caches), so
+nothing in them changes from one request to the next: no date, project or plan, the same in every
+session of a build. What is open goes before each prompt instead (`[now]`, `CuraHost.status`), and
+with a conversation's first the project as read gives it (`CuraTools.brief`, the brief: a
+project's `project` area and lanes, then each source file whole, the core areas' first, while they
+fit; code alone's files list, each file, the selected one first, its problems and the docs'
+topics; at most min(budget, 60,000) characters, what doesn't fit named, the help topics), so the
+model edits at once instead of reading first; each later prompt only what changed since
+(`_Agent.shown`: each block's text as given or named; a block named only said again once it
+changes; a file Cura edited that reads as it wrote it known already, by old and new only over the
+text it was given, `CuraTools.edited`; a project's code, which the brief leaves out, not
+followed), nothing when nothing did, and all of it again once room has been made. The project area
+leaves out the tab and the playhead, which `[now]` says, so the brief isn't given again at every
+prompt. Built-in skills (`CuraSkill`, `CuraHost.skills`; the app's in `cura_skills.dart`, English,
+for the model) are recipes for common tasks, each read whole with `read skill <name>`: what to
+change where, the syntax, worked examples and what to check; the system text lists each one's name
+and when it fits and says to read the one that fits first. Every example is a call as Cura would
+make it, made in the Undo test on the demo project (a write read back as written and undone, a
+lanes script checked, Lua run; an extension's or plugin's files checked, LilyPond through the
+guard). How the requests ask their server to cache them is the session's (`CuraSession.caching`,
+`CuraCache`, chosen by `curaCaching` from the provider's address and the model): Anthropic's format
+marks the system text, the latest two prompts and the latest turn (four marks at most; an hour at
+Anthropic's own API for all but the latest turn, so a pause between prompts costs only the latest
+run; the prompt before keeps its mark, the cache looking 20 blocks back); OpenRouter's Claude gets
+the same in OpenAI's format (a text part's `cache_control`, each user turn a part of its own so a
+mark that moves changes nothing else, the latest turn by the top-level mark); OpenAI's own API and
+OpenRouter a `prompt_cache_key` (`CuraSession.cacheKey`, a hash of the system text and the
+tools); DeepSeek, Gemini and other servers nothing, as they cache a prefix sent again by
+themselves. A helper's prompts aren't marked. Curator is a list of areas (`CuraArea`), the host's: each read as
 CuraScript's data (or text: the lanes as a script), a path into one (`display/firstBar`), a page of
-150 lines and 4,000 characters at most with where to go on; a write is CuraScript's fields merged
-into what was read (`none` takes one out) and put back whole by the host, all or nothing, its
-problem said for the model. `run` runs a lanes script, a macro, app commands or Lua. Commands are
+400 lines and `CuraTools.most` characters (a third of the budget, 4,000 to 16,000) at most with
+where to go on; a write is CuraScript's fields merged into what was read (`none` takes one out) and
+put back whole by the host, all or nothing, its problem said for the model (in the app an
+extension's own data, captions, chapters and keys, as its `project.load` takes it,
+`checkedExtensionData`, refused or tidied there and then; a motion given in part where the project
+has none of its own merged over the user's default, which display.cura's note says, as the Script
+panel's Apply does too: `EditorController.applyModules`). `run` runs a lanes script, a macro, app commands or Lua. Commands are
 only those of `CuraTools.commands` (`read help commands` lists them), every one checked before any
 runs, then each as the host allows, in order until one is refused: none that opens a file, a dialog
 or a window, reaches the clipboard or is Undo's, and those that move the playback
@@ -2130,16 +2160,27 @@ call's event says the tool and what it was on (`CuraUse`, `CuraTools.useOf`: an 
 `help`, run's language; nothing the model made up), what the app counts as Cura's most used. `ask` waits for the user
 (`CuraHost.ask`), a helper can't. A run only adds to its history, so the cache stays warm and a
 model's thinking (Anthropic's blocks, Gemini's signatures, `CuraTurn.native`) goes back as it came;
-when a prompt starts past `CuraSession.budget` tokens, room is made then: results over 200
+when a prompt starts past `CuraSession.budget` tokens, or a run passes half as much again as it
+(once a run, never a helper's), the conversation is summed up (`_Agent.compact`, `compactAsk`):
+the same model is asked, with the same system text, tools and history read from the cache and the
+ask after them (in the results turn's text within a run), for the user's asks, each change made and
+where, what was found that is still needed, the task under way and what is left, and the questions
+still open; the conversation is then that summary (`earlier`, cut to the budget's characters) and
+the next turn gives the project whole again, within a run the prompt under way after it (and the
+requests left, when they are the last two) and the run going on; the bar says so
+(`CuraEventKind.compacted`). Where the summary doesn't come (an error, refused, cut off, nothing
+said, a call made instead), room is made as before (`makeRoom`): results over 200
 characters become a stub, thinking is dropped (DeepSeek's reasoning kept: it wants it back), and
 the oldest runs a line each, the latest kept;
-the lines themselves no more than the budget's characters, the oldest going first.
+the lines themselves no more than the budget's characters, the oldest going first. A run still
+ends "Out of room" past twice the budget.
 `CuraSession.stop` ends a run at once: a request or a question still waiting is let go (the host
 closes its question at `end`), a call under way finishes, and none after it is made. A run that
 didn't end (stopped, out of requests or room, a request failed) is closed when room is made: its
 calls and results go, a line saying what it did in their place (each call, and whether it was
 done; a question's answer, a helper's report, cut short), so no call is left unanswered and
-no thinking is sent back without its results. Whether a prompt is one Undo step is the host's
+no thinking is sent back without its results, and the next prompt is given the project whole
+again (what the model knew of what it changed went with them). Whether a prompt is one Undo step is the host's
 (`begin`, `end`). Its check is a section of the extensions test: a host of three areas and a
 model that answers as Anthropic's does, each wire's turns by hand.
 
