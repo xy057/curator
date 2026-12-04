@@ -423,7 +423,7 @@ Read problems first: check, what is wrong now (a file that doesn't read as Lua, 
 - "'end' expected (to close 'function' at line N)": a block left open.
 - "a command needs a title", "a command needs run…", "'x' is not a key: write one as "cmd+shift+k"", "there is no icon 'x'": app.command's fields.
 - "there is no event 'x'": app.on takes only the events the docs list.
-- "'fn' needs a project, and none shows": check for one first (project.open(), false on Home; a command's enabled = function() return project.open() end), or run it from project.opened.
+- "'fn' needs a project, and none shows": check for one first (score.open(), false on Home and while a score opens; a command's enabled = function() return score.open() end), or run it from project.opened.
 - "there is no setting 'x'": the settings the docs list (reference/settings).
 - "the script ran too long and was stopped": a loop that doesn't end.
 - Nothing happens: the plugin is off, or main.lua never reaches the app.command or app.on.
