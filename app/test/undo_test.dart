@@ -33,7 +33,7 @@ import 'package:curated_score/project_state.dart';
 import 'package:curated_score/toolbar_layout.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/painting.dart' show Size;
-import 'package:flutter/services.dart' show KeyDownEvent, LogicalKeyboardKey, PhysicalKeyboardKey, TextEditingValue, TextSelection;
+import 'package:flutter/services.dart' show KeyDownEvent, KeyRepeatEvent, LogicalKeyboardKey, PhysicalKeyboardKey, TextEditingValue, TextSelection;
 import 'package:flutter/widgets.dart' show BuildContext, KeyEventResult;
 import 'package:re_editor/re_editor.dart' show CodeLineEditingController, CodeLineSelection;
 import 'package:score_engine/score_engine.dart';
@@ -1355,6 +1355,9 @@ void main() {
       expect([run.typing, key(LogicalKeyboardKey.arrowUp)], [isEmpty, KeyEventResult.ignored], reason: 'nothing to pick past the name');
       run.draft.text = '/re';
       expect([for (final t in run.typing) t.name], ['re', 'remember'], reason: 'the one typed in full first, ↩ running it');
+      run.draft.text = '/';
+      expect([CuraPromptField.onKey(run, KeyRepeatEvent(physicalKey: PhysicalKeyboardKey.enter, logicalKey: LogicalKeyboardKey.enter, timeStamp: Duration.zero)),
+          run.draft.text], [KeyEventResult.handled, '/'], reason: 'a held ↩ neither takes a command nor runs it');
       run.draft.text = '/nope x';
       CuraPromptField.sendDraft(run);
       expect([run.draft.text, run.lines.last.text], ['/nope x', 'No command /nope.']);
