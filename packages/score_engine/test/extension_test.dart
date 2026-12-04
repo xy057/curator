@@ -1113,6 +1113,19 @@ void main() {
       await inProject.send('Edit');
       await inProject.send('Again');
       expect((scripted2.last['messages'] as List).last['content'].last['text'], startsWith('[now] '));
+      // A run cut short, its calls gone as room is made: what it changed given again with the next prompt.
+      final cutShort = <Map<String, dynamic>>[];
+      final short = CuraSession(CuraCodeHost(CuraTestCode()), wire: CuraWire.anthropic, model: 'claude-test', budget: 300, post: scripted([
+        using([
+          ('edit', {'path': 'src/main.lua', 'old': 'end', 'new': 'end -- x'}),
+        ], input: 1000),
+        {'content': [], 'stop_reason': 'max_tokens', 'usage': {'input_tokens': 10, 'output_tokens': 5}},
+        {'content': [], 'stop_reason': 'max_tokens', 'usage': {'input_tokens': 10, 'output_tokens': 5}},
+        said('ok'),
+      ], cutShort));
+      expect((await short.send('Edit')).end, CuraEnd.room);
+      await short.send('Go on');
+      expect([cutShort.length, (cutShort.last['messages'] as List).last['content'].last['text']], [4, startsWith('[the code as it is now, ')]);
       // A project's source: an area a file, under its note, found in and edited as text and put as write puts the area; what
       // doesn't read refused by its line, a read-only one and taking one out refused; only data kept.
       final project = CuraSourceHost(), source = CuraTools(project);

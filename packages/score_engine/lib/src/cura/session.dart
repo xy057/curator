@@ -477,6 +477,8 @@ class _Agent {
       turns
         ..removeRange(open + 1, turns.length)
         ..[open] = CuraTurn.user('${turns[open].text}\n$note', prompt: turns[open].prompt);
+      // What it changed, the model knew from its calls, gone with them: all of it again with the next prompt.
+      briefed = false;
     }
     for (final (i, t) in turns.indexed) {
       if (t.role == CuraRole.results && t.results.any((r) => r.content.length > 200)) {
