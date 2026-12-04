@@ -193,11 +193,6 @@ class AppCuraHost extends CuraHost {
     if (module == null || _readOnly.contains(area)) return "$area can't be written";
     if (!_open) return 'No score is open.';
     if (!free()) return _covered;
-    // A motion given in part where the project has none of its own: the rest as it is now (the
-    // user's default), as Project Settings ▸ Animation changes one value, not the house style's.
-    if (area == 'display' && data['motion'] is Map && (read('display') as Map?)?['motion'] == null) {
-      data = {...data, 'motion': {...c.motion.toJson(), ...data['motion'] as Map}};
-    }
     return _counted(() => c.applyModule(module, data));
   }
 

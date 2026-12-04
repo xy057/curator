@@ -2777,6 +2777,11 @@ class EditorController extends ChangeNotifier {
         }
       }
     }
+    // A motion given in part where the project has none of its own: the rest as it is now (the
+    // user's default), as Project Settings ▸ Animation changes one value, not the house style's.
+    if (put[ProjectModules.display] case final Map<String, Object?> display when display['motion'] is Map && _doc.motion == null) {
+      put[ProjectModules.display] = {...display, 'motion': {...motion.toJson(), ...display['motion'] as Map}};
+    }
     final committed = _committed, now = _editState;
     final EditState next;
     try {

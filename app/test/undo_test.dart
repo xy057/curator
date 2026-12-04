@@ -1227,6 +1227,9 @@ void main() {
       expect(await tools.write('display', 'motion\n  minGap 12'), 'ok');
       expect([c.motion.margin, c.motion.minGap], [60, 12]);
       c.undo();
+      expect(await c.applyModule(ProjectModules.display, {...host.read('display') as Map<String, Object?>, 'motion': {'minGap': 14}}), isNull, reason: "the Script panel's Apply");
+      expect([c.motion.margin, c.motion.minGap], [60, 14]);
+      c.undo();
       c.defaultMotion = ScoreMotion.standard;
       for (final kind in [CuraCodeKinds.extension, CuraCodeKinds.plugin, CuraCodeKinds.lilyPond]) {
         final skills = AppCodeHost(kind, onAsk: (_, _) async => null).skills;
