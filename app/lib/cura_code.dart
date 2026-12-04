@@ -284,9 +284,15 @@ abstract final class CuraCodeKinds {
 /// Cura's host over a code editor: no project's areas, only the code of the editor [site] is
 /// (none while it is closed), and Lua over [controller]'s score where the code is a tab's.
 class AppCodeHost extends CuraHost {
-  AppCodeHost(CuraCodeKind kind, {this.controller, required this.onAsk}) : code = AttachedCode(kind);
+  AppCodeHost(CuraCodeKind kind, {this.controller, required this.onAsk, this.settings}) : code = AttachedCode(kind);
 
   final EditorController? controller;
+
+  /// Where the user's memory is kept; null: none given.
+  final AppSettings? settings;
+
+  @override
+  CuraMemory? get memory => settings?.curaMemoryView;
   final Future<String?> Function(String question, List<String> choices) onAsk;
 
   @override
@@ -369,7 +375,7 @@ class AttachedCode extends CuraCode {
 class CuraCodeRun extends CuraChat {
   CuraCodeRun(CuraCodeKind kind, {required super.settings, EditorController? controller})
       : super(confirmStop: ({required closing}) async => true) {
-    host = AppCodeHost(kind, controller: controller, onAsk: ask);
+    host = AppCodeHost(kind, controller: controller, onAsk: ask, settings: settings);
   }
 
   @override
@@ -528,12 +534,14 @@ class _CuraPanelState extends State<CuraPanel> {
     return () => site.reveal(path);
   }
 
+  /// The prompt's keys first (↩ sends it; the commands' picker), then Esc goes back to the code.
   KeyEventResult _key(FocusNode _, KeyEvent event) {
+    if (CuraPromptField.onKey(_run, event) == KeyEventResult.handled) return KeyEventResult.handled;
     if (event is KeyDownEvent && event.logicalKey == LogicalKeyboardKey.escape) {
       _run.site?.focusCode();
       return KeyEventResult.handled;
     }
-    return CuraPromptField.onKey(_run, event);
+    return KeyEventResult.ignored;
   }
 
   @override
@@ -568,6 +576,8 @@ class _CuraPanelState extends State<CuraPanel> {
     return Padding(
       padding: const EdgeInsets.fromLTRB(14, 10, 8, 10),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        // Over the prompt, as the panel's foot is the window's: the commands being typed.
+        CuraCommandList(chat: _run),
         Row(children: [
           Expanded(
             child: ready

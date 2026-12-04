@@ -4,6 +4,7 @@ library;
 
 import 'dart:async';
 import 'dart:collection';
+import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -13,9 +14,11 @@ import 'ai_providers.dart';
 import 'ai_usage.dart';
 import 'app_colors.dart';
 import 'app_settings.dart';
+import 'cura_prefs.dart';
 import 'dialog_kit.dart';
 import 'error_text.dart';
 import 'l10n/l10n.dart';
+import 'lilypond_dialog.dart' show monospace;
 import 'markdown_text.dart';
 import 'ui_kit.dart';
 
@@ -48,7 +51,9 @@ typedef CuraLine = ({CuraLineKind kind, String text, int depth});
 /// (another model can't take the history). What it reaches, and what goes with a prompt, are its
 /// kind's ([host], [selection]).
 abstract class CuraChat extends ChangeNotifier {
-  CuraChat({required this.settings, required this.confirmStop, this.onAsked, this.onFinished});
+  CuraChat({required this.settings, required this.confirmStop, this.onAsked, this.onFinished}) {
+    draft.addListener(_drafted);
+  }
 
   final AppSettings settings;
 
@@ -75,11 +80,92 @@ abstract class CuraChat extends ChangeNotifier {
   /// What is typed and not yet sent.
   final draft = TextEditingController();
 
+  /// The command the picker under or over the prompt has chosen ([typing]: ↑ and ↓ move it); -1:
+  /// the picker closed (Esc) until what is typed changes.
+  final pick = ValueNotifier(0);
+  var _typed = '';
+
+  void _drafted() {
+    if (draft.text == _typed) return; // (the caret moved)
+    _typed = draft.text;
+    pick.value = 0;
+  }
+
+  /// The commands what is typed begins (`/` and part of a name), for the picker: each its name and
+  /// what it does (the built-ins' in a word or two, the user's its prompt's first line); the one
+  /// typed in full first, so that ↩ runs it (`/re` with a command `re` of the user's, not
+  /// `/remember`), then the built-ins (`/remember` while memory is on), then the user's; none while
+  /// Cura asks, or no model is chosen.
+  List<({String name, String about})> get typing {
+    if (!ready || question != null) return const [];
+    final own = {for (final c in settings.curaCommands) c.name: c.text};
+    final listed = CuraCommands.matching(draft.text, ['clear', if (settings.curaMemoryOn) 'remember', ...own.keys]) ?? const [];
+    final typed = CuraCommands.of(draft.text)?.name;
+    final names = [...listed.where((n) => n == typed), ...listed.where((n) => n != typed)];
+    return [
+      for (final n in names)
+        (name: n, about: switch (n) { 'clear' => 'New Conversation'.tr, 'remember' => 'Add to memory'.tr, _ => own[n]!.split('\n').first }),
+    ];
+  }
+
+  /// The prompt as command [name] begins it (`/name `), the caret after it.
+  void complete(String name) => draft.value = TextEditingValue(text: '/$name ', selection: TextSelection.collapsed(offset: name.length + 2));
+
+  /// What [typed] comes to, sent where it may be: the answer while Cura asks (as typed); a command
+  /// run (`/clear` a new conversation, what follows it its first prompt; `/remember` a note kept,
+  /// no model asked; the user's own sent as its prompt, what follows filling it); else the prompt.
+  /// False where nothing went (nothing typed, no model, a run under way, a command unknown or that
+  /// can't run now, said in a line), what is typed then kept.
+  bool submit(String typed) {
+    if (typed.trim().isEmpty) return false;
+    if (_answer case final answer? when !answer.isCompleted) {
+      unawaited(send(typed));
+      return true;
+    }
+    if (_busy || !ready) return false;
+    final command = CuraCommands.of(typed);
+    if (command == null) {
+      unawaited(send(typed));
+      return true;
+    }
+    switch (command.name) {
+      case 'clear':
+        clear();
+        if (command.rest.isNotEmpty) unawaited(send(command.rest));
+        return true;
+      case 'remember':
+        if (command.rest.isEmpty) return false;
+        final refused = !settings.curaMemoryOn
+            ? 'Memory is off.'.tr
+            : command.rest.length > CuraMemory.chars
+                ? 'A note is {n} characters at most.'.fill({'n': CuraMemory.chars})
+                : settings.keepCuraNote(null, command.rest) == null
+                    ? null
+                    : 'Memory is full.'.tr;
+        if (refused != null) {
+          _add(CuraLineKind.failed, refused);
+          return false;
+        }
+        _add(CuraLineKind.prompt, typed.trim());
+        _add(CuraLineKind.ended, 'Kept in memory.'.tr);
+        return true;
+    }
+    final own = settings.curaCommands.where((c) => c.name == command.name).firstOrNull;
+    if (own == null) {
+      _add(CuraLineKind.failed, 'No command /{name}.'.fill({'name': command.name}));
+      return false;
+    }
+    final prompt = CuraCommands.expand(own.text, command.rest);
+    if (prompt.trim().isEmpty) return false;
+    unawaited(send(prompt, shown: typed));
+    return true;
+  }
+
   /// The most lines kept: past them the oldest go.
   static const mostLines = 400;
 
   CuraSession? _session;
-  ({String key, int budget, bool helpers, bool helpersWrite, String instructions, CuraCaching cache})? _made;
+  ({String key, int budget, bool helpers, bool helpersWrite, String instructions, String about, CuraPrefs prefs, bool memory, CuraCaching cache})? _made;
   AiClient? _client;
   final _lines = <CuraLine>[];
   var _busy = false, _disposed = false;
@@ -105,7 +191,8 @@ abstract class CuraChat extends ChangeNotifier {
 
   /// Sends [prompt], what is selected told with it, and runs it until Cura answers: an answer
   /// to its question while it asks one; nothing while a run is under way or no model is chosen.
-  Future<void> send(String prompt) async {
+  /// The conversation shows it as [shown] where that is given (a command as typed).
+  Future<void> send(String prompt, {String? shown}) async {
     final text = prompt.trim();
     if (text.isEmpty) return;
     if (_answer case final answer? when !answer.isCompleted) {
@@ -122,6 +209,9 @@ abstract class CuraChat extends ChangeNotifier {
       helpers: settings.curaHelpers,
       helpersWrite: settings.curaHelpersWrite,
       instructions: settings.curaInstructions,
+      about: settings.curaAbout,
+      prefs: settings.curaPrefs,
+      memory: settings.curaMemoryOn,
       cache: curaCaching(ai.provider, ai.model),
     );
     if (made != _made) {
@@ -135,11 +225,13 @@ abstract class CuraChat extends ChangeNotifier {
           useHelpers: made.helpers,
           helpersWrite: made.helpersWrite,
           instructions: made.instructions,
+          about: made.about,
+          prefs: made.prefs,
           caching: made.cache,
           onEvent: _event);
     }
     final selection = this.selection;
-    _add(CuraLineKind.prompt, text);
+    _add(CuraLineKind.prompt, shown?.trim() ?? text);
     _busy = true;
     QuitGuards.add(_mayQuit);
     notifyListeners();
@@ -255,6 +347,8 @@ abstract class CuraChat extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    draft.removeListener(_drafted);
+    pick.dispose();
     stop();
     QuitGuards.remove(_mayQuit);
     draft.dispose();
@@ -432,22 +526,41 @@ class CuraPromptField extends StatelessWidget {
   final FocusNode focusNode;
   final int maxLines;
 
-  /// Sends what [chat]'s prompt holds, where it may be sent.
+  /// Sends what [chat]'s prompt holds ([CuraChat.submit]), where it may be sent; it is cleared
+  /// once it went.
   static void sendDraft(CuraChat chat) {
-    final text = chat.draft.text;
-    if (text.trim().isEmpty || (chat.busy && chat.question == null) || !chat.ready) return;
-    chat.draft.clear();
-    unawaited(chat.send(text));
+    if (chat.submit(chat.draft.text)) chat.draft.clear();
   }
 
-  /// ↩ sends, ⇧↩ and ⌥↩ are new lines: for a Focus over the field.
-  static KeyEventResult onKey(CuraChat chat, KeyEvent event) {
+  /// ↩ sends (once, however long it is held), ⇧↩ and ⌥↩ are new lines: for a Focus over the field,
+  /// before what else its keys do.
+  /// While the picker shows ([CuraCommandList]; not while a word is being composed): ↑ and ↓ move in
+  /// it, ⇥ takes the command chosen, ↩ too where what is typed isn't it already, Esc closes it; only
+  /// while [field] (the prompt's, where the Focus is over more than it) has the keyboard.
+  static KeyEventResult onKey(CuraChat chat, KeyEvent event, {FocusNode? field}) {
     if (event is! KeyDownEvent && event is! KeyRepeatEvent) return KeyEventResult.ignored;
     final key = event.logicalKey, keys = HardwareKeyboard.instance;
-    if ((key == LogicalKeyboardKey.enter || key == LogicalKeyboardKey.numpadEnter) &&
-        !keys.isShiftPressed &&
-        !keys.isAltPressed &&
-        !chat.draft.value.composing.isValid) {
+    final composing = chat.draft.value.composing.isValid;
+    final enter = (key == LogicalKeyboardKey.enter || key == LogicalKeyboardKey.numpadEnter) && !keys.isShiftPressed && !keys.isAltPressed;
+    // A held ↩ does nothing past its first press: one that took a command would run it.
+    if (enter && event is KeyRepeatEvent) return composing ? KeyEventResult.ignored : KeyEventResult.handled;
+    final typing = composing || chat.pick.value < 0 || (field != null && !field.hasPrimaryFocus) ? const <({String name, String about})>[] : chat.typing;
+    if (typing.isNotEmpty) {
+      final at = chat.pick.value.clamp(0, typing.length - 1), chosen = typing[at].name;
+      if (key == LogicalKeyboardKey.arrowDown || key == LogicalKeyboardKey.arrowUp) {
+        chat.pick.value = (at + (key == LogicalKeyboardKey.arrowDown ? 1 : typing.length - 1)) % typing.length;
+        return KeyEventResult.handled;
+      }
+      if ((key == LogicalKeyboardKey.tab && !keys.isShiftPressed) || (enter && CuraCommands.of(chat.draft.text)?.name != chosen)) {
+        chat.complete(chosen);
+        return KeyEventResult.handled;
+      }
+      if (key == LogicalKeyboardKey.escape && event is KeyDownEvent) {
+        chat.pick.value = -1;
+        return KeyEventResult.handled;
+      }
+    }
+    if (enter && !composing) {
       sendDraft(chat);
       return KeyEventResult.handled;
     }
@@ -470,4 +583,52 @@ class CuraPromptField extends StatelessWidget {
       ),
     );
   }
+}
+
+/// The commands the prompt begins to type ([CuraChat.typing]), six at most in view, the one ⇥ or ↩
+/// takes marked as a sidebar's chosen row; a click takes one, the keyboard staying in the prompt.
+/// Nothing while there are none, or Esc closed it.
+class CuraCommandList extends StatelessWidget {
+  const CuraCommandList({super.key, required this.chat});
+  final CuraChat chat;
+
+  static const _row = 26.0, _rows = 6;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: Listenable.merge([chat.draft, chat.pick, chat.settings, chat]),
+        builder: (context, _) {
+          final typing = chat.pick.value < 0 ? const <({String name, String about})>[] : chat.typing;
+          if (typing.isEmpty) return const SizedBox.shrink();
+          final colors = context.colors, dark = Theme.of(context).brightness == Brightness.dark;
+          final at = chat.pick.value.clamp(0, typing.length - 1), first = (at - _rows + 1).clamp(0, math.max<int>(0, typing.length - _rows));
+          return TextFieldTapRegion(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                for (final (i, c) in typing.indexed.skip(first).take(_rows))
+                  MouseRegion(
+                    cursor: SystemMouseCursors.click,
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => chat.complete(c.name),
+                      child: Container(
+                        height: _row,
+                        decoration: BoxDecoration(color: i == at ? colors.accentSoft : null, borderRadius: BorderRadius.circular(4)),
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        child: Row(children: [
+                          Text('/${c.name}', style: monospace.copyWith(fontSize: 13, color: i == at ? colors.accentOn(colors.accentSoft, dark: dark) : colors.text)),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Text(c.about, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, color: colors.textMuted)),
+                          ),
+                        ]),
+                      ),
+                    ),
+                  ),
+              ]),
+            ),
+          );
+        },
+      );
 }

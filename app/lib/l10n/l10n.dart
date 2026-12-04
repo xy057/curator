@@ -67,6 +67,13 @@ final class AppLanguage {
         tag;
   }
 
+  /// Its name in English (Cura is told to answer in it): its file's Language-Team, or where there
+  /// is none its own name; [system] the language it means now.
+  String get englishName {
+    final l = resolved;
+    return l == english ? 'English' : Strings._teams[l] ?? l._ownName;
+  }
+
   /// Its translations' file (`assets/l10n/ko_KR.po`), or null for English and for a language
   /// the app hasn't.
   String? get file => Strings._files[this];

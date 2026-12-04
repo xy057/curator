@@ -199,13 +199,15 @@ class _CuraBarState extends State<CuraBar> {
     if (mounted) setState(() {});
   }
 
-  /// Esc closes; ↩ sends the prompt.
+  /// The prompt's keys first (↩ sends it; the commands' picker), then Esc closes.
   KeyEventResult _key(FocusNode _, KeyEvent event) {
+    // The bar's Focus hears its conversation's text and buttons too: the picker only the prompt's.
+    if (CuraPromptField.onKey(_run, event, field: CuraBar._field) == KeyEventResult.handled) return KeyEventResult.handled;
     if (event is KeyDownEvent && event.logicalKey == LogicalKeyboardKey.escape) {
       widget.onClose();
       return KeyEventResult.handled;
     }
-    return CuraPromptField.onKey(_run, event);
+    return KeyEventResult.ignored;
   }
 
   @override
@@ -280,7 +282,8 @@ class _CuraBarState extends State<CuraBar> {
   }
 
   /// The prompt, and what goes with it: Cura's icon, the field, Stop while it runs, opening out,
-  /// Close; under it, what is selected, said to go with the prompt; no model, where to choose one.
+  /// Close; under it, the commands being typed, what is selected, said to go with the prompt; no
+  /// model, where to choose one.
   Widget _prompt(BuildContext context, bool expanded) {
     final colors = context.colors;
     final asking = _run.question != null, ready = _run.ready;
@@ -310,6 +313,7 @@ class _CuraBarState extends State<CuraBar> {
           if (!expanded) ToolbarButton(icon: AppIcon.expand.of(context), tooltip: 'Expand'.tr, onPressed: () => CuraBar._expanded.value = true),
           if (!expanded) ToolbarButton(icon: AppIcon.close.of(context), tooltip: 'Close'.tr, onPressed: widget.onClose),
         ]),
+        Padding(padding: const EdgeInsets.only(left: 20, right: 8), child: CuraCommandList(chat: _run)),
         if (selected)
           Padding(
             padding: const EdgeInsets.only(left: 28, top: 4),

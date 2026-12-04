@@ -47,11 +47,14 @@ class CuraSession {
       this.useHelpers = true,
       this.helpersWrite = true,
       String instructions = '',
+      String about = '',
+      CuraPrefs prefs = CuraTools.plain,
       this.caching,
       this.onEvent})
       : tools = CuraTools(host, most: CuraTools.forBudget(budget)),
-        offered = CuraTools.toolsFor(helpers: useHelpers, helpersWrite: helpersWrite, project: host.project, code: host.code != null, source: host.project && host.sources.isNotEmpty),
-        system = CuraTools.system(host, helpers: useHelpers, instructions: _cut(instructions.trim(), instructionsChars)),
+        offered = CuraTools.toolsFor(helpers: useHelpers, helpersWrite: helpersWrite, project: host.project, code: host.code != null, source: host.project && host.sources.isNotEmpty, memory: host.memory != null),
+        system = CuraTools.system(host,
+            helpers: useHelpers, instructions: _cut(instructions.trim(), instructionsChars), about: _cut(about.trim(), instructionsChars), prefs: prefs),
         requests = host.project || host.code == null ? steps : codeSteps;
 
   final CuraHost host;
@@ -213,6 +216,11 @@ class CuraSession {
     return switch (c.name) {
       'edit' => 'edit ${a['path'] ?? ''}',
       'find' => 'find${a['in'] == 'docs' ? ' in docs' : ''} "${_cut('${a['text'] ?? ''}'.replaceAll('\n', ' '), 40)}"',
+      'memory' => [
+          a['remove'] == true ? 'forget' : 'remember',
+          if (a['id'] case final id?) 'm${'$id'.trim().replaceFirst(RegExp('^[mM]'), '')}',
+          if (a['remove'] != true) '"${_cut('${a['text'] ?? ''}'.replaceAll('\n', ' '), 60)}"',
+        ].join(' '),
       _ => '${c.name} ${a['at'] ?? a['lang'] ?? ''}',
     }.trim();
   }
@@ -384,6 +392,19 @@ class _Agent {
         case 'agent' when s.useHelpers:
           final writes = s.helpersWrite && (may<bool>('writes', 'true or false') ?? false);
           return _result(c, await _helper(need<String>('task', 'text'), writes), false);
+        case 'memory':
+          if (helper) throw const FormatException("a helper can't change the memory: put it in your report");
+          final before = s.tools.memoryText;
+          final done = s.tools.remember(id: a['id'], text: may<String>('text', 'text'), remove: may<bool>('remove', 'true or false') ?? false);
+          // Its own note it knows: not given again with the next prompt (but the user's change since it was given, yes).
+          if (briefed && shown['memory'] == before) {
+            if (s.tools.memoryText case final now?) {
+              shown['memory'] = now;
+            } else {
+              shown.remove('memory');
+            }
+          }
+          return _result(c, done, false);
         case 'ask':
           if (helper) throw const FormatException("a helper can't ask: put the question in your report");
           final question = need<String>('question', 'text'), choices = [for (final x in may<List>('choices', 'a list of texts') ?? const []) '$x'];

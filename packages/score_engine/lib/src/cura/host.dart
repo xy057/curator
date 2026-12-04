@@ -33,6 +33,27 @@ typedef CuraCodeKind = ({String name, String language, String about, bool runs})
 /// check.
 typedef CuraSkill = ({String name, String when, String text});
 
+/// How the user would have Cura answer and work (Settings ▸ Cura), fixed for a session (the system
+/// text says it): in [language] (its name in English; null: the user's own), in full where
+/// [detailed] (else briefly), and a change said and agreed before it is made where [askFirst].
+typedef CuraPrefs = ({String? language, bool detailed, bool askFirst});
+
+/// The user's memory: notes they keep for every conversation, in any project, given first with a
+/// conversation's first prompt (and again where they changed); the host's while it is on.
+abstract class CuraMemory {
+  /// Notes at most (the host's to keep to, those off counted too), and characters a note.
+  static const most = 40, chars = 300;
+
+  /// The notes that are on, in order: each its [id] (kept while it is there) and its [text], a
+  /// line.
+  List<({int id, String text})> get notes;
+
+  /// [text] (a line, [chars] at most) as note [id], or a new one after the others where [id] is
+  /// null; note [id] taken out where [text] is null. Null when done, else why not (for the model:
+  /// "there is no note m5", "memory is full…").
+  String? put(int? id, String? text);
+}
+
 /// Code a host has Cura work on, as its editor holds it (not yet saved): the same object for a
 /// session's life, the editor behind it coming and going (while it is closed, no files, and
 /// [put] and [run] refuse). It reaches no file but its own, and no shell or network.
@@ -157,6 +178,10 @@ abstract class CuraHost {
 
   /// The host's skills, the same in every session of a build: the system text lists them.
   List<CuraSkill> get skills => const [];
+
+  /// The user's memory, the same in every conversation and project; null while it is off (the
+  /// session made then has no memory tool, no note of it in its system text).
+  CuraMemory? get memory => null;
 
   /// A prompt's work begins and ends: what changes in between may be one Undo step (the host's
   /// choice).

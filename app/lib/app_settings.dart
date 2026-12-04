@@ -4,11 +4,12 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart' show Color, ThemeMode;
 import 'package:score_engine/score_engine.dart'
-    show CuraSession, CuraWire, EngravingOptions, LaneMacro, MusicFont, PdfAiExamResult, ScoreMotion, ScoreTypography, TextDynamics, TextFonts;
+    show CuraMemory, CuraPrefs, CuraSession, CuraWire, EngravingOptions, LaneMacro, MusicFont, PdfAiExamResult, ScoreMotion, ScoreTypography, TextDynamics, TextFonts;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'ai_providers.dart';
 import 'app_colors.dart';
+import 'cura_prefs.dart';
 import 'key_bindings.dart';
 import 'l10n/l10n.dart';
 import 'remote_ai.dart';
@@ -76,6 +77,13 @@ class AppSettings extends ChangeNotifier {
         _curaHelpers = _prefs?.getBool(_curaHelpersKey) ?? true,
         _curaHelpersWrite = _prefs?.getBool(_curaHelpersWriteKey) ?? true,
         _curaInstructions = _capped(_prefs?.getString(_curaInstructionsKey) ?? ''),
+        _curaAbout = _capped(_prefs?.getString(_curaAboutKey) ?? ''),
+        _curaLanguage = _prefs?.getString(_curaLanguageKey) ?? '',
+        _curaDetailed = _prefs?.getBool(_curaDetailedKey) ?? false,
+        _curaAskFirst = _prefs?.getBool(_curaAskFirstKey) ?? false,
+        _curaMemoryOn = _prefs?.getBool(_curaMemoryOnKey) ?? true,
+        _curaMemory = List.unmodifiable(CuraNotes.read(_prefs?.getString(_curaMemoryKey))),
+        _curaCommands = List.unmodifiable(CuraCommands.read(_prefs?.getString(_curaCommandsKey))),
         _hideAi = _prefs?.getBool(_hideAiKey) ?? false,
         aiHidden = _prefs?.getBool(_hideAiKey) ?? false,
         _engravingPreview = _prefs?.getBool(_engravingPreviewKey) ?? true,
@@ -127,7 +135,9 @@ class AppSettings extends ChangeNotifier {
   static const _aiProvidersKey = 'aiProviders', _pdfAiModelKey = 'pdfAiModel', _pdfAiExamsKey = 'pdfAiExams';
   static const _hideAiKey = 'hideAi', _keysKey = 'keyBindings', _pluginsOnKey = 'pluginsOn';
   static const _curaModelKey = 'curaModel', _curaContextKey = 'curaContext', _curaHelpersKey = 'curaHelpers';
-  static const _curaHelpersWriteKey = 'curaHelpersWrite', _curaInstructionsKey = 'curaInstructions';
+  static const _curaHelpersWriteKey = 'curaHelpersWrite', _curaInstructionsKey = 'curaInstructions', _curaAboutKey = 'curaAbout';
+  static const _curaLanguageKey = 'curaLanguage', _curaDetailedKey = 'curaDetailed', _curaAskFirstKey = 'curaAskFirst';
+  static const _curaMemoryOnKey = 'curaMemoryOn', _curaMemoryKey = 'curaMemory', _curaCommandsKey = 'curaCommands';
   static const _webPluginsOnKey = 'webPluginsOn', _macrosKey = 'macros';
   /// The editor's toolbar under `toolbar`, the timeline's under `toolbar.audio`…
   static String _toolbarKey(BarKind kind) => kind == BarKind.editor ? 'toolbar' : 'toolbar.${kind.name}';
@@ -728,6 +738,124 @@ class AppSettings extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Settings ▸ Cura ▸ About you: what the user says about themselves, before their instructions
+  /// in Cura's system text, at most [CuraSession.instructionsChars]; '' for none.
+  String get curaAbout => _curaAbout;
+  String _curaAbout;
+  set curaAbout(String value) {
+    value = _capped(value);
+    if (value == _curaAbout) return;
+    _curaAbout = value;
+    _prefs?.setString(_curaAboutKey, value);
+    notifyListeners();
+  }
+
+  /// Settings ▸ Cura ▸ Answer in: '' the language the user writes in, `app` Curator's ([language]),
+  /// or a language's tag; one the app no longer has reads as ''.
+  String get curaLanguage => _curaLanguage == '' || _curaLanguage == 'app' || AppLanguage.values.any((l) => l != AppLanguage.system && l.tag == _curaLanguage) ? _curaLanguage : '';
+  String _curaLanguage;
+  set curaLanguage(String value) {
+    if (value == _curaLanguage) return;
+    _curaLanguage = value;
+    _prefs?.setString(_curaLanguageKey, value);
+    notifyListeners();
+  }
+
+  /// Settings ▸ Cura ▸ Detailed answers: Cura answers in full, not briefly.
+  bool get curaDetailed => _curaDetailed;
+  bool _curaDetailed;
+  set curaDetailed(bool value) {
+    if (value == _curaDetailed) return;
+    _curaDetailed = value;
+    _prefs?.setBool(_curaDetailedKey, value);
+    notifyListeners();
+  }
+
+  /// Settings ▸ Cura ▸ Ask before changing: Cura says what it will change and waits for the user's
+  /// go-ahead.
+  bool get curaAskFirst => _curaAskFirst;
+  bool _curaAskFirst;
+  set curaAskFirst(bool value) {
+    if (value == _curaAskFirst) return;
+    _curaAskFirst = value;
+    _prefs?.setBool(_curaAskFirstKey, value);
+    notifyListeners();
+  }
+
+  /// How Cura is to answer and work, as its system text says it: [curaLanguage] by its name in
+  /// English (Curator's as it is now, so that a change of it is a change of these).
+  CuraPrefs get curaPrefs => (
+        language: switch (curaLanguage) { '' => null, 'app' => language.englishName, final tag => AppLanguage.of(tag).englishName },
+        detailed: _curaDetailed,
+        askFirst: _curaAskFirst,
+      );
+
+  /// Settings ▸ Cura ▸ Memory: whether Cura is given the user's notes (those on), and may keep
+  /// them. On at first.
+  bool get curaMemoryOn => _curaMemoryOn;
+  bool _curaMemoryOn;
+  set curaMemoryOn(bool value) {
+    if (value == _curaMemoryOn) return;
+    _curaMemoryOn = value;
+    _prefs?.setBool(_curaMemoryOnKey, value);
+    notifyListeners();
+  }
+
+  /// Settings ▸ Cura ▸ Memory's notes, in order, as tidy as [CuraNotes.tidy] makes them.
+  List<CuraNote> get curaMemory => _curaMemory;
+  List<CuraNote> _curaMemory;
+  set curaMemory(List<CuraNote> value) {
+    value = List.unmodifiable(CuraNotes.tidy(value));
+    if (listEquals(value, _curaMemory)) return;
+    _curaMemory = value;
+    _prefs?.setString(_curaMemoryKey, CuraNotes.write(value));
+    notifyListeners();
+  }
+
+  /// [text] kept as note [id], or as a new one after the others where [id] is null (on); note [id]
+  /// taken out where [text] is null. [byCura]: Cura keeps it, knowing only the notes that are on.
+  /// A note given its own text again is left as it was (whose it is too). Null when done, else why
+  /// not (in English: for Cura).
+  String? keepCuraNote(int? id, String? text, {bool byCura = false}) {
+    final notes = [..._curaMemory], at = notes.indexWhere((n) => n.id == id && (!byCura || n.on));
+    if (id != null && at < 0) return 'there is no note m$id';
+    if (text == null) {
+      notes.removeAt(at);
+    } else {
+      final line = CuraNotes.line(text);
+      if (line.isEmpty) return 'a note needs text';
+      if (id == null) {
+        if (notes.length >= CuraMemory.most) return 'memory is full (${CuraMemory.most} notes): change or take one out first';
+        notes.add((id: notes.fold(0, (m, n) => n.id > m ? n.id : m) + 1, text: line, on: true, byCura: byCura));
+      } else {
+        if (line == notes[at].text) return null; // Edit… then Save: not a change
+        notes[at] = (id: id, text: line, on: notes[at].on, byCura: byCura);
+      }
+    }
+    curaMemory = notes;
+    return null;
+  }
+
+  /// Note [id] given to Cura ([on]) or not.
+  void setCuraNoteOn(int id, bool on) => curaMemory = [for (final n in _curaMemory) n.id == id ? (id: n.id, text: n.text, on: on, byCura: n.byCura) : n];
+
+  /// Settings ▸ Cura ▸ Commands: the user's own, typed at a prompt's start as `/name`, as tidy as
+  /// [CuraCommands.tidy] makes them.
+  List<CuraCommand> get curaCommands => _curaCommands;
+  List<CuraCommand> _curaCommands;
+  set curaCommands(List<CuraCommand> value) {
+    value = List.unmodifiable(CuraCommands.tidy(value));
+    if (listEquals(value, _curaCommands)) return;
+    _curaCommands = value;
+    _prefs?.setString(_curaCommandsKey, CuraCommands.write(value));
+    notifyListeners();
+  }
+
+  /// The memory Cura's hosts give it ([CuraHost.memory]): the notes on, Cura's changes kept as its
+  /// own; null while memory is off.
+  CuraMemory? get curaMemoryView => _curaMemoryOn ? _curaMemoryView : null;
+  late final _curaMemoryView = _CuraSettingsMemory(this);
+
   /// [text] trimmed, in [CuraSession.instructionsChars] UTF-16 units at most (as the session cuts
   /// it), a character of two kept whole or not at all.
   static String _capped(String text) {
@@ -1074,4 +1202,16 @@ class AppSettings extends ChangeNotifier {
     _prefs?.setStringList(_recentKey, _recent);
     notifyListeners();
   }
+}
+
+/// The user's memory as Cura is given it ([AppSettings.curaMemoryView]).
+class _CuraSettingsMemory extends CuraMemory {
+  _CuraSettingsMemory(this.settings);
+  final AppSettings settings;
+
+  @override
+  List<({int id, String text})> get notes => [for (final n in settings.curaMemory) if (n.on) (id: n.id, text: n.text)];
+
+  @override
+  String? put(int? id, String? text) => settings.keepCuraNote(id, text, byCura: true);
 }

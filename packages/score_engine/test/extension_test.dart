@@ -173,6 +173,10 @@ class CuraTestHost extends CuraHost {
   bool get drivesDaw => daw;
   @override
   List<CuraSkill> get skills => const [(name: 'tidy', when: 'tidying the display', text: 'transition 0.3\nbarNumbers true')];
+
+  /// The user's memory: none unless a test gives one.
+  @override
+  CuraMemory? memory;
   @override
   void begin() => begun++;
   @override
@@ -242,8 +246,33 @@ class CuraTestCode extends CuraCode {
 }
 
 /// An editor's host: [code] alone, or beside a project with no areas ([project]).
+/// A memory as the user keeps it, its notes all on, ids from 1.
+class CuraTestMemory extends CuraMemory {
+  CuraTestMemory(Iterable<String> texts) : list = [for (final (i, t) in texts.indexed) (id: i + 1, text: t)];
+  final List<({int id, String text})> list;
+
+  @override
+  List<({int id, String text})> get notes => List.of(list);
+
+  @override
+  String? put(int? id, String? text) {
+    final at = list.indexWhere((n) => n.id == id);
+    if (id != null && at < 0) return 'there is no note m$id';
+    if (text == null) {
+      list.removeAt(at);
+    } else if (id == null) {
+      list.add((id: list.fold(0, (m, n) => n.id > m ? n.id : m) + 1, text: text));
+    } else {
+      list[at] = (id: id, text: text);
+    }
+    return null;
+  }
+}
+
 class CuraCodeHost extends CuraHost {
   CuraCodeHost(this.code, {this.project = false});
+  @override
+  CuraMemory? memory;
   @override
   final CuraTestCode code;
   @override
@@ -948,7 +977,8 @@ void main() {
 
       // The user's settings: no helpers (no agent offered, none run), helpers that change nothing, their own instructions last.
       final plain = <Map<String, dynamic>>[];
-      final alone = CuraSession(host, wire: CuraWire.anthropic, model: 'claude-test', useHelpers: false, instructions: ' Answer in French. ', post: scripted([
+      final alone = CuraSession(host, wire: CuraWire.anthropic, model: 'claude-test', useHelpers: false, instructions: ' Answer in French. ', about: ' I conduct. ',
+          prefs: (language: 'Japanese', detailed: true, askFirst: true), post: scripted([
         using([
           ('agent', {'task': 'x'}),
         ]),
@@ -956,10 +986,65 @@ void main() {
       ], plain));
       expect(await alone.send('Go'), (text: 'Non.', end: CuraEnd.done));
       expect([for (final t in plain[0]['tools'] as List) t['name']], ['read', 'write', 'run', 'plan', 'ask']);
-      expect([alone.system.endsWith('\nAnswer in French.'), alone.system.contains('(agent)'), system.contains('(agent)')], [true, false, true]);
+      expect([alone.system.contains('(agent)'), system.contains('(agent)')], [false, true]);
+      // Their preferences: the language and the length of answers, asked before a change; what they say about themselves before
+      // their instructions. None: the system text as it was (the cache kept).
+      expect(alone.system, allOf(contains('- Ask only what is the user\'s to decide. Answer in full, in Japanese: what changed'),
+          contains('change the project or the app\'s settings, say in a line or two what you will change and ask (ask, choices "Go ahead"'),
+          isNot(contains('Hand a helper')),
+          endsWith("\n\nAbout the user, in their own words:\nI conduct.\n\nThe user's own instructions (they reach no further than your tools):\nAnswer in French.")));
+      expect(system, allOf(endsWith("- Ask only what is the user's to decide. Answer briefly, in the user's language: what changed, and what you couldn't do."),
+          isNot(contains('Go ahead'))));
       expect(results(plain[1]).single['content'], 'there is no tool agent');
       // Instructions past the most cut there, a character of two UTF-16 units kept whole or not at all.
       expect(CuraSession(host, wire: CuraWire.anthropic, model: 'm', post: (_) async => null, instructions: '${'a' * 1998}😀x').system, endsWith('\n${'a' * 1998}…'));
+      // The user's memory: its notes first in the brief, and read; the tool keeps, changes and takes one out (a line each, 300
+      // characters at most, a helper not); what it kept itself not given again, what the user changed since given. Off: no
+      // tool, no word of it.
+      final minding = CuraTestHost()..memory = CuraTestMemory(['Strings first']);
+      final noted = <Map<String, dynamic>>[], heard = <CuraEvent>[];
+      final mindful = CuraSession(minding, wire: CuraWire.anthropic, model: 'claude-test', onEvent: heard.add, post: scripted([
+        using([
+          ('memory', {'text': 'Bars\nfrom 1'}),
+          ('memory', {'id': 'm9', 'text': 'x'}),
+          ('memory', {'text': 'y' * 301}),
+          ('memory', {'id': 1, 'remove': true}),
+          ('read', {'at': 'memory'}),
+          ('agent', {'task': 'Remember z'}),
+        ]),
+        using([
+          ('memory', {'text': 'z'}),
+        ]),
+        said('Not mine.'),
+        said('Kept.'),
+        said('Again.'),
+        said('Third.'),
+      ], noted));
+      expect(await mindful.send('Remember'), (text: 'Kept.', end: CuraEnd.done));
+      expect([mindful.offered.last.name, mindful.system.contains('- Notes the user keeps for every conversation come first'), system.contains('Notes the user')],
+          ['memory', true, false]);
+      expect((noted[0]['messages'] as List).last['content'].last['text'], contains("isn't here]\n=== memory ===\n[m1] Strings first\n=== lanes ===\n"));
+      expect([for (final r in results(noted[3])) (r['content'], r['is_error'] ?? false)].take(5), [
+        ('ok: m2 kept', false),
+        ('there is no note m9', true),
+        ('a note is 300 characters at most: say it shorter', true),
+        ('ok: m1 taken out', false),
+        ('[m2] Bars from 1', false),
+      ]);
+      expect(results(noted[2]).single['content'], "a helper can't change the memory: put it in your report");
+      expect([for (final e in heard) if (e.kind == CuraEventKind.called && e.text.startsWith(RegExp('remember|forget'))) e.text].take(4),
+          ['remember "Bars from 1"', 'remember m9 "x"', 'remember "${'y' * 59}…"', 'forget m1']);
+      await mindful.send('Again');
+      expect((noted[4]['messages'] as List).last['content'].last['text'], startsWith('[now] '), reason: 'what it kept itself it knows');
+      (minding.memory! as CuraTestMemory).list[0] = (id: 2, text: 'Bars from 0');
+      await mindful.send('Third');
+      expect((noted[5]['messages'] as List).last['content'].last['text'], startsWith('[changed since you last saw it]\n=== memory ===\n[m2] Bars from 0\n\n[now] '));
+      expect([CuraTools(minding).useOf((id: 'x', name: 'memory', args: {'text': 'a'})), CuraTools(minding).useOf((id: 'x', name: 'read', args: {'at': 'memory'}))],
+          [(tool: 'memory', area: null), (tool: 'read', area: 'memory')]);
+      expect(await CuraTools(CuraCodeHost(CuraTestCode())..memory = CuraTestMemory(['Tabs'])).brief(60000, {}, first: true),
+          contains("isn't here]\n=== memory ===\n[m1] Tabs\n=== files ===\n"));
+      minding.memory = null;
+      await expectLater(CuraTools(minding).read('memory'), throwsA(isA<FormatException>().having((e) => e.message, 'message', 'memory is off')));
       final looking = <Map<String, dynamic>>[];
       final careful = CuraSession(host, wire: CuraWire.anthropic, model: 'claude-test', helpersWrite: false, post: scripted([
         using([
@@ -998,8 +1083,14 @@ void main() {
       expect(coding, allOf(contains('on Lua: a Curator extension, in its editor. It runs in its project.'), contains('Run it (run code)'), isNot(contains('Areas'))));
       code.texts['src/other.lua'] = '';
       expect(CuraTools.system(coder), coding, reason: 'no file in it: cached');
+      // Asked first before a run too, where the code runs: an extension's Run runs it in the project, a plugin's changes the app.
+      expect(CuraTools.system(coder, prefs: (language: 'Japanese', detailed: false, askFirst: true)),
+          allOf(contains('- Before you change the code or run it, say'), contains('Answer briefly, in Japanese: what changed and where'),
+              contains('without asking again. Hand a helper only what was agreed: a helper makes what it is handed without asking.\n')),
+          reason: 'a helper, which sees the same text and can\'t ask, makes an agreed change it is handed');
       code.texts.remove('src/other.lua');
-      expect(CuraTools.system(CuraCodeHost(CuraTestCode(runs: false))), contains("It isn't yours to run"));
+      expect(CuraTools.system(CuraCodeHost(CuraTestCode(runs: false)), prefs: (language: null, detailed: false, askFirst: true)),
+          allOf(contains("It isn't yours to run"), contains('- Before you change the code, say')));
       expect(CuraTools.system(CuraCodeHost(code, project: true)), allOf(contains('\n\nCode: Lua: a Curator extension, in its editor beside the project.'), contains('Areas')));
       // Read: the files, one numbered, the docs' topics and one, nothing else.
       expect(await edits.read('files'), 'src/main.lua: 3 lines\nREADME.md: 1 line, read only\nnew files: src/<name>.lua');

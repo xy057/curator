@@ -878,7 +878,7 @@ msgstr "破線の長さ"
 msgid "Default"
 msgstr "デフォルト"
 
-#: lib/ai_settings.dart lib/app_menus.dart lib/macros.dart lib/player_map_view.dart lib/script_editor.dart
+#: lib/ai_settings.dart lib/app_menus.dart lib/macros.dart lib/player_map_view.dart lib/script_editor.dart lib/settings_dialog.dart
 msgid "Delete"
 msgstr "削除"
 
@@ -3309,7 +3309,7 @@ msgstr "テンポ記号"
 msgid "Staves without an instrument"
 msgstr "楽器のない譜表"
 
-#: lib/extensions/extension_actions.dart lib/pdf_import.dart lib/player_map_view.dart lib/plugins/plugin_actions.dart lib/web_export_dialog.dart
+#: lib/extensions/extension_actions.dart lib/pdf_import.dart lib/player_map_view.dart lib/plugins/plugin_actions.dart lib/settings_dialog.dart lib/web_export_dialog.dart
 msgid "More"
 msgstr "その他"
 
@@ -3767,6 +3767,39 @@ msgstr "作業の一部をヘルパーに任せます。"
 
 msgid "Helpers can edit"
 msgstr "ヘルパーも編集可能"
+
+msgid "Answer in"
+msgstr "回答の言語"
+
+msgid "Detailed answers"
+msgstr "詳しく回答"
+
+msgid "Ask before changing"
+msgstr "変更前に確認"
+
+msgid "About you"
+msgstr "あなたについて"
+
+msgid "Commands"
+msgstr "コマンド"
+
+msgid "No commands yet."
+msgstr "コマンドはまだありません。"
+
+msgid "Prompt"
+msgstr "プロンプト"
+
+msgid "Taken"
+msgstr "使用済み"
+
+msgid "{input}: what is typed after the name."
+msgstr "{input}：名前の後に入力した内容。"
+
+msgid "Memory"
+msgstr "メモリー"
+
+msgid "Given to Cura in every conversation."
+msgstr "すべての会話で Cura に渡します。"
 
 msgid "Instructions"
 msgstr "指示"
@@ -6764,7 +6797,7 @@ msgstr "続ける"
 msgid "Stop and Close"
 msgstr "中止して閉じる"
 
-#: lib/cura_bar.dart lib/cura_code.dart
+#: lib/cura_bar.dart lib/cura_chat.dart lib/cura_code.dart
 msgid "New Conversation"
 msgstr "新しい会話"
 
@@ -6859,3 +6892,75 @@ msgstr "{name} は {value} として読み込まれます。"
 #: lib/cura_chat.dart
 msgid "Conversation summed up to make room."
 msgstr "コンテキストを空けるため、会話を要約しました。"
+
+#: lib/settings_dialog.dart
+msgid "About You"
+msgstr "あなたについて"
+
+#: lib/settings_dialog.dart
+msgid "Prompt’s language"
+msgstr "プロンプトの言語"
+
+#: lib/settings_dialog.dart
+msgid "Curator’s language"
+msgstr "Curator の言語"
+
+#: lib/settings_dialog.dart
+msgid "Note"
+msgstr "メモ"
+
+#: lib/settings_dialog.dart
+msgid "Add Note"
+msgstr "メモを追加"
+
+#: lib/settings_dialog.dart
+msgid "Forget All Notes?"
+msgstr "すべてのメモを消去しますか？"
+
+#: lib/settings_dialog.dart
+msgid "Forget All"
+msgstr "すべて消去"
+
+#: lib/settings_dialog.dart
+msgid "Forget All…"
+msgstr "すべて消去…"
+
+#: lib/cura_chat.dart
+msgid "Add to memory"
+msgstr "メモリーに追加"
+
+#: lib/cura_chat.dart
+msgid "Memory is off."
+msgstr "メモリーはオフです。"
+
+#: lib/cura_chat.dart
+msgid "A note is {n} characters at most."
+msgstr "メモは {n} 文字までです。"
+
+#: lib/cura_chat.dart lib/settings_dialog.dart
+msgid "Memory is full."
+msgstr "メモリーがいっぱいです。"
+
+#: lib/cura_chat.dart
+msgid "Kept in memory."
+msgstr "メモリーに保存しました。"
+
+#: lib/cura_chat.dart
+msgid "No command /{name}."
+msgstr "コマンド /{name} はありません。"
+
+#: lib/settings_dialog.dart
+msgid "New Command…"
+msgstr "新規コマンド…"
+
+#: lib/settings_dialog.dart
+msgid "New Command"
+msgstr "新規コマンド"
+
+#: lib/settings_dialog.dart
+msgid "Edit Command"
+msgstr "コマンドを編集"
+
+#: lib/settings_dialog.dart
+msgid "Couldn’t Keep the Note"
+msgstr "メモを保存できませんでした"

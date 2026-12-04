@@ -878,7 +878,7 @@ msgstr "虛線長度"
 msgid "Default"
 msgstr "預設"
 
-#: lib/ai_settings.dart lib/app_menus.dart lib/macros.dart lib/player_map_view.dart lib/script_editor.dart
+#: lib/ai_settings.dart lib/app_menus.dart lib/macros.dart lib/player_map_view.dart lib/script_editor.dart lib/settings_dialog.dart
 msgid "Delete"
 msgstr "刪除"
 
@@ -3309,7 +3309,7 @@ msgstr "速度標記"
 msgid "Staves without an instrument"
 msgstr "沒有樂器的譜表"
 
-#: lib/extensions/extension_actions.dart lib/pdf_import.dart lib/player_map_view.dart lib/plugins/plugin_actions.dart lib/web_export_dialog.dart
+#: lib/extensions/extension_actions.dart lib/pdf_import.dart lib/player_map_view.dart lib/plugins/plugin_actions.dart lib/settings_dialog.dart lib/web_export_dialog.dart
 msgid "More"
 msgstr "更多"
 
@@ -3767,6 +3767,39 @@ msgstr "把任務的一部分交給助手。"
 
 msgid "Helpers can edit"
 msgstr "助手可以編輯"
+
+msgid "Answer in"
+msgstr "回答語言"
+
+msgid "Detailed answers"
+msgstr "詳細回答"
+
+msgid "Ask before changing"
+msgstr "變更前詢問"
+
+msgid "About you"
+msgstr "關於你"
+
+msgid "Commands"
+msgstr "命令"
+
+msgid "No commands yet."
+msgstr "還沒有命令。"
+
+msgid "Prompt"
+msgstr "提示詞"
+
+msgid "Taken"
+msgstr "已被使用"
+
+msgid "{input}: what is typed after the name."
+msgstr "{input}：名稱後輸入的內容。"
+
+msgid "Memory"
+msgstr "記憶"
+
+msgid "Given to Cura in every conversation."
+msgstr "在每次對話中提供給 Cura。"
 
 msgid "Instructions"
 msgstr "指示"
@@ -6764,7 +6797,7 @@ msgstr "繼續工作"
 msgid "Stop and Close"
 msgstr "停止並關閉"
 
-#: lib/cura_bar.dart lib/cura_code.dart
+#: lib/cura_bar.dart lib/cura_chat.dart lib/cura_code.dart
 msgid "New Conversation"
 msgstr "新對話"
 
@@ -6859,3 +6892,75 @@ msgstr "{name} 被讀取為 {value}。"
 #: lib/cura_chat.dart
 msgid "Conversation summed up to make room."
 msgstr "已總結對話，以騰出上下文空間。"
+
+#: lib/settings_dialog.dart
+msgid "About You"
+msgstr "關於你"
+
+#: lib/settings_dialog.dart
+msgid "Prompt’s language"
+msgstr "提示的語言"
+
+#: lib/settings_dialog.dart
+msgid "Curator’s language"
+msgstr "Curator 的語言"
+
+#: lib/settings_dialog.dart
+msgid "Note"
+msgstr "筆記"
+
+#: lib/settings_dialog.dart
+msgid "Add Note"
+msgstr "新增筆記"
+
+#: lib/settings_dialog.dart
+msgid "Forget All Notes?"
+msgstr "清除所有筆記？"
+
+#: lib/settings_dialog.dart
+msgid "Forget All"
+msgstr "全部清除"
+
+#: lib/settings_dialog.dart
+msgid "Forget All…"
+msgstr "全部清除…"
+
+#: lib/cura_chat.dart
+msgid "Add to memory"
+msgstr "加入記憶"
+
+#: lib/cura_chat.dart
+msgid "Memory is off."
+msgstr "記憶已關閉。"
+
+#: lib/cura_chat.dart
+msgid "A note is {n} characters at most."
+msgstr "一則筆記最多 {n} 個字元。"
+
+#: lib/cura_chat.dart lib/settings_dialog.dart
+msgid "Memory is full."
+msgstr "記憶已滿。"
+
+#: lib/cura_chat.dart
+msgid "Kept in memory."
+msgstr "已記入記憶。"
+
+#: lib/cura_chat.dart
+msgid "No command /{name}."
+msgstr "沒有命令 /{name}。"
+
+#: lib/settings_dialog.dart
+msgid "New Command…"
+msgstr "新增命令…"
+
+#: lib/settings_dialog.dart
+msgid "New Command"
+msgstr "新增命令"
+
+#: lib/settings_dialog.dart
+msgid "Edit Command"
+msgstr "編輯命令"
+
+#: lib/settings_dialog.dart
+msgid "Couldn’t Keep the Note"
+msgstr "無法保留筆記"

@@ -12,6 +12,7 @@ import 'package:curated_score/audio_format.dart';
 import 'package:curated_score/audio_track.dart';
 import 'package:curated_score/channel_order.dart';
 import 'package:curated_score/cura_bar.dart' show CuraRun;
+import 'package:curated_score/cura_chat.dart' show CuraPromptField;
 import 'package:curated_score/cura_code.dart';
 import 'package:curated_score/cura_host.dart';
 import 'package:curated_score/cura_skills.dart';
@@ -32,8 +33,8 @@ import 'package:curated_score/project_state.dart';
 import 'package:curated_score/toolbar_layout.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/painting.dart' show Size;
-import 'package:flutter/services.dart' show TextEditingValue, TextSelection;
-import 'package:flutter/widgets.dart' show BuildContext;
+import 'package:flutter/services.dart' show KeyDownEvent, KeyRepeatEvent, LogicalKeyboardKey, PhysicalKeyboardKey, TextEditingValue, TextSelection;
+import 'package:flutter/widgets.dart' show BuildContext, FocusNode, KeyEventResult;
 import 'package:re_editor/re_editor.dart' show CodeLineEditingController, CodeLineSelection;
 import 'package:score_engine/score_engine.dart';
 
@@ -1102,6 +1103,16 @@ void main() {
       expect(host.read('display'), ProjectModules.toJson(c.projectState, [ProjectModules.display])['display']);
       expect(host.status, startsWith('"Demo" · MusicXML · '));
       expect([await host.write('fonts', const {}), await host.write('stems', const {})], ["fonts can't be written", "stems can't be written"]);
+      // The user's memory, first in what a prompt is given, in the code's editor too; none while it is off.
+      expect(host.memory!.notes, isEmpty);
+      settings.keepCuraNote(null, 'Strings first');
+      expect(await tools.brief(60000, {}, first: true), contains("isn't here]\n=== memory ===\n[m1] Strings first\n=== project ===\n"));
+      expect(CuraCodeRun(CuraCodeKinds.extension, settings: settings).host.memory?.notes, [(id: 1, text: 'Strings first')]);
+      settings.curaMemoryOn = false;
+      expect([host.memory, await tools.brief(60000, {}, first: true)], [isNull, isNot(contains('=== memory'))]);
+      settings
+        ..curaMemoryOn = true
+        ..curaMemory = const [];
       final covered = AppCuraHost(c, settings: settings, title: () => 'Demo', commandOf: (_) => null, onAsk: (_, _) async => null, free: () => false);
       expect(await covered.write('display', const {}), startsWith('not now'), reason: 'a dialog is over the project');
       await expectLater(covered.lanes('hide all from 2'), throwsFormatException);
@@ -1329,6 +1340,42 @@ void main() {
       final second = run.host.ask('And?', const []);
       await run.send('b');
       expect(await second, 'b');
+      // Typed at the prompt: the commands it begins listed, ⇥ taking the one chosen; one unknown said, what is typed kept; /remember
+      // a note kept, no model asked; /clear a new conversation; while Cura asks, /clear its answer, as typed.
+      settings
+        ..aiProviders = [for (final p in settings.aiProviders) p.id == 'anthropic' ? p.copyWith(enabled: true, models: ['m']) : p]
+        ..curaModel = 'anthropic/m'
+        ..curaCommands = [(name: 'tidy', text: 'Tidy {input} up.'), (name: 'clear', text: 'x'), (name: 're', text: 'Review.')];
+      run.draft.text = '/';
+      expect([for (final t in run.typing) (t.name, t.about)],
+          [('clear', 'New Conversation'), ('remember', 'Add to memory'), ('tidy', 'Tidy {input} up.'), ('re', 'Review.')]);
+      KeyEventResult key(LogicalKeyboardKey k) => CuraPromptField.onKey(run, KeyDownEvent(physicalKey: PhysicalKeyboardKey.keyA, logicalKey: k, timeStamp: Duration.zero));
+      expect([key(LogicalKeyboardKey.arrowUp), key(LogicalKeyboardKey.arrowUp), run.pick.value, key(LogicalKeyboardKey.tab), run.draft.text],
+          [KeyEventResult.handled, KeyEventResult.handled, 2, KeyEventResult.handled, '/tidy ']);
+      expect([run.typing, key(LogicalKeyboardKey.arrowUp)], [isEmpty, KeyEventResult.ignored], reason: 'nothing to pick past the name');
+      run.draft.text = '/re';
+      expect([for (final t in run.typing) t.name], ['re', 'remember'], reason: 'the one typed in full first, ↩ running it');
+      run.draft.text = '/';
+      expect([CuraPromptField.onKey(run, KeyRepeatEvent(physicalKey: PhysicalKeyboardKey.enter, logicalKey: LogicalKeyboardKey.enter, timeStamp: Duration.zero)),
+          run.draft.text], [KeyEventResult.handled, '/'], reason: 'a held ↩ neither takes a command nor runs it');
+      final bubble = FocusNode();
+      expect(CuraPromptField.onKey(run, KeyDownEvent(physicalKey: PhysicalKeyboardKey.arrowDown, logicalKey: LogicalKeyboardKey.arrowDown, timeStamp: Duration.zero),
+          field: bubble), KeyEventResult.ignored, reason: "the picker's keys the prompt's alone: text selected in the bar keeps ⇧↓");
+      bubble.dispose();
+      run.draft.text = '/nope x';
+      CuraPromptField.sendDraft(run);
+      expect([run.draft.text, run.lines.last.text], ['/nope x', 'No command /nope.']);
+      expect([run.submit('/remember  Strings first '), run.lines.last.text, settings.curaMemory.single.text], [true, 'Kept in memory.', 'Strings first']);
+      settings.curaMemoryOn = false;
+      expect([run.submit('/remember x'), run.lines.last.text, run.typing], [false, 'Memory is off.', isEmpty]);
+      expect([run.submit('/clear'), run.lines], [true, isEmpty]);
+      final third = run.host.ask('Which?', const []);
+      expect([run.submit('/clear'), await third], [true, '/clear']);
+      settings
+        ..curaMemoryOn = true
+        ..curaMemory = const []
+        ..curaCommands = const []
+        ..curaModel = '';
       run.dispose();
 
       // Cura over code in an editor: an edit one step of the file's own Undo, the user's caret kept; their typing after it a step of its
