@@ -37,16 +37,11 @@ class TextEditing {
   /// nothing, the edits one Undo step (the script and the view as they are put, no step); [draft]
   /// then the file's text as the user last had it, which a save keeps where it still says the
   /// same. What the project changed since [shown] stays, but where the user changed the same
-  /// ([CuraData.rebase]): [shown] may be a moment old. Its problems by line, else none; [changed]
+  /// ([CuraData.rebase] over each module as the project holds it now, not its file, which can't
+  /// always be written): [shown] may be a moment old. Its problems by line, else none; [changed]
   /// whether the project did (a comment alone changes only the text, which is saved).
   Future<({List<TextProblem> problems, bool changed})> apply(String draft, {required String shown}) async {
-    String? current;
-    try {
-      current = now;
-    } catch (_) {
-      // (The file can't be written now, an image on the score missing: put over [shown].)
-    }
-    final read = _read(draft, shown, now: current);
+    final read = _read(draft, shown, laid: true);
     if (read.problems.isNotEmpty || draft == shown) return (problems: read.problems, changed: false);
     final c = _editor;
     final revision = c.editRevision.value;
@@ -79,9 +74,10 @@ class TextEditing {
   }
 
   /// [draft] read against [shown]: the modules the user changed, each one's data (null: taken
-  /// out), the state as they would make it, and the problems. Each changed module's data is the
-  /// project's as [now] has it with what the user changed laid over it (null: as [draft] has it).
-  ({List<TextProblem> problems, Map<ProjectModule, Object?> modules, ProjectState state}) _read(String draft, String shown, {String? now}) {
+  /// out), the state as they would make it, and the problems. [laid]: each changed module's data
+  /// the project's as it holds it now with what the user changed laid over it (else as [draft]
+  /// has it).
+  ({List<TextProblem> problems, Map<ProjectModule, Object?> modules, ProjectState state}) _read(String draft, String shown, {bool laid = false}) {
     final c = _editor;
     var state = c.projectState;
     final problems = <TextProblem>[];
@@ -92,13 +88,18 @@ class TextEditing {
     } on FormatException catch (e) {
       return (problems: [_problem(draft, e.message)], modules: const {}, state: state);
     }
-    Map<String, CuraModule>? laid;
-    if (now != null && now != shown) {
+    final current = state.copyWith(edits: c._editState);
+    // [m], the user's from [w], over [module] as the project holds it now.
+    Object? over(ProjectModule module, CuraModule w, CuraModule m) {
+      final Map<String, Object?> data;
       try {
-        laid = {for (final m in CuraData.rebase(was, mine, CuraData.read(now)).modules) m.id: m};
-      } on FormatException {
-        // (Not met: Curator writes what reads.)
+        data = module.write(current, (_, _, {compress = true}) {});
+      } catch (_) {
+        return m.data; // (not met: only the modules put elsewhere write files)
       }
+      CuraDocument one(CuraModule m) => (fields: const <String, Object?>{}, modules: [m]);
+      final now = (id: m.id, version: module.version, optional: m.optional, data: data);
+      return CuraData.rebase(one(w), one(m), one(now)).modules.firstOrNull?.data;
     }
     // What the file is, its score and recordings: the project's own (which wrote it: any).
     for (final key in {...was.fields.keys, ...mine.fields.keys}) {
@@ -128,7 +129,7 @@ class TextEditing {
             if (!w.data.containsKey(key) || !CuraData.same(w.data[key], value)) key: value,
         };
       } else {
-        modules[module] = laid == null ? m?.data : laid[id]?.data;
+        modules[module] = laid && w != null && m != null ? over(module, w, m) : m?.data;
       }
     }
     // Each read as a project's is, in turn, to find what is wrong in it; and, written back, what

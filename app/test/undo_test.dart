@@ -201,11 +201,15 @@ void main() {
       c.undo();
       expect([c.curation!.transition, c.projectState.edits.barNumbers, c.lanes.script, c.text.now],
           [transition, true, 'clear', contains('\n  # slower\n  transition $transition\n')], reason: 'one step, the script none');
-      // Applied from a file a moment old, what the project changed since in the same module stays.
-      final stale = c.text.now!;
-      c.setBarNumbers(false);
+      // Applied from a file a moment old, what the project changed since in the same module stays: while the
+      // file can't be written too (an image on the score missing).
+      final stale = c.text.now!, fileText = c.fileText;
+      c
+        ..setBarNumbers(false)
+        ..fileText = () => throw const FileSystemException('An image on the score is missing');
       expect((await c.text.apply(field(stale, 'transition', '  transition 0.8'), shown: stale)).changed, true);
       expect([c.curation!.transition, c.projectState.edits.barNumbers], [0.8, false]);
+      c.fileText = fileText;
       c
         ..undo()
         ..undo();
