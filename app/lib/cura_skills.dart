@@ -431,13 +431,10 @@ Fix, see the problems edit gives back, run it again (run code), and read problem
 
   static const CuraSkill _layout = (
     name: 'layout',
-    when: 'the staff size, spacing, and how things are engraved',
+    when: 'the spacing, and how things are engraved',
     text: r'''
-Curator engraves the score on one endless line (its curator.ly \paper), without titles, headers or page breaks: paper size, margins and page layout change nothing it shows. The staff size, the spacing and how each thing is engraved (overrides, colours, which staves there are) do.
+Curator engraves the score on one endless line (its curator.ly \paper), without titles, headers or page breaks, and draws it in its own ink at its own size: paper size, margins, page layout, colours and the staff size change nothing it shows. The spacing and how each thing is engraved (overrides of shape, size against the staff, direction; which staves there are) do.
 Scheme you add (after # or $, anywhere, even in a string or a comment) may hold only plain values (numbers, "strings", #t, #f, 'symbols, '(1 . 2)), callbacks ly:<name>::<name>, and the words docs/scheme lists (UP, DOWN, colours and rgb-color, the *-visible words, set-global-staff-size, ly:make-moment, + - * / min max…): never #(define …). A ♯ in text is ♯ or \sharp, not #. \include names only the score's own files.
-```lilypond
-#(set-global-staff-size 18)
-```
 ```lilypond
 \layout {
   \context {
@@ -447,7 +444,7 @@ Scheme you add (after # or $, anywhere, even in a string or a comment) may hold 
 }
 ```
 ```lilypond
-\override NoteHead.color = #(rgb-color 0.8 0.1 0.1)
+\override NoteHead.font-size = #-1
 \override Stem.thickness = #1.5
 \override DynamicText.direction = #UP
 ```
