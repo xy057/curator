@@ -53,6 +53,7 @@ import 'plugins/plugin_actions.dart';
 import 'plugins/plugins.dart';
 import 'pdf_import.dart';
 import 'project_document.dart';
+import 'project_archive.dart' show ChangedOnDisk;
 import 'project_file.dart';
 import 'project_state.dart' show LilyPondProject;
 import 'project_tabs.dart';
@@ -1866,11 +1867,17 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
   }
 
   Future<bool> _write(String? path) async {
-    var saved = false;
+    var saved = false, changed = false;
     await _guard(() async {
-      await document.save(path);
-      saved = true;
+      try {
+        await document.save(path);
+        saved = true;
+      } on ChangedOnDisk {
+        changed = true;
+      }
     }, title: 'Couldn’t Save Project'.tr);
+    // Changed on disk as it was written over: left, and asked about.
+    if (changed && mounted) return _save();
     if (saved && mounted) widget.plugins?.emit('project.saved', [Plugins.projectTable(_asPlugins)]);
     return saved;
   }

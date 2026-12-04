@@ -9,6 +9,7 @@ import 'package:score_engine/score_engine.dart';
 import 'app_settings.dart';
 import 'editor_controller.dart';
 import 'file_names.dart';
+import 'project_archive.dart' show ChangedOnDisk;
 import 'project_file.dart';
 import 'project_modules.dart';
 import 'project_state.dart';
@@ -417,8 +418,18 @@ class ProjectDocument extends ChangeNotifier {
 
   // MARK: Saving
 
-  /// Saves to [path] (Save As…), or to where the project already is (Save).
-  Future<void> save([String? path]) => _oneAtATime(() => _save(path));
+  /// Saves to [path] (Save As…), or to where the project already is (Save). The file found
+  /// changed elsewhere as it is written over ([ChangedOnDisk]) is left, and that thrown: the
+  /// page's to ask about; one only written back the same is written over.
+  Future<void> save([String? path]) => _oneAtATime(() async {
+        try {
+          await _save(path);
+        } on ChangedOnDisk {
+          await _look();
+          if (changedOnDisk) rethrow;
+          await _save(path);
+        }
+      });
 
   /// One save at a time ([_oneAtATime]); each picks up the edits made until it starts.
   Future<void> _save(String? path) async {
@@ -431,10 +442,14 @@ class ProjectDocument extends ChangeNotifier {
     try {
       final revision = controller.editRevision.value;
       final contents = _contents();
-      await ProjectFile.write(target, contents);
+      // Over the file as this document last read or wrote it: one put there meanwhile is left.
+      final over = target == _path ? _known : null;
+      final wrote = await ProjectFile.write(target, contents, over: over == null ? null : (size: over.size, modified: over.modified));
       if (contents.media != null) _missingMedia = null; // it has a recording now: the one it couldn't find is forgotten
       _path = target;
-      _known = await fileMarkOf(target);
+      // As written: one put there since it was moved in is a change.
+      final now = await fileMarkOf(target);
+      _known = now != null && now.size == wrote.size && now.modified == wrote.modified ? now : (size: wrote.size, modified: wrote.modified, print: null);
       _seen = null;
       _olderFormat = false;
       _markSaved(revision);
@@ -521,6 +536,9 @@ class ProjectDocument extends ChangeNotifier {
     if (news == null || changedOnDisk) return;
     try {
       await _save(null);
+    } on ChangedOnDisk {
+      // Put there as it was written: told; written back the same, the next autosave writes.
+      if (await _look() == true) onChangedOnDisk?.call();
     } catch (e) {
       onAutosaveError?.call(e);
     }

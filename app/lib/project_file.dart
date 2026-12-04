@@ -37,8 +37,11 @@ abstract final class ProjectFile {
 
   /// Writes a project. The archive is built next to [path] and moved into place at the end,
   /// so a failed save (or a crash during an autosave) never damages the previous file.
-  /// Runs on a background isolate: embedding a long video takes a moment.
-  static Future<void> write(String path, ProjectContents contents) => Isolate.run(() => _write(path, contents));
+  /// Runs on a background isolate: embedding a long video takes a moment. [over]: the file it
+  /// replaces, as last read or written: another found there is left ([ChangedOnDisk]). Returns
+  /// the file's size and time as it was written.
+  static Future<({int size, DateTime modified})> write(String path, ProjectContents contents, {({int size, DateTime modified})? over}) =>
+      Isolate.run(() => _write(path, contents, over));
 
   /// Reads a project. Its recording is unpacked into [mediaDirectory]. A project saved before
   /// recordings were always embedded may link to one instead: that is looked for next to the
@@ -47,14 +50,14 @@ abstract final class ProjectFile {
   static Future<OpenedProject> read(String path, {required String mediaDirectory}) =>
       Isolate.run(() => _read(path, mediaDirectory));
 
-  static void _write(String path, ProjectContents c) {
+  static ({int size, DateTime modified}) _write(String path, ProjectContents c, ({int size, DateTime modified})? over) {
     final media = c.media;
     final mediaEntry = media == null ? null : 'media/${safeFileName(media.name)}';
     final takeEntries = {for (final MapEntry(key: id, value: m) in c.takes.entries) id: 'media/takes/$id/${safeFileName(m.name)}'};
     final stemEntries = {for (final MapEntry(key: id, value: m) in c.stems.entries) id: 'media/stems/$id/${safeFileName(m.name)}'};
     final scoreEntry = 'score/${safeFileName(c.scoreName)}';
 
-    ProjectArchive.writeFile(path, (zip, opened) {
+    return ProjectArchive.writeFile(over: over, path, (zip, opened) {
       ProjectArchive.write(zip, c.state, mimeType: mimeType, stub: stub, modules: ProjectModules.all, fields: {
         'kind': c.state.kind.name,
         'score': {'name': c.scoreName, 'entry': scoreEntry},

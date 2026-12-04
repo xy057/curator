@@ -362,6 +362,12 @@ void main() {
       );
       expect(File(path).readAsBytesSync(), before);
       expect(File('$path.saving').existsSync(), isFalse);
+      // Nor one found changed on disk as it is moved in over it: that is left as it is.
+      final there = File(path).statSync();
+      await expectLater(ProjectFile.write(path, contents(), over: (size: there.size, modified: DateTime(2001))), throwsA(isA<ChangedOnDisk>()));
+      expect([File(path).readAsBytesSync(), File('$path.saving').existsSync()], [before, false]);
+      final wrote = await ProjectFile.write(path, contents(), over: (size: there.size, modified: there.modified));
+      expect([wrote.size, wrote.modified], [File(path).lengthSync(), File(path).lastModifiedSync()]);
     }
 
     // Every recording travels in the project, each in a folder of its own.

@@ -10,6 +10,15 @@ import 'project_modules.dart';
 import 'project_state.dart';
 import 'updater.dart' show appReleaseBuild;
 
+/// A file found changed on disk as a project was about to be moved in over it
+/// ([ProjectArchive.writeFile]'s over): left as it is, the project not written.
+class ChangedOnDisk implements Exception {
+  const ChangedOnDisk();
+
+  @override
+  String toString() => 'It changed on disk meanwhile.';
+}
+
 /// The layout projects (.ccs, [ProjectFile]) and settings files (.ccf, [SettingsFile]) share: a
 /// zip archive holding
 ///
@@ -68,8 +77,12 @@ abstract final class ProjectArchive {
   /// `<path>.saving`, then moved in. [body] adds the entries, and the files it opens to read
   /// go in the list it is given, to be closed once the zip is written. When anything fails,
   /// each of those is let go on its own and the half-written file removed, and the failure
-  /// thrown on.
-  static void writeFile(String path, void Function(ZipEncoder zip, List<InputFileStream> opened) body) {
+  /// thrown on. [over]: the file it replaces, as last read or written there; another found in
+  /// its place as it is moved in (put there meanwhile, by another Curator or a sync folder) is
+  /// left, and [ChangedOnDisk] thrown. Returns the file written's size and time, as it was moved
+  /// in.
+  static ({int size, DateTime modified}) writeFile(String path, void Function(ZipEncoder zip, List<InputFileStream> opened) body,
+      {({int size, DateTime modified})? over}) {
     final temp = '$path.saving';
     final out = OutputFileStream(temp);
     // zlib's default level: ZipEncoder's own (1) is no faster here and makes a score 60 % bigger;
@@ -88,7 +101,13 @@ abstract final class ProjectArchive {
       File(temp).openSync(mode: FileMode.append)
         ..flushSync()
         ..closeSync();
+      if (over != null) {
+        final there = FileStat.statSync(path);
+        if (there.type == FileSystemEntityType.file && (there.size != over.size || there.modified != over.modified)) throw const ChangedOnDisk();
+      }
+      final wrote = FileStat.statSync(temp);
       File(temp).renameSync(path);
+      return (size: wrote.size, modified: wrote.modified);
     } catch (_) {
       // Each let go on its own: closing a file that couldn't be written fails again (the bytes it
       // couldn't write are still waiting), and the rest must go all the same.
