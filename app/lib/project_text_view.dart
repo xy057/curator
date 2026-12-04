@@ -227,7 +227,7 @@ class _ProjectTextViewState extends State<ProjectTextView> {
     _shown = text;
     _seen = null;
     await _refresh();
-    if (mounted) setState(() => _said = done.changed ? 'Done'.trIn('status') : 'Nothing changed'.tr);
+    if (mounted) setState(() => _said = 'Done'.trIn('status')); // (a comment alone too: it is the file's now, saved)
     return (refused: null, said: said);
   }
 
