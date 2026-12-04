@@ -943,6 +943,8 @@ void main() {
       expect(await tight.send('Go on'), (text: 'ok', end: CuraEnd.done));
       expect([for (final b in roomy.sublist(1, 3)) jsonEncode(b).contains('[compact]')], [true, true], reason: 'summed up within the run and at the next prompt; neither came');
       expect(jsonEncode(roomy[3]), allOf(isNot(contains('tool_use')), isNot(contains('signature')), contains('[that run stopped after: read lanes]')));
+      // Its size counted with a character past ASCII as a token, as Chinese or Japanese comes to.
+      expect([CuraTurn.user('abcd').size, CuraTurn.user('楽譜é').size, CuraTurn.results(const [(id: 'r', name: 'read', content: '音', error: false)]).size], [4, 12, 24]);
 
       // The user's settings: no helpers (no agent offered, none run), helpers that change nothing, their own instructions last.
       final plain = <Map<String, dynamic>>[];

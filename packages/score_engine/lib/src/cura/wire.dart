@@ -53,9 +53,19 @@ final class CuraTurn {
   final String? prompt;
 
   /// Its characters (text, calls' names and arguments, results), as a history's size is
-  /// estimated (about four a token).
+  /// estimated (about four a token; [weigh]).
   int get size =>
-      text.length + calls.fold<int>(0, (n, c) => n + c.name.length + jsonEncode(c.args).length) + results.fold<int>(0, (n, r) => n + r.content.length + 20);
+      weigh(text) + calls.fold<int>(0, (n, c) => n + c.name.length + weigh(jsonEncode(c.args))) + results.fold<int>(0, (n, r) => n + weigh(r.content) + 20);
+
+  /// [s]'s characters as a history's size counts them: four for one past ASCII, which comes to
+  /// about a token each (Chinese or Japanese), not a quarter of one.
+  static int weigh(String s) {
+    var n = s.length;
+    for (final u in s.codeUnits) {
+      if (u > 0x7f) n += 3;
+    }
+    return n;
+  }
 
   /// Whether a request leaves it out: a model's turn with nothing in it, which no API takes back.
   bool get empty => role == CuraRole.model && text.isEmpty && calls.isEmpty;

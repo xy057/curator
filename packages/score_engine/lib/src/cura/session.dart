@@ -259,11 +259,11 @@ class _Agent {
   /// The history's tokens: as the provider counted them, and about one in four characters since.
   int get estimate {
     final m = measured;
-    var chars = m == null ? earlier.length : 0; // (what the provider counted held it)
+    var chars = m == null ? CuraTurn.weigh(earlier) : 0; // (what the provider counted held it)
     for (var i = m?.at ?? 0; i < turns.length; i++) {
       chars += turns[i].size;
     }
-    return (m?.tokens ?? (session.system.length + session._fixed) ~/ 4) + chars ~/ 4;
+    return (m?.tokens ?? (CuraTurn.weigh(session.system) + session._fixed) ~/ 4) + chars ~/ 4;
   }
 
   Future<CuraReply> run(int steps) async {
