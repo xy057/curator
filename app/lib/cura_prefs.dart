@@ -4,6 +4,7 @@ library;
 
 import 'dart:convert';
 
+import 'package:flutter/services.dart' show TextEditingValue, TextSelection;
 import 'package:score_engine/score_engine.dart' show CuraMemory, CuraSession;
 
 /// A note in the user's memory for Cura (Settings ▸ Cura ▸ Memory): its [id] (kept while it is
@@ -92,6 +93,19 @@ abstract final class CuraCommands {
   }
 
   static String write(List<CuraCommand> commands) => jsonEncode([for (final c in commands) {'name': c.name, 'text': c.text}]);
+
+  /// A command's name as [after] is typed over [before] (Settings ▸ Cura ▸ Commands' Name): lower
+  /// case, a space a hyphen, a leading / gone, the rest dropped, the caret where it was among what
+  /// is kept; [before] where it would pass [nameChars] (nothing typed taken off its end).
+  static TextEditingValue naming(TextEditingValue before, TextEditingValue after) {
+    String named(String text) =>
+        text.toLowerCase().replaceFirst(RegExp('^[/／]'), '').replaceAll(RegExp(r'\s'), '-').replaceAll(RegExp('[^a-z0-9-]'), '');
+    final text = named(after.text);
+    if (text.length > nameChars) return before;
+    if (text == after.text) return after;
+    final at = after.selection.isValid ? named(after.text.substring(0, after.selection.extentOffset.clamp(0, after.text.length))).length : text.length;
+    return TextEditingValue(text: text, selection: TextSelection.collapsed(offset: at.clamp(0, text.length)));
+  }
 
   /// [commands] as they may be kept: each [valid], once (the first), its prompt trimmed, not empty,
   /// [textChars] at most (a character of two kept whole or not at all).

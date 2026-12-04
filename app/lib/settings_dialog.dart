@@ -2457,13 +2457,6 @@ class _CuraCommandDialog extends StatefulWidget {
 class _CuraCommandDialogState extends State<_CuraCommandDialog> {
   late final _name = TextEditingController(text: widget.command?.name ?? ''), _text = TextEditingController(text: widget.command?.text ?? '');
 
-  /// What a name may hold, as it is typed: lower case, a space a hyphen, a leading / gone, the
-  /// rest dropped, [CuraCommands.nameChars] at most; the caret where it was among what is kept.
-  static String _named(String text) {
-    final t = text.toLowerCase().replaceFirst(RegExp('^[/／]'), '').replaceAll(RegExp(r'\s'), '-').replaceAll(RegExp('[^a-z0-9-]'), '');
-    return t.length > CuraCommands.nameChars ? t.substring(0, CuraCommands.nameChars) : t;
-  }
-
   @override
   void initState() {
     super.initState();
@@ -2499,14 +2492,7 @@ class _CuraCommandDialogState extends State<_CuraCommandDialog> {
             bad: taken,
             helper: taken ? 'Taken' : null,
             textStyle: monospace,
-            inputFormatters: [
-              TextInputFormatter.withFunction((before, after) {
-                final text = _named(after.text);
-                if (text == after.text) return after;
-                final at = after.selection.isValid ? _named(after.text.substring(0, after.selection.extentOffset.clamp(0, after.text.length))).length : text.length;
-                return TextEditingValue(text: text, selection: TextSelection.collapsed(offset: at.clamp(0, text.length)));
-              }),
-            ],
+            inputFormatters: [TextInputFormatter.withFunction(CuraCommands.naming)],
           ),
           const SizedBox(height: 14),
           AppTextField(

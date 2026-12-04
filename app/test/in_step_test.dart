@@ -27,6 +27,7 @@ import 'package:curated_score/settings_dialog.dart' show settingsPages;
 import 'package:curated_score/toolbar_layout.dart' show BarItem;
 import 'package:curated_score/web_player/player.dart' show pageIcons;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter/services.dart' show TextEditingValue, TextSelection;
 
 import 'package:score_engine/score_engine.dart' show CuraMemory, CuraTools, CuraWire, ExtensionApi, PluginApi;
 
@@ -268,6 +269,11 @@ void main() {
           ['Tidy bars 3 up.', 'Tidy up.\n\nbars 3', 'Tidy up.']);
       expect([CuraCommands.matching('/t', ['clear', 'tidy', 'tune']), CuraCommands.matching('/', ['clear']), CuraCommands.matching('/tidy x', ['tidy'])],
           [['tidy', 'tune'], ['clear'], null]);
+      // A name as it is typed: tidied, the caret kept among what is; nothing past 30 characters taken, nor one at its end pushed off.
+      TextEditingValue at(String text, int caret) => TextEditingValue(text: text, selection: TextSelection.collapsed(offset: caret));
+      const named = 'abcdefghijklmnopqrstuvwxyz0123';
+      expect([CuraCommands.naming(at('', 0), at('/Tidy Up!', 9)), CuraCommands.naming(at('ty', 1), at('tXy', 2)), CuraCommands.naming(at(named, 1), at('ax${named.substring(1)}', 2))],
+          [at('tidy-up', 7), at('txy', 2), at(named, 1)]);
       // The cache each provider is asked for: Anthropic's own an hour's marks, another of its format marks alone; OpenRouter's
       // a key, and an hour's marks for a Claude; OpenAI's a key; DeepSeek's, Gemini's and OpenAI's format at another address nothing.
       AiProvider builtIn(String id) => AiProvider.builtIns.firstWhere((p) => p.id == id);
