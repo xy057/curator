@@ -117,11 +117,11 @@ Order: move "Oboe 1" to top (to bottom, before "Flute 1", after "Flute 2"); rest
     text: r'''
 The display area: how the score looks and moves.
 - transition: seconds a staff takes to come in or go (0–60), where its region sets none of its own (run lanes: transition <lanes> <ranges> in … out …).
-- scrollFollow: 0 glides from beat to beat at the tempo; 1 puts each note under the playhead as it sounds; between, a blend (0.4 when not set).
+- scrollFollow: 0 glides from beat to beat at the tempo; 1 puts each note under the playhead as it sounds; between, a blend. Not set, the user's default (display.cura's note says it).
 - barNumbers: true or false. firstBar: the number the first bar counts as (0–99999): the bar numbers, the ruler and every bar a lanes script names count from it; none: the score's own.
 - groupSections: each section of instruments (instruments sections) bracketed as a printed score does. colorNames: each instrument's name in its group's colour (instruments groupOf and groups). familyColors: a family's colour by family: woodwinds, brass, percussion, keyboards, voices, strings.
 - playheadColor. Colours are "#RRGGBB".
-- motion: how the staves move, each field apart (one not given: the house style's):
+- motion: how the staves move, each field apart; one not given stays as it is (not set, the user's default: display.cura's note says it). Each with its range and the house style's value:
   margin, points of paper above the first staff and below the last (20–160; 36); minGap and maxGap, points between staves, least and most (4–120, 4; 4–400, 140);
   inkDelay, the share of a fade before a staff's ink shows (0–0.9; 0.1); settle, seconds to come to rest after the last barline (0–8; 2.5); endFade, seconds to fade to paper at the end (0–6; 1.5);
   slowest, the least scrolling speed between notes, a share of the mean (0.05–1; 0.25); captionFade, seconds (0–2; 0.4); captionRise, points (0–24; 4); rowLead, seconds the bar numbers' row rises ahead of the staves (0.2–4; 1.2); tempoFade, staff spaces (0–10; 2);

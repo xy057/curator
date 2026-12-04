@@ -119,6 +119,13 @@ class AppCuraHost extends CuraHost {
             for (final p in c.score!.metadata.parts) '${p.id} ${jsonEncode(p.name)} ${jsonEncode(p.abbreviation)}',
           ],
         'engraving' => const ["options: only those set apart from the app's (help engraving: each one, its default and range)"],
+        'display' when _open => [
+            if (read('display') case final Map shown) ...[
+              if (shown['scrollFollow'] == null) 'scrollFollow not set: the default, ${c.scrollFollow}',
+              if (shown['motion'] == null)
+                'motion not set: the default, ${[for (final MapEntry(:key, :value) in c.motion.toJson().entries) '$key ${value is String ? jsonEncode(value) : value}'].join(', ')}',
+            ],
+          ],
         _ => const [],
       };
 
@@ -186,6 +193,11 @@ class AppCuraHost extends CuraHost {
     if (module == null || _readOnly.contains(area)) return "$area can't be written";
     if (!_open) return 'No score is open.';
     if (!free()) return _covered;
+    // A motion given in part where the project has none of its own: the rest as it is now (the
+    // user's default), as Project Settings ▸ Animation changes one value, not the house style's.
+    if (area == 'display' && data['motion'] is Map && (read('display') as Map?)?['motion'] == null) {
+      data = {...data, 'motion': {...c.motion.toJson(), ...data['motion'] as Map}};
+    }
     return _counted(() => c.applyModule(module, data));
   }
 

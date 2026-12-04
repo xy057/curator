@@ -1221,6 +1221,13 @@ void main() {
         }
       }
       expect(c.canUndo, isFalse, reason: 'each undone');
+      // A motion given in part where the project has none of its own: the rest the user's default, which display.cura's note says.
+      c.defaultMotion = ScoreMotion.fromJson(const {'margin': 60});
+      expect(host.note('display'), contains(startsWith('motion not set: the default, margin 60.0, minGap ')));
+      expect(await tools.write('display', 'motion\n  minGap 12'), 'ok');
+      expect([c.motion.margin, c.motion.minGap], [60, 12]);
+      c.undo();
+      c.defaultMotion = ScoreMotion.standard;
       for (final kind in [CuraCodeKinds.extension, CuraCodeKinds.plugin, CuraCodeKinds.lilyPond]) {
         final skills = AppCodeHost(kind, onAsk: (_, _) async => null).skills;
         expect([skills, {for (final s in skills) s.name}.length], [CuraSkills.of(kind), skills.length]);
