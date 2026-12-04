@@ -1141,6 +1141,10 @@ void main() {
       expect(c.curation!.transition, c.defaultTransition, reason: 'left out: the default, as a project opened without one');
       c.undo();
       expect(c.curation!.transition, 3);
+      expect(await tools.edit('chapters.cura', text: 'chapters\n  - [0, "Intro"]'), startsWith('ok: chapters.cura'));
+      expect(c.extensions.data('chapters'), {'chapters': [[0, 'Intro']]});
+      expect(await tools.edit('chapters.cura', text: ''), startsWith('ok: chapters.cura written'));
+      expect(c.extensions.data('chapters'), isNull, reason: 'every chapter taken out');
       // Cura asks twice in a prompt: each answered.
       final run = CuraRun(c, settings: settings, title: () => 'Demo', commandOf: (_) => null, confirmStop: ({required closing}) async => true);
       var told = 0;
