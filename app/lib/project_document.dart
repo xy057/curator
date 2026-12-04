@@ -214,7 +214,7 @@ class ProjectDocument extends ChangeNotifier {
           rethrow;
         }
         c.tab = tab;
-        c.viewport.keep(timeline);
+        c.viewport.keep(timeline, duration: c.playback.duration);
         if ((c.playback.time.value - time).abs() > 1e-6) c.playback.seek(time);
         if (playing) c.playback.play();
         return problem;

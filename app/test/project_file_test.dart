@@ -313,6 +313,8 @@ void main() {
       expect(await doc2.reload(c2.editRevision.value), isNull);
       expect([c2.partName(part), c2.tab, c2.playback.time.value, c2.viewport.view, doc2.isDirty, doc2.changedOnDisk, await doc2.checkDisk()],
           ['Flauto piccolo', BottomTab.audio, 3.0, timeline, false, false, false]);
+      c2.viewport.keep((pxPerSec: timeline.pxPerSec, origin: 1e6, fitted: false), duration: c2.playback.duration);
+      expect(c2.viewport.view.origin, lessThan(c2.playback.duration), reason: 'a view kept within a piece read shorter');
       File(path).setLastModifiedSync(DateTime(2001));
       expect(await doc2.checkDisk(), isFalse, reason: 'written back the same');
       final before = tellings;
