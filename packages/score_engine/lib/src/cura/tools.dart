@@ -754,10 +754,15 @@ How to work:
     var more = 0, size = 0;
     void look(String name, String body) {
       final lines = body.split('\n'), lower = body.toLowerCase();
+      // Lines counted on as it goes: a file's every hit counted from its start would take seconds (a PDF's layout).
+      var n = 1, counted = 0;
       for (var i = lower.indexOf(want); i >= 0; i = lower.indexOf(want, i + want.length)) {
-        final n = _lineAt(lower, i), line = lines[n - 1].trim();
-        final hit = '$name:$n: ${line.length > foundLine ? '${line.substring(0, foundLine)}…' : line}';
-        if (hits.length < found && size + hit.length < most - 60) {
+        for (; counted < i; counted++) {
+          if (lower.codeUnitAt(counted) == 0x0A) n++;
+        }
+        final line = hits.length < found ? lines[n - 1].trim() : null;
+        final hit = line == null ? null : '$name:$n: ${line.length > foundLine ? '${line.substring(0, foundLine)}…' : line}';
+        if (hit != null && size + hit.length < most - 60) {
           hits.add(hit);
           size += hit.length + 1;
         } else {

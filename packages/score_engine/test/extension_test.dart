@@ -936,6 +936,9 @@ void main() {
       expect(await edits.find('PRINT'), 'src/main.lua:2: print("hello")');
       expect(await edits.find('score.bars()', where: 'docs'), contains('docs/reference/libraries/score:'));
       expect(await edits.find('nowhere'), 'no match');
+      code.texts['src/many.lua'] = 'local x\n' * 5000;
+      expect((await edits.find('X', path: 'src/many.lua')).split('\n').skip(59), ['src/many.lua:60: local x', '[4940 more: find something narrower]']);
+      code.texts.remove('src/many.lua');
       // Run: refused before the host where it isn't Cura's, and while check finds errors; then what it printed.
       await expectLater(CuraTools(CuraCodeHost(CuraTestCode(runs: false))).run('code', '', owner: me), throwsA(isA<FormatException>()));
       code.texts['src/main.lua'] = 'oops\n-- todo\n';
