@@ -118,7 +118,7 @@ Order: move "Oboe 1" to top (to bottom, before "Flute 1", after "Flute 2"); rest
 The display area: how the score looks and moves.
 - transition: seconds a staff takes to come in or go (0–60), where its region sets none of its own (run lanes: transition <lanes> <ranges> in … out …).
 - scrollFollow: 0 glides from beat to beat at the tempo; 1 puts each note under the playhead as it sounds; between, a blend. Not set, the user's default (display.cura's note says it).
-- barNumbers: true or false. firstBar: the number the first bar counts as (0–99999): the bar numbers, the ruler and every bar a lanes script names count from it; none: the score's own.
+- barNumbers: true or false. firstBar: the number the first bar counts as (0–99999): the bar numbers, the ruler and every bar a lanes script names count from it; none: the bar numbers are the score's own, and the ruler and a lanes script count from 1.
 - groupSections: each section of instruments (instruments sections) bracketed as a printed score does. colorNames: each instrument's name in its group's colour (instruments groupOf and groups). familyColors: a family's colour by family: woodwinds, brass, percussion, keyboards, voices, strings.
 - playheadColor. Colours are "#RRGGBB".
 - motion: how the staves move, each field apart; one not given stays as it is (not set, the user's default: display.cura's note says it). Each with its range and the house style's value:
