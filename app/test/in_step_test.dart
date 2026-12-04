@@ -252,6 +252,7 @@ void main() {
       cura.setCuraNoteOn(1, false);
       expect([cura.keepCuraNote(1, 'x', byCura: true), cura.keepCuraNote(1, 'Strings last'), cura.curaMemoryView!.notes],
           ['there is no note m1', null, [(id: 2, text: 'Bars from 1')]]);
+      expect(cura.keepCuraNote(2, 'Bars from 1 '), isNull, reason: 'saved as it was: still the note Cura kept');
       expect([for (final n in cura.curaMemory) (n.id, n.text, n.on, n.byCura)], [(1, 'Strings last', false, false), (2, 'Bars from 1', true, true)]);
       for (var i = 2; i < CuraMemory.most; i++) {
         cura.keepCuraNote(null, 'n$i');

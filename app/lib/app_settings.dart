@@ -814,7 +814,8 @@ class AppSettings extends ChangeNotifier {
 
   /// [text] kept as note [id], or as a new one after the others where [id] is null (on); note [id]
   /// taken out where [text] is null. [byCura]: Cura keeps it, knowing only the notes that are on.
-  /// Null when done, else why not (in English: for Cura).
+  /// A note given its own text again is left as it was (whose it is too). Null when done, else why
+  /// not (in English: for Cura).
   String? keepCuraNote(int? id, String? text, {bool byCura = false}) {
     final notes = [..._curaMemory], at = notes.indexWhere((n) => n.id == id && (!byCura || n.on));
     if (id != null && at < 0) return 'there is no note m$id';
@@ -827,6 +828,7 @@ class AppSettings extends ChangeNotifier {
         if (notes.length >= CuraMemory.most) return 'memory is full (${CuraMemory.most} notes): change or take one out first';
         notes.add((id: notes.fold(0, (m, n) => n.id > m ? n.id : m) + 1, text: line, on: true, byCura: byCura));
       } else {
+        if (line == notes[at].text) return null; // Edit… then Save: not a change
         notes[at] = (id: id, text: line, on: notes[at].on, byCura: byCura);
       }
     }
