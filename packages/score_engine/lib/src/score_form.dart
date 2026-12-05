@@ -207,7 +207,9 @@ class ScoreForm {
     final out = <int>[];
     final sent = <int, int>{}; // a backward repeat → times it has sent back
     final taken = <int>{}; // the D.C. / D.S. / To Coda taken
-    var i = 0, pass = 1, sectionStart = 0, jumped = false;
+    // Whether a D.C. or D.S. was taken, and from which bar: until playing goes past it (or takes a
+    // To Coda, to new music), what is played again is played as its last time.
+    var i = 0, pass = 1, sectionStart = 0, jumped = false, origin = -1;
     void jump(int to) {
       i = to;
       sectionStart = to;
@@ -216,6 +218,7 @@ class ScoreForm {
     }
 
     while (i < n && out.length < n * 32) {
+      if (jumped && i > origin) jumped = false;
       final bar = bars[i];
       if (bar.forward && sectionStart != i) {
         sectionStart = i;
@@ -235,6 +238,7 @@ class ScoreForm {
         final coda = marker((b) => b.codas, bar.toCoda!, (j) => j > i);
         if (coda != null) {
           jump(coda);
+          jumped = false;
           continue;
         }
       }
@@ -252,14 +256,14 @@ class ScoreForm {
         sent.remove(i);
       }
       if (bar.daCapo && taken.add(i)) {
-        jumped = true;
+        (jumped, origin) = (true, i);
         jump(0);
         continue;
       }
       if (bar.dalSegno != null && taken.add(i)) {
         final segno = marker((b) => b.segnos, bar.dalSegno!, (j) => j <= i);
         if (segno != null) {
-          jumped = true;
+          (jumped, origin) = (true, i);
           jump(segno);
           continue;
         }

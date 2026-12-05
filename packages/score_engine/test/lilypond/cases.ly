@@ -34,3 +34,20 @@ global = { s1 | \segnoMark \default s1 | s1 | \codaMark \default s1 | s1 \jump "
   << \new Staff << \global \relative c'' { c1 | d | e | f | g | a | b } >>
      \new Staff << \global \relative c' { c1 | d | e | f | g | a | b } >> >>
 }
+
+% 5. A D.S. al Coda, then another: the second's first time played as written.
+\score {
+  \header { piece = "Codas" }
+  \new Staff \relative c' {
+    c1 | \repeat segno 2 { d1 | e1 \alternative { \volta 1 { f1 } \volta 2 \volta #'() { \section } } }
+    g1 | \repeat segno 2 { a1 | b1 \alternative { \volta 1 { c1 } \volta 2 \volta #'() { \section } } } d1
+  }
+}
+
+% 6. A repeat in a D.S. al Coda's coda: taken.
+\score {
+  \header { piece = "Coda Repeat" }
+  \new Staff \relative c' {
+    c1 | \repeat segno 2 { d1 \alternative { \volta 1 { e1 } \volta 2 \volta #'() { \section } } } \repeat volta 2 { f1 | g1 } a1
+  }
+}

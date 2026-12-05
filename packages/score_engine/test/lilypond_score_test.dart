@@ -217,6 +217,9 @@ void main() {
       }
       // Marks every staff plays (a \global's) are each one mark: the To Coda goes past the D.S.
       expect(ScoreMetadata.read(read('Global').musicXML).form.playedOrder(), [0, 1, 2, 3, 4, 1, 2, 5, 6]);
+      // Past a D.S. al Coda's coda, played as written: another D.S. al Coda, a repeat.
+      expect(ScoreMetadata.read(read('Codas').musicXML).form.playedOrder(), [0, 1, 2, 3, 1, 2, 4, 5, 6, 7, 5, 6, 8]);
+      expect(ScoreMetadata.read(read('Coda Repeat').musicXML).form.playedOrder(), [0, 1, 2, 1, 3, 4, 3, 4, 5]);
       // A hairpin LilyPond threw away (never ended) swells nothing.
       {
         final d = _dynamics(read('Unterminated'));
