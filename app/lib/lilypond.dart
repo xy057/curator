@@ -550,32 +550,43 @@ abstract final class LilyPond {
     final command = _convertLy;
     if (command == null) throw StateError('convert-ly is not installed.');
     final older = olderIn(texts, main).entries.toList();
-    final done = await Future.wait([
-      for (final MapEntry(key: path, value: from) in older)
-        () async {
-          final text = texts[path]!;
-          final process = await Process.start(
-            command.first,
-            // from the version read here: convert-ly's own is the first `\version` in the text, one a
-            // comment takes too; none added where there is none (an included file)
-            [...command.skip(1), '-c', '-n', '--from=$from', '-'],
-            environment: {'PYTHONIOENCODING': 'utf-8'},
-          );
-          const decoder = Utf8Decoder(allowMalformed: true);
-          final out = process.stdout.transform(decoder).join(), err = process.stderr.transform(decoder).join();
-          process.stdin.add(utf8.encode(text));
-          await process.stdin.close();
-          final code = await process.exitCode;
-          final converted = (await out).replaceAll('\r\n', '\n');
-          final problems = conversionProblems(await err, path);
-          if (code != 0 && problems.every((p) => !p.error)) problems.add(LilyProblem('convert-ly stopped.', file: path, error: true));
-          return (path: path, text: code == 0 && converted.isNotEmpty && converted != text ? converted : null, problems: problems);
-        }(),
-    ]);
+    // a few at a time: a score of many files, each convert-ly holding three of the app's pipes
+    final done = List<({String? text, List<LilyProblem> problems})?>.filled(older.length, null);
+    var next = 0;
+    Future<void> worker() async {
+      while (next < older.length) {
+        final i = next++;
+        final MapEntry(key: path, value: from) = older[i];
+        done[i] = await _converted(command, path, texts[path]!, from);
+      }
+    }
+
+    await Future.wait([for (var i = 0; i < Platform.numberOfProcessors.clamp(1, 8); i++) worker()]);
     return (
-      texts: {for (final d in done) d.path: ?d.text},
-      problems: [for (final d in done) ...d.problems],
+      texts: {for (final (i, d) in done.indexed) older[i].key: ?d!.text},
+      problems: [for (final d in done) ...d!.problems],
     );
+  }
+
+  /// [text], the file at [path], updated by convert-ly ([command]) from LilyPond [from]: null where
+  /// it is as it was, or convert-ly stopped; what it said.
+  static Future<({String? text, List<LilyProblem> problems})> _converted(List<String> command, String path, String text, String from) async {
+    final process = await Process.start(
+      command.first,
+      // from the version read here: convert-ly's own is the first `\version` in the text, one a
+      // comment takes too; none added where there is none (an included file)
+      [...command.skip(1), '-c', '-n', '--from=$from', '-'],
+      environment: {'PYTHONIOENCODING': 'utf-8'},
+    );
+    const decoder = Utf8Decoder(allowMalformed: true);
+    final out = process.stdout.transform(decoder).join(), err = process.stderr.transform(decoder).join();
+    process.stdin.add(utf8.encode(text));
+    await process.stdin.close();
+    final code = await process.exitCode;
+    final converted = (await out).replaceAll('\r\n', '\n');
+    final problems = conversionProblems(await err, path);
+    if (code != 0 && problems.every((p) => !p.error)) problems.add(LilyProblem('convert-ly stopped.', file: path, error: true));
+    return (text: code == 0 && converted.isNotEmpty && converted != text ? converted : null, problems: problems);
   }
 
   /// What convert-ly said of the file at [path] ([said]): what it can't convert, each with what
