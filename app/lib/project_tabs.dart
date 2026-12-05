@@ -276,15 +276,14 @@ class _TabState extends State<_Tab> {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    final carbon = AppStyle.of(context).isCarbon;
+    final sky = SkyColors.maybeOf(context);
     final selected = widget.selected;
     final height = ProjectTabs.heightOf(context);
     final onClose = widget.onClose;
     final side = BorderSide(color: selected ? colors.line : Colors.transparent);
-    // Carbon's contained tabs: body-compact-01, the chosen one heading-compact-01 and topped with
-    // 2 px of $border-interactive.
-    final label = carbon
-        ? TextStyle(fontSize: 14, letterSpacing: 0.16, fontWeight: selected ? FontWeight.w600 : FontWeight.w400)
+    // Sky's: the chosen one medium and topped with 3 px of ink, as 晴空 marks where it is.
+    final label = sky != null
+        ? TextStyle(fontSize: 14, fontWeight: selected ? FontWeight.w500 : FontWeight.w400)
         : const TextStyle(fontSize: 12.5);
     final dark = Theme.of(context).brightness == Brightness.dark;
     // On the label, not around the × with its own too. Not a [Tip]: a file's path isn't translated.
@@ -294,7 +293,7 @@ class _TabState extends State<_Tab> {
     // Selected or not at once: a tab fading out as the other fades in passed through grey (a fill
     // lerped to transparent black), a flash at every switch. Only the pointer's wash fades, in
     // its own colour.
-    final wash = (dark ? Colors.white : Colors.black).withValues(alpha: dark ? 0.06 : 0.04);
+    final wash = sky?.layerHover ?? (dark ? Colors.white : Colors.black).withValues(alpha: dark ? 0.06 : 0.04);
     final tab = AnimatedContainer(
       duration: stateDuration(motion(context, 120)),
       height: height,
@@ -364,7 +363,7 @@ class _TabState extends State<_Tab> {
               decoration: BoxDecoration(
                 color: selected ? widget.fill : null,
                 border: Border(
-                    top: carbon && selected ? BorderSide(color: colors.accent, width: 2) : BorderSide.none,
+                    top: sky != null && selected ? BorderSide(color: sky.borderStrong, width: 3) : BorderSide.none,
                     left: side,
                     right: side),
               ),

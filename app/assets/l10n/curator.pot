@@ -576,9 +576,6 @@ msgstr ""
 msgid "Captions"
 msgstr ""
 
-msgid "Carbon"
-msgstr ""
-
 #: assets/extensions/captions/src/settings.lua
 msgid "Center"
 msgstr ""

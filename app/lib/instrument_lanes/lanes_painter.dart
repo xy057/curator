@@ -12,7 +12,7 @@ class _LanesPainter extends CustomPainter {
   final _InstrumentLanesState s;
   final AppColors colors;
 
-  /// The style's corners: a region's are square in Carbon.
+  /// The style's corners: a region's are square in Sky.
   final bool rounded;
 
   @override
@@ -122,7 +122,7 @@ class _LanesPainter extends CustomPainter {
         }
         // An edge with a transition of its own says so beside it, where the region has room.
         TextPainter? label(double? seconds) =>
-            seconds == null ? null : _labels.text('$seconds s', TextStyle(fontSize: 10, color: selected ? colors.surface : colors.accentStrong));
+            seconds == null ? null : _labels.text('$seconds s', colors.typeface(TextStyle(fontSize: 10, color: selected ? colors.surface : colors.accentStrong)));
         final atStart = ownStart ? label(r.transitionIn) : null, atEnd = ownEnd ? label(r.transitionOut) : null;
         if ((atStart?.width ?? -5) + (atEnd?.width ?? -5) + 20 <= x1 - x0) {
           atStart?.paint(canvas, Offset(x0 + 5, rect.center.dy - atStart.height / 2));

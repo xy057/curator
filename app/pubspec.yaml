@@ -1,7 +1,7 @@
 name: curated_score
 description: "Curator: animated score videos, curated instrument by instrument."
 publish_to: 'none'
-version: 0.10.1002+1002
+version: 0.10.1003+1003
 
 environment:
   sdk: ^3.13.4
@@ -89,24 +89,38 @@ flutter:
     # The fonts' licences (Apache 2.0 and the OFL ask that a copy go with them; not every font
     # file holds its whole): shipped, and in the app's LicenseRegistry. The score's are the
     # engine's (packages/score_engine/assets/fonts).
-    - assets/fonts/CarbonIcons-LICENSE.txt
     - assets/fonts/MaterialSymbols-LICENSE.txt
     - assets/fonts/IBMPlexSans-OFL.txt
+    - assets/fonts/Jost-OFL.txt
+    - assets/fonts/JetBrainsMono-OFL.txt
   fonts:
-    # Carbon's typeface, IBM Plex Sans 1.1.0 (SIL OFL 1.1, see assets/fonts/IBMPlexSans-OFL.txt):
-    # the weights the Carbon style sets (Light, Regular, SemiBold).
+    # IBM Plex Sans 1.1.0 (SIL OFL 1.1, see assets/fonts/IBMPlexSans-OFL.txt): a web page's
+    # typeface (the web player's), and the numbers the PDF import labels a page with for the AI.
     - family: IBM Plex Sans
       fonts:
-        - asset: assets/fonts/IBMPlexSans-Light.ttf
-          weight: 300
         - asset: assets/fonts/IBMPlexSans-Regular.ttf
         - asset: assets/fonts/IBMPlexSans-SemiBold.ttf
           weight: 600
+    # Sky's typefaces, as the 晴空 design system sets its text (SIL OFL 1.1, see
+    # assets/fonts/*-OFL.txt): Jost, and JetBrains Mono for its small capital labels. Static
+    # instances of google/fonts' variable fonts at 4662aa0, the weights Sky sets.
+    - family: Jost
+      fonts:
+        - asset: assets/fonts/Jost-Regular.ttf
+        - asset: assets/fonts/Jost-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/Jost-Bold.ttf
+          weight: 700
+    - family: JetBrains Mono
+      fonts:
+        - asset: assets/fonts/JetBrainsMono-Regular.ttf
+        - asset: assets/fonts/JetBrainsMono-Medium.ttf
+          weight: 500
     # The icons (AppIcon), one font per style, made by Tools/make_icon_fonts.py from Material Symbols
-    # Rounded and IBM's Carbon icons (both Apache 2.0, see assets/fonts/*-LICENSE.txt).
+    # Rounded (Refined) and Sharp (Sky) (Apache 2.0, see assets/fonts/MaterialSymbols-LICENSE.txt).
     - family: Material Symbols Rounded
       fonts:
         - asset: assets/fonts/MaterialSymbolsRounded.ttf
-    - family: Carbon Icons
+    - family: Material Symbols Sharp
       fonts:
-        - asset: assets/fonts/CarbonIcons.ttf
+        - asset: assets/fonts/MaterialSymbolsSharp.ttf

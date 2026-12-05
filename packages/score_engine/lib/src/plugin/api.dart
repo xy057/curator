@@ -178,7 +178,7 @@ abstract final class PluginApi {
   static const settings = <ApiSetting>[
     ApiSetting('theme', '"light", "dark" or "system"', 'Light or dark.'),
     ApiSetting('accent', '"#rrggbb"', 'The accent colour.'),
-    ApiSetting('style', '"refined" or "carbon"', 'The interface’s style.'),
+    ApiSetting('style', '"refined" or "sky"', 'The interface’s style.'),
     ApiSetting('text_size', '"small", "medium" or "large"', 'The interface’s text size.'),
     ApiSetting('density', '"compact", "standard" or "roomy"', 'How close the controls are set.'),
     ApiSetting('reduce_motion', 'true or false', 'Whether the interface moves less.'),

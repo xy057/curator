@@ -839,7 +839,7 @@ class AlignButton extends StatelessWidget {
           minimumSize: Size(0, AppStyle.of(context).control),
           padding: const EdgeInsets.symmetric(horizontal: 12),
           visualDensity: VisualDensity.compact,
-          textStyle: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+          textStyle: context.colors.typeface(const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
         ),
         icon: done == null ? Icon(AppIcon.align.of(context), size: 16) : progress,
         label: Text(done == null ? 'Align'.tr : 'Aligning…'.tr),

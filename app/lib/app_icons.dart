@@ -3,366 +3,366 @@ import 'package:flutter/widgets.dart';
 
 import 'app_colors.dart';
 
-/// The app's icons, by what they mean. Each style draws them from its own set: Refined from
-/// Material Symbols Rounded, Carbon from IBM's Carbon icons ([of]).
+/// The app's icons, by what they mean. Each style draws them from its own set of Material Symbols:
+/// Refined from the Rounded one, Sky from the Sharp one ([of]).
 enum AppIcon {
-  /// Adds an item. Refined: add; Carbon: add.
-  add(IconData(0xE000, fontFamily: _refined), IconData(0xE000, fontFamily: _carbon)),
+  /// Adds an item. Material Symbols: add.
+  add(IconData(0xE000, fontFamily: _refined), IconData(0xE000, fontFamily: _sky)),
 
-  /// Closes a dialog or a panel, or removes an item. Refined: close; Carbon: close.
-  close(IconData(0xE001, fontFamily: _refined), IconData(0xE001, fontFamily: _carbon)),
+  /// Closes a dialog or a panel, or removes an item. Material Symbols: close.
+  close(IconData(0xE001, fontFamily: _refined), IconData(0xE001, fontFamily: _sky)),
 
-  /// Removes the selection. Refined: delete; Carbon: trash-can.
-  delete(IconData(0xE002, fontFamily: _refined), IconData(0xE002, fontFamily: _carbon)),
+  /// Removes the selection. Material Symbols: delete.
+  delete(IconData(0xE002, fontFamily: _refined), IconData(0xE002, fontFamily: _sky)),
 
-  /// Puts values back to their defaults. Refined: restart_alt; Carbon: reset.
-  reset(IconData(0xE003, fontFamily: _refined), IconData(0xE003, fontFamily: _carbon)),
+  /// Puts values back to their defaults. Material Symbols: restart_alt.
+  reset(IconData(0xE003, fontFamily: _refined), IconData(0xE003, fontFamily: _sky)),
 
-  /// Copies to the clipboard. Refined: content_copy; Carbon: copy.
-  copy(IconData(0xE004, fontFamily: _refined), IconData(0xE004, fontFamily: _carbon)),
+  /// Copies to the clipboard. Material Symbols: content_copy.
+  copy(IconData(0xE004, fontFamily: _refined), IconData(0xE004, fontFamily: _sky)),
 
-  /// Undoes the last change. Refined: undo; Carbon: undo.
-  undo(IconData(0xE005, fontFamily: _refined), IconData(0xE005, fontFamily: _carbon)),
+  /// Undoes the last change. Material Symbols: undo.
+  undo(IconData(0xE005, fontFamily: _refined), IconData(0xE005, fontFamily: _sky)),
 
-  /// Redoes it. Refined: redo; Carbon: redo.
-  redo(IconData(0xE006, fontFamily: _refined), IconData(0xE006, fontFamily: _carbon)),
+  /// Redoes it. Material Symbols: redo.
+  redo(IconData(0xE006, fontFamily: _refined), IconData(0xE006, fontFamily: _sky)),
 
-  /// Done, or the chosen item in a menu. Refined: check; Carbon: checkmark.
-  check(IconData(0xE007, fontFamily: _refined), IconData(0xE007, fontFamily: _carbon)),
+  /// Done, or the chosen item in a menu. Material Symbols: check.
+  check(IconData(0xE007, fontFamily: _refined), IconData(0xE007, fontFamily: _sky)),
 
-  /// Searches. Refined: search; Carbon: search.
-  search(IconData(0xE008, fontFamily: _refined), IconData(0xE008, fontFamily: _carbon)),
+  /// Searches. Material Symbols: search.
+  search(IconData(0xE008, fontFamily: _refined), IconData(0xE008, fontFamily: _sky)),
 
-  /// Opens an item's menu. Refined: more_horiz; Carbon: overflow-menu--horizontal.
-  more(IconData(0xE009, fontFamily: _refined), IconData(0xE009, fontFamily: _carbon)),
+  /// Opens an item's menu. Material Symbols: more_horiz.
+  more(IconData(0xE009, fontFamily: _refined), IconData(0xE009, fontFamily: _sky)),
 
-  /// A select field's arrow. Refined: unfold_more; Carbon: chevron--down.
-  select(IconData(0xE00A, fontFamily: _refined), IconData(0xE00A, fontFamily: _carbon)),
+  /// A select field's arrow. Material Symbols: unfold_more.
+  select(IconData(0xE00A, fontFamily: _refined), IconData(0xE00A, fontFamily: _sky)),
 
-  /// A toolbar menu's arrow. Refined: arrow_drop_down; Carbon: chevron--down.
-  dropDown(IconData(0xE00B, fontFamily: _refined), IconData(0xE00B, fontFamily: _carbon)),
+  /// A toolbar menu's arrow. Material Symbols: arrow_drop_down.
+  dropDown(IconData(0xE00B, fontFamily: _refined), IconData(0xE00B, fontFamily: _sky)),
 
-  /// From one value to the next. Refined: arrow_forward; Carbon: arrow--right.
-  forward(IconData(0xE00C, fontFamily: _refined), IconData(0xE00C, fontFamily: _carbon)),
+  /// From one value to the next. Material Symbols: arrow_forward.
+  forward(IconData(0xE00C, fontFamily: _refined), IconData(0xE00C, fontFamily: _sky)),
 
-  /// Opens a page in a window of its own. Refined: open_in_new; Carbon: launch.
-  popOut(IconData(0xE00D, fontFamily: _refined), IconData(0xE00D, fontFamily: _carbon)),
+  /// Opens a page in a window of its own. Material Symbols: open_in_new.
+  popOut(IconData(0xE00D, fontFamily: _refined), IconData(0xE00D, fontFamily: _sky)),
 
-  /// Opens a file. Refined: folder_open; Carbon: folder--open.
-  open(IconData(0xE00E, fontFamily: _refined), IconData(0xE00E, fontFamily: _carbon)),
+  /// Opens a file. Material Symbols: folder_open.
+  open(IconData(0xE00E, fontFamily: _refined), IconData(0xE00E, fontFamily: _sky)),
 
-  /// A file dragged over a drop area. Refined: download; Carbon: download.
-  drop(IconData(0xE00F, fontFamily: _refined), IconData(0xE00F, fontFamily: _carbon)),
+  /// A file dragged over a drop area. Material Symbols: download.
+  drop(IconData(0xE00F, fontFamily: _refined), IconData(0xE00F, fontFamily: _sky)),
 
-  /// Back to the home screen. Refined: home; Carbon: home.
-  home(IconData(0xE010, fontFamily: _refined), IconData(0xE010, fontFamily: _carbon)),
+  /// Back to the home screen. Material Symbols: home.
+  home(IconData(0xE010, fontFamily: _refined), IconData(0xE010, fontFamily: _sky)),
 
-  /// A project. Refined: movie_filter; Carbon: document--video.
-  project(IconData(0xE011, fontFamily: _refined), IconData(0xE011, fontFamily: _carbon)),
+  /// A project. Material Symbols: movie_filter.
+  project(IconData(0xE011, fontFamily: _refined), IconData(0xE011, fontFamily: _sky)),
 
-  /// A MusicXML score. Refined: queue_music; Carbon: music.
-  score(IconData(0xE012, fontFamily: _refined), IconData(0xE012, fontFamily: _carbon)),
+  /// A MusicXML score. Material Symbols: queue_music.
+  score(IconData(0xE012, fontFamily: _refined), IconData(0xE012, fontFamily: _sky)),
 
-  /// Opens the demo. Refined: play_circle; Carbon: play--outline.
-  demo(IconData(0xE013, fontFamily: _refined), IconData(0xE013, fontFamily: _carbon)),
+  /// Opens the demo. Material Symbols: play_circle.
+  demo(IconData(0xE013, fontFamily: _refined), IconData(0xE013, fontFamily: _sky)),
 
-  /// Exports the video. Refined: movie; Carbon: video.
-  export(IconData(0xE014, fontFamily: _refined), IconData(0xE014, fontFamily: _carbon)),
+  /// Exports the video. Material Symbols: movie.
+  export(IconData(0xE014, fontFamily: _refined), IconData(0xE014, fontFamily: _sky)),
 
-  /// The project's assets. Refined: photo_library; Carbon: image--copy.
-  assets(IconData(0xE015, fontFamily: _refined), IconData(0xE015, fontFamily: _carbon)),
+  /// The project's assets. Material Symbols: photo_library.
+  assets(IconData(0xE015, fontFamily: _refined), IconData(0xE015, fontFamily: _sky)),
 
-  /// Plays. Refined: play_arrow (filled); Carbon: play--filled--alt.
-  play(IconData(0xE016, fontFamily: _refined), IconData(0xE016, fontFamily: _carbon)),
+  /// Plays. Material Symbols: play_arrow (filled).
+  play(IconData(0xE016, fontFamily: _refined), IconData(0xE016, fontFamily: _sky)),
 
-  /// Pauses. Refined: pause (filled); Carbon: pause--filled.
-  pause(IconData(0xE017, fontFamily: _refined), IconData(0xE017, fontFamily: _carbon)),
+  /// Pauses. Material Symbols: pause (filled).
+  pause(IconData(0xE017, fontFamily: _refined), IconData(0xE017, fontFamily: _sky)),
 
-  /// Goes to the start. Refined: skip_previous (filled); Carbon: skip--back--filled.
-  toStart(IconData(0xE018, fontFamily: _refined), IconData(0xE018, fontFamily: _carbon)),
+  /// Goes to the start. Material Symbols: skip_previous (filled).
+  toStart(IconData(0xE018, fontFamily: _refined), IconData(0xE018, fontFamily: _sky)),
 
-  /// The playback speed. Refined: speed; Carbon: meter.
-  speed(IconData(0xE019, fontFamily: _refined), IconData(0xE019, fontFamily: _carbon)),
+  /// The playback speed. Material Symbols: speed.
+  speed(IconData(0xE019, fontFamily: _refined), IconData(0xE019, fontFamily: _sky)),
 
-  /// No sound. Refined: volume_off; Carbon: volume--mute.
-  mute(IconData(0xE01A, fontFamily: _refined), IconData(0xE01A, fontFamily: _carbon)),
+  /// No sound. Material Symbols: volume_off.
+  mute(IconData(0xE01A, fontFamily: _refined), IconData(0xE01A, fontFamily: _sky)),
 
-  /// Music: a sound, the engraving. Refined: music_note; Carbon: music.
-  music(IconData(0xE01B, fontFamily: _refined), IconData(0xE01B, fontFamily: _carbon)),
+  /// Music: a sound, the engraving. Material Symbols: music_note.
+  music(IconData(0xE01B, fontFamily: _refined), IconData(0xE01B, fontFamily: _sky)),
 
-  /// The select tool. Refined: arrow_selector_tool; Carbon: cursor--1.
-  pointer(IconData(0xE01C, fontFamily: _refined), IconData(0xE01C, fontFamily: _carbon)),
+  /// The select tool. Material Symbols: arrow_selector_tool.
+  pointer(IconData(0xE01C, fontFamily: _refined), IconData(0xE01C, fontFamily: _sky)),
 
-  /// The draw tool. Refined: edit; Carbon: edit.
-  draw(IconData(0xE01D, fontFamily: _refined), IconData(0xE01D, fontFamily: _carbon)),
+  /// The draw tool. Material Symbols: edit.
+  draw(IconData(0xE01D, fontFamily: _refined), IconData(0xE01D, fontFamily: _sky)),
 
-  /// The erase tool. Refined: ink_eraser; Carbon: erase.
-  erase(IconData(0xE01E, fontFamily: _refined), IconData(0xE01E, fontFamily: _carbon)),
+  /// The erase tool. Material Symbols: ink_eraser.
+  erase(IconData(0xE01E, fontFamily: _refined), IconData(0xE01E, fontFamily: _sky)),
 
-  /// Starts the selection at the playhead. Refined: first_page; Carbon: page--first.
-  trimStart(IconData(0xE01F, fontFamily: _refined), IconData(0xE01F, fontFamily: _carbon)),
+  /// Starts the selection at the playhead. Material Symbols: first_page.
+  trimStart(IconData(0xE01F, fontFamily: _refined), IconData(0xE01F, fontFamily: _sky)),
 
-  /// Ends the selection at the playhead. Refined: last_page; Carbon: page--last.
-  trimEnd(IconData(0xE020, fontFamily: _refined), IconData(0xE020, fontFamily: _carbon)),
+  /// Ends the selection at the playhead. Material Symbols: last_page.
+  trimEnd(IconData(0xE020, fontFamily: _refined), IconData(0xE020, fontFamily: _sky)),
 
-  /// Condensing. Refined: merge_type; Carbon: direction--merge.
-  condense(IconData(0xE021, fontFamily: _refined), IconData(0xE021, fontFamily: _carbon)),
+  /// Condensing. Material Symbols: merge_type.
+  condense(IconData(0xE021, fontFamily: _refined), IconData(0xE021, fontFamily: _sky)),
 
-  /// Tidies the lanes. Refined: cleaning_services; Carbon: clean.
-  tidy(IconData(0xE022, fontFamily: _refined), IconData(0xE022, fontFamily: _carbon)),
+  /// Tidies the lanes. Material Symbols: cleaning_services.
+  tidy(IconData(0xE022, fontFamily: _refined), IconData(0xE022, fontFamily: _sky)),
 
-  /// Curates the lanes. Refined: auto_awesome; Carbon: magic-wand.
-  autoCurate(IconData(0xE023, fontFamily: _refined), IconData(0xE023, fontFamily: _carbon)),
+  /// Curates the lanes. Material Symbols: auto_awesome.
+  autoCurate(IconData(0xE023, fontFamily: _refined), IconData(0xE023, fontFamily: _sky)),
 
-  /// Clears every lane. Refined: layers_clear; Carbon: row--delete.
-  clearLanes(IconData(0xE024, fontFamily: _refined), IconData(0xE024, fontFamily: _carbon)),
+  /// Clears every lane. Material Symbols: layers_clear.
+  clearLanes(IconData(0xE024, fontFamily: _refined), IconData(0xE024, fontFamily: _sky)),
 
-  /// Animation: how long a lane takes to come and go. Refined: animation; Carbon: fade.
-  transition(IconData(0xE025, fontFamily: _refined), IconData(0xE025, fontFamily: _carbon)),
+  /// Animation: how long a lane takes to come and go. Material Symbols: animation.
+  transition(IconData(0xE025, fontFamily: _refined), IconData(0xE025, fontFamily: _sky)),
 
-  /// Audio: a recording, its panel. Refined: graphic_eq; Carbon: waveform.
-  audio(IconData(0xE026, fontFamily: _refined), IconData(0xE026, fontFamily: _carbon)),
+  /// Audio: a recording, its panel. Material Symbols: graphic_eq.
+  audio(IconData(0xE026, fontFamily: _refined), IconData(0xE026, fontFamily: _sky)),
 
-  /// Adds a recording. Refined: audio_file; Carbon: document--audio.
-  addAudio(IconData(0xE027, fontFamily: _refined), IconData(0xE027, fontFamily: _carbon)),
+  /// Adds a recording. Material Symbols: audio_file.
+  addAudio(IconData(0xE027, fontFamily: _refined), IconData(0xE027, fontFamily: _sky)),
 
-  /// Replaces the recording. Refined: change_circle; Carbon: renew.
-  replaceAudio(IconData(0xE028, fontFamily: _refined), IconData(0xE028, fontFamily: _carbon)),
+  /// Replaces the recording. Material Symbols: change_circle.
+  replaceAudio(IconData(0xE028, fontFamily: _refined), IconData(0xE028, fontFamily: _sky)),
 
-  /// A MIDI tempo map. Refined: piano; Carbon: chart--line-smooth.
-  tempoMap(IconData(0xE029, fontFamily: _refined), IconData(0xE029, fontFamily: _carbon)),
+  /// A MIDI tempo map. Material Symbols: piano.
+  tempoMap(IconData(0xE029, fontFamily: _refined), IconData(0xE029, fontFamily: _sky)),
 
-  /// Taps anchors in time. Refined: touch_app; Carbon: touch--1.
-  tap(IconData(0xE02A, fontFamily: _refined), IconData(0xE02A, fontFamily: _carbon)),
+  /// Taps anchors in time. Material Symbols: touch_app.
+  tap(IconData(0xE02A, fontFamily: _refined), IconData(0xE02A, fontFamily: _sky)),
 
-  /// A jump to another bar. Refined: u_turn_left; Carbon: direction--u-turn.
-  warp(IconData(0xE02B, fontFamily: _refined), IconData(0xE02B, fontFamily: _carbon)),
+  /// A jump to another bar. Material Symbols: u_turn_left.
+  warp(IconData(0xE02B, fontFamily: _refined), IconData(0xE02B, fontFamily: _sky)),
 
-  /// Warps that come from the score. Refined: repeat; Carbon: repeat.
-  repeat(IconData(0xE02C, fontFamily: _refined), IconData(0xE02C, fontFamily: _carbon)),
+  /// Warps that come from the score. Material Symbols: repeat.
+  repeat(IconData(0xE02C, fontFamily: _refined), IconData(0xE02C, fontFamily: _sky)),
 
-  /// Snaps anchors to onsets. Refined: align_horizontal_center; Carbon: align--horizontal-center.
-  snap(IconData(0xE02D, fontFamily: _refined), IconData(0xE02D, fontFamily: _carbon)),
+  /// Snaps anchors to onsets. Material Symbols: align_horizontal_center.
+  snap(IconData(0xE02D, fontFamily: _refined), IconData(0xE02D, fontFamily: _sky)),
 
-  /// Removes every anchor. Refined: clear_all; Carbon: close--outline.
-  clearAnchors(IconData(0xE02E, fontFamily: _refined), IconData(0xE02E, fontFamily: _carbon)),
+  /// Removes every anchor. Material Symbols: clear_all.
+  clearAnchors(IconData(0xE02E, fontFamily: _refined), IconData(0xE02E, fontFamily: _sky)),
 
-  /// The silence before bar 1. Refined: start; Carbon: time.
-  leadIn(IconData(0xE02F, fontFamily: _refined), IconData(0xE02F, fontFamily: _carbon)),
+  /// The silence before bar 1. Material Symbols: start.
+  leadIn(IconData(0xE02F, fontFamily: _refined), IconData(0xE02F, fontFamily: _sky)),
 
-  /// Zooms in. Refined: zoom_in; Carbon: zoom--in.
-  zoomIn(IconData(0xE030, fontFamily: _refined), IconData(0xE030, fontFamily: _carbon)),
+  /// Zooms in. Material Symbols: zoom_in.
+  zoomIn(IconData(0xE030, fontFamily: _refined), IconData(0xE030, fontFamily: _sky)),
 
-  /// Zooms out. Refined: zoom_out; Carbon: zoom--out.
-  zoomOut(IconData(0xE031, fontFamily: _refined), IconData(0xE031, fontFamily: _carbon)),
+  /// Zooms out. Material Symbols: zoom_out.
+  zoomOut(IconData(0xE031, fontFamily: _refined), IconData(0xE031, fontFamily: _sky)),
 
-  /// Fits the view. Refined: fit_screen; Carbon: fit-to-screen.
-  fit(IconData(0xE032, fontFamily: _refined), IconData(0xE032, fontFamily: _carbon)),
+  /// Fits the view. Material Symbols: fit_screen.
+  fit(IconData(0xE032, fontFamily: _refined), IconData(0xE032, fontFamily: _sky)),
 
-  /// The video's frame. Refined: crop_16_9; Carbon: crop.
-  frame(IconData(0xE033, fontFamily: _refined), IconData(0xE033, fontFamily: _carbon)),
+  /// The video's frame. Material Symbols: crop_16_9.
+  frame(IconData(0xE033, fontFamily: _refined), IconData(0xE033, fontFamily: _sky)),
 
-  /// The instrument lanes. Refined: view_list; Carbon: list--boxes.
-  lanes(IconData(0xE034, fontFamily: _refined), IconData(0xE034, fontFamily: _carbon)),
+  /// The instrument lanes. Material Symbols: view_list.
+  lanes(IconData(0xE034, fontFamily: _refined), IconData(0xE034, fontFamily: _sky)),
 
-  /// The size of the score. Refined: format_size; Carbon: text--scale.
-  scoreSize(IconData(0xE035, fontFamily: _refined), IconData(0xE035, fontFamily: _carbon)),
+  /// The size of the score. Material Symbols: format_size.
+  scoreSize(IconData(0xE035, fontFamily: _refined), IconData(0xE035, fontFamily: _sky)),
 
-  /// An image. Refined: image; Carbon: image.
-  image(IconData(0xE036, fontFamily: _refined), IconData(0xE036, fontFamily: _carbon)),
+  /// An image. Material Symbols: image.
+  image(IconData(0xE036, fontFamily: _refined), IconData(0xE036, fontFamily: _sky)),
 
-  /// No image. Refined: hide_image; Carbon: no-image.
-  noImage(IconData(0xE037, fontFamily: _refined), IconData(0xE037, fontFamily: _carbon)),
+  /// No image. Material Symbols: hide_image.
+  noImage(IconData(0xE037, fontFamily: _refined), IconData(0xE037, fontFamily: _sky)),
 
-  /// A vertical spacer: a staff of nothing. Refined: height; Carbon: arrows--vertical.
-  verticalSpacer(IconData(0xE038, fontFamily: _refined), IconData(0xE038, fontFamily: _carbon)),
+  /// A vertical spacer: a staff of nothing. Material Symbols: height.
+  verticalSpacer(IconData(0xE038, fontFamily: _refined), IconData(0xE038, fontFamily: _sky)),
 
-  /// A horizontal spacer: a blank between beats. Refined: width; Carbon: arrows--horizontal.
-  horizontalSpacer(IconData(0xE039, fontFamily: _refined), IconData(0xE039, fontFamily: _carbon)),
+  /// A horizontal spacer: a blank between beats. Material Symbols: width.
+  horizontalSpacer(IconData(0xE039, fontFamily: _refined), IconData(0xE039, fontFamily: _sky)),
 
-  /// Pinned in place. Refined: push_pin (filled); Carbon: pin--filled.
-  pin(IconData(0xE03A, fontFamily: _refined), IconData(0xE03A, fontFamily: _carbon)),
+  /// Pinned in place. Material Symbols: push_pin (filled).
+  pin(IconData(0xE03A, fontFamily: _refined), IconData(0xE03A, fontFamily: _sky)),
 
-  /// Linked, not copied in. Refined: link; Carbon: link.
-  link(IconData(0xE03B, fontFamily: _refined), IconData(0xE03B, fontFamily: _carbon)),
+  /// Linked, not copied in. Material Symbols: link.
+  link(IconData(0xE03B, fontFamily: _refined), IconData(0xE03B, fontFamily: _sky)),
 
-  /// Copied into the project. Refined: inventory_2; Carbon: box.
-  embed(IconData(0xE03C, fontFamily: _refined), IconData(0xE03C, fontFamily: _carbon)),
+  /// Copied into the project. Material Symbols: inventory_2.
+  embed(IconData(0xE03C, fontFamily: _refined), IconData(0xE03C, fontFamily: _sky)),
 
-  /// Captions. Refined: subtitles; Carbon: closed-caption.
-  captions(IconData(0xE03D, fontFamily: _refined), IconData(0xE03D, fontFamily: _carbon)),
+  /// Captions. Material Symbols: subtitles.
+  captions(IconData(0xE03D, fontFamily: _refined), IconData(0xE03D, fontFamily: _sky)),
 
-  /// Settings. Refined: settings; Carbon: settings.
-  settings(IconData(0xE03E, fontFamily: _refined), IconData(0xE03E, fontFamily: _carbon)),
+  /// Settings. Material Symbols: settings.
+  settings(IconData(0xE03E, fontFamily: _refined), IconData(0xE03E, fontFamily: _sky)),
 
-  /// General settings. Refined: tune; Carbon: settings--adjust.
-  general(IconData(0xE03F, fontFamily: _refined), IconData(0xE03F, fontFamily: _carbon)),
+  /// General settings. Material Symbols: tune.
+  general(IconData(0xE03F, fontFamily: _refined), IconData(0xE03F, fontFamily: _sky)),
 
-  /// Appearance. Refined: palette; Carbon: color-palette.
-  appearance(IconData(0xE040, fontFamily: _refined), IconData(0xE040, fontFamily: _carbon)),
+  /// Appearance. Material Symbols: palette.
+  appearance(IconData(0xE040, fontFamily: _refined), IconData(0xE040, fontFamily: _sky)),
 
-  /// Fonts. Refined: text_fields; Carbon: text--font.
-  fonts(IconData(0xE041, fontFamily: _refined), IconData(0xE041, fontFamily: _carbon)),
+  /// Fonts. Material Symbols: text_fields.
+  fonts(IconData(0xE041, fontFamily: _refined), IconData(0xE041, fontFamily: _sky)),
 
-  /// Extensions. Refined: extension; Carbon: extensions.
-  extensions(IconData(0xE042, fontFamily: _refined), IconData(0xE042, fontFamily: _carbon)),
+  /// Extensions. Material Symbols: extension.
+  extensions(IconData(0xE042, fontFamily: _refined), IconData(0xE042, fontFamily: _sky)),
 
-  /// Feature flags. Refined: flag; Carbon: flag.
-  flags(IconData(0xE043, fontFamily: _refined), IconData(0xE043, fontFamily: _carbon)),
+  /// Feature flags. Material Symbols: flag.
+  flags(IconData(0xE043, fontFamily: _refined), IconData(0xE043, fontFamily: _sky)),
 
-  /// About. Refined: info; Carbon: information.
-  about(IconData(0xE044, fontFamily: _refined), IconData(0xE044, fontFamily: _carbon)),
+  /// About. Material Symbols: info.
+  about(IconData(0xE044, fontFamily: _refined), IconData(0xE044, fontFamily: _sky)),
 
-  /// The system's appearance. Refined: brightness_auto; Carbon: contrast.
-  auto(IconData(0xE045, fontFamily: _refined), IconData(0xE045, fontFamily: _carbon)),
+  /// The system's appearance. Material Symbols: brightness_auto.
+  auto(IconData(0xE045, fontFamily: _refined), IconData(0xE045, fontFamily: _sky)),
 
-  /// Light. Refined: light_mode; Carbon: light.
-  light(IconData(0xE046, fontFamily: _refined), IconData(0xE046, fontFamily: _carbon)),
+  /// Light. Material Symbols: light_mode.
+  light(IconData(0xE046, fontFamily: _refined), IconData(0xE046, fontFamily: _sky)),
 
-  /// Dark. Refined: dark_mode; Carbon: asleep.
-  dark(IconData(0xE047, fontFamily: _refined), IconData(0xE047, fontFamily: _carbon)),
+  /// Dark. Material Symbols: dark_mode.
+  dark(IconData(0xE047, fontFamily: _refined), IconData(0xE047, fontFamily: _sky)),
 
-  /// Finished. Refined: check_circle (filled); Carbon: checkmark--filled.
-  done(IconData(0xE048, fontFamily: _refined), IconData(0xE048, fontFamily: _carbon)),
+  /// Finished. Material Symbols: check_circle (filled).
+  done(IconData(0xE048, fontFamily: _refined), IconData(0xE048, fontFamily: _sky)),
 
-  /// Failed. Refined: error (filled); Carbon: error--filled.
-  failed(IconData(0xE049, fontFamily: _refined), IconData(0xE049, fontFamily: _carbon)),
+  /// Failed. Material Symbols: error (filled).
+  failed(IconData(0xE049, fontFamily: _refined), IconData(0xE049, fontFamily: _sky)),
 
-  /// A value that is not allowed. Refined: error (filled); Carbon: warning--filled.
-  invalid(IconData(0xE04A, fontFamily: _refined), IconData(0xE04A, fontFamily: _carbon)),
+  /// A value that is not allowed. Material Symbols: error (filled).
+  invalid(IconData(0xE04A, fontFamily: _refined), IconData(0xE04A, fontFamily: _sky)),
 
-  /// Something to look at. Refined: warning (filled); Carbon: warning--filled.
-  warning(IconData(0xE04B, fontFamily: _refined), IconData(0xE04B, fontFamily: _carbon)),
+  /// Something to look at. Material Symbols: warning (filled).
+  warning(IconData(0xE04B, fontFamily: _refined), IconData(0xE04B, fontFamily: _sky)),
 
-  /// Removes the note selected in a phrase. Refined: backspace; Carbon: music--remove.
-  removeNote(IconData(0xE04C, fontFamily: _refined), IconData(0xE04C, fontFamily: _carbon)),
+  /// Removes the note selected in a phrase. Material Symbols: backspace.
+  removeNote(IconData(0xE04C, fontFamily: _refined), IconData(0xE04C, fontFamily: _sky)),
 
-  /// Folds a window down to a bar. Refined: close_fullscreen; Carbon: minimize.
-  collapse(IconData(0xE04D, fontFamily: _refined), IconData(0xE04D, fontFamily: _carbon)),
+  /// Folds a window down to a bar. Material Symbols: close_fullscreen.
+  collapse(IconData(0xE04D, fontFamily: _refined), IconData(0xE04D, fontFamily: _sky)),
 
-  /// Opens a window folded down to a bar. Refined: open_in_full; Carbon: maximize.
-  expand(IconData(0xE04E, fontFamily: _refined), IconData(0xE04E, fontFamily: _carbon)),
+  /// Opens a window folded down to a bar. Material Symbols: open_in_full.
+  expand(IconData(0xE04E, fontFamily: _refined), IconData(0xE04E, fontFamily: _sky)),
 
-  /// The one before. Refined: chevron_left; Carbon: chevron--left.
-  previous(IconData(0xE04F, fontFamily: _refined), IconData(0xE04F, fontFamily: _carbon)),
+  /// The one before. Material Symbols: chevron_left.
+  previous(IconData(0xE04F, fontFamily: _refined), IconData(0xE04F, fontFamily: _sky)),
 
-  /// The one after. Refined: chevron_right; Carbon: chevron--right.
-  next(IconData(0xE050, fontFamily: _refined), IconData(0xE050, fontFamily: _carbon)),
+  /// The one after. Material Symbols: chevron_right.
+  next(IconData(0xE050, fontFamily: _refined), IconData(0xE050, fontFamily: _sky)),
 
-  /// Lines the anchors up with the recording by ear. Refined: auto_fix_high; Carbon: magic-wand.
-  align(IconData(0xE051, fontFamily: _refined), IconData(0xE051, fontFamily: _carbon)),
+  /// Lines the anchors up with the recording by ear. Material Symbols: auto_fix_high.
+  align(IconData(0xE051, fontFamily: _refined), IconData(0xE051, fontFamily: _sky)),
 
-  /// Shows the tab bar, hidden (View ▸ Show Tab Bar). Refined: top_panel_open; Carbon: open-panel--top.
-  tabBar(IconData(0xE052, fontFamily: _refined), IconData(0xE052, fontFamily: _carbon)),
+  /// Shows the tab bar, hidden (View ▸ Show Tab Bar). Material Symbols: top_panel_open.
+  tabBar(IconData(0xE052, fontFamily: _refined), IconData(0xE052, fontFamily: _sky)),
 
-  /// Moves an item up a place. Refined: arrow_upward; Carbon: arrow--up.
-  moveUp(IconData(0xE053, fontFamily: _refined), IconData(0xE053, fontFamily: _carbon)),
+  /// Moves an item up a place. Material Symbols: arrow_upward.
+  moveUp(IconData(0xE053, fontFamily: _refined), IconData(0xE053, fontFamily: _sky)),
 
-  /// Moves an item down a place. Refined: arrow_downward; Carbon: arrow--down.
-  moveDown(IconData(0xE054, fontFamily: _refined), IconData(0xE054, fontFamily: _carbon)),
+  /// Moves an item down a place. Material Symbols: arrow_downward.
+  moveDown(IconData(0xE054, fontFamily: _refined), IconData(0xE054, fontFamily: _sky)),
 
-  /// An item's handle, dragged to move it. Refined: drag_indicator; Carbon: draggable.
-  grab(IconData(0xE055, fontFamily: _refined), IconData(0xE055, fontFamily: _carbon)),
+  /// An item's handle, dragged to move it. Material Symbols: drag_indicator.
+  grab(IconData(0xE055, fontFamily: _refined), IconData(0xE055, fontFamily: _sky)),
 
-  /// Leaves part of a page out of one lane's staves. Refined: visibility_off; Carbon: view--off.
-  maskLane(IconData(0xE056, fontFamily: _refined), IconData(0xE056, fontFamily: _carbon)),
+  /// Leaves part of a page out of one lane's staves. Material Symbols: visibility_off.
+  maskLane(IconData(0xE056, fontFamily: _refined), IconData(0xE056, fontFamily: _sky)),
 
-  /// Leaves part of a page out of every lane's staves. Refined: visibility_off (filled); Carbon: view--off--filled.
-  maskAll(IconData(0xE057, fontFamily: _refined), IconData(0xE057, fontFamily: _carbon)),
+  /// Leaves part of a page out of every lane's staves. Material Symbols: visibility_off (filled).
+  maskAll(IconData(0xE057, fontFamily: _refined), IconData(0xE057, fontFamily: _sky)),
 
-  /// Adds a barline. Refined: splitscreen_vertical_add; Carbon: column--insert.
-  addBarline(IconData(0xE058, fontFamily: _refined), IconData(0xE058, fontFamily: _carbon)),
+  /// Adds a barline. Material Symbols: splitscreen_vertical_add.
+  addBarline(IconData(0xE058, fontFamily: _refined), IconData(0xE058, fontFamily: _sky)),
 
-  /// Draws a staff's region (Draw Region). Refined: add_row_below; Carbon: row--insert.
-  addStaff(IconData(0xE059, fontFamily: _refined), IconData(0xE059, fontFamily: _carbon)),
+  /// Draws a staff's region (Draw Region). Material Symbols: add_row_below.
+  addStaff(IconData(0xE059, fontFamily: _refined), IconData(0xE059, fontFamily: _sky)),
 
-  /// Chapters. Refined: bookmark; Carbon: bookmark.
-  chapters(IconData(0xE05A, fontFamily: _refined), IconData(0xE05A, fontFamily: _carbon)),
+  /// Chapters. Material Symbols: bookmark.
+  chapters(IconData(0xE05A, fontFamily: _refined), IconData(0xE05A, fontFamily: _sky)),
 
-  /// Remote AI providers. Refined: auto_awesome; Carbon: ai-generate.
-  ai(IconData(0xE05B, fontFamily: _refined), IconData(0xE05B, fontFamily: _carbon)),
+  /// Remote AI providers. Material Symbols: auto_awesome.
+  ai(IconData(0xE05B, fontFamily: _refined), IconData(0xE05B, fontFamily: _sky)),
 
-  /// Shows what a field hides (a key). Refined: visibility; Carbon: view.
-  show(IconData(0xE05C, fontFamily: _refined), IconData(0xE05C, fontFamily: _carbon)),
+  /// Shows what a field hides (a key). Material Symbols: visibility.
+  show(IconData(0xE05C, fontFamily: _refined), IconData(0xE05C, fontFamily: _sky)),
 
-  /// Hides it again. Refined: visibility_off; Carbon: view--off.
-  hide(IconData(0xE05D, fontFamily: _refined), IconData(0xE05D, fontFamily: _carbon)),
+  /// Hides it again. Material Symbols: visibility_off.
+  hide(IconData(0xE05D, fontFamily: _refined), IconData(0xE05D, fontFamily: _sky)),
 
-  /// Tries a connection. Refined: ecg_heart; Carbon: activity.
-  test(IconData(0xE05E, fontFamily: _refined), IconData(0xE05E, fontFamily: _carbon)),
+  /// Tries a connection. Material Symbols: ecg_heart.
+  test(IconData(0xE05E, fontFamily: _refined), IconData(0xE05E, fontFamily: _sky)),
 
-  /// Asks a server for its list. Refined: sync; Carbon: renew.
-  fetch(IconData(0xE05F, fontFamily: _refined), IconData(0xE05F, fontFamily: _carbon)),
+  /// Asks a server for its list. Material Symbols: sync.
+  fetch(IconData(0xE05F, fontFamily: _refined), IconData(0xE05F, fontFamily: _sky)),
 
-  /// Chooses several items of a list. Refined: check_box; Carbon: checkbox--checked.
-  selectMany(IconData(0xE060, fontFamily: _refined), IconData(0xE060, fontFamily: _carbon)),
+  /// Chooses several items of a list. Material Symbols: check_box.
+  selectMany(IconData(0xE060, fontFamily: _refined), IconData(0xE060, fontFamily: _sky)),
 
-  /// AI run on this computer. Refined: computer; Carbon: laptop.
-  localAi(IconData(0xE061, fontFamily: _refined), IconData(0xE061, fontFamily: _carbon)),
+  /// AI run on this computer. Material Symbols: computer.
+  localAi(IconData(0xE061, fontFamily: _refined), IconData(0xE061, fontFamily: _sky)),
 
-  /// What the app can download (Settings ▸ Download Hub). Refined: cloud_download; Carbon: cloud--download.
-  downloads(IconData(0xE062, fontFamily: _refined), IconData(0xE062, fontFamily: _carbon)),
+  /// What the app can download (Settings ▸ Download Hub). Material Symbols: cloud_download.
+  downloads(IconData(0xE062, fontFamily: _refined), IconData(0xE062, fontFamily: _sky)),
 
-  /// A LilyPond score's source. Refined: code; Carbon: code.
-  code(IconData(0xE063, fontFamily: _refined), IconData(0xE063, fontFamily: _carbon)),
+  /// A LilyPond score's source. Material Symbols: code.
+  code(IconData(0xE063, fontFamily: _refined), IconData(0xE063, fontFamily: _sky)),
 
-  /// A model that reads images. Refined: visibility; Carbon: view.
-  vision(IconData(0xE064, fontFamily: _refined), IconData(0xE064, fontFamily: _carbon)),
+  /// A model that reads images. Material Symbols: visibility.
+  vision(IconData(0xE064, fontFamily: _refined), IconData(0xE064, fontFamily: _sky)),
 
-  /// A model that reasons before it answers. Refined: lightbulb; Carbon: idea.
-  reasoning(IconData(0xE065, fontFamily: _refined), IconData(0xE065, fontFamily: _carbon)),
+  /// A model that reasons before it answers. Material Symbols: lightbulb.
+  reasoning(IconData(0xE065, fontFamily: _refined), IconData(0xE065, fontFamily: _sky)),
 
-  /// Tonality: the key, in color. Refined: palette; Carbon: color-palette.
-  tonality(IconData(0xE066, fontFamily: _refined), IconData(0xE066, fontFamily: _carbon)),
+  /// Tonality: the key, in color. Material Symbols: palette.
+  tonality(IconData(0xE066, fontFamily: _refined), IconData(0xE066, fontFamily: _sky)),
 
-  /// The app's website. Refined: language; Carbon: earth.
-  website(IconData(0xE067, fontFamily: _refined), IconData(0xE067, fontFamily: _carbon)),
+  /// The app's website. Material Symbols: language.
+  website(IconData(0xE067, fontFamily: _refined), IconData(0xE067, fontFamily: _sky)),
 
-  /// What changed in each version. Refined: history; Carbon: recently-viewed.
-  changelog(IconData(0xE068, fontFamily: _refined), IconData(0xE068, fontFamily: _carbon)),
+  /// What changed in each version. Material Symbols: history.
+  changelog(IconData(0xE068, fontFamily: _refined), IconData(0xE068, fontFamily: _sky)),
 
-  /// Licenses. Refined: contract; Carbon: license.
-  license(IconData(0xE069, fontFamily: _refined), IconData(0xE069, fontFamily: _carbon)),
+  /// Licenses. Material Symbols: contract.
+  license(IconData(0xE069, fontFamily: _refined), IconData(0xE069, fontFamily: _sky)),
 
-  /// Updates to the app. Refined: update; Carbon: update-now.
-  update(IconData(0xE06A, fontFamily: _refined), IconData(0xE06A, fontFamily: _carbon)),
+  /// Updates to the app. Material Symbols: update.
+  update(IconData(0xE06A, fontFamily: _refined), IconData(0xE06A, fontFamily: _sky)),
 
-  /// Keyboard shortcuts. Refined: keyboard; Carbon: keyboard.
-  keyboard(IconData(0xE06B, fontFamily: _refined), IconData(0xE06B, fontFamily: _carbon)),
+  /// Keyboard shortcuts. Material Symbols: keyboard.
+  keyboard(IconData(0xE06B, fontFamily: _refined), IconData(0xE06B, fontFamily: _sky)),
 
-  /// Plugins. Refined: power; Carbon: plug.
-  plugins(IconData(0xE06C, fontFamily: _refined), IconData(0xE06C, fontFamily: _carbon)),
+  /// Plugins. Material Symbols: power.
+  plugins(IconData(0xE06C, fontFamily: _refined), IconData(0xE06C, fontFamily: _sky)),
 
-  /// Goes to the end. Refined: skip_next (filled); Carbon: skip--forward--filled.
-  toEnd(IconData(0xE06D, fontFamily: _refined), IconData(0xE06D, fontFamily: _carbon)),
+  /// Goes to the end. Material Symbols: skip_next (filled).
+  toEnd(IconData(0xE06D, fontFamily: _refined), IconData(0xE06D, fontFamily: _sky)),
 
-  /// Saves the project. Refined: save; Carbon: save.
-  save(IconData(0xE06E, fontFamily: _refined), IconData(0xE06E, fontFamily: _carbon)),
+  /// Saves the project. Material Symbols: save.
+  save(IconData(0xE06E, fontFamily: _refined), IconData(0xE06E, fontFamily: _sky)),
 
-  /// Cuts the selection. Refined: content_cut; Carbon: cut.
-  cut(IconData(0xE06F, fontFamily: _refined), IconData(0xE06F, fontFamily: _carbon)),
+  /// Cuts the selection. Material Symbols: content_cut.
+  cut(IconData(0xE06F, fontFamily: _refined), IconData(0xE06F, fontFamily: _sky)),
 
-  /// Pastes. Refined: content_paste; Carbon: paste.
-  paste(IconData(0xE070, fontFamily: _refined), IconData(0xE070, fontFamily: _carbon)),
+  /// Pastes. Material Symbols: content_paste.
+  paste(IconData(0xE070, fontFamily: _refined), IconData(0xE070, fontFamily: _sky)),
 
-  /// The timeline, under the preview. Refined: bottom_panel_open; Carbon: open-panel--bottom.
-  timeline(IconData(0xE071, fontFamily: _refined), IconData(0xE071, fontFamily: _carbon)),
+  /// The timeline, under the preview. Material Symbols: bottom_panel_open.
+  timeline(IconData(0xE071, fontFamily: _refined), IconData(0xE071, fontFamily: _sky)),
 
-  /// A toolbar's menu of what it has no room for. Refined: keyboard_double_arrow_right; Carbon: double-chevron--right.
-  overflow(IconData(0xE072, fontFamily: _refined), IconData(0xE072, fontFamily: _carbon)),
+  /// A toolbar's menu of what it has no room for. Material Symbols: keyboard_double_arrow_right.
+  overflow(IconData(0xE072, fontFamily: _refined), IconData(0xE072, fontFamily: _sky)),
 
-  /// Cura, the assistant. Refined: chat_bubble; Carbon: chat-bot.
-  cura(IconData(0xE073, fontFamily: _refined), IconData(0xE073, fontFamily: _carbon));
+  /// Cura, the assistant. Material Symbols: chat_bubble.
+  cura(IconData(0xE073, fontFamily: _refined), IconData(0xE073, fontFamily: _sky));
 
-  const AppIcon(this.refined, this.carbon);
+  const AppIcon(this.refined, this.sky);
   final IconData refined;
-  final IconData carbon;
+  final IconData sky;
 
   static const _refined = 'Material Symbols Rounded';
-  static const _carbon = 'Carbon Icons';
+  static const _sky = 'Material Symbols Sharp';
 
   /// This icon in [style]'s set.
-  IconData forStyle(UiStyle style) => style == UiStyle.carbon ? carbon : refined;
+  IconData forStyle(UiStyle style) => style == UiStyle.sky ? sky : refined;
 
   /// This icon in the set of the style around [context].
   IconData of(BuildContext context) => forStyle(AppStyle.of(context).style);

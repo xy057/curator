@@ -710,7 +710,8 @@ class Plugins extends ChangeNotifier {
     ),
     'style': (
       get: (s) => s.uiStyle.name,
-      set: (s, v) => _choose(UiStyle.values.asNameMap()[v], (UiStyle style) => s.uiStyle = style),
+      // A plugin written for Carbon, which Sky took the place of, gets Sky.
+      set: (s, v) => _choose(v is String ? UiStyle.named(v) : null, (UiStyle style) => s.uiStyle = style),
     ),
     'text_size': (
       get: (s) => s.textSize.name,

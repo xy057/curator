@@ -587,9 +587,6 @@ msgstr "Elevación del subtítulo"
 msgid "Captions"
 msgstr "subtítulos"
 
-msgid "Carbon"
-msgstr "Carbón"
-
 #: assets/extensions/captions/src/settings.lua
 msgid "Center"
 msgstr "Centro"

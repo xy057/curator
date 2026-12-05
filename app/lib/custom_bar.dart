@@ -339,7 +339,7 @@ class BarItems {
         enabled: action != null,
         child: Row(children: [
           SizedBox(width: 16, child: IconTheme.merge(data: const IconThemeData(size: 16), child: icon ?? BarItemIcon(item))),
-          SizedBox(width: AppStyle.of(context).isCarbon ? 8 : 6),
+          SizedBox(width: AppStyle.of(context).isSky ? 8 : 6),
           Expanded(child: Text(label ?? barItemTitle(context, item))),
           if (selected) ...[const SizedBox(width: 16), Icon(AppIcon.check.of(context), size: 16)],
         ]),
@@ -579,11 +579,11 @@ class PlayButton extends StatelessWidget {
     final colors = context.colors;
     final playing = controller.playback.isPlaying;
     final dark = Theme.of(context).brightness == Brightness.dark;
-    // Refined: a transport button like the others, its icon in the accent. Carbon: its primary
-    // icon button, white on the accent.
+    // Refined: a transport button like the others, its icon in the accent. Sky: the default
+    // button, ink with a white triangle, lemon under the pointer.
     final tip = playing ? 'Pause (Space)' : 'Play (Space)';
     final icon = playing ? AppIcon.pause.of(context) : AppIcon.play.of(context);
-    if (CarbonColors.maybeOf(context) case final k?) {
+    if (AppStyle.of(context).isSky) {
       return OverlaySemantics(
         child: IconButton(
           tooltip: tip.tr,
@@ -595,13 +595,6 @@ class PlayButton extends StatelessWidget {
                 minimumSize: WidgetStatePropertyAll(Size.square(AppStyle.of(context).control)),
                 padding: const WidgetStatePropertyAll(EdgeInsets.zero),
                 alignment: Alignment.center,
-                iconColor: const WidgetStatePropertyAll(Colors.white),
-                foregroundColor: const WidgetStatePropertyAll(Colors.white),
-                backgroundColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.pressed)
-                    ? k.primaryActive
-                    : s.contains(WidgetState.hovered)
-                        ? k.primaryHover
-                        : k.primary),
               ),
           icon: Icon(icon),
         ),
@@ -626,15 +619,15 @@ class MetronomeGlyph extends StatelessWidget {
     final icon = IconTheme.of(context);
     final size = icon.size ?? 18;
     return CustomPaint(
-        size: Size.square(size), painter: _MetronomePainter(icon.color ?? context.colors.text, AppStyle.of(context).isCarbon));
+        size: Size.square(size), painter: _MetronomePainter(icon.color ?? context.colors.text, AppStyle.of(context).isSky));
   }
 }
 
-/// Drawn as its style's icons are: Material Symbols' light rounded stroke, or Carbon's square 2-unit one.
+/// Drawn as its style's icons are: Material Symbols' light stroke, rounded, or (Sky's) sharp.
 class _MetronomePainter extends CustomPainter {
-  const _MetronomePainter(this.color, this.carbon);
+  const _MetronomePainter(this.color, this.sharp);
   final Color color;
-  final bool carbon;
+  final bool sharp;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -642,9 +635,9 @@ class _MetronomePainter extends CustomPainter {
     final line = Paint()
       ..color = color
       ..style = PaintingStyle.stroke
-      ..strokeWidth = carbon ? 1.5 : 1.6
-      ..strokeJoin = carbon ? StrokeJoin.miter : StrokeJoin.round
-      ..strokeCap = carbon ? StrokeCap.butt : StrokeCap.round;
+      ..strokeWidth = 1.6
+      ..strokeJoin = sharp ? StrokeJoin.miter : StrokeJoin.round
+      ..strokeCap = sharp ? StrokeCap.butt : StrokeCap.round;
     canvas.drawPath(
         Path()
           ..moveTo(9.5, 3.5)
@@ -659,6 +652,6 @@ class _MetronomePainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_MetronomePainter old) => old.color != color || old.carbon != carbon;
+  bool shouldRepaint(_MetronomePainter old) => old.color != color || old.sharp != sharp;
 }
 

@@ -248,7 +248,7 @@ class _ExtensionSheetState extends State<_ExtensionSheet> with DiscardGuard<_Ext
     ].firstOrNull;
     final invalid = problem != null;
     final status = problem ?? _notice;
-    final header = TextStyle(fontSize: AppStyle.of(context).isCarbon ? 12 : 12.5, fontWeight: FontWeight.w600, color: colors.textMuted);
+    final header = TextStyle(fontSize: AppStyle.of(context).isSky ? 12 : 12.5, fontWeight: FontWeight.w600, color: colors.textMuted);
     final buttons = [
       if (_spec['buttons'] case final LuaTable buttons)
         for (final b in buttons.array.whereType<LuaTable>())

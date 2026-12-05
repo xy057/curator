@@ -379,12 +379,10 @@ class _PhraseSearchWindowState extends State<PhraseSearchWindow> {
           child: RepaintBoundary(
             child: Material(
               color: Theme.of(context).dialogTheme.backgroundColor,
-              elevation: 16,
+              elevation: floatingElevation(context, 16),
               shadowColor: Colors.black.withValues(alpha: 0.2),
               animationDuration: Duration.zero,
-              shape: AppStyle.of(context).isCarbon
-                  ? const RoundedRectangleBorder()
-                  : RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: BorderSide(color: colors.line)),
+              shape: floatingShape(context),
               clipBehavior: Clip.antiAlias,
               child: Listener(
                 // A click anywhere in it gives it the keyboard back (from a checkbox, say).

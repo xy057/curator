@@ -6,57 +6,38 @@ import 'package:material_ui/material_ui.dart';
 /// own ([AccentColor.custom]), from which each style works out the shades it needs.
 @immutable
 class AccentColor {
-  const AccentColor._(this.name, this.label, this.color, this.strong, this.carbon);
+  const AccentColor._(this.name, this.label, this.color, this.strong, this.skyHue);
 
-  /// [color] as the user chose it: its strong shade and its IBM-like grades worked out from it.
+  /// [color] as the user chose it: its strong shade and its flat 晴空 colour worked out from it.
   factory AccentColor.custom(Color color) {
     color = color.withValues(alpha: 1);
     final hsl = HSLColor.fromColor(color);
-    Color at(double lightness, [double saturation = 1]) =>
-        hsl.withLightness(lightness.clamp(0, 1)).withSaturation((hsl.saturation * saturation).clamp(0, 1)).toColor();
-    final l = hsl.lightness;
-    final fill = math.min(l, 0.42); // white reads on it, as on Carbon's 60 grades
-    return AccentColor._(
-      'custom',
-      'Custom',
-      color,
-      at(math.min(l - 0.1, 0.5)),
-      CarbonHue(at(fill), at(fill - 0.05), at(fill - 0.18), at(0.9, 0.9), at(math.max(l, 0.55)), at(math.max(l, 0.68)),
-          at(0.2)),
-    );
+    Color at(double lightness) => hsl.withLightness(lightness.clamp(0, 1)).toColor();
+    return AccentColor._('custom', 'Custom', color, at(math.min(hsl.lightness - 0.1, 0.5)), SkyHue.of(color));
   }
 
+  // Sky's shades are 晴空's colours: the one it names, its deep shade and its soft one; Cyan, which
+  // 晴空 hasn't, is its neighbours mixed (薄荷 and 空), as it paints an overlap.
   static const sky = AccentColor._('sky', 'Sky', Color(0xFF4DA8F0), Color(0xFF1F8AE0),
-      // Blue: Carbon's own $interactive, $button-primary(-hover, -active) and $highlight.
-      CarbonHue(Color(0xFF0F62FE), Color(0xFF0050E6), Color(0xFF002D9C), Color(0xFFD0E2FF), Color(0xFF4589FF),
-          Color(0xFF78A9FF), Color(0xFF002D9C)));
+      SkyHue(Color(0xFF4FC3F7), Color(0xFF1E9AD6), Color(0xFFDDF3FF))); // 空
   static const indigo = AccentColor._('indigo', 'Indigo', Color(0xFF6D7BEA), Color(0xFF4454D6),
-      CarbonHue(Color(0xFF6929C4), Color(0xFF5923A8), Color(0xFF491D8B), Color(0xFFE8DAFF), Color(0xFFA56EFF),
-          Color(0xFFBE95FF), Color(0xFF491D8B))); // Purple 70
+      SkyHue(Color(0xFF7FA6FF), Color(0xFF4A6FD8), Color(0xFFE5EDFF))); // periwinkle
   static const cyan = AccentColor._('cyan', 'Cyan', Color(0xFF3BB8D6), Color(0xFF168FAD),
-      CarbonHue(Color(0xFF0072C3), Color(0xFF0066AF), Color(0xFF003A6D), Color(0xFFBAE6FF), Color(0xFF1192E8),
-          Color(0xFF33B1FF), Color(0xFF003A6D)));
+      SkyHue(Color(0xFF57D4DE), Color(0xFF1A9CA8), Color(0xFFDCF6F8)));
   static const teal = AccentColor._('teal', 'Teal', Color(0xFF2BB3A3), Color(0xFF12897C),
-      CarbonHue(Color(0xFF007D79), Color(0xFF006D6B), Color(0xFF004144), Color(0xFF9EF0F0), Color(0xFF009D9A),
-          Color(0xFF08BDBA), Color(0xFF004144)));
+      SkyHue(Color(0xFF5EE6C4), Color(0xFF25B58E), Color(0xFFDCFAF1))); // 薄荷
   static const green = AccentColor._('green', 'Green', Color(0xFF5CBF6A), Color(0xFF2F9441),
-      CarbonHue(Color(0xFF198038), Color(0xFF166F31), Color(0xFF044317), Color(0xFFA7F0BA), Color(0xFF24A148),
-          Color(0xFF42BE65), Color(0xFF044317)));
+      SkyHue(Color(0xFF6FE39A), Color(0xFF28A860), Color(0xFFDFF8E8)));
   static const violet = AccentColor._('violet', 'Violet', Color(0xFFA078E3), Color(0xFF7C4DCF),
-      CarbonHue(Color(0xFF8A3FFC), Color(0xFF7A34E0), Color(0xFF491D8B), Color(0xFFE8DAFF), Color(0xFFBE95FF),
-          Color(0xFFD4BBFF), Color(0xFF491D8B))); // Purple 60
+      SkyHue(Color(0xFFA99BFF), Color(0xFF7C6BE6), Color(0xFFECE8FF))); // 藤
   static const rose = AccentColor._('rose', 'Rose', Color(0xFFEC7393), Color(0xFFD1456A),
-      CarbonHue(Color(0xFFD02670), Color(0xFFB81F62), Color(0xFF740937), Color(0xFFFFD6E8), Color(0xFFEE5396),
-          Color(0xFFFF7EB6), Color(0xFF740937))); // Magenta
+      SkyHue(Color(0xFFFF6FA8), Color(0xFFD4447F), Color(0xFFFFE1EE))); // 桜
   static const amber = AccentColor._('amber', 'Amber', Color(0xFFF2A83E), Color(0xFFC77D12),
-      CarbonHue(Color(0xFFBA4E00), Color(0xFFA24300), Color(0xFF5E2900), Color(0xFFFFD9BE), Color(0xFFEB6200),
-          Color(0xFFFF832B), Color(0xFF5E2900))); // Orange
+      SkyHue(Color(0xFFFFB43D), Color(0xFFD98A0B), Color(0xFFFFF0D6)));
   static const sand = AccentColor._('sand', 'Sand', Color(0xFFB09A86), Color(0xFF85705D),
-      CarbonHue(Color(0xFF736F6F), Color(0xFF635F5F), Color(0xFF3C3838), Color(0xFFE5E0DF), Color(0xFF8F8B8B),
-          Color(0xFFADA8A8), Color(0xFF3C3838))); // Warm Gray
+      SkyHue(Color(0xFFE2C49B), Color(0xFFA9824E), Color(0xFFF7EEE1)));
   static const graphite = AccentColor._('graphite', 'Graphite', Color(0xFF8A94A1), Color(0xFF59636F),
-      CarbonHue(Color(0xFF697077), Color(0xFF5B6268), Color(0xFF343A3F), Color(0xFFDDE1E6), Color(0xFF878D96),
-          Color(0xFFA2A9B0), Color(0xFF343A3F))); // Cool Gray
+      SkyHue(Color(0xFFB9BFFA), Color(0xFF5F66C4), Color(0xFFEEF0FF))); // 晴空's own greys, its values 3, 6 and 1
 
   /// The swatches, in the order shown.
   static const values = [sky, indigo, cyan, teal, green, violet, rose, amber, sand, graphite];
@@ -72,8 +53,8 @@ class AccentColor {
   /// The darker shade for lines and selected things on a light background.
   final Color strong;
 
-  /// The IBM hue that stands in for it in [UiStyle.carbon].
-  final CarbonHue carbon;
+  /// The 晴空 colour that stands in for it in [UiStyle.sky].
+  final SkyHue skyHue;
 
   bool get isCustom => name == 'custom';
 
@@ -89,14 +70,20 @@ enum UiStyle {
   /// Quiet desktop controls: soft corners, a small switch, no ripples.
   refined('Refined'),
 
-  /// IBM's Carbon Design System: square corners, IBM Plex, Carbon's tokens and controls.
-  carbon('Carbon');
+  /// After the 晴空 design system: paper and ink, hairlines for structure, square corners, no
+  /// shadows, the accent a flat colour; Jost, and small capital labels in JetBrains Mono.
+  sky('Sky');
 
   const UiStyle(this.label);
   final String label;
 
-  /// The style saved as [name]; Classic, which is gone, is Refined.
-  static UiStyle? named(String? name) => name == 'classic' ? refined : values.asNameMap()[name];
+  /// The style saved as [name]; Classic, which is gone, is Refined, and Carbon, which Sky took
+  /// the place of, is Sky.
+  static UiStyle? named(String? name) => switch (name) {
+        'classic' => refined,
+        'carbon' => sky,
+        _ => values.asNameMap()[name],
+      };
 }
 
 /// How big the interface's text is (Settings ▸ Appearance ▸ Text size): the score's is its own.
@@ -164,33 +151,34 @@ class AppStyle extends ThemeExtension<AppStyle> {
     exitCurve: Curves.easeIn,
   );
 
-  /// Carbon at its small (sm, 32 px) size for controls, medium (40 px) for a dialog's fields, and
-  /// extra-small (24 px) menu rows; its productive motion curves.
-  static const carbon = AppStyle._(
-    style: UiStyle.carbon,
+  /// Square, a little roomier than [refined] (32 px controls in 40 px bars, 24 px menu rows), as
+  /// 晴空's hairline frames want room inside them. It moves as Curator does, where 晴空 keeps still:
+  /// as long as [refined], a change in place smoothstepped, nothing overshooting.
+  static const sky = AppStyle._(
+    style: UiStyle.sky,
     rounded: false,
     control: 32,
     toolbar: 40,
     panelBar: 40,
-    field: 40,
-    fieldInset: 16,
+    field: 36,
+    fieldInset: 12,
     row: 32,
     menuRow: 24,
-    menuInset: 16,
-    menuOpen: Duration(milliseconds: 110), // $duration-fast-02
-    menuClose: Duration(milliseconds: 70), // $duration-fast-01
-    curve: Cubic(0.2, 0, 0.38, 0.9), // motion(standard, productive)
-    enterCurve: Cubic(0, 0, 0.38, 0.9), // motion(entrance, productive)
-    exitCurve: Cubic(0.2, 0, 1, 0.9), // motion(exit, productive)
+    menuInset: 12,
+    menuOpen: Duration(milliseconds: 150),
+    menuClose: Duration(milliseconds: 100),
+    curve: Cubic(0.45, 0, 0.55, 1),
+    enterCurve: Curves.easeOutCubic,
+    exitCurve: Curves.easeIn,
   );
 
   factory AppStyle.of(BuildContext context) => Theme.of(context).extension<AppStyle>() ?? refined;
 
   static AppStyle forStyle(UiStyle style, {UiDensity density = UiDensity.standard, bool still = false}) =>
-      switch (style) { UiStyle.refined => refined, UiStyle.carbon => carbon }.at(density, still: still);
+      switch (style) { UiStyle.refined => refined, UiStyle.sky => sky }.at(density, still: still);
 
-  /// This style at [density]: controls and toolbars 4 px smaller or bigger, rows and menus 2 (a
-  /// whole Carbon size step, xs 24 px, crowds the toolbars' icons).
+  /// This style at [density]: controls and toolbars 4 px smaller or bigger, rows and menus 2 (more
+  /// crowds the toolbars' icons). Sky's menu rows no shorter than 24 px: text in a hairline frame.
   /// [still]: with no motion (Settings ▸ Appearance ▸ Reduce motion).
   AppStyle at(UiDensity density, {bool still = false}) {
     if (density == this.density && still == this.still) return this;
@@ -224,9 +212,9 @@ class AppStyle extends ThemeExtension<AppStyle> {
 
   /// [duration], or none while the interface keeps [still]: for motion not given as Material's.
   Duration moving(Duration duration) => still ? Duration.zero : duration;
-  bool get isCarbon => style == UiStyle.carbon;
+  bool get isSky => style == UiStyle.sky;
 
-  /// Whether corners are rounded: Carbon's are square (but a toggle's and a radio's).
+  /// Whether corners are rounded: Sky's are square (but a circle's: a radio, a switch's knob).
   final bool rounded;
 
   /// A toolbar's buttons and fields, square.
@@ -253,15 +241,8 @@ class AppStyle extends ThemeExtension<AppStyle> {
   double corner(double radius) => rounded ? radius : 0;
   BorderRadius radius(double radius) => BorderRadius.circular(corner(radius));
 
-  /// [ms] of Material's motion, as this style has it: Refined's about three quarters as long,
-  /// Carbon's on its own duration steps.
-  Duration duration(int ms) {
-    if (still) return Duration.zero;
-    if (rounded) return Duration(milliseconds: (ms * 0.775).round());
-    const steps = [70, 110, 150, 240, 400, 700]; // $duration-fast-01 … $duration-slow-02
-    final want = ms * 0.7;
-    return Duration(milliseconds: steps.reduce((a, b) => (b - want).abs() < (a - want).abs() ? b : a));
-  }
+  /// [ms] of Material's motion, as the app has it: about three quarters as long.
+  Duration duration(int ms) => still ? Duration.zero : Duration(milliseconds: (ms * 0.775).round());
 
   @override
   AppStyle copyWith() => this;
@@ -270,209 +251,211 @@ class AppStyle extends ThemeExtension<AppStyle> {
   AppStyle lerp(AppStyle? other, double t) => t < 0.5 || other == null ? this : other;
 }
 
-/// An IBM palette hue standing in for an [AccentColor] in [UiStyle.carbon]: its grades for a
-/// light theme (the 60 a button's fill, 20 a highlight) and for Gray 100 (50 and 40, 80).
+/// The flat colour that stands in for an [AccentColor] in [UiStyle.sky], as 晴空 paints with one:
+/// [fill] a flat block (ink, never white, reads on it), [deep] its shade for a line or a mark on
+/// paper, [soft] the tint a hover or a choice lays on paper.
 @immutable
-class CarbonHue {
-  const CarbonHue(this.fill, this.hover, this.active, this.soft, this.dark, this.darkStrong, this.darkSoft);
-  final Color fill, hover, active, soft, dark, darkStrong, darkSoft;
+class SkyHue {
+  const SkyHue(this.fill, this.deep, this.soft);
+
+  /// [color] made one of 晴空's: as light and as bright as its colours are (a grey stays grey).
+  factory SkyHue.of(Color color) {
+    final hsl = HSLColor.fromColor(color);
+    final saturation = hsl.saturation < 0.12 ? hsl.saturation : math.max(hsl.saturation, 0.75);
+    Color at(double lightness, [double s = 1]) =>
+        hsl.withSaturation((saturation * s).clamp(0, 1)).withLightness(lightness).toColor();
+    return SkyHue(at(hsl.lightness.clamp(0.6, 0.78)), at(0.42, 0.9), at(0.93, 0.9));
+  }
+
+  final Color fill, deep, soft;
+
+  /// The tint a hover lays on [ground] in the dark: the colour, faint.
+  Color nightSoft(Color ground) => Color.lerp(ground, fill, 0.2)!;
 }
 
-/// [UiStyle.carbon]'s tokens beyond the shared [AppColors], named as Carbon names them: the
-/// White theme's, or in the dark Gray 100's taken a step darker (a black background). Read it
-/// with [CarbonColors.of] in a Carbon theme.
+/// 晴空's colours, as [UiStyle.sky] and its tokens draw on them.
+abstract final class Qingkong {
+  static const paper = Color(0xFFF8FAFF); // the ground: every page, panel and dialog
+  static const white = Color(0xFFFFFFFF); // a field, and text on ink
+  static const ink = Color(0xFF1A1F5C); // text, structure lines, the default button, a choice
+  static const mute = Color(0xFF565B8C); // secondary text
+  static const rule = Color(0xFFC9CDE6); // the line between rows
+  static const grid = Color(0xFFDDE1F4); // a grid's lines
+  static const hover = Color(0xFFB3123E); // a link under the pointer, an error
+  static const coral = Color(0xFFFF5566); // attention: the playhead's wedge, recording
+  static const lemon = Color(0xFFFFD93D); // the default button's label under the pointer
+  static const value1 = Color(0xFFEEF0FF);
+  static const value2 = Color(0xFFD6DAFF);
+  static const value8 = Color(0xFF30367F);
+
+  // The dark, which 晴空 hasn't: the work area black (as every style's dark is), the panels a
+  // deep night of the ink, text in its lightest value; lines the ink's middle values.
+  static const black = Color(0xFF000000);
+  static const night = Color(0xFF080A1E); // toolbars, panels, dialogs, menus
+  static const nightRaised = Color(0xFF0E1130); // a field, a well
+  static const nightRule = Color(0xFF242960);
+  static const nightGrid = Color(0xFF12153A);
+  static const nightLine = Color(0xFF5A60A8); // structure lines
+  static const nightText = Color(0xFFEEF0FF);
+  static const nightMute = Color(0xFFA3A8D6);
+  static const nightError = Color(0xFFFF7A8A);
+}
+
+/// [UiStyle.sky]'s tokens beyond the shared [AppColors], by what each is for. Read them with
+/// [SkyColors.maybeOf] in a Sky theme.
 ///
-/// They are the first layer's ($layer-01: a toolbar, a dialog, a menu), where the fields are
-/// $field-02; a group on that layer ($layer-02, Settings' groups) takes [raised], whose fields,
-/// hovers and selection are a layer up again, as Carbon's layering has them (CarbonLayer).
+/// One ground for every panel ([layer01]: a toolbar, a dialog, a menu, all paper), lines dividing
+/// them, as 晴空 parts a page with lines, never with cards; a field on it white.
 @immutable
-class CarbonColors extends ThemeExtension<CarbonColors> {
-  const CarbonColors._({
-    this._raised,
+class SkyColors extends ThemeExtension<SkyColors> {
+  const SkyColors._({
     required this.layer01,
-    required this.layer02,
     required this.layerHover,
-    required this.layerSelected,
-    required this.layerAccent,
     required this.field,
     required this.fieldHover,
     required this.borderSubtle,
     required this.borderStrong,
-    required this.borderInverse,
     required this.textPrimary,
     required this.textSecondary,
-    required this.textHelper,
     required this.textPlaceholder,
     required this.textDisabled,
     required this.textInverse,
-    required this.backgroundInverse,
     required this.selectedInverse,
-    required this.backgroundHover,
     required this.backgroundActive,
-    required this.backgroundSelected,
     required this.focus,
     required this.focusInset,
     required this.primary,
-    required this.primaryHover,
     required this.primaryActive,
-    required this.secondary,
-    required this.secondaryHover,
-    required this.secondaryActive,
-    required this.tertiary,
-    required this.tertiaryHover,
-    required this.tertiaryActive,
-    required this.onTertiaryHover,
+    required this.onPrimary,
+    required this.onPrimaryHover,
     required this.buttonDisabled,
     required this.onColorDisabled,
     required this.link,
     required this.linkHover,
     required this.error,
-    required this.success,
-    required this.toggleOff,
+    required this.toggleOn,
     required this.overlay,
   });
 
-  /// [raised]: the second layer's ($layer-02's), its fields $field-03.
-  factory CarbonColors.of(AccentColor accent, Brightness brightness, {bool raised = false}) {
-    final h = accent.carbon;
-    final up = raised ? null : CarbonColors.of(accent, brightness, raised: true);
+  factory SkyColors.of(AccentColor accent, Brightness brightness) {
+    final h = accent.skyHue;
     if (brightness == Brightness.light) {
-      return CarbonColors._(
-        raised: up,
-        layer01: const Color(0xFFF4F4F4),
-        layer02: const Color(0xFFFFFFFF),
-        layerHover: const Color(0xFFE8E8E8),
-        layerSelected: const Color(0xFFE0E0E0),
-        layerAccent: const Color(0xFFE0E0E0),
-        // $field-02: fields sit on a layer (a dialog, a toolbar); raised, $field-03.
-        field: raised ? const Color(0xFFF4F4F4) : const Color(0xFFFFFFFF),
-        fieldHover: const Color(0xFFE8E8E8),
-        borderSubtle: raised ? const Color(0xFFE0E0E0) : const Color(0xFFC6C6C6),
-        borderStrong: const Color(0xFF8D8D8D),
-        borderInverse: const Color(0xFF161616),
-        textPrimary: const Color(0xFF161616),
-        textSecondary: const Color(0xFF525252),
-        textHelper: const Color(0xFF6F6F6F),
-        textPlaceholder: const Color(0xFFA8A8A8),
-        textDisabled: const Color(0x40161616),
-        textInverse: const Color(0xFFFFFFFF),
-        backgroundInverse: const Color(0xFF393939),
-        selectedInverse: const Color(0xFF161616),
-        backgroundHover: const Color(0x1F8D8D8D),
-        backgroundActive: const Color(0x808D8D8D),
-        backgroundSelected: const Color(0x338D8D8D),
-        focus: h.fill,
-        focusInset: const Color(0xFFFFFFFF),
-        primary: h.fill,
-        primaryHover: h.hover,
-        primaryActive: h.active,
-        secondary: const Color(0xFF393939),
-        secondaryHover: const Color(0xFF474747),
-        secondaryActive: const Color(0xFF6F6F6F),
-        tertiary: h.fill,
-        tertiaryHover: h.hover,
-        tertiaryActive: h.active,
-        onTertiaryHover: const Color(0xFFFFFFFF),
-        buttonDisabled: const Color(0xFFC6C6C6),
-        onColorDisabled: const Color(0xFF8D8D8D),
-        link: h.fill,
-        linkHover: h.active,
-        error: const Color(0xFFDA1E28),
-        success: const Color(0xFF24A148),
-        toggleOff: const Color(0xFF8D8D8D),
-        overlay: const Color(0x80161616),
+      return SkyColors._(
+        layer01: Qingkong.paper,
+        layerHover: h.soft,
+        field: Qingkong.white,
+        fieldHover: h.soft,
+        borderSubtle: Qingkong.rule,
+        borderStrong: Qingkong.ink,
+        textPrimary: Qingkong.ink,
+        textSecondary: Qingkong.mute,
+        textPlaceholder: const Color(0xFF8F93BA),
+        textDisabled: Qingkong.ink.withValues(alpha: 0.32),
+        textInverse: Qingkong.white,
+        selectedInverse: Qingkong.ink,
+        backgroundActive: Color.lerp(h.soft, h.fill, 0.45)!,
+        focus: Qingkong.ink,
+        focusInset: Qingkong.white,
+        primary: Qingkong.ink,
+        primaryActive: Qingkong.value8,
+        onPrimary: Qingkong.white,
+        onPrimaryHover: Qingkong.lemon,
+        buttonDisabled: Qingkong.grid,
+        onColorDisabled: const Color(0xFF8F93BA),
+        link: Qingkong.ink,
+        linkHover: Qingkong.hover,
+        error: Qingkong.hover,
+        toggleOn: h.fill,
+        overlay: Qingkong.ink.withValues(alpha: 0.4),
       );
     }
-    return CarbonColors._(
-      raised: up,
-      layer01: const Color(0xFF161616),
-      layer02: const Color(0xFF262626),
-      layerHover: raised ? const Color(0xFF333333) : const Color(0xFF212121),
-      layerSelected: raised ? const Color(0xFF393939) : const Color(0xFF262626),
-      layerAccent: const Color(0xFF262626),
-      // A step lighter than the layer, and lighter again under the pointer.
-      field: raised ? const Color(0xFF393939) : const Color(0xFF262626),
-      fieldHover: raised ? const Color(0xFF474747) : const Color(0xFF333333),
-      borderSubtle: raised ? const Color(0xFF525252) : const Color(0xFF393939),
-      borderStrong: const Color(0xFF6F6F6F),
-      borderInverse: const Color(0xFFF4F4F4),
-      textPrimary: const Color(0xFFF4F4F4),
-      textSecondary: const Color(0xFFC6C6C6),
-      textHelper: const Color(0xFFA8A8A8),
-      textPlaceholder: const Color(0xFF6F6F6F),
-      textDisabled: const Color(0x40F4F4F4),
-      textInverse: const Color(0xFF161616),
-      backgroundInverse: const Color(0xFFF4F4F4),
-      selectedInverse: const Color(0xFFF4F4F4),
-      backgroundHover: const Color(0x298D8D8D),
-      backgroundActive: const Color(0x668D8D8D),
-      backgroundSelected: const Color(0x3D8D8D8D),
-      focus: const Color(0xFFFFFFFF),
-      focusInset: const Color(0xFF000000),
-      primary: h.fill,
-      primaryHover: h.hover,
-      primaryActive: h.active,
-      secondary: const Color(0xFF6F6F6F),
-      secondaryHover: const Color(0xFF5E5E5E),
-      secondaryActive: const Color(0xFF393939),
-      tertiary: const Color(0xFFFFFFFF),
-      tertiaryHover: const Color(0xFFF4F4F4),
-      tertiaryActive: const Color(0xFFC6C6C6),
-      onTertiaryHover: const Color(0xFF161616),
-      buttonDisabled: const Color(0xFF525252),
-      onColorDisabled: const Color(0xFF8D8D8D),
-      link: h.darkStrong,
-      linkHover: Color.lerp(h.darkStrong, Colors.white, 0.35)!,
-      error: const Color(0xFFFA4D56),
-      success: const Color(0xFF42BE65),
-      toggleOff: const Color(0xFF6F6F6F),
-      overlay: const Color(0xA6000000),
+    return SkyColors._(
+      layer01: Qingkong.night,
+      layerHover: h.nightSoft(Qingkong.night),
+      field: Qingkong.nightRaised,
+      fieldHover: h.nightSoft(Qingkong.nightRaised),
+      borderSubtle: Qingkong.nightRule,
+      borderStrong: Qingkong.nightLine,
+      textPrimary: Qingkong.nightText,
+      textSecondary: Qingkong.nightMute,
+      textPlaceholder: const Color(0xFF6A6F9E),
+      textDisabled: Qingkong.nightText.withValues(alpha: 0.32),
+      textInverse: Qingkong.ink,
+      selectedInverse: Qingkong.nightText,
+      backgroundActive: Color.lerp(Qingkong.night, h.fill, 0.38)!,
+      focus: Qingkong.nightText,
+      focusInset: Qingkong.black,
+      // The default button the other way round: light paper, its label ink; under the pointer
+      // lemon, as the light's label turns.
+      primary: Qingkong.nightText,
+      primaryActive: Qingkong.value2,
+      onPrimary: Qingkong.ink,
+      onPrimaryHover: Qingkong.ink,
+      buttonDisabled: Qingkong.nightRule,
+      onColorDisabled: const Color(0xFF6A6F9E),
+      link: Qingkong.nightText,
+      linkHover: Qingkong.nightError,
+      error: Qingkong.nightError,
+      toggleOn: h.fill,
+      overlay: Qingkong.black.withValues(alpha: 0.65),
     );
   }
 
-  /// The theme's; null outside a Carbon theme.
-  static CarbonColors? maybeOf(BuildContext context) => Theme.of(context).extension<CarbonColors>();
+  /// The theme's; null outside a Sky theme.
+  static SkyColors? maybeOf(BuildContext context) => Theme.of(context).extension<SkyColors>();
 
-  final Color layer01, layer02, layerHover, layerSelected, layerAccent, field, fieldHover;
+  /// The panels' ground, a row's under the pointer (the accent's tint), a field's.
+  final Color layer01, layerHover, field, fieldHover;
 
-  /// These a layer up: for what sits on a group on $layer-02 (itself, when it is that).
-  CarbonColors get raised => _raised ?? this;
-  final CarbonColors? _raised;
+  /// The line between rows ([Qingkong.rule]), and a structure line: an edge, a frame ([Qingkong.ink]).
+  final Color borderSubtle, borderStrong;
+  final Color textPrimary, textSecondary, textPlaceholder, textDisabled;
 
-  /// Whether these are the second layer's.
-  bool get isRaised => _raised == null;
-  final Color borderSubtle, borderStrong, borderInverse;
-  final Color textPrimary, textSecondary, textHelper, textPlaceholder, textDisabled, textInverse;
+  /// What is chosen, and its label: ink, white on it (in the dark the other way round).
+  final Color selectedInverse, textInverse;
 
-  /// A tooltip's fill, and a content switcher's chosen segment ($layer-selected-inverse).
-  final Color backgroundInverse, selectedInverse;
-  final Color backgroundHover, backgroundActive, backgroundSelected;
+  /// Held down: the accent's tint, stronger.
+  final Color backgroundActive;
   final Color focus, focusInset;
-  final Color primary, primaryHover, primaryActive;
-  final Color secondary, secondaryHover, secondaryActive;
-  final Color tertiary, tertiaryHover, tertiaryActive, onTertiaryHover;
+
+  /// The default button: ink, its label white, lemon under the pointer.
+  final Color primary, primaryActive, onPrimary, onPrimaryHover;
   final Color buttonDisabled, onColorDisabled;
-  final Color link, linkHover;
-  final Color error, success, toggleOff, overlay;
+  final Color link, linkHover, error;
+
+  /// A switch's track while on: the accent, flat.
+  final Color toggleOn;
+  final Color overlay;
+
+  /// Text on a flat colour (the accent's, coral): ink, in the dark too.
+  Color get onColor => Qingkong.ink;
+
+  /// 晴空's label (a field's name, a menu's heading, a group's): JetBrains Mono, set as capitals
+  /// and spaced (give the text upper case: [skyLabel]), in [textSecondary].
+  TextStyle get label => TextStyle(
+      fontFamily: AppColors.skyMono, fontSize: 11, height: 16 / 11, letterSpacing: 0.88, color: textSecondary);
 
   @override
-  CarbonColors copyWith() => this;
+  SkyColors copyWith() => this;
 
   @override
-  CarbonColors lerp(CarbonColors? other, double t) => t < 0.5 || other == null ? this : other;
+  SkyColors lerp(SkyColors? other, double t) => t < 0.5 || other == null ? this : other;
 }
 
-/// Carbon's focus: a 2 px ring in $focus and inside it 1 px of $focus-inset, so it shows on a
-/// filled button too. A square [OutlinedBorder] a button's shape takes while focused.
-class CarbonFocusBorder extends RoundedRectangleBorder {
-  const CarbonFocusBorder({required this.focus, required this.inset});
+/// [text] as a [SkyColors.label] sets it: in capitals.
+String skyLabel(String text) => text.toUpperCase();
+
+/// Sky's focus: a 2 px ring of ink and inside it 1 px of white, so it shows on an ink button too.
+/// A square [OutlinedBorder] a button's shape takes while focused.
+class SkyFocusBorder extends RoundedRectangleBorder {
+  const SkyFocusBorder({required this.focus, required this.inset});
   final Color focus, inset;
 
   /// Itself: a button lays its side over the shape it is given (`copyWith(side:)`), which as a
   /// [RoundedRectangleBorder] would be a plain square, the ring gone. Focused, an outlined button's
   /// edge is the ring.
   @override
-  CarbonFocusBorder copyWith({BorderSide? side, BorderRadiusGeometry? borderRadius}) => this;
+  SkyFocusBorder copyWith({BorderSide? side, BorderRadiusGeometry? borderRadius}) => this;
 
   @override
   ShapeBorder? lerpFrom(ShapeBorder? a, double t) => this;
@@ -485,6 +468,39 @@ class CarbonFocusBorder extends RoundedRectangleBorder {
     canvas.drawRect(rect.deflate(1), Paint()..color = focus..style = PaintingStyle.stroke..strokeWidth = 2);
     canvas.drawRect(rect.deflate(2.5), Paint()..color = inset..style = PaintingStyle.stroke..strokeWidth = 1);
   }
+}
+
+/// Sky's field border: a square frame all round the field, [borderSide] wide, drawn inside it. An
+/// outline to the [InputDecorator], so the text sits at one place whichever width it is.
+class SkyFieldBorder extends OutlineInputBorder {
+  const SkyFieldBorder({required super.borderSide}) : super(borderRadius: BorderRadius.zero, gapPadding: 0);
+
+  @override
+  SkyFieldBorder copyWith({BorderSide? borderSide, BorderRadius? borderRadius, double? gapPadding}) =>
+      SkyFieldBorder(borderSide: borderSide ?? this.borderSide);
+
+  @override
+  SkyFieldBorder scale(double t) => SkyFieldBorder(borderSide: borderSide.scale(t));
+
+  // A frame changes at once, as a hairline does.
+  @override
+  ShapeBorder? lerpFrom(ShapeBorder? a, double t) => this;
+
+  @override
+  ShapeBorder? lerpTo(ShapeBorder? b, double t) => b;
+
+  @override
+  void paint(Canvas canvas, Rect rect,
+      {double? gapStart, double gapExtent = 0.0, double gapPercentage = 0.0, TextDirection? textDirection}) {
+    final w = borderSide.width;
+    canvas.drawRect(rect.deflate(w / 2), Paint()..color = borderSide.color..strokeWidth = w..style = PaintingStyle.stroke);
+  }
+
+  @override
+  bool operator ==(Object other) => other is SkyFieldBorder && other.borderSide == borderSide;
+
+  @override
+  int get hashCode => borderSide.hashCode;
 }
 
 /// The score's "digital paper" and its ink, alike in every style: black on white, or in the dark
@@ -550,42 +566,71 @@ class AppColors extends ThemeExtension<AppColors> {
     required this.scoreInk,
     required this.chrome,
     required this.well,
+    required this.playhead,
     this._fill,
+    this.font,
   });
 
   /// The palette for [style].
   factory AppColors.of(AccentColor accent, Brightness brightness, [UiStyle style = UiStyle.refined]) =>
       switch (style) {
         UiStyle.refined => AppColors._refinedOf(accent, brightness),
-        UiStyle.carbon => AppColors._carbonOf(accent, brightness),
+        UiStyle.sky => AppColors._skyOf(accent, brightness),
       };
 
-  /// [UiStyle.carbon]'s palette: the White theme ($background white, $layer-01 #f4f4f4 for the
-  /// chrome) or Gray 100 a step darker (black, $layer-01 #161616), the accent an IBM hue ([CarbonHue]).
-  factory AppColors._carbonOf(AccentColor accent, Brightness brightness) {
-    final h = accent.carbon;
-    final light = brightness == Brightness.light;
-    final surface = light ? const Color(0xFFFFFFFF) : const Color(0xFF000000);
-    final a = light ? h.fill : h.dark;
+  /// [UiStyle.sky]'s palette, 晴空's: paper under everything (the work area and the panels alike,
+  /// lines dividing them), ink for text, the accent its flat colour ([SkyHue]); the playhead coral,
+  /// the one thing to watch. In the dark, which 晴空 hasn't, a black work area under night panels.
+  factory AppColors._skyOf(AccentColor accent, Brightness brightness) {
+    final h = accent.skyHue;
+    if (brightness == Brightness.light) {
+      const surface = Qingkong.paper;
+      return AppColors(
+        accent: h.fill,
+        accentStrong: h.deep,
+        accentSoft: h.soft,
+        accentWash: Qingkong.value1,
+        fill: Qingkong.ink,
+        surface: surface,
+        chrome: surface,
+        well: Qingkong.value1,
+        line: Qingkong.rule,
+        grid: Qingkong.grid,
+        activity: Qingkong.value2,
+        text: Qingkong.ink,
+        textMuted: Qingkong.mute,
+        erase: Qingkong.hover,
+        recording: Qingkong.coral,
+        recordingWash: const Color(0xFFFFE6E9),
+        waveform: Color.lerp(h.fill, h.deep, 0.3)!,
+        onset: const Color(0xFF8F93BA),
+        playhead: Qingkong.coral,
+        font: AppColors.skyFont,
+        scorePaper: ScorePaper.paper(brightness),
+        scoreInk: ScorePaper.ink(brightness),
+      );
+    }
     return AppColors(
-      accent: a,
-      accentStrong: light ? h.fill : h.darkStrong,
-      accentSoft: light ? h.soft : h.darkSoft,
-      accentWash: light ? const Color(0xFFF4F4F4) : const Color(0xFF161616),
-      fill: h.fill,
-      surface: surface,
-      chrome: light ? const Color(0xFFF4F4F4) : const Color(0xFF161616),
-      well: light ? const Color(0xFFE0E0E0) : const Color(0xFF262626),
-      line: light ? const Color(0xFFE0E0E0) : const Color(0xFF262626),
-      grid: light ? const Color(0xFFE0E0E0) : const Color(0xFF262626),
-      activity: light ? const Color(0xFFC6C6C6) : const Color(0xFF393939),
-      text: light ? const Color(0xFF161616) : const Color(0xFFF4F4F4),
-      textMuted: light ? const Color(0xFF525252) : const Color(0xFFC6C6C6),
-      erase: light ? const Color(0xFFDA1E28) : const Color(0xFFFA4D56),
-      recording: light ? const Color(0xFFDA1E28) : const Color(0xFFFA4D56),
-      recordingWash: light ? const Color(0xFFFFF1F1) : const Color(0xFF1C0405),
-      waveform: Color.lerp(surface, a, light ? 0.62 : 0.7)!,
-      onset: light ? const Color(0xFF8D8D8D) : const Color(0xFF6F6F6F),
+      accent: h.fill,
+      accentStrong: Color.lerp(h.fill, Colors.white, 0.25)!,
+      accentSoft: h.nightSoft(Qingkong.black),
+      accentWash: const Color(0xFF05061A),
+      fill: Qingkong.nightText,
+      surface: Qingkong.black,
+      chrome: Qingkong.night,
+      well: Qingkong.nightRaised,
+      line: Qingkong.nightRule,
+      grid: Qingkong.nightGrid,
+      activity: const Color(0xFF2E3470),
+      text: Qingkong.nightText,
+      textMuted: Qingkong.nightMute,
+      erase: Qingkong.nightError,
+      recording: Qingkong.coral,
+      recordingWash: const Color(0xFF2A0A12),
+      waveform: Color.lerp(Qingkong.black, h.fill, 0.75)!,
+      onset: const Color(0xFF4A4F80),
+      playhead: Qingkong.coral,
+      font: AppColors.skyFont,
       scorePaper: ScorePaper.paper(brightness),
       scoreInk: ScorePaper.ink(brightness),
     );
@@ -620,6 +665,7 @@ class AppColors extends ThemeExtension<AppColors> {
         recordingWash: const Color(0xFFFFF4F3),
         waveform: mix(surface, 0.62),
         onset: RefinedGreys.g400,
+        playhead: accent.strong,
         scorePaper: ScorePaper.paper(brightness),
         scoreInk: ScorePaper.ink(brightness),
       );
@@ -643,6 +689,7 @@ class AppColors extends ThemeExtension<AppColors> {
       recordingWash: const Color(0xFF241414),
       waveform: mix(surface, 0.7),
       onset: RefinedGreys.dark500,
+      playhead: Color.lerp(a, Colors.white, 0.28)!,
       scorePaper: ScorePaper.paper(brightness),
       scoreInk: ScorePaper.ink(brightness),
     );
@@ -677,8 +724,23 @@ class AppColors extends ThemeExtension<AppColors> {
   /// The recess of a segmented control, the chosen segment raised out of it.
   final Color well;
 
+  /// The playhead: the accent's strong shade, or Sky's coral, 晴空's colour for what to watch.
+  final Color playhead;
+
+  /// The style's typeface where it isn't the platform's (Sky's Jost). A [Text] has it from the
+  /// theme; a [TextStyle] that stands in for the theme's instead takes it through [typeface].
+  final String? font;
+
+  /// [style] in [font]: for text a painter lays out (a ruler's numbers, a lane's labels), which
+  /// inherits nothing, and a style that replaces the theme's (a button's `textStyle`).
+  TextStyle typeface(TextStyle style) => inFont(style, font);
+
+  /// [style] in [font] (Sky's, with what stands in for a glyph it lacks); as it is for none.
+  static TextStyle inFont(TextStyle style, String? font) =>
+      font == null ? style : style.copyWith(fontFamily: font, fontFamilyFallback: skyFontFallback);
+
   /// A solid accent for white to read on (the default button, a selected sidebar row): the
-  /// style's own (Carbon's $button-primary), or the strong shade darkened where it is light
+  /// style's own (Sky's ink), or the strong shade darkened where it is light
   /// (amber, and every accent's dark-theme shade).
   Color get accentFill {
     if (_fill case final fill?) return fill;
@@ -713,7 +775,7 @@ class AppColors extends ThemeExtension<AppColors> {
     final c = AppColors.of(accent, brightness, style);
     final measures = AppStyle.forStyle(style, density: density, still: still);
     final dark = brightness == Brightness.dark;
-    final carbon = style == UiStyle.carbon ? CarbonColors.of(accent, brightness) : null;
+    final sky = style == UiStyle.sky ? SkyColors.of(accent, brightness) : null;
     // Material's theme, in the style's palette, under the style's own: what it doesn't set.
     final scheme = ColorScheme.fromSeed(seedColor: accent.color, brightness: brightness).copyWith(
       primary: dark ? c.accent : c.accentStrong,
@@ -733,13 +795,13 @@ class AppColors extends ThemeExtension<AppColors> {
     final theme = ThemeData(
       colorScheme: scheme,
       brightness: brightness,
-      fontFamily: carbon == null ? null : carbonFont,
-      fontFamilyFallback: carbon == null ? null : carbonFontFallback,
+      fontFamily: sky == null ? null : skyFont,
+      fontFamilyFallback: sky == null ? null : skyFontFallback,
       scaffoldBackgroundColor: c.surface,
       canvasColor: c.surface,
       dividerColor: c.line,
       visualDensity: VisualDensity.compact,
-      extensions: [c, measures, ?carbon],
+      extensions: [c, measures, ?sky],
       splashFactory: InkSparkle.splashFactory,
       dividerTheme: DividerThemeData(color: c.line, space: 1, thickness: 1),
       sliderTheme: SliderThemeData(
@@ -787,13 +849,14 @@ class AppColors extends ThemeExtension<AppColors> {
       ),
       snackBarTheme: const SnackBarThemeData(behavior: SnackBarBehavior.floating, width: 520),
     );
-    return carbon == null ? _refined(theme, c, measures, dark) : _carbon(theme, c, measures, carbon, dark);
+    return sky == null ? _refined(theme, c, measures, dark) : _sky(theme, c, measures, sky, dark);
   }
 
-  /// Carbon's typeface, IBM Plex Sans (bundled: Light, Regular, SemiBold), and what stands in for
-  /// a glyph it hasn't.
-  static const carbonFont = 'IBM Plex Sans';
-  static const carbonFontFallback = ['Helvetica Neue', 'Arial', 'sans-serif'];
+  /// Sky's typeface, Jost (bundled: Regular, Medium, Bold), and what stands in for a glyph it
+  /// hasn't (the system's, after these, for a script it hasn't at all); its labels' JetBrains Mono.
+  static const skyFont = 'Jost';
+  static const skyFontFallback = ['Helvetica Neue', 'Arial'];
+  static const skyMono = 'JetBrains Mono';
 
   /// [UiStyle.refined] over Material's: what a desktop app does, not a phone. A press
   /// shows as a tint, not a ripple, and a hover as a fainter one.
@@ -988,25 +1051,26 @@ class AppColors extends ThemeExtension<AppColors> {
     );
   }
 
-  /// [UiStyle.carbon] over Material's: IBM's Carbon Design System as its components are specified
-  /// (v11): no corners, Plex on Carbon's productive type set, sm (32 px) buttons whose label sits
-  /// at the left with room at the right, fields filled with a line under them, a 2 px focus ring,
-  /// and state shown by fills ($background-hover, $background-active), never ripples.
-  static ThemeData _carbon(ThemeData theme, AppColors c, AppStyle m, CarbonColors k, bool dark) {
+  /// [UiStyle.sky] over Material's: the 晴空 design system's rules where a desktop app can keep
+  /// them. No corners and no shadows; structure in ink hairlines (a button's frame, a field's, a
+  /// menu's and a dialog's edge); the default button ink, its label turning lemon under the
+  /// pointer; a hover the accent's soft tint, a press a stronger one; focus a 2 px ink ring.
+  /// Jost, a little spaced on buttons. Never ripples.
+  static ThemeData _sky(ThemeData theme, AppColors c, AppStyle m, SkyColors k, bool dark) {
     final type = theme.typography.englishLike.merge(theme.textTheme);
     final t = theme.textTheme;
-    // Carbon's type tokens: size / line height, its tracking, and weight (Plex Regular or SemiBold).
-    TextStyle? set(TextStyle? style, double size, double line, double tracking, [FontWeight weight = FontWeight.w400]) =>
+    // Jost's sizes and weights (it sets small: a size up from the system font's), 400, 500 and 700 only.
+    TextStyle? set(TextStyle? style, double size, double line, [FontWeight weight = FontWeight.w400, double tracking = 0]) =>
         style?.copyWith(
             fontSize: size, height: style.height == null ? null : line / size, letterSpacing: tracking, fontWeight: weight);
-    const square = RoundedRectangleBorder();
-    final focusRing = CarbonFocusBorder(focus: k.focus, inset: k.focusInset);
+    final square = RoundedRectangleBorder(side: BorderSide(color: k.borderStrong));
+    final focusRing = SkyFocusBorder(focus: k.focus, inset: k.focusInset);
     WidgetStateProperty<OutlinedBorder> shape([BorderSide side = BorderSide.none]) =>
         WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.focused) && !s.contains(WidgetState.pressed)
             ? focusRing
             : RoundedRectangleBorder(side: side));
-    // body-compact-01, as Carbon sets a button's label.
-    final label = type.labelLarge!.copyWith(fontSize: 14, fontWeight: FontWeight.w400, letterSpacing: 0.16, height: 18 / 14);
+    // A button's label: 晴空's, medium and spaced 0.08 em.
+    final label = type.labelLarge!.copyWith(fontSize: 14, fontWeight: FontWeight.w500, letterSpacing: 1.1, height: 18 / 14);
     WidgetStateProperty<Color?> states(Color rest, {Color? hover, Color? press, Color? disabled}) =>
         WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.disabled)
             ? disabled
@@ -1019,140 +1083,136 @@ class AppColors extends ThemeExtension<AppColors> {
       shape: shape(),
       textStyle: WidgetStatePropertyAll(label),
       minimumSize: WidgetStatePropertyAll(Size(0, m.control)),
-      // The condensed density's inline padding: the label at the left, room for an icon at the right,
-      // where Carbon carries a button's icon (withIconStyle puts it there).
-      padding: const WidgetStatePropertyAll(EdgeInsets.fromLTRB(7, 0, 39, 0)),
-      alignment: Alignment.centerLeft,
+      padding: const WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 16)),
+      // An icon after the label, as 晴空's buttons carry an arrow.
       iconAlignment: IconAlignment.end,
-      animationDuration: const Duration(milliseconds: 70),
+      animationDuration: const Duration(milliseconds: 90),
       visualDensity: VisualDensity.standard,
       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
       elevation: const WidgetStatePropertyAll(0),
       overlayColor: const WidgetStatePropertyAll(Colors.transparent),
       splashFactory: NoSplash.splashFactory,
     );
+    // The default: ink, its label white, lemon under the pointer.
     final primary = button.copyWith(
-      backgroundColor: states(k.primary, hover: k.primaryHover, press: k.primaryActive, disabled: k.buttonDisabled),
-      foregroundColor: states(Colors.white, disabled: k.onColorDisabled),
+      backgroundColor: states(k.primary, press: k.primaryActive, disabled: k.buttonDisabled),
+      foregroundColor: states(k.onPrimary, hover: k.onPrimaryHover, press: k.onPrimaryHover, disabled: k.onColorDisabled),
+      iconColor: states(k.onPrimary, hover: k.onPrimaryHover, press: k.onPrimaryHover, disabled: k.onColorDisabled),
     );
-    // Tertiary: an edge in $button-tertiary, filled with it while hovered, pressed or focused (the
-    // edge then the fill's, or the focus ring). The edge is the button's side, not its shape's: a
-    // button lays its side over its shape's, and an outlined one's own is the theme's outline.
-    WidgetStateProperty<Color> tertiaryFill(Color rest) => WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.disabled)
-        ? rest
-        : s.contains(WidgetState.pressed)
-            ? k.tertiaryActive
-            : s.contains(WidgetState.hovered)
-                ? k.tertiaryHover
-                : s.contains(WidgetState.focused)
-                    ? k.tertiary
-                    : rest);
-    final edge = tertiaryFill(k.tertiary);
-    final tertiary = button.copyWith(
-      backgroundColor: tertiaryFill(Colors.transparent),
-      foregroundColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.disabled)
-          ? k.textDisabled
-          : s.contains(WidgetState.pressed) || s.contains(WidgetState.hovered) || s.contains(WidgetState.focused)
-              ? k.onTertiaryHover
-              : k.tertiary),
-      side: WidgetStateProperty.resolveWith((s) => BorderSide(color: s.contains(WidgetState.disabled) ? k.buttonDisabled : edge.resolve(s))),
+    // Outlined: a hairline frame of ink, the label ink, the accent's tint under the pointer.
+    final outlined = button.copyWith(
+      backgroundColor: states(Colors.transparent, hover: k.layerHover, press: k.backgroundActive),
+      foregroundColor: states(k.textPrimary, disabled: k.textDisabled),
+      iconColor: states(k.textPrimary, disabled: k.textDisabled),
+      side: WidgetStateProperty.resolveWith((s) => BorderSide(color: s.contains(WidgetState.disabled) ? k.textDisabled : k.borderStrong)),
     );
-    // Ghost: the accent's link colour on nothing, a hover's fill under it.
-    final ghost = button.copyWith(
-      backgroundColor: states(Colors.transparent, hover: k.backgroundHover, press: k.backgroundActive),
-      foregroundColor: states(k.link, hover: k.linkHover, press: k.linkHover, disabled: k.textDisabled),
-      padding: const WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 7)),
+    // Text: the label alone, the tint under the pointer.
+    final text = button.copyWith(
+      backgroundColor: states(Colors.transparent, hover: k.layerHover, press: k.backgroundActive),
+      foregroundColor: states(k.link, disabled: k.textDisabled),
+      iconColor: states(k.link, disabled: k.textDisabled),
+      padding: const WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 8)),
     );
+    // A menu: paper, edged in ink, no shadow.
     final menu = MenuStyle(
       backgroundColor: WidgetStatePropertyAll(k.layer01),
       surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
-      elevation: const WidgetStatePropertyAll(6),
-      shadowColor: WidgetStatePropertyAll(Colors.black.withValues(alpha: dark ? 0.8 : 0.3)),
+      elevation: const WidgetStatePropertyAll(0),
+      shadowColor: const WidgetStatePropertyAll(Colors.transparent),
       padding: const WidgetStatePropertyAll(EdgeInsets.symmetric(vertical: 4)),
-      shape: const WidgetStatePropertyAll(_SteadyBorder()),
+      shape: WidgetStatePropertyAll(_SteadyBorder(side: BorderSide(color: k.borderStrong))),
     );
-    final menuText = type.bodyMedium!.copyWith(fontSize: 14, letterSpacing: 0.16);
+    final menuText = type.bodyMedium!.copyWith(fontSize: 14, letterSpacing: 0);
+    // A field: white, framed in an ink hairline (2 px of it when focused).
     final fields = InputDecorationThemeData(
       isDense: true,
       filled: true,
       fillColor: k.field,
       hoverColor: k.fieldHover,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
       hintStyle: TextStyle(color: k.textPlaceholder),
       // Only the shape: a state's border here would win over a field's own `border`.
-      border: UnderlineInputBorder(borderRadius: BorderRadius.zero, borderSide: BorderSide(color: k.borderStrong)),
+      border: SkyFieldBorder(borderSide: BorderSide(color: k.borderStrong)),
     );
     return theme.copyWith(
       colorScheme: theme.colorScheme.copyWith(
-        primary: c.accent,
+        primary: k.textPrimary,
+        onPrimary: k.textInverse,
         surfaceContainerHigh: k.layer01,
-        surfaceContainerHighest: k.layerAccent,
+        surfaceContainerHighest: c.accentWash,
         outline: k.borderStrong,
+        outlineVariant: k.borderSubtle,
         error: k.error,
       ),
       textTheme: t.copyWith(
-        displayLarge: set(t.displayLarge, 42, 50, 0, FontWeight.w300), // heading-06
-        displayMedium: set(t.displayMedium, 32, 40, 0), // heading-05
-        displaySmall: set(t.displaySmall, 28, 36, 0), // heading-04
-        headlineLarge: set(t.headlineLarge, 28, 36, 0),
-        headlineMedium: set(t.headlineMedium, 20, 28, 0),
-        headlineSmall: set(t.headlineSmall, 20, 28, 0), // heading-03
-        titleLarge: set(t.titleLarge, 20, 28, 0), // heading-03
-        titleMedium: set(t.titleMedium, 16, 22, 0, FontWeight.w600), // heading-compact-02
-        titleSmall: set(t.titleSmall, 14, 18, 0.16, FontWeight.w600), // heading-compact-01
-        bodyLarge: set(t.bodyLarge, 16, 22, 0), // body-compact-02
-        bodyMedium: set(t.bodyMedium, 14, 18, 0.16), // body-compact-01
-        bodySmall: set(t.bodySmall, 12, 16, 0.32), // label-01, helper-text-01
-        labelLarge: set(t.labelLarge, 14, 18, 0.16),
-        labelMedium: set(t.labelMedium, 12, 16, 0.32),
-        labelSmall: set(t.labelSmall, 12, 16, 0.32),
+        displayLarge: set(t.displayLarge, 44, 50, FontWeight.w700),
+        displayMedium: set(t.displayMedium, 34, 40, FontWeight.w700),
+        displaySmall: set(t.displaySmall, 28, 36, FontWeight.w500),
+        headlineLarge: set(t.headlineLarge, 28, 36, FontWeight.w500),
+        headlineMedium: set(t.headlineMedium, 22, 30, FontWeight.w500),
+        headlineSmall: set(t.headlineSmall, 21, 28, FontWeight.w500),
+        titleLarge: set(t.titleLarge, 20, 28, FontWeight.w500),
+        titleMedium: set(t.titleMedium, 16, 22, FontWeight.w500),
+        titleSmall: set(t.titleSmall, 14.5, 20, FontWeight.w500),
+        bodyLarge: set(t.bodyLarge, 15.5, 22),
+        bodyMedium: set(t.bodyMedium, 14, 19),
+        bodySmall: set(t.bodySmall, 12.5, 17),
+        labelLarge: set(t.labelLarge, 14, 18, FontWeight.w500),
+        labelMedium: set(t.labelMedium, 12.5, 16, FontWeight.w500),
+        labelSmall: set(t.labelSmall, 12, 16, FontWeight.w500),
       ),
       materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      textSelectionTheme: TextSelectionThemeData(
+        cursorColor: k.textPrimary,
+        selectionColor: c.accent.withValues(alpha: dark ? 0.4 : 0.45),
+        selectionHandleColor: k.textPrimary,
+      ),
       tooltipTheme: theme.tooltipTheme.copyWith(
-        textStyle: TextStyle(fontSize: 14, letterSpacing: 0.16, color: k.textInverse),
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-        decoration: BoxDecoration(color: k.backgroundInverse, borderRadius: BorderRadius.circular(2)),
+        textStyle: TextStyle(fontFamily: skyFont, fontFamilyFallback: skyFontFallback, fontSize: 13, color: k.textInverse),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+        decoration: BoxDecoration(color: k.selectedInverse),
       ),
       iconButtonTheme: IconButtonThemeData(
         style: ButtonStyle(
           foregroundColor: states(k.textPrimary, disabled: k.textDisabled),
-          backgroundColor: states(Colors.transparent, hover: k.backgroundHover, press: k.backgroundActive),
+          backgroundColor: states(Colors.transparent, hover: k.layerHover, press: k.backgroundActive),
           overlayColor: const WidgetStatePropertyAll(Colors.transparent),
           shape: shape(),
           splashFactory: NoSplash.splashFactory,
-          animationDuration: const Duration(milliseconds: 70), // $duration-fast-01
+          animationDuration: const Duration(milliseconds: 90),
         ),
       ),
       popupMenuTheme: theme.popupMenuTheme.copyWith(
         color: k.layer01,
-        elevation: 6,
-        shadowColor: Colors.black.withValues(alpha: dark ? 0.8 : 0.3),
+        elevation: 0,
+        shadowColor: Colors.transparent,
         menuPadding: const EdgeInsets.symmetric(vertical: 4),
-        textStyle: menuText.copyWith(color: k.textSecondary),
+        textStyle: menuText.copyWith(color: k.textPrimary),
         labelTextStyle: WidgetStatePropertyAll(menuText.copyWith(color: k.textPrimary)),
-        shape: const _SteadyBorder(),
+        shape: _SteadyBorder(side: BorderSide(color: k.borderStrong)),
       ),
+      // A line of ink for what is set, a rule for the rest; an ink disc, held the accent's.
       sliderTheme: theme.sliderTheme.copyWith(
-        activeTrackColor: k.borderInverse,
+        activeTrackColor: k.borderStrong,
         inactiveTrackColor: k.borderSubtle,
-        thumbColor: k.selectedInverse,
+        thumbColor: k.textPrimary,
         trackHeight: 2,
-        thumbShape: _CarbonThumbShape(ring: c.accent, disabled: k.buttonDisabled),
+        thumbShape: _SkyThumbShape(held: c.accent, edge: k.textPrimary, disabled: k.textDisabled),
         trackShape: const RectangularSliderTrackShape(),
         tickMarkShape: SliderTickMarkShape.noTickMark,
         overlayColor: Colors.transparent,
-        valueIndicatorColor: k.backgroundInverse,
-        valueIndicatorTextStyle: TextStyle(fontSize: 12, letterSpacing: 0.32, color: k.textInverse),
+        valueIndicatorColor: k.selectedInverse,
+        valueIndicatorTextStyle: TextStyle(fontSize: 12.5, color: k.textInverse),
       ),
       checkboxTheme: CheckboxThemeData(
-        shape: const RoundedRectangleBorder(borderRadius: BorderRadius.all(Radius.circular(2))),
+        shape: const RoundedRectangleBorder(),
         side: WidgetStateBorderSide.resolveWith((s) => s.contains(WidgetState.selected)
             ? BorderSide.none
-            : BorderSide(color: s.contains(WidgetState.disabled) ? k.textDisabled : k.textPrimary)),
+            : BorderSide(color: s.contains(WidgetState.disabled) ? k.textDisabled : k.borderStrong)),
         fillColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected)
-            ? (s.contains(WidgetState.disabled) ? k.textDisabled : k.textPrimary)
+            ? (s.contains(WidgetState.disabled) ? k.textDisabled : k.selectedInverse)
             : Colors.transparent),
-        checkColor: WidgetStatePropertyAll(c.surface),
+        checkColor: WidgetStatePropertyAll(k.textInverse),
         overlayColor: const WidgetStatePropertyAll(Colors.transparent),
         splashRadius: 0,
         visualDensity: VisualDensity.compact,
@@ -1162,9 +1222,10 @@ class AppColors extends ThemeExtension<AppColors> {
         overlayColor: const WidgetStatePropertyAll(Colors.transparent),
         splashRadius: 0,
       ),
+      // Progress: the accent, flat, on the grid's colour.
       progressIndicatorTheme: ProgressIndicatorThemeData(
         color: c.accent,
-        linearTrackColor: k.layerAccent,
+        linearTrackColor: c.grid,
         linearMinHeight: 4,
         borderRadius: BorderRadius.zero,
         circularTrackColor: Colors.transparent,
@@ -1173,7 +1234,7 @@ class AppColors extends ThemeExtension<AppColors> {
         thickness: const WidgetStatePropertyAll(6),
         radius: Radius.zero,
         thumbColor: WidgetStateProperty.resolveWith((s) =>
-            k.borderStrong.withValues(alpha: s.contains(WidgetState.dragged) ? 1 : s.contains(WidgetState.hovered) ? 0.8 : 0.55)),
+            k.textSecondary.withValues(alpha: s.contains(WidgetState.dragged) ? 0.8 : s.contains(WidgetState.hovered) ? 0.6 : 0.38)),
       ),
       inputDecorationTheme: fields,
       menuTheme: MenuThemeData(style: menu),
@@ -1184,8 +1245,8 @@ class AppColors extends ThemeExtension<AppColors> {
           padding: WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: m.menuInset)),
           shape: shape(),
           textStyle: WidgetStatePropertyAll(menuText),
-          foregroundColor: states(k.textSecondary, hover: k.textPrimary, press: k.textPrimary, disabled: k.textDisabled),
-          iconColor: states(k.textSecondary, hover: k.textPrimary, press: k.textPrimary, disabled: k.textDisabled),
+          foregroundColor: states(k.textPrimary, disabled: k.textDisabled),
+          iconColor: states(k.textPrimary, disabled: k.textDisabled),
           backgroundColor: states(Colors.transparent, hover: k.layerHover, press: k.backgroundActive),
           overlayColor: const WidgetStatePropertyAll(Colors.transparent),
           visualDensity: VisualDensity.standard,
@@ -1194,31 +1255,31 @@ class AppColors extends ThemeExtension<AppColors> {
       ),
       filledButtonTheme: FilledButtonThemeData(style: primary),
       elevatedButtonTheme: ElevatedButtonThemeData(style: primary),
-      outlinedButtonTheme: OutlinedButtonThemeData(style: tertiary),
-      textButtonTheme: TextButtonThemeData(style: ghost),
-      // A modal: $layer-01 on the $overlay, square, its heading heading-03 and its body body-01.
+      outlinedButtonTheme: OutlinedButtonThemeData(style: outlined),
+      textButtonTheme: TextButtonThemeData(style: text),
+      // A dialog: paper on the overlay, edged in ink, square, no shadow.
       dialogTheme: theme.dialogTheme.copyWith(
         backgroundColor: k.layer01,
         barrierColor: k.overlay,
         elevation: 0,
         shape: square,
-        titleTextStyle: type.titleLarge!.copyWith(fontSize: 20, height: 28 / 20, fontWeight: FontWeight.w400, color: k.textPrimary, letterSpacing: 0),
-        contentTextStyle: type.bodyMedium!.copyWith(fontSize: 14, height: 20 / 14, color: k.textPrimary, letterSpacing: 0.16),
+        titleTextStyle: type.titleLarge!.copyWith(fontSize: 20, height: 28 / 20, fontWeight: FontWeight.w500, color: k.textPrimary, letterSpacing: 0),
+        contentTextStyle: type.bodyMedium!.copyWith(fontSize: 14, height: 20 / 14, color: k.textPrimary, letterSpacing: 0),
         actionsPadding: EdgeInsets.zero,
       ),
-      // A toast notification, high contrast.
+      // A notice: ink, its action lemon (in the dark the other way round, the action crimson).
       snackBarTheme: theme.snackBarTheme.copyWith(
-        backgroundColor: k.backgroundInverse,
-        contentTextStyle: TextStyle(fontSize: 14, letterSpacing: 0.16, color: k.textInverse),
-        actionTextColor: dark ? k.primary : Color.lerp(k.primary, Colors.white, 0.5),
-        shape: square,
-        elevation: 2,
+        backgroundColor: k.selectedInverse,
+        contentTextStyle: TextStyle(fontSize: 14, color: k.textInverse),
+        actionTextColor: dark ? Qingkong.hover : Qingkong.lemon,
+        shape: const RoundedRectangleBorder(),
+        elevation: 0,
       ),
       splashFactory: NoSplash.splashFactory,
       splashColor: Colors.transparent,
-      hoverColor: k.backgroundHover,
+      hoverColor: k.layerHover,
       highlightColor: k.backgroundActive,
-      focusColor: k.focus.withValues(alpha: 0.16),
+      focusColor: k.focus.withValues(alpha: 0.12),
     );
   }
 
@@ -1249,7 +1310,9 @@ class AppColors extends ThemeExtension<AppColors> {
       scoreInk: l(scoreInk, other.scoreInk),
       chrome: l(chrome, other.chrome),
       well: l(well, other.well),
+      playhead: l(playhead, other.playhead),
       fill: _fill == null || other._fill == null ? null : l(_fill, other._fill),
+      font: t < 0.5 ? font : other.font,
     );
   }
 }
@@ -1288,14 +1351,13 @@ class _KnobThumbShape extends SliderComponentShape {
   }
 }
 
-/// [UiStyle.carbon]'s slider thumb: a 14 px disc of $layer-selected-inverse, grown to 20 px and
-/// ringed inside in $interactive while it is under the pointer, dragged or focused (as the
-/// slider's overlay would show; Carbon rings only the last two); $border-disabled's grey while the
-/// slider is.
-class _CarbonThumbShape extends SliderComponentShape {
-  const _CarbonThumbShape({required this.ring, required this.disabled});
-  final Color ring, disabled;
-  static const _radius = 7.0, _held = 10.0;
+/// [UiStyle.sky]'s slider thumb: a 14 px ink disc; under the pointer, dragged or focused, grown to
+/// 18 px and filled with the accent inside its ink edge, as 晴空 draws a shape: a flat colour, a
+/// line round it. The disabled colour while the slider is.
+class _SkyThumbShape extends SliderComponentShape {
+  const _SkyThumbShape({required this.held, required this.edge, required this.disabled});
+  final Color held, edge, disabled;
+  static const _radius = 7.0, _grown = 9.0;
 
   // Laid out at rest: the track keeps its length, the held thumb grows over it.
   @override
@@ -1317,15 +1379,11 @@ class _CarbonThumbShape extends SliderComponentShape {
     required Size sizeWithOverflow,
   }) {
     final canvas = context.canvas;
-    final held = activationAnimation.value;
-    final radius = _radius + (_held - _radius) * held;
-    final thumb = sliderTheme.thumbColor ?? ring, enabled = enableAnimation.value;
-    final fill = enabled == 1 ? thumb : Color.lerp(disabled, thumb, enabled)!;
-    canvas.drawCircle(center, radius, Paint()..color = fill);
-    if (held > 0) {
-      canvas.drawCircle(center, radius - 1,
-          Paint()..color = ring.withValues(alpha: held)..style = PaintingStyle.stroke..strokeWidth = 2);
-    }
+    final t = activationAnimation.value, enabled = enableAnimation.value;
+    final radius = _radius + (_grown - _radius) * t;
+    final ink = enabled == 1 ? edge : Color.lerp(disabled, edge, enabled)!;
+    canvas.drawCircle(center, radius, Paint()..color = ink);
+    if (t > 0) canvas.drawCircle(center, radius - 1.5, Paint()..color = Color.lerp(ink, held, t)!);
   }
 }
 

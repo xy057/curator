@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -24,8 +22,8 @@ double dialogWidth(BuildContext context, double base) => (base * 1.2).roundToDou
 /// A title, a body that scrolls when the window is short, and a footer with [leading] buttons at
 /// its left, a [status] (a problem in what was typed) beside them, and the [actions] at its
 /// right, the default one last: Return presses it ([DialogKeys]). [divided] draws a hairline above the footer, for a body that is a
-/// list or a table. [UiStyle.refined] sets it as a desktop editor does; [UiStyle.carbon] as
-/// Carbon's modal: square, its footer's buttons 40 px tall and edge to edge at its right.
+/// list or a table. [UiStyle.refined] sets it as a desktop editor does; [UiStyle.sky] as a 晴空
+/// panel: square, edged in ink, its buttons a pair 12 px apart.
 class AppDialog extends StatelessWidget {
   const AppDialog({
     super.key,
@@ -62,40 +60,36 @@ class AppDialog extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = context.colors;
     final dialog = theme.dialogTheme;
-    final carbon = AppStyle.of(context).isCarbon;
-    final pad = carbon ? 16.0 : 24.0;
+    final sky = AppStyle.of(context).isSky;
+    const pad = 24.0;
     final body = <Widget>[
       Padding(
-        padding: carbon ? EdgeInsets.fromLTRB(pad, 16, 48, 0) : EdgeInsets.fromLTRB(pad, 22, pad, 6),
+        padding: EdgeInsets.fromLTRB(pad, sky ? 20 : 22, pad, sky ? 4 : 6),
         child: DefaultTextStyle(style: dialog.titleTextStyle ?? theme.textTheme.titleLarge!, child: title),
       ),
       if (content != null)
         Flexible(
           child: SingleChildScrollView(
-            // Carbon: 8 px under the heading, 48 over the footer.
-            padding: carbon ? EdgeInsets.fromLTRB(pad, 8, pad, 48) : EdgeInsets.fromLTRB(pad, 10, pad, 18),
+            padding: EdgeInsets.fromLTRB(pad, sky ? 12 : 10, pad, sky ? 22 : 18),
             child: DefaultTextStyle(style: dialog.contentTextStyle ?? theme.textTheme.bodyMedium!, child: content!),
           ),
         )
       else
-        SizedBox(height: carbon ? 48 : 12),
+        const SizedBox(height: 12),
       if (divided) Divider(height: 1, color: colors.line),
-      if (carbon)
-        _carbonFooter(context)
-      else
-        DialogButtons(
-          child: Padding(
-            padding: EdgeInsets.fromLTRB(pad, divided ? 16 : 0, pad, 20),
-            child: Row(children: [
-              ...leading,
-              if (status != null)
-                Expanded(child: _status(13, EdgeInsets.only(left: leading.isEmpty ? 0 : 12, right: 12)))
-              else
-                const Spacer(),
-              for (final (i, action) in actions.indexed) ...[if (i > 0) const SizedBox(width: 8), action],
-            ]),
-          ),
+      DialogButtons(
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(pad, divided ? 16 : 0, pad, 20),
+          child: Row(children: [
+            ...leading,
+            if (status != null)
+              Expanded(child: _status(13, EdgeInsets.only(left: leading.isEmpty ? 0 : 12, right: 12)))
+            else
+              const Spacer(),
+            for (final (i, action) in actions.indexed) ...[if (i > 0) SizedBox(width: sky ? 12 : 8), action],
+          ]),
         ),
+      ),
     ];
     return DialogKeys(
       onReturn: confirmsOnReturn ? _defaultAction : null,
@@ -121,29 +115,6 @@ class AppDialog extends StatelessWidget {
         _ => null,
       };
 
-  /// Carbon's modal footer, slim: [_footerHeight] tall, each action a quarter of the dialog wide
-  /// (narrower when there are more than two beside [leading] or a [status], which take the rest),
-  /// the default one at the right; [leading] as ghost buttons as tall as the footer.
-  Widget _carbonFooter(BuildContext context) {
-    final extras = leading.isNotEmpty || status != null;
-    final slots = math.max(4, actions.length + (extras ? 2 : 0));
-    final rest = slots - actions.length;
-    return SizedBox(
-      height: _footerHeight,
-      child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        if (rest > 0)
-          Expanded(
-            flex: rest,
-            child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              ...leading.map((b) => _FooterButtons(ghost: true, child: b)),
-              if (status != null) Expanded(child: Align(alignment: Alignment.centerLeft, child: _status(14, const EdgeInsets.symmetric(horizontal: 16)))),
-            ]),
-          ),
-        for (final action in actions) Expanded(child: _FooterButtons(child: action)),
-      ]),
-    );
-  }
-
   /// The [status], in [size] px text, cut short to one line.
   Widget _status(double size, EdgeInsets padding) => Padding(
         padding: padding,
@@ -151,62 +122,15 @@ class AppDialog extends StatelessWidget {
       );
 }
 
-/// Carbon's md button height, the modal footer's (its own spec has 64, which sits heavy here).
-const _footerHeight = 40.0;
-
-/// A Carbon modal's footer button: filling its slot, [_footerHeight] tall, its label at the left; a
-/// secondary one ($button-secondary) for a text or outlined button, or with [ghost] a ghost one
-/// as wide as its label.
-class _FooterButtons extends StatelessWidget {
-  const _FooterButtons({required this.child, this.ghost = false});
-  final Widget child;
-  final bool ghost;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final k = CarbonColors.maybeOf(context)!;
-    final footer = ButtonStyle(
-      minimumSize: WidgetStatePropertyAll(ghost ? const Size(0, _footerHeight) : const Size.fromHeight(_footerHeight)),
-      padding: const WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 16)),
-      alignment: Alignment.centerLeft,
-    );
-    final secondary = footer.merge(_carbonSecondary(k)).merge(theme.filledButtonTheme.style);
-    return Theme(
-      data: theme.copyWith(
-        filledButtonTheme: FilledButtonThemeData(style: footer.merge(theme.filledButtonTheme.style)),
-        textButtonTheme:
-            TextButtonThemeData(style: ghost ? footer.merge(theme.textButtonTheme.style) : secondary),
-        outlinedButtonTheme: OutlinedButtonThemeData(style: secondary),
-      ),
-      child: child,
-    );
-  }
-}
-
-/// Carbon's secondary button: white on $button-secondary.
-ButtonStyle _carbonSecondary(CarbonColors k) => ButtonStyle(
-      backgroundColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.disabled)
-          ? k.buttonDisabled
-          : s.contains(WidgetState.pressed)
-              ? k.secondaryActive
-              : s.contains(WidgetState.hovered)
-                  ? k.secondaryHover
-                  : k.secondary),
-      foregroundColor:
-          WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.disabled) ? k.onColorDisabled : Colors.white),
-      side: const WidgetStatePropertyAll(BorderSide.none),
-    );
-
 /// A dialog's button: Refined's 34 px with a 14 px label (the theme's, which names the font);
-/// Carbon's medium (40 px) button at the normal density.
+/// Sky's 36 px, its label spaced as 晴空's buttons' are.
 ButtonStyle dialogButtonStyle(BuildContext context) {
   final label = Theme.of(context).textTheme.labelLarge!;
-  if (AppStyle.of(context).isCarbon) {
+  if (AppStyle.of(context).isSky) {
     return ButtonStyle(
-      minimumSize: const WidgetStatePropertyAll(Size(0, 40)),
-      padding: const WidgetStatePropertyAll(EdgeInsets.fromLTRB(15, 0, 63, 0)),
-      textStyle: WidgetStatePropertyAll(label.copyWith(fontSize: 14, fontWeight: FontWeight.w400, letterSpacing: 0.16)),
+      minimumSize: const WidgetStatePropertyAll(Size(84, 36)),
+      padding: const WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 20)),
+      textStyle: WidgetStatePropertyAll(label.copyWith(fontSize: 14, fontWeight: FontWeight.w500, letterSpacing: 1.1)),
     );
   }
   return ButtonStyle(
@@ -217,8 +141,8 @@ ButtonStyle dialogButtonStyle(BuildContext context) {
 }
 
 /// A dialog's footer buttons: [dialogButtonStyle]'s size, and a text button (Cancel, an extra
-/// action) outlined in Refined, so every button's edge, not its label, is where the dialog's
-/// content starts and ends; Carbon's secondary button in Carbon.
+/// action) outlined, so every button's edge, not its label, is where the dialog's content starts
+/// and ends (in Sky framed in ink, the other of 晴空's pair).
 class DialogButtons extends StatelessWidget {
   const DialogButtons({super.key, required this.child});
   final Widget child;
@@ -228,10 +152,8 @@ class DialogButtons extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = context.colors;
     final size = dialogButtonStyle(context);
-    final k = CarbonColors.maybeOf(context);
-    final outlined = k != null
-        ? size.merge(_carbonSecondary(k)).merge(theme.filledButtonTheme.style)
-        : size.merge(theme.outlinedButtonTheme.style);
+    final k = SkyColors.maybeOf(context);
+    final outlined = size.merge(theme.outlinedButtonTheme.style);
     return Theme(
       data: theme.copyWith(
         textButtonTheme: TextButtonThemeData(
@@ -252,7 +174,7 @@ class DialogButtons extends StatelessWidget {
 
 /// A text field for a dialog: [AppStyle.field] tall under its label, a [helper] beneath it.
 ///
-/// [bad] outlines it in red with no message (Carbon adds its warning icon): the usual way to say
+/// [bad] outlines it in red with no message: the usual way to say
 /// a field doesn't read yet. An empty [label] draws none (a field in a row that names it).
 class AppTextField extends StatelessWidget {
   const AppTextField({
@@ -310,11 +232,10 @@ class AppTextField extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.colors;
     final style = AppStyle.of(context);
-    final k = CarbonColors.maybeOf(context);
+    final k = SkyColors.maybeOf(context);
     final borders = fieldBorders(context, bad: bad);
     final fill = fieldFill(context);
-    final text = (k == null ? const TextStyle(fontSize: 14) : TextStyle(fontSize: 14, letterSpacing: 0.16, color: k.textPrimary))
-        .merge(textStyle);
+    final text = (k == null ? const TextStyle(fontSize: 14) : TextStyle(fontSize: 14, color: k.textPrimary)).merge(textStyle);
     final multiline = lines > 1;
     final field = SizedBox(
         height: multiline ? null : style.field,
@@ -342,14 +263,12 @@ class AppTextField extends StatelessWidget {
             hintText: hint?.tr,
             hintStyle: text.copyWith(color: k?.textPlaceholder ?? colors.textMuted.withValues(alpha: 0.6)),
             counterText: '',
-            contentPadding: EdgeInsets.symmetric(horizontal: style.fieldInset, vertical: k == null ? 8 : 11),
+            contentPadding: EdgeInsets.symmetric(horizontal: style.fieldInset, vertical: k == null ? 8 : 9),
             enabledBorder: borders.rest,
             focusedBorder: borders.focused,
             border: borders.rest,
-            // Carbon's invalid field: its warning icon at the right.
-            suffixIcon: suffix ?? (k != null && bad ? Icon(AppIcon.invalid.of(context), size: 16, color: k.error) : null),
-            suffixIconConstraints:
-                suffix != null ? BoxConstraints.tightFor(width: style.field, height: style.field) : const BoxConstraints.tightFor(width: 32, height: 16),
+            suffixIcon: suffix,
+            suffixIconConstraints: BoxConstraints.tightFor(width: style.field, height: style.field),
           ),
           onChanged: onChanged,
           onSubmitted: onSubmitted,
@@ -363,11 +282,8 @@ class AppTextField extends StatelessWidget {
           : Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
               field,
               Padding(
-                padding: EdgeInsets.only(top: k == null ? 5 : 4),
-                child: Text(helper!.tr,
-                    style: k == null
-                        ? TextStyle(fontSize: 12.5, color: colors.textMuted)
-                        : TextStyle(fontSize: 12, height: 16 / 12, letterSpacing: 0.32, color: k.textHelper)),
+                padding: const EdgeInsets.only(top: 5),
+                child: Text(helper!.tr, style: TextStyle(fontSize: 12.5, color: k?.textSecondary ?? colors.textMuted)),
               ),
             ]),
     );
@@ -400,15 +316,15 @@ Widget dialogMenuField(
         isDense: true,
         filled: fill != null,
         fillColor: fill,
-        contentPadding: EdgeInsets.symmetric(horizontal: style.fieldInset, vertical: style.isCarbon ? 11 : 8),
+        contentPadding: EdgeInsets.symmetric(horizontal: style.fieldInset, vertical: style.isSky ? 9 : 8),
         constraints: BoxConstraints.tightFor(height: style.field),
         suffixIconConstraints: BoxConstraints.tightFor(width: style.field, height: style.field),
         border: borders.rest,
         enabledBorder: borders.rest,
         focusedBorder: borders.focused,
       ),
-      TextStyle(fontSize: 14, letterSpacing: style.isCarbon ? 0.16 : null),
-      Icon(AppIcon.select.of(context), size: 16, color: style.isCarbon ? colors.text : colors.textMuted),
+      const TextStyle(fontSize: 14),
+      Icon(AppIcon.select.of(context), size: 16, color: style.isSky ? colors.text : colors.textMuted),
     ),
   );
 }
@@ -444,10 +360,10 @@ class AppCheckRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final onChanged = this.onChanged;
     final style = TextStyle(fontWeight: bold ? FontWeight.w600 : null, color: onChanged == null ? context.colors.textMuted : null);
-    final carbon = AppStyle.of(context).isCarbon;
+    final sky = AppStyle.of(context).isSky;
     Widget box = IgnorePointer(child: Checkbox(tristate: tristate, value: value, onChanged: onChanged == null ? null : (_) {}));
-    // Carbon's checkbox is 16 px; Material's 18.
-    if (carbon) box = Transform.scale(scale: 16 / 18, child: box);
+    // Sky's box is 16 px, as its switch is tall; Material's 18.
+    if (sky) box = Transform.scale(scale: 16 / 18, child: box);
     // Flush with the dialog's other content: no inset, and no hover tint that would need one.
     return InkWell(
       hoverColor: Colors.transparent,
@@ -458,7 +374,7 @@ class AppCheckRow extends StatelessWidget {
         height: dialogRowHeight(context),
         child: Row(children: [
           SizedBox.square(dimension: 18, child: box),
-          SizedBox(width: carbon ? 8 : 10),
+          SizedBox(width: sky ? 8 : 10),
           Expanded(child: Text(named ? label : label.tr, style: style, overflow: TextOverflow.ellipsis)),
           ?trailing,
         ]),
@@ -468,7 +384,7 @@ class AppCheckRow extends StatelessWidget {
 }
 
 /// A small button that puts something in a field (a symbol): a [dialogRowHeight] outlined button;
-/// focused, in Carbon, its edge is the focus ring (2 px of $focus), as a button's is.
+/// in Sky framed in ink, and focused 2 px of it, as a button's focus ring is.
 class AppChip extends StatefulWidget {
   const AppChip({super.key, required this.label, required this.tooltip, required this.onPressed});
   final String label, tooltip;
@@ -484,14 +400,14 @@ class _AppChipState extends State<AppChip> {
   @override
   Widget build(BuildContext context) {
     final style = AppStyle.of(context);
-    final k = CarbonColors.maybeOf(context);
+    final k = SkyColors.maybeOf(context);
     // Ringed as the keyboard moves the focus to it, not as a click does.
     final ringed = _focused && FocusManager.instance.highlightMode == FocusHighlightMode.traditional;
     final edge = k == null
         ? BorderSide(color: context.colors.line)
         : ringed
             ? BorderSide(color: k.focus, width: 2)
-            : BorderSide(color: k.borderSubtle);
+            : BorderSide(color: k.borderStrong);
     return Tip(
       message: widget.tooltip,
       child: InkWell(
@@ -762,9 +678,9 @@ class SearchField extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    final carbon = CarbonColors.maybeOf(context);
+    final sky = SkyColors.maybeOf(context);
     return SizedBox(
-      height: carbon == null ? 30 : 32,
+      height: sky == null ? 30 : 32,
       child: Focus(
         canRequestFocus: false,
         skipTraversal: true,
@@ -777,20 +693,20 @@ class SearchField extends StatelessWidget {
         },
         child: TextField(
           controller: controller,
-          style: TextStyle(fontSize: carbon == null ? 13 : 14),
+          style: TextStyle(fontSize: sky == null ? 13 : 14),
           decoration: InputDecoration(
             isDense: true,
             hintText: hint,
-            prefixIcon: Icon(AppIcon.search.of(context), size: 16, color: carbon?.textSecondary ?? colors.textMuted),
-            prefixIconConstraints: BoxConstraints(minWidth: carbon == null ? 30 : 40),
+            prefixIcon: Icon(AppIcon.search.of(context), size: 16, color: sky?.textSecondary ?? colors.textMuted),
+            prefixIconConstraints: BoxConstraints(minWidth: sky == null ? 30 : 36),
             filled: true,
-            fillColor: carbon?.field ?? colors.line.withValues(alpha: 0.6),
-            contentPadding: EdgeInsets.symmetric(vertical: carbon == null ? 7 : 8),
-            border: carbon != null
+            fillColor: sky?.field ?? colors.line.withValues(alpha: 0.6),
+            contentPadding: EdgeInsets.symmetric(vertical: sky == null ? 7 : 8),
+            border: sky != null
                 ? fieldBorders(context).rest
                 : OutlineInputBorder(borderRadius: BorderRadius.circular(7), borderSide: BorderSide.none),
-            enabledBorder: carbon != null ? fieldBorders(context).rest : null,
-            focusedBorder: carbon != null
+            enabledBorder: sky != null ? fieldBorders(context).rest : null,
+            focusedBorder: sky != null
                 ? fieldBorders(context).focused
                 : OutlineInputBorder(
                     borderRadius: BorderRadius.circular(7),

@@ -120,9 +120,10 @@ Locale _materialLocale(Locale locale) =>
 Stream<LicenseEntry> bundledLicenses() async* {
   for (final (package, file) in [
     ('Curator', 'assets/LICENSE.txt'),
-    ('Carbon Icons', 'assets/fonts/CarbonIcons-LICENSE.txt'),
     ('Material Symbols', 'assets/fonts/MaterialSymbols-LICENSE.txt'),
     ('IBM Plex Sans', 'assets/fonts/IBMPlexSans-OFL.txt'),
+    ('Jost', 'assets/fonts/Jost-OFL.txt'),
+    ('JetBrains Mono', 'assets/fonts/JetBrainsMono-OFL.txt'),
     for (final font in ['Bravura', 'Leland', 'Petaluma', 'Leipzig', 'Gootville', 'Academico'])
       (font, 'packages/score_engine/assets/fonts/$font-OFL.txt'),
     for (final library in ['Verovio', 'PDFium']) (library, 'packages/score_engine/assets/licenses/$library.txt'),

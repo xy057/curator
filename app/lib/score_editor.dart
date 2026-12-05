@@ -1884,6 +1884,7 @@ class _ScoreEditorState extends State<ScoreEditor> with DiscardGuard<ScoreEditor
                     chrome: colors.chrome,
                     line: colors.line,
                     text: colors.text,
+                    font: colors.font,
                     selected: _selected,
                     caret: caret == null
                         ? null
@@ -2043,7 +2044,7 @@ class _PopoverField extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.colors, style = AppStyle.of(context);
+    final colors = context.colors;
     const width = 220.0, height = 64.0;
     final below = kind == _Popover.dynamics || kind == _Popover.lyrics || kind == _Popover.holds;
     var top = below ? anchor.bottom + 6 : anchor.top - height - 6;
@@ -2056,10 +2057,10 @@ class _PopoverField extends StatelessWidget {
       width: width,
       child: Material(
         color: Theme.of(context).dialogTheme.backgroundColor,
-        elevation: 8,
+        elevation: floatingElevation(context, 8),
         shadowColor: Colors.black.withValues(alpha: 0.25),
         animationDuration: Duration.zero,
-        shape: style.isCarbon ? const RoundedRectangleBorder() : RoundedRectangleBorder(borderRadius: BorderRadius.circular(8), side: BorderSide(color: colors.line)),
+        shape: floatingShape(context, radius: 8),
         child: Padding(
           padding: const EdgeInsets.fromLTRB(10, 6, 10, 8),
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -2186,6 +2187,7 @@ class _GalleyPainter extends CustomPainter {
     required this.chrome,
     required this.line,
     required this.text,
+    required this.font,
     required this.selected,
     required this.caret,
     required this.names,
@@ -2219,6 +2221,9 @@ class _GalleyPainter extends CustomPainter {
   /// The markings being dragged.
   final ValueListenable<_Carry?> carried;
   final Color paper, ink, accent, chrome, line, text;
+
+  /// The style's typeface for the ruler's numbers and the names ([AppColors.font]).
+  final String? font;
   final Set<String> selected;
   final ({double? x, int staff})? caret;
   final List<({String name, int first, int last})> names;
@@ -2308,8 +2313,9 @@ class _GalleyPainter extends CustomPainter {
         if (x > size.width) break;
         canvas.drawRect(Rect.fromLTWH(x, ruler - 6, 1, 5), Paint()..color = line);
         final label = barNumber(m);
-        final number = numbers['$label ${muted.toARGB32()}'] ??= TextPainter(
-          text: TextSpan(text: label, style: TextStyle(fontSize: 11, color: muted, fontFeatures: const [FontFeature.tabularFigures()])),
+        final number = numbers['$label ${muted.toARGB32()} $font'] ??= TextPainter(
+          text: TextSpan(
+              text: label, style: AppColors.inFont(TextStyle(fontSize: 11, color: muted, fontFeatures: const [FontFeature.tabularFigures()]), font)),
           textDirection: TextDirection.ltr,
         )..layout();
         number.paint(canvas, Offset(x + 4, (ruler - number.height) / 2));
@@ -2325,7 +2331,7 @@ class _GalleyPainter extends CustomPainter {
       if (top == null || bottom == null) continue;
       final middle = ((top + bottom + galley.staffHeight(last)) / 2) * scale - scroll.dy + ruler;
       if (middle < ruler + 4 || middle > size.height + 20) continue;
-      final painter = _names.text(name, TextStyle(fontSize: 12, color: text), maxWidth: gutter - 16);
+      final painter = _names.text(name, AppColors.inFont(TextStyle(fontSize: 12, color: text), font), maxWidth: gutter - 16);
       painter.paint(canvas, Offset(gutter - 10 - painter.width, middle - painter.height / 2));
     }
   }
@@ -2339,5 +2345,6 @@ class _GalleyPainter extends CustomPainter {
       old.caret != caret ||
       old.paper != paper ||
       old.ink != ink ||
-      old.accent != accent;
+      old.accent != accent ||
+      old.font != font;
 }

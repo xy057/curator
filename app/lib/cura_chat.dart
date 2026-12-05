@@ -461,7 +461,7 @@ Widget curaLineView(BuildContext context, CuraLine line, {VoidCallback? onTap}) 
           child: Container(
             margin: const EdgeInsets.only(left: 48, top: 4, bottom: 2),
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-            decoration: BoxDecoration(color: colors.accentWash, borderRadius: BorderRadius.circular(AppStyle.of(context).isCarbon ? 0 : 8)),
+            decoration: BoxDecoration(color: colors.accentWash, borderRadius: BorderRadius.circular(AppStyle.of(context).isSky ? 0 : 8)),
             child: SelectableText(line.text, style: TextStyle(fontSize: 13.5, color: colors.text)),
           ),
         ),
@@ -479,7 +479,7 @@ Widget curaLineView(BuildContext context, CuraLine line, {VoidCallback? onTap}) 
       CuraLineKind.called => Text('· ${line.text}', style: mono),
       CuraLineKind.plan => Container(
           padding: const EdgeInsets.all(8),
-          decoration: BoxDecoration(border: Border.all(color: colors.line), borderRadius: BorderRadius.circular(AppStyle.of(context).isCarbon ? 0 : 6)),
+          decoration: BoxDecoration(border: Border.all(color: colors.line), borderRadius: BorderRadius.circular(AppStyle.of(context).isSky ? 0 : 6)),
           child: Text(line.text, style: muted),
         ),
       CuraLineKind.asked => Text(line.text, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: colors.text)),

@@ -259,10 +259,10 @@ class _TabSwitch extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    // In a well, the chosen icon in the text colour; Carbon's icon content switcher: edged in
-    // $border-inverse, the chosen one inverse.
+    // In a well, the chosen icon in the text colour; Sky's as its segmented control is: edged in
+    // ink, the chosen one ink, its icon white.
     final style = AppStyle.of(context);
-    final k = CarbonColors.maybeOf(context);
+    final k = SkyColors.maybeOf(context);
     final dark = Theme.of(context).brightness == Brightness.dark;
     final size = k != null ? 30.0 : 26.0;
     final well = k != null ? Colors.transparent : colors.well;
@@ -271,7 +271,7 @@ class _TabSwitch extends StatelessWidget {
     final index = _tabs.indexWhere((t) => t.$1 == value);
     return Container(
       padding: EdgeInsets.all(k != null ? 0 : 2),
-      decoration: BoxDecoration(color: well, border: Border.all(color: k?.borderInverse ?? colors.line), borderRadius: style.radius(7)),
+      decoration: BoxDecoration(color: well, border: Border.all(color: k?.borderStrong ?? colors.line), borderRadius: style.radius(7)),
       child: Stack(children: [
         AnimatedPositioned(
           duration: motion(context, 220),

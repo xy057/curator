@@ -158,13 +158,15 @@ class _RecentList extends StatelessWidget {
       Row(children: [
         Padding(
           padding: const EdgeInsets.only(left: 4),
+          // In Sky a label as 晴空 sets one: mono, in capitals, spaced.
           child: Text('RECENT'.tr,
-              style: TextStyle(fontSize: 11, letterSpacing: 0.8, fontWeight: FontWeight.w600, color: colors.textMuted)),
+              style: SkyColors.maybeOf(context)?.label ??
+                  TextStyle(fontSize: 11, letterSpacing: 0.8, fontWeight: FontWeight.w600, color: colors.textMuted)),
         ),
         const Spacer(),
         TextButton(
           onPressed: onClear,
-          style: TextButton.styleFrom(foregroundColor: colors.textMuted, textStyle: const TextStyle(fontSize: 12)),
+          style: TextButton.styleFrom(foregroundColor: colors.textMuted, textStyle: colors.typeface(const TextStyle(fontSize: 12))),
           child: Text('Clear'.tr),
         ),
       ]),
