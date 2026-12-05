@@ -313,3 +313,16 @@
                              '("title" "subtitle" "composer" "arranger" "poet" "lyricist" "piece" "opus")))))))
      empty-stencil)
 }
+
+%% Each \book drawn to pages of a name of its own, whatever name or suffix the file gives it: the
+%% first as LilyPond names them (<out>.svg, or <out>-1.svg… of several pages), each after it
+%% <out>-curator-book<k> (LilyPond's own, <out>-1 for the second, drew its only page over the
+%% first's first, <out>-1.svg).
+#(define toplevel-book-handler
+   (let ((books 0))
+     (lambda (book)
+       (let ((name (if (= books 0)
+                       (ly:parser-output-name)
+                       (format #f "~a-curator-book~a" (ly:parser-output-name) books))))
+         (set! books (1+ books))
+         (ly:book-process book (ly:parser-lookup '$defaultpaper) (ly:parser-lookup '$defaultlayout) name)))))

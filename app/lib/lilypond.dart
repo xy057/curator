@@ -410,19 +410,21 @@ abstract final class LilyPond {
     }
   }
 
-  /// The pages LilyPond drew the scores on, one a score: `<output>.svg`, or of several pages
-  /// (several scores, a page of words) those with anything Curator's settings tagged.
+  /// The pages LilyPond drew the scores on, one a score, in the file's order: `<output>.svg`, or
+  /// of several pages (several scores, a page of words) `<output>-<n>.svg`; each `\book` after the
+  /// first as `<output>-curator-book<k>` (Curator's settings name it so). Those with anything the
+  /// settings tagged.
   static List<String> _pages(String output) {
-    final single = File('$output.svg');
-    if (single.existsSync()) return [single.readAsStringSync()];
-    final out = <String>[];
-    for (var n = 1; n < 10000; n++) {
-      final page = File('$output-$n.svg');
-      if (!page.existsSync()) break;
-      final svg = page.readAsStringSync();
-      if (svg.contains('data-c=')) out.add(svg);
-    }
-    return out;
+    final name = output.split(Platform.pathSeparator).last;
+    final page = RegExp('^${RegExp.escape(name)}(?:-curator-book(\\d{1,6}))?(?:-(\\d{1,6}))?\\.svg\$');
+    final found = <(int, int, File)>[
+      for (final f in File(output).parent.listSync().whereType<File>())
+        if (page.firstMatch(f.path.split(Platform.pathSeparator).last) case final m?) (int.parse(m[1] ?? '0'), int.parse(m[2] ?? '0'), f),
+    ]..sort((a, b) => a.$1 != b.$1 ? a.$1.compareTo(b.$1) : a.$2.compareTo(b.$2));
+    return [
+      for (final (_, _, f) in found)
+        if (f.readAsStringSync() case final svg when svg.contains('data-c=')) svg,
+    ];
   }
 
   /// [svg] with its point-and-click links naming each file by its path in the score's folder
