@@ -251,6 +251,16 @@ class _Reader {
       }
       if (decoded is! Map<String, Object?>) continue;
       final score = decoded['s'];
+      // (Of a run of a score unfolded, before the score's own: its by its notes' numbers.)
+      if (decoded['t'] == 'unfolded') {
+        final run = _int(decoded['r']);
+        if (decoded.containsKey('end')) {
+          if (_whole(decoded['end']) case final end?) unfoldedEnds[run] = end;
+        } else if ((_whole(decoded['m']), decoded['i']) case (final Frac at, final List<Object?> ids)) {
+          (unfolded[run] ??= []).add((at, [for (final id in ids) if (id is int) id]));
+        }
+        continue;
+      }
       // (Written as titles are set, after every score: a line for each, counted apart.)
       if (decoded['t'] == 'titles') {
         if (score == 0) titles ??= decoded;
@@ -323,6 +333,12 @@ class _Reader {
   /// What gives the score its form, in time order: repeats' ends, segno and coda marks, D.S.
   /// and D.C., Fine, jumps in words.
   final form = <_Rec>[];
+
+  /// The scores of the file played unfolded (curator.ly's runs, by number, each a score's with
+  /// repeats): each moment of it with the numbers of the notes and rests heard at it, in turn,
+  /// and where it ends.
+  final unfolded = <int, List<(Frac, List<int>)>>{};
+  final unfoldedEnds = <int, Frac>{};
   Frac? end;
   var scores = 1;
 
@@ -1186,12 +1202,93 @@ class _MusicXmlWriter {
     });
     // and endings in another's
     final endings = ScoreForm.endingsText([for (final v in _voltas.inner) (first: v.first, last: v.last, numbers: v.numbers)]);
+    // and the order it is played in, as LilyPond unfolds it
+    final order = _unfoldedOrder();
     final fields = [
       if (repeats != null) '<miscellaneous-field name="${ScoreForm.repeatsField}">$repeats</miscellaneous-field>',
       if (endings != null) '<miscellaneous-field name="${ScoreForm.endingsField}">$endings</miscellaneous-field>',
+      if (order != null) '<miscellaneous-field name="${ScoreForm.orderField}">${order.join(' ')}</miscellaneous-field>',
     ];
     final misc = fields.isEmpty ? '' : '<miscellaneous>${fields.join()}</miscellaneous>';
     if (creators.isNotEmpty || misc.isNotEmpty) out.write('<identification>${creators.join()}$misc</identification>\n');
+  }
+
+  /// The bars in the order LilyPond plays them, as it unfolds the piece (curator.ly's run of it
+  /// unfolded, its notes and rests numbered: each heard where it is played); null where that
+  /// can't say: no such run (a piece of no repeats), a jump in words (LilyPond doesn't take one),
+  /// voices that don't keep together (a repeat in one, the music written once in another), a run
+  /// not starting where the piece does or not ending where it does.
+  List<int>? _unfoldedOrder() {
+    final end = r.end;
+    if (end == null || r.unfolded.isEmpty || r.form.any((f) => f['t'] == 'jump')) return null;
+    // where each note and rest is in the score (a multi-measure rest drawn in each of its bars,
+    // where it starts)
+    final folded = <int, List<Frac>>{}, long = <int, Frac>{};
+    for (final rec in r.records) {
+      if (!const {'NoteHead', 'TabNoteHead', 'Rest', 'MultiMeasureRest'}.contains(rec['t'])) continue;
+      if (rec['i'] case final int id) {
+        (folded[id] ??= []).add(_Reader._moment(rec));
+        if (rec['t'] == 'MultiMeasureRest') long[id] = _whole(rec['d']) ?? Frac.zero;
+      }
+    }
+    folded.updateAll((id, at) {
+      final kept = <Frac>[];
+      for (final m in {...at}.toList()..sort()) {
+        if (long[id] case final length? when kept.isNotEmpty && m < kept.last + length) continue;
+        kept.add(m);
+      }
+      return kept;
+    });
+    // its run: the one that heard its notes
+    int? run;
+    var most = 0;
+    for (final MapEntry(key: k, value: heard) in r.unfolded.entries) {
+      final known = heard.fold(0, (n, h) => n + h.$2.where(folded.containsKey).length);
+      if (known > most) (run, most) = (k, known);
+    }
+    final runEnd = r.unfoldedEnds[run];
+    if (run == null || runEnd == null) return null;
+    // Where playing goes on elsewhere in the score: the moment of the run, and how far the
+    // score's is from it. Each note heard where it is in the score (one heard again, as a
+    // repeat played unfolded is, there where the last left off, else at its turn); all those
+    // heard at a moment agree.
+    final turns = <int, int>{};
+    final moves = <(Frac, Frac)>[];
+    Frac? offset;
+    for (final (u, ids) in r.unfolded[run]!) {
+      Set<Frac>? agreed;
+      Frac? inTurn;
+      for (final id in ids) {
+        final at = folded[id];
+        if (at == null || at.isEmpty) continue;
+        final turn = turns[id] = (turns[id] ?? 0) + 1;
+        final offsets = {for (final f in at) f - u};
+        agreed = agreed == null ? offsets : agreed.intersection(offsets);
+        inTurn ??= at[(turn - 1) % at.length] - u;
+      }
+      if (agreed == null) continue;
+      if (agreed.isEmpty) return null;
+      if (offset != null && agreed.contains(offset)) continue;
+      offset = agreed.length == 1 ? agreed.single : (agreed.contains(inTurn) ? inTurn! : (agreed.toList()..sort()).first);
+      if (moves.isEmpty && offset != Frac.zero) return null;
+      moves.add((u, offset));
+    }
+    if (moves.isEmpty || runEnd + moves.last.$2 != end) return null;
+    // Its stretches' bars in turn (one going on in the bar the last left, past an ending in it:
+    // that bar once).
+    final order = <int>[];
+    Frac? left;
+    for (final (k, (u, d)) in moves.indexed) {
+      final from = k == 0 ? Frac.zero : u + d, to = (k + 1 < moves.length ? moves[k + 1].$1 : runEnd) + d;
+      if (from < Frac.zero || to > finish || from >= to) return null;
+      var bar = _bar(from);
+      if (left != null && order.isNotEmpty && order.last == bar && from >= left) bar++;
+      for (final last = _endingAt(to); bar <= last; bar++) {
+        order.add(bar);
+      }
+      left = to;
+    }
+    return order;
   }
 
   /// The groups (staff groups, choirs) a part stands in, outermost first.

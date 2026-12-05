@@ -83,7 +83,7 @@ class BarForm {
 /// bars are played in, and the warps a MIDI file playing it so would need.
 @immutable
 class ScoreForm {
-  const ScoreForm(this.bars);
+  const ScoreForm(this.bars, {this.order});
 
   /// A score read straight through.
   static const straight = ScoreForm([]);
@@ -91,8 +91,19 @@ class ScoreForm {
   /// One per bar, in score order.
   final List<BarForm> bars;
 
+  /// The bars in the order they are played where the score says it ([orderField]): what
+  /// [playedOrder] gives, whatever its barlines say.
+  final List<int>? order;
+
   /// Whether anything makes it other than straight through.
-  bool get hasJumps => bars.any((b) => b.jumps);
+  bool get hasJumps => switch (order) {
+        final order? => order.length != bars.length || order.indexed.any((e) => e.$1 != e.$2),
+        null => bars.any((b) => b.jumps),
+      };
+
+  /// The `<miscellaneous-field>` (of `<identification>`) that says the order the bars are played
+  /// in (a LilyPond score's, as LilyPond unfolds it): the bars, counted from 0, apart by spaces.
+  static const orderField = 'curator-order';
 
   /// The `<miscellaneous-field>` (of `<identification>`) that says of bars where two repeats start
   /// or end (one in the other) what their barlines can't: `bar:starting:times,times` (bars counted
@@ -230,7 +241,15 @@ class ScoreForm {
       nested.add(e);
     }
 
-    return ScoreForm(List.unmodifiable([
+    // the order the bars are played in ([orderField])
+    List<int>? order;
+    for (final field in fields) {
+      if (field.getAttribute('name') != orderField) continue;
+      final played = [for (final t in field.innerText.trim().split(RegExp(r'\s+'))) int.tryParse(t) ?? -1];
+      if (played.isNotEmpty && played.every((b) => b >= 0 && b < measures.length)) order = List.unmodifiable(played);
+    }
+
+    return ScoreForm(order: order, List.unmodifiable([
       for (var i = 0; i < measures.length; i++)
         BarForm(
           forward: forward[i],
@@ -270,13 +289,15 @@ class ScoreForm {
     return out;
   }
 
-  /// The bars (indices) in the order they are played: a repeat goes back to where it starts (its
+  /// The bars (indices) in the order they are played: as [order] says, where it does; else a
+  /// repeat goes back to where it starts (its
   /// forward repeat, else where the stretch began) as many times as it says, an ending is played
   /// on its times through, D.C. and D.S. are taken once (or the times they say), and after one
   /// repeats are left out (unless `after-jump`), the last ending is played, To Coda jumps on and
   /// Fine stops. A repeat in another (or in an ending) is played whole each time through that
   /// one, as are two that start or end at one bar ([BarForm.repeatStarts], [BarForm.repeatEnds]).
   List<int> playedOrder() {
+    if (order case final order?) return [...order];
     final n = bars.length;
     // Its endings, level by level: those of its <ending>s, then those in them, one in another's
     // ([BarForm.innerEndings]), each level's in groups.

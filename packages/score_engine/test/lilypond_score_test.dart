@@ -238,11 +238,14 @@ void main() {
       // Repeats in one another starting or ending together (the MusicXML's <identification> says how many at a bar), or both
       // (each staff's two, not four), one in each alternative, alternatives in another's, one played once before a
       // repeat starting inside a bar (with it), one heard several times (by stanzas, as a voice's parallel copies), and
-      // repeats in a \repeat segno, or one around it, a cadenza's (its bars where barlines are drawn), and a repeat with
-      // alternatives of its own in an alternative.
+      // repeats in a \repeat segno, or one around it, a cadenza's (its bars where barlines are drawn), a repeat with
+      // alternatives of its own in an alternative, and more \repeat segno with repeats, played as LilyPond unfolds them
+      // (the MusicXML says the order), alternatives in a body, repeats one in another written apart, pickup endings.
       expect({
         for (final piece in ['Same Start', 'Same End', 'Same Bars', 'Same Start, Alternatives', 'Alternative Repeats', 'Nested Alternatives', 'Once', 'Copies', 'Volta In Segno', 'Segno In Volta',
-            'Volta Ends Segno', 'Cadenza Repeat', 'Unmetered Repeat', 'In The Last Alternative', 'In The First Alternative'])
+            'Volta Ends Segno', 'Cadenza Repeat', 'Unmetered Repeat', 'In The Last Alternative', 'In The First Alternative', 'Segno Alternatives',
+            'Segno Three Times In Volta', 'Segno Alternatives In Volta', 'Segno In First Alternative', 'Segno In Segno', 'Segno Ends Volta',
+            'Alternatives In Body', 'Written Apart', 'Pickup Endings'])
           piece: ScoreMetadata.read(read(piece).musicXML).form.playedOrder(),
       }, {
         'Same Start': [0, 1, 0, 1, 2, 0, 1, 0, 1, 2, 3],
@@ -260,6 +263,15 @@ void main() {
         'Unmetered Repeat': [0, 1, 1, 2],
         'In The Last Alternative': [0, 1, 0, 2, 3, 2, 4, 5],
         'In The First Alternative': [0, 1, 2, 1, 3, 0, 4, 5],
+        'Segno Alternatives': [0, 1, 2, 0, 3, 0, 1, 2, 0, 3, 4],
+        'Segno Three Times In Volta': [0, 1, 1, 1, 2, 0, 1, 1, 1, 2, 3],
+        'Segno Alternatives In Volta': [0, 1, 2, 1, 3, 0, 1, 2, 1, 3, 4],
+        'Segno In First Alternative': [0, 1, 2, 2, 3, 1, 4, 5],
+        'Segno In Segno': [0, 1, 2, 2, 3, 1, 2, 2, 3, 4],
+        'Segno Ends Volta': [0, 1, 1, 0, 1, 1, 2],
+        'Alternatives In Body': [0, 1, 3, 4, 0, 2, 3, 5, 6],
+        'Written Apart': [0, 1, 0, 1, 0, 1, 0, 1, 2],
+        'Pickup Endings': [0, 1, 2, 1, 2, 3],
       });
       // A MusicXML's repeats, its bars apart by spaces, each one's marks by '/' (F a forward repeat, B a backward, E1,3 an
       // ending starting and its numbers, e one going on, '.' none): endings out of order, a bracket in two, a 1.

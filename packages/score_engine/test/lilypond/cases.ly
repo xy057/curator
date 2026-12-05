@@ -210,3 +210,54 @@ global = { s1 | \segnoMark \default s1 | s1 | \codaMark \default s1 | s1 \jump "
   \header { piece = "In The First Alternative" }
   \new Staff \relative c' { \repeat volta 2 { c1 } \alternative { { \repeat volta 2 { d1 } \alternative { { e1 } { f1 } } } { g1 } } a1 }
 }
+
+% 19. The order a piece is played in, as LilyPond unfolds it: a repeat in a \repeat segno with a
+% long first alternative, a \repeat segno three times in a repeat, one with alternatives in a
+% repeat, one in a first alternative, one in another, one ending a repeat, alternatives in a
+% repeat's body and at its end, repeats one in another written apart (a variable's), and pickup
+% endings (two alternatives in one bar).
+\score {
+  \header { piece = "Segno Alternatives" }
+  \new Staff \relative c' { \repeat segno 2 { \repeat volta 2 { c1 } \alternative { { d1 e1 } { f1 } } } g1 }
+}
+
+\score {
+  \header { piece = "Segno Three Times In Volta" }
+  \new Staff \relative c' { \repeat volta 2 { c1 \repeat segno 3 { d1 } e1 } f1 }
+}
+
+\score {
+  \header { piece = "Segno Alternatives In Volta" }
+  \new Staff \relative c' { \repeat volta 2 { c1 \repeat segno 2 { d1 } \alternative { { e1 } { f1 } } } g1 }
+}
+
+\score {
+  \header { piece = "Segno In First Alternative" }
+  \new Staff \relative c' { c1 \repeat volta 2 { d1 } \alternative { { \repeat segno 2 { e1 } f1 } { g1 } } a1 }
+}
+
+\score {
+  \header { piece = "Segno In Segno" }
+  \new Staff \relative c' { c1 \repeat segno 2 { d1 \repeat segno 2 { e1 } f1 } g1 }
+}
+
+\score {
+  \header { piece = "Segno Ends Volta" }
+  \new Staff \relative c' { \repeat volta 2 { c1 \repeat segno 2 { d1 } } e1 }
+}
+
+\score {
+  \header { piece = "Alternatives In Body" }
+  \new Staff \relative c' { \repeat volta 2 { c1 \alternative { \volta 1 { d1 } \volta 2 { e1 } } f1 } \alternative { { g1 } { a1 } } b1 }
+}
+
+writtenApart = \relative c' { \repeat volta 2 { c1 d1 } }
+\score {
+  \header { piece = "Written Apart" }
+  \new Staff { \repeat volta 2 { \writtenApart } e'1 }
+}
+
+\score {
+  \header { piece = "Pickup Endings" }
+  \new Staff \relative c' { \partial 4 g4 | \repeat volta 2 { c4 d e f | g2. } \alternative { { g,4 } { g'4 | c,1 } } }
+}

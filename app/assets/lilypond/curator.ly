@@ -3,10 +3,10 @@
 %% SVG with what made it (data-c: its number, data-g: its kind, data-l: the line, a staff or
 %% lyrics, it belongs to). What the score is (its contexts, bars, notes, clefs, keys and
 %% times, tempo and rehearsal marks, dynamics and hairpins, its form: where a repeat starts and
-%% how many times it is played, its segni and codas, D.S., D.C. and Fine; and its titles) is
-%% written beside it, one JSON object a line, to the file CURATOR_LILYPOND_DATA names. Nothing
-%% here may stop a score from engraving: a failure is written as an error line and the score
-%% goes on.
+%% how many times it is played, its segni and codas, D.S., D.C. and Fine, and the order it is
+%% played in, as LilyPond unfolds it; and its titles) is written beside it, one JSON object a
+%% line, to the file CURATOR_LILYPOND_DATA names. Nothing here may stop a score from engraving: a
+%% failure is written as an error line and the score goes on.
 
 %% Text is set in the font Curator draws it in, so that it is spaced as it is drawn (LilyPond's
 %% own, with the SVG backend, is the system's serif: Times on a Mac, narrower): the family
@@ -149,6 +149,78 @@
 %% event: its sign is drawn elsewhere (two bars', between them).
 #(define curator:percents (make-hash-table))
 
+%% The order a score with repeats (\repeat volta, \repeat segno) is played in, as LilyPond unfolds
+%% it (\unfoldRepeats): each of its notes and rests is numbered (curator-id, said with its note or
+%% rest: "i"), and it is played unfolded before it is engraved, unseen and unheard (its warnings,
+%% the engraving's again, left unwritten): each moment of that with the numbers of those heard at
+%% it, in turn, then where it ends ("unfolded", of its run "r").
+#(define curator:numbered 0)
+#(define curator:runs 0)
+#(define curator:heard '())
+
+#(define (curator:number ev)
+   (let ((id (and ev (ly:event-property ev 'curator-id #f))))
+     (if (integer? id) (format #f ",\"i\":~a" id) "")))
+
+#(define (Curator_unfolded context)
+   (make-translator
+    ((initialize translator)
+     (ly:add-listener
+      (lambda (ev)
+        (let ((id (ly:event-property ev 'curator-id #f)))
+          (if (integer? id)
+              (set! curator:heard (cons (cons (ly:moment-main (ly:context-current-moment context)) id) curator:heard)))))
+      (ly:context-events-below context) 'rhythmic-event))))
+
+#(define curator:unfolding #{ \midi { \context { \Score \consists #Curator_unfolded } } #})
+
+%% [thunk] with what LilyPond says to stderr thrown away (where it can be).
+#(define (curator:unsaid thunk)
+   (let ((null (false-if-exception (open-fdes (if (string-contains %host-type "mingw") "NUL" "/dev/null") O_WRONLY))))
+     (if (not null)
+         (thunk)
+         (let ((saved (dup->fdes 2)))
+           (dynamic-wind
+            (lambda () (force-output (current-error-port)) (dup2 null 2))
+            thunk
+            (lambda () (force-output (current-error-port)) (dup2 saved 2) (close-fdes saved) (close-fdes null)))))))
+
+#(define (curator:unfold score)
+   (curator:safely
+    (let ((music (ly:score-music score)) (repeats #f))
+      (if (ly:music? music)
+          (for-some-music
+           (lambda (m)
+             (if (memq (ly:music-property m 'name) '(VoltaRepeatedMusic SegnoRepeatedMusic)) (set! repeats #t))
+             repeats)
+           music))
+      (if repeats
+          (let ((run curator:runs) (copy #f))
+            (set! curator:runs (1+ run))
+            (for-some-music
+             (lambda (m)
+               (if (memq (ly:music-property m 'name) '(NoteEvent RestEvent MultiMeasureRestMusic))
+                   (begin (ly:music-set-property! m 'curator-id curator:numbered)
+                          (set! curator:numbered (1+ curator:numbered))))
+               #f)
+             music)
+            ;; a copy, unfolded (the lengths it keeps are the folded music's)
+            (set! copy (ly:music-deep-copy music))
+            (for-some-music (lambda (m) (ly:music-set-property! m 'length '()) #f) copy)
+            (set! copy (unfold-repeats '(volta segno) copy))
+            (set! curator:heard '())
+            (curator:unsaid (lambda () (ly:run-translator copy curator:unfolding)))
+            (let loop ((heard (reverse curator:heard)) (at #f) (ids '()))
+              (if (and at (or (null? heard) (not (equal? (caar heard) at))))
+                  (curator:emit (format #f "{\"t\":\"unfolded\",\"r\":~a,\"m\":~a,\"i\":[~a]}" run (curator:str at)
+                                        (string-join (map number->string (reverse ids)) ","))))
+              (if (pair? heard)
+                  (let ((same (equal? (caar heard) at)))
+                    (loop (cdr heard) (caar heard) (cons (cdar heard) (if same ids '()))))))
+            (set! curator:heard '())
+            (curator:emit (format #f "{\"t\":\"unfolded\",\"r\":~a,\"end\":~a}" run
+                                  (curator:moment (ly:music-length copy)))))))))
+
 #(define (curator:text t)
    (curator:str (cond ((string? t) t) ((markup? t) (markup->string t)) (else ""))))
 
@@ -159,7 +231,7 @@
 #(define (curator:describe name grob ctx ev)
    (case name
      ((NoteHead TabNoteHead)
-      (format #f ",\"cn\":~a,\"st\":~a,\"p\":~a,\"d\":~a,\"tr\":~a,\"drum\":~a,\"sp\":~a~a"
+      (format #f ",\"cn\":~a,\"st\":~a,\"p\":~a,\"d\":~a,\"tr\":~a,\"drum\":~a,\"sp\":~a~a~a"
               (curator:str (ly:context-name ctx))
               (curator:key (ly:context-parent ctx))
               (if ev (curator:pitch (ly:event-property ev 'pitch #f)) "null")
@@ -167,12 +239,14 @@
               (curator:pitch (ly:context-property ctx 'instrumentTransposition))
               (curator:str (if ev (ly:event-property ev 'drum-type "") ""))
               (let ((sp (ly:grob-property grob 'staff-position 0))) (if (number? sp) sp 0))
-              (if ev (curator:shape (ly:event-property ev 'duration #f)) "")))
+              (if ev (curator:shape (ly:event-property ev 'duration #f)) "")
+              (curator:number ev)))
      ((Rest MultiMeasureRest)
-      (format #f ",\"st\":~a,\"d\":~a~a"
+      (format #f ",\"st\":~a,\"d\":~a~a~a"
               (curator:key (ly:context-parent ctx))
               (if ev (curator:length (ly:event-property ev 'duration #f)) "null")
-              (if ev (curator:shape (ly:event-property ev 'duration #f)) "")))
+              (if ev (curator:shape (ly:event-property ev 'duration #f)) "")
+              (curator:number ev)))
      ((Clef)
       (format #f ",\"glyph\":~a,\"pos\":~a,\"oct\":~a"
               (curator:str (ly:context-property ctx 'clefGlyph ""))
@@ -362,7 +436,7 @@
 %% Each \book drawn to pages of a name of its own, whatever name or suffix the file gives it: the
 %% first as LilyPond names them (<out>.svg, or <out>-1.svg… of several pages), each after it
 %% <out>-curator-book<k> (LilyPond's own, <out>-1 for the second, drew its only page over the
-%% first's first, <out>-1.svg).
+%% first's first, <out>-1.svg). Its scores with repeats are played unfolded first (curator:unfold).
 #(define toplevel-book-handler
    (let ((books 0))
      (lambda (book)
@@ -370,4 +444,6 @@
                        (ly:parser-output-name)
                        (format #f "~a-curator-book~a" (ly:parser-output-name) books))))
          (set! books (1+ books))
+         (for-each curator:unfold (ly:book-scores book))
+         (for-each (lambda (part) (for-each curator:unfold (ly:book-scores part))) (ly:book-book-parts book))
          (ly:book-process book (ly:parser-lookup '$defaultpaper) (ly:parser-lookup '$defaultlayout) name)))))
