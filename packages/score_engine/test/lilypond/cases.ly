@@ -12,3 +12,11 @@
   \header { piece = "Ledger" }
   \new Staff \relative c' { c4 d e f | g1 }
 }
+
+% 2. Hairpins one after another, the next starting in the bar the last stops in.
+\score {
+  \header { piece = "Swells" }
+  \new Staff \relative c'' {
+    c4\p\< d e f | g\f\> a b c | d1\p | c4\< d\! e\> f\! | c1\p\cresc | d1 | e1\f\dim | f1 | g1\p
+  }
+}

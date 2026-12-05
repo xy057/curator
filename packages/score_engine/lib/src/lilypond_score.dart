@@ -1178,11 +1178,25 @@ class _MusicXmlWriter {
         }
         out.write('</attributes>\n');
       }
-      for (final d in directions[bar] ?? const <_Rec>[]) {
-        _direction(d, start, staffIndex, many, wedge: wedges[_Reader._int(d['c'])]);
-      }
-      for (final (d, end) in wedgeStops[bar] ?? const <(_Rec, Frac)>[]) {
-        final offset = _ticks(end - start);
+      // What is said and where hairpins stop, in time: a hairpin's stop before another's start at
+      // its moment, which may have its number.
+      final said = [
+        for (final d in directions[bar] ?? const <_Rec>[]) (at: _Reader._moment(d), d: d, stop: false),
+        for (final (d, end) in wedgeStops[bar] ?? const <(_Rec, Frac)>[]) (at: end, d: d, stop: true),
+      ];
+      final order = [for (var k = 0; k < said.length; k++) k]..sort((a, b) {
+          final (x, y) = (said[a], said[b]);
+          if (x.at.compareTo(y.at) case final c when c != 0) return c;
+          if (x.stop != y.stop && !identical(x.d, y.d)) return x.stop ? -1 : 1;
+          return a - b;
+        });
+      for (final k in order) {
+        final (:at, :d, :stop) = said[k];
+        if (!stop) {
+          _direction(d, start, staffIndex, many, wedge: wedges[_Reader._int(d['c'])]);
+          continue;
+        }
+        final offset = _ticks(at - start);
         out.write('<direction><direction-type><wedge type="stop" number="${wedges[_Reader._int(d['c'])]}"/></direction-type>'
             '${offset > 0 ? '<offset>$offset</offset>' : ''}${_staff(d, staffIndex, many)}</direction>\n');
       }

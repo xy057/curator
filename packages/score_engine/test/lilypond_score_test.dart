@@ -13,6 +13,15 @@ import 'package:score_engine/src/lilypond_svg.dart' show LilyPath;
 LilyPondScore _fixture() => LilyPondScore.read(
     File('test/lilypond/fixture.svg').readAsStringSync(), File('test/lilypond/fixture.jsonl').readAsStringSync());
 
+/// How loud [score]'s parts are as its directions say.
+ScoreDynamics _dynamics(LilyPondScore score) {
+  final starts = [0.0];
+  for (final m in score.engraving.measures) {
+    starts.add(starts.last + m.duration);
+  }
+  return ScoreDynamics.read(score.musicXML, starts);
+}
+
 void main() {
   final score = _fixture();
   final data = score.engraving;
@@ -153,11 +162,7 @@ void main() {
       final order = ScoreMetadata.read(form.musicXML).form.playedOrder();
       expect([for (final b in order) b + 1], [1, 2, 1, 2, 1, 2, 3, 4, 3, 5, 6, 7, 8, 9, 6, 7, 10, 11]);
       // Its hairpins, and cresc. in words, swell what the player map shows.
-      final starts = [0.0];
-      for (final m in form.engraving.measures) {
-        starts.add(starts.last + m.duration);
-      }
-      final dynamics = ScoreDynamics.read(form.musicXML, starts);
+      final dynamics = _dynamics(form);
       expect(dynamics.at('P1', 1.5), greaterThan(dynamics.at('P1', 0))); // c2.\< d2.\!
       expect(dynamics.at('P1', 18), lessThan(dynamics.at('P1', 15))); // a2.\> b2.\!
       expect(dynamics.at('P1', 24), greaterThan(dynamics.at('P1', 21))); // c2.\cresc d2.\!
@@ -201,6 +206,13 @@ void main() {
 
       // Its page told by what is drawn on it, a ledger line's spanner first.
       expect(read('Ledger').engraving.measures, hasLength(2));
+
+      // Hairpins one after another, each heard, the next starting in the bar the last stops in.
+      {
+        final d = _dynamics(read('Swells'));
+        double at(double q) => d.at('P1', q);
+        expect([at(3.5) > at(0), at(7.5) < at(4), at(23) > at(16), at(31) < at(24)], everyElement(isTrue));
+      }
     }
   });
 }
