@@ -1248,6 +1248,54 @@
 {"t":"Clef","s":28,"c":3367,"l":133,"k":133,"m":"7/4","g":"0","glyph":"clefs.G","pos":-2,"oct":0}
 {"t":"KeySignature","s":28,"c":3368,"l":133,"k":133,"m":"7/4","g":"0","alts":"()"}
 {"t":"end","s":28,"m":"7/4"}
+{"t":"ctx","s":29,"k":136,"n":"Global","id":"","p":-1}
+{"t":"ctx","s":29,"k":135,"n":"Score","id":"\\new","p":136}
+{"t":"measure","s":29,"m":"0","pos":"0","len":"1","bar":1,"sig":"(4 . 4)","timing":true}
+{"t":"ctx","s":29,"k":137,"n":"Staff","id":"","p":135}
+{"t":"ctx","s":29,"k":138,"n":"Voice","id":"","p":137}
+{"t":"NoteHead","s":29,"c":3378,"l":137,"k":138,"m":"0","g":"0","cn":"Voice","st":137,"p":[0,0,"0"],"d":"1","tr":[0,0,"0"],"drum":"","sp":-6,"dl":0,"dd":0,"ds":"1"}
+{"t":"Clef","s":29,"c":3379,"l":137,"k":137,"m":"0","g":"0","glyph":"clefs.G","pos":-2,"oct":0}
+{"t":"TimeSignature","s":29,"c":3380,"l":137,"k":137,"m":"0","g":"0","sig":"(4 . 4)","style":"C"}
+{"t":"StaffSymbol","s":29,"c":3382,"l":137,"k":137,"m":"0","g":"0","lines":"(4.0 2.0 0.0 -2.0 -4.0)"}
+{"t":"VerticalAxisGroup","s":29,"c":3383,"l":137,"k":137,"m":"0","g":"0","aff":"()"}
+{"t":"measure","s":29,"m":"1","pos":"0","len":"1","bar":2,"sig":"(4 . 4)","timing":true}
+{"t":"NoteHead","s":29,"c":3399,"l":137,"k":138,"m":"1","g":"0","cn":"Voice","st":137,"p":[0,1,"0"],"d":"1","tr":[0,0,"0"],"drum":"","sp":-5,"dl":0,"dd":0,"ds":"1"}
+{"t":"BarLine","s":29,"c":3400,"l":137,"k":137,"m":"1","g":"0","glyph":"|"}
+{"t":"Clef","s":29,"c":3401,"l":137,"k":137,"m":"1","g":"0","glyph":"clefs.G","pos":-2,"oct":0}
+{"t":"KeySignature","s":29,"c":3402,"l":137,"k":137,"m":"1","g":"0","alts":"()"}
+{"t":"measure","s":29,"m":"2","pos":"0","len":"1","bar":3,"sig":"(4 . 4)","timing":true}
+{"t":"PercentRepeat","s":29,"c":3417,"l":137,"k":138,"m":"2","g":"0","from":"2","len":"1"}
+{"t":"BarLine","s":29,"c":3418,"l":137,"k":137,"m":"2","g":"0","glyph":"|"}
+{"t":"Clef","s":29,"c":3419,"l":137,"k":137,"m":"2","g":"0","glyph":"clefs.G","pos":-2,"oct":0}
+{"t":"KeySignature","s":29,"c":3420,"l":137,"k":137,"m":"2","g":"0","alts":"()"}
+{"t":"repeat","s":29,"m":"3","from":"0","rc":2,"ret":1,"alt":null,"span":["cases.ly",199,28,199,75]}
+{"t":"measure","s":29,"m":"3","pos":"0","len":"1","bar":4,"sig":"(4 . 4)","timing":true}
+{"t":"NoteHead","s":29,"c":3431,"l":137,"k":138,"m":"3","g":"0","cn":"Voice","st":137,"p":[0,2,"0"],"d":"1","tr":[0,0,"0"],"drum":"","sp":-4,"dl":0,"dd":0,"ds":"1"}
+{"t":"BarLine","s":29,"c":3432,"l":137,"k":137,"m":"3","g":"0","glyph":":|."}
+{"t":"Clef","s":29,"c":3433,"l":137,"k":137,"m":"3","g":"0","glyph":"clefs.G","pos":-2,"oct":0}
+{"t":"KeySignature","s":29,"c":3434,"l":137,"k":137,"m":"3","g":"0","alts":"()"}
+{"t":"measure","s":29,"m":"4","pos":"0","len":"1","bar":5,"sig":"(4 . 4)","timing":true}
+{"t":"NoteHead","s":29,"c":3449,"l":137,"k":138,"m":"4","g":"0","cn":"Voice","st":137,"p":[0,3,"0"],"d":"1","tr":[0,0,"0"],"drum":"","sp":-3,"dl":0,"dd":0,"ds":"1"}
+{"t":"BarLine","s":29,"c":3450,"l":137,"k":137,"m":"4","g":"0","glyph":"|"}
+{"t":"Clef","s":29,"c":3451,"l":137,"k":137,"m":"4","g":"0","glyph":"clefs.G","pos":-2,"oct":0}
+{"t":"KeySignature","s":29,"c":3452,"l":137,"k":137,"m":"4","g":"0","alts":"()"}
+{"t":"measure","s":29,"m":"5","pos":"0","len":"1","bar":6,"sig":"(4 . 4)","timing":true}
+{"t":"BarLine","s":29,"c":3467,"l":137,"k":137,"m":"5","g":"0","glyph":"|"}
+{"t":"Clef","s":29,"c":3468,"l":137,"k":137,"m":"5","g":"0","glyph":"clefs.G","pos":-2,"oct":0}
+{"t":"KeySignature","s":29,"c":3469,"l":137,"k":137,"m":"5","g":"0","alts":"()"}
+{"t":"measure","s":29,"m":"6","pos":"0","len":"1","bar":7,"sig":"(4 . 4)","timing":true}
+{"t":"DoublePercentRepeat","s":29,"c":3480,"l":137,"k":138,"m":"6","g":"0","from":"5","len":"2"}
+{"t":"BarLine","s":29,"c":3481,"l":137,"k":137,"m":"6","g":"0","glyph":"|"}
+{"t":"measure","s":29,"m":"7","pos":"0","len":"1","bar":8,"sig":"(4 . 4)","timing":true}
+{"t":"NoteHead","s":29,"c":3490,"l":137,"k":138,"m":"7","g":"0","cn":"Voice","st":137,"p":[0,4,"0"],"d":"1","tr":[0,0,"0"],"drum":"","sp":-2,"dl":0,"dd":0,"ds":"1"}
+{"t":"BarLine","s":29,"c":3491,"l":137,"k":137,"m":"7","g":"0","glyph":"|"}
+{"t":"Clef","s":29,"c":3492,"l":137,"k":137,"m":"7","g":"0","glyph":"clefs.G","pos":-2,"oct":0}
+{"t":"KeySignature","s":29,"c":3493,"l":137,"k":137,"m":"7","g":"0","alts":"()"}
+{"t":"measure","s":29,"m":"8","pos":"0","len":"1","bar":9,"sig":"(4 . 4)","timing":true}
+{"t":"BarLine","s":29,"c":3508,"l":137,"k":137,"m":"8","g":"0","glyph":"|"}
+{"t":"Clef","s":29,"c":3509,"l":137,"k":137,"m":"8","g":"0","glyph":"clefs.G","pos":-2,"oct":0}
+{"t":"KeySignature","s":29,"c":3510,"l":137,"k":137,"m":"8","g":"0","alts":"()"}
+{"t":"end","s":29,"m":"8"}
 {"t":"titles","s":0,"piece":"Ledger"}
 {"t":"titles","s":1,"piece":"Swells"}
 {"t":"titles","s":2,"piece":"Unterminated"}
@@ -1276,3 +1324,4 @@
 {"t":"titles","s":25,"piece":"Volta Ends Segno"}
 {"t":"titles","s":26,"piece":"Cadenza Repeat"}
 {"t":"titles","s":27,"piece":"Unmetered Repeat"}
+{"t":"titles","s":28,"piece":"Percent"}

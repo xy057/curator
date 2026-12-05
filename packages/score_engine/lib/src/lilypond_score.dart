@@ -1082,6 +1082,21 @@ class _MusicXmlWriter {
       if (part == null) continue;
       voices.putIfAbsent(_Reader._int(rec['k']), () => (part: part, events: [])).events.add(rec);
     }
+    // A percent repeat's copy (`\repeat percent`: a sign drawn in place of its notes) played as
+    // what it repeats, the time before it: those of the voice that has it, the earliest first.
+    final percents = [
+      for (final rec in r.records)
+        if (const {'PercentRepeat', 'DoublePercentRepeat', 'RepeatSlash', 'DoubleRepeatSlash'}.contains(rec['t']))
+          if ((_whole(rec['from']), _whole(rec['len'])) case (final from?, final len?) when len > Frac.zero) (rec: rec, from: from, len: len),
+    ]..sort((a, b) => a.from.compareTo(b.from));
+    for (final p in percents) {
+      final events = voices[_Reader._int(p.rec['k'])]?.events;
+      if (events == null) continue;
+      events.addAll([
+        for (final e in [...events])
+          if (_Reader._moment(e) case final m when m >= p.from - p.len && m < p.from) {...e, 'm': '${m + p.len}'},
+      ]);
+    }
 
     out.write('<?xml version="1.0" encoding="UTF-8"?>\n<score-partwise version="4.0">\n');
     _titles();

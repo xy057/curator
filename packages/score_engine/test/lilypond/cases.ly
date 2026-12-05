@@ -192,3 +192,9 @@ global = { s1 | \segnoMark \default s1 | s1 | \codaMark \default s1 | s1 \jump "
   \header { piece = "Unmetered Repeat" }
   \new Staff \relative c' { \cadenzaOn c4 d4 e4 \bar "|" \repeat volta 2 { f4 g4 a4 } b4 \bar "|." \cadenzaOff }
 }
+
+% 17. Percent repeats (a sign in place of the notes): a bar's, in a repeat, and two bars'.
+\score {
+  \header { piece = "Percent" }
+  \new Staff \relative c' { \repeat volta 2 { c1 \repeat percent 2 { d1 } } \repeat percent 2 { e1 f1 } g1 }
+}

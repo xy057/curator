@@ -145,6 +145,10 @@
                "null"))
          "null")))
 
+%% Where each percent repeat's copy starts (\repeat percent: a sign in place of its notes), by its
+%% event: its sign is drawn elsewhere (two bars', between them).
+#(define curator:percents (make-hash-table))
+
 #(define (curator:text t)
    (curator:str (cond ((string? t) t) ((markup? t) (markup->string t)) (else ""))))
 
@@ -187,6 +191,9 @@
               (if ev (curator:markup (ly:event-property ev 'text #f)) "\"\"")
               (if ev (curator:length (ly:event-property ev 'tempo-unit #f)) "null")
               (if ev (curator:str (ly:event-property ev 'metronome-count #f)) "null")))
+     ((PercentRepeat DoublePercentRepeat RepeatSlash DoubleRepeatSlash)
+      (let ((at (and ev (hashq-ref curator:percents ev))) (len (and ev (ly:event-property ev 'length #f))))
+        (format #f ",\"from\":~a,\"len\":~a" (if (ly:moment? at) (curator:moment at) "null") (if (ly:moment? len) (curator:moment len) "null"))))
      ((DynamicText)
       (format #f ",\"text\":~a" (curator:text (if ev (ly:event-property ev 'text "") ""))))
      ;; A hairpin, or cresc. and dim. in words: louder (1) or softer (-1), to where it ends (a
@@ -244,6 +251,9 @@
                                 (curator:count (ly:event-property ev 'return-count #f))
                                 (curator:count (ly:event-property ev 'alternative-number #f))
                                 (curator:span ev)))))
+       ((percent-event engraver ev) (hashq-set! curator:percents ev (ly:context-current-moment context)))
+       ((double-percent-event engraver ev) (hashq-set! curator:percents ev (ly:context-current-moment context)))
+       ((repeat-slash-event engraver ev) (hashq-set! curator:percents ev (ly:context-current-moment context)))
        ((segno-mark-event engraver ev)
         (curator:form context "segno" (format #f ",\"label\":~a" (curator:count (ly:event-property ev 'label #f)))))
        ((coda-mark-event engraver ev)
