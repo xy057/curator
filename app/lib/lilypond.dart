@@ -570,23 +570,24 @@ abstract final class LilyPond {
   }
 
   /// What convert-ly said of the file at [path] ([said]): what it can't convert, each with what
-  /// it says after (why, or what to do), its warnings and errors; not how far it got.
+  /// it says after (why, or what to do), its warnings and errors; not how far it got. It names
+  /// itself as it was run: `convert-ly`, on Windows `convert-ly.py`.
   @visibleForTesting
   static List<LilyProblem> conversionProblems(String said, String path) {
     final out = <LilyProblem>[];
     final progress = RegExp(r'^(?:Applying conversion:\s*)?(?:\d+(?:\.\d+)+,?\s*)*');
-    final tagged = RegExp(r'^(?:convert-ly: )?(warning|error|programming error): (.*)$');
+    const name = r'convert-ly(?:\.py)?';
+    final own = RegExp('^$name(?: \\(|: Processing)'), done = RegExp(r'There (?:was|were) \d+ errors?\.$');
+    // an error about a file names it first, none from stdin: `error: : Invalid version string`
+    final tagged = RegExp('^(?:$name: )?(warning|error|programming error):(?:\\s*:)? (.*)\$');
     var open = false; // the last line's message goes on in this one
     for (final line in const LineSplitter().convert(said)) {
       final text = line.replaceFirst(progress, '').trim();
-      if (text.isEmpty ||
-          text.startsWith('convert-ly (') ||
-          text.startsWith('convert-ly: Processing') ||
-          RegExp(r'There (?:was|were) \d+ errors?\.$').hasMatch(text)) {
+      if (text.isEmpty || own.hasMatch(text) || done.hasMatch(text)) {
         open = false;
       } else if (tagged.firstMatch(text) case final m?) {
         out.add(LilyProblem(m[2]!.trim(), file: path, error: m[1] != 'warning'));
-        open = false;
+        open = true; // its second line: `Stopping at last successful rule`
       } else if (open) {
         final last = out.removeLast();
         out.add(LilyProblem('${last.message} $text', file: path, error: last.error));

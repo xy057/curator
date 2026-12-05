@@ -22,6 +22,7 @@ import 'package:curated_score/editor_controller.dart';
 import 'package:curated_score/file_names.dart';
 import 'package:curated_score/l10n/l10n.dart';
 import 'package:curated_score/curascript_language.dart' show curaScriptCode;
+import 'package:curated_score/lilypond.dart' show LilyPond;
 import 'package:curated_score/lilypond_cura.dart';
 import 'package:curated_score/lua_language.dart' show luaCode;
 import 'package:curated_score/macros.dart' show macroRanText;
@@ -1606,6 +1607,25 @@ void main() {
       curaLilyPondShape('{' * 200000);
       expect(clock.elapsed, lessThan(const Duration(seconds: 10)));
     }
+    // What convert-ly says as Update Syntax lists it: under the name it runs by on Windows too, an error's second line its own.
+    expect([
+      for (final p in LilyPond.conversionProblems(r'''convert-ly.py (GNU LilyPond) 2.26.0
+
+convert-ly.py: Processing `'...
+Applying conversion: 2.12.3, 2.13.0, 2.13.1,
+Not smart enough to convert \bar ".".
+\bar "." now produces a thick barline.
+Please refer to the manual for details, and update manually.
+2.13.4, 2.13.10, 2.26.0
+convert-ly.py: error: : Invalid version string `2.19'
+Valid version strings consist of three numbers, separated by dots, e.g. `2.8.12'
+convert-ly.py: warning: There was 1 error.
+''', 'a.ly'))
+        (p.file, p.error, p.message),
+    ], [
+      ('a.ly', false, r'Not smart enough to convert \bar ".". \bar "." now produces a thick barline. Please refer to the manual for details, and update manually.'),
+      ('a.ly', true, "Invalid version string `2.19' Valid version strings consist of three numbers, separated by dots, e.g. `2.8.12'"),
+    ]);
   });
 }
 
