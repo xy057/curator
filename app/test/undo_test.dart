@@ -1630,7 +1630,11 @@ convert-ly.py: warning: There was 1 error.
     ]);
     // Which files it is offered for: none of a version it can't read (after any space), the first in the text, a comment's too;
     // where it is run, those too, for what it says of them, and an included file with none, from the main file's: converted,
-    // its own written where the main file is left as it was, so not converted again.
+    // its own written (this LilyPond's), so not converted again whatever comes of the main file's (left, typed in, undone);
+    // left where the main file is converted, the one it is from written, so offered again.
+    Map<String, String> converted(Map<String, String> texts, List<String?> results) =>
+        LilyPond.convertedTexts(texts, 'a.ly', LilyPond.olderIn(texts, 'a.ly', unread: true), results);
+    final kept = converted({'a.ly': r'\version "2.18.2"', 'e.ly': 'x'}, [r'\version "2.26.0"', null]);
     expect([
       LilyPond.olderIn({
         'a.ly': r'\version "2.18.2"', 'b.ly': r'\version "2.19"', 'c.ly': r'\version "2"', 'd.ly': '% \\version "2.19"\n\\version "2.18.2"',
@@ -1639,13 +1643,17 @@ convert-ly.py: warning: There was 1 error.
       LilyPond.olderIn({'a.ly': r'\version "2.19"', 'e.ly': 'x'}, 'a.ly'),
       LilyPond.olderIn({'a.ly': r'\version "2.18.2"', 'b.ly': r'\version "2.19"'}, 'a.ly', unread: true),
       LilyPond.olderIn({'a.ly': r'\version "2.19"', 'e.ly': 'x'}, 'a.ly', unread: true),
-      LilyPond.convertedTexts({'a.ly': r'\version "2.19"', 'e.ly': 'x', 'f.ly': r'\version "2.18.2"'}, 'a.ly', {'a.ly': null, 'e.ly': 'y', 'f.ly': 'z'}),
-      LilyPond.olderIn({'a.ly': r'\version "2.19.0"', 'e.ly': '\\version "${LilyPond.version}"\ny'}, 'a.ly'),
-      LilyPond.convertedTexts({'a.ly': r'\version "2.18.2"', 'e.ly': 'x'}, 'a.ly', {'a.ly': 'w', 'e.ly': 'y'}),
+      converted({'a.ly': r'\version "2.19"', 'e.ly': 'x', 'f.ly': r'\version "2.18.2"'}, [null, 'y', 'z']),
+      LilyPond.olderIn({'a.ly': r'\version "2.19.0"', 'e.ly': '\\version "${LilyPond.version}"\ny'}, 'a.ly', unread: true),
+      converted({'a.ly': r'\version "2.18.2"', 'e.ly': 'x'}, ['w', 'y']),
+      LilyPond.olderIn({'a.ly': r'\version "2.18.2"', ...converted({'a.ly': r'\version "2.18.2"', 'e.ly': 'x'}, ['w', 'y'])..remove('a.ly')}, 'a.ly'),
+      kept,
+      LilyPond.olderIn(kept, 'a.ly'),
     ], [
       {'a.ly': '2.18.2', 'e.ly': '2.18.2', 'f.ly': '2.24', 'i.ly': '2.18.2'}, isEmpty, {'a.ly': '2.18.2', 'b.ly': '2.19'},
       {'a.ly': '2.19', 'e.ly': '2.19'}, {'e.ly': '\\version "${LilyPond.version}"\ny', 'f.ly': 'z'}, {'a.ly': '2.19.0'},
-      {'a.ly': 'w', 'e.ly': 'y'},
+      {'a.ly': 'w', 'e.ly': '\\version "${LilyPond.version}"\ny'}, {'a.ly': '2.18.2'},
+      {'a.ly': r'\version "2.26.0"', 'e.ly': '\\version "2.18.2"\nx'}, {'e.ly': '2.18.2'},
     ]);
     // The score chosen of a file's several, its file engraved again: by its name where that is its alone, else by its place
     // where the file has as many scores, else (of several) asked for; a project's, as kept, by its name, else its place.

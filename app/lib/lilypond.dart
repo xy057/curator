@@ -567,36 +567,45 @@ abstract final class LilyPond {
     final command = _convertLy;
     if (command == null) throw StateError('convert-ly is not installed.');
     // those it can't read too, for what it says of them
-    final older = olderIn(texts, main, unread: true).entries.toList();
+    final older = olderIn(texts, main, unread: true), files = older.entries.toList();
     // a few at a time: a score of many files, each convert-ly holding three of the app's pipes
-    final done = List<({String? text, List<LilyProblem> problems})?>.filled(older.length, null);
+    final done = List<({String? text, List<LilyProblem> problems})?>.filled(files.length, null);
     var next = 0;
     Future<void> worker() async {
-      while (next < older.length) {
+      while (next < files.length) {
         final i = next++;
-        final MapEntry(key: path, value: from) = older[i];
+        final MapEntry(key: path, value: from) = files[i];
         done[i] = await _converted(command, path, texts[path]!, from);
       }
     }
 
     await Future.wait([for (var i = 0; i < Platform.numberOfProcessors.clamp(1, 8); i++) worker()]);
     return (
-      texts: convertedTexts(texts, main, {for (final (i, d) in done.indexed) older[i].key: d!.text}),
+      texts: convertedTexts(texts, main, older, [for (final d in done) d!.text]),
       problems: [for (final d in done) ...d!.problems],
     );
   }
 
-  /// Of [texts] (the main file at [main]), those [convert] changed ([converted], by path; null
-  /// where one is left as it was): an included file with no `\version`, converted from the main
-  /// file's, its own written (as convert-ly writes one) where the main file is left as it was
-  /// (convert-ly couldn't read or convert it), so it isn't converted again from that.
+  /// Of [texts] (the main file at [main]), those [convert] changed: of the files it was run on
+  /// ([older], [olderIn]'s, each with the version it is from), what convert-ly gave ([results], in
+  /// turn; null where one is left as it was). An included file with no `\version` (converted from
+  /// the main file's) gets its own, as convert-ly writes one: this LilyPond's where it is
+  /// converted, the one it is from where it is left and the main file isn't, so whatever comes
+  /// of the main file's (left, its conversion not put in, undone) it isn't converted again, nor
+  /// taken for converted.
   @visibleForTesting
-  static Map<String, String> convertedTexts(Map<String, String> texts, String main, Map<String, String?> converted) {
-    final mainLeft = converted.containsKey(main) && converted[main] == null;
-    return {
-      for (final MapEntry(key: path, value: text) in converted.entries)
-        if (text != null) path: mainLeft && path != main && versionOf(texts[path] ?? '') == null ? '\\version "$version"\n$text' : text,
-    };
+  static Map<String, String> convertedTexts(Map<String, String> texts, String main, Map<String, String> older, List<String?> results) {
+    final files = older.entries.toList();
+    final mainConverted = files.indexed.any((f) => f.$2.key == main && results[f.$1] != null);
+    String? converted(int i) {
+      final MapEntry(key: path, value: from) = files[i];
+      final text = results[i];
+      if (path == main || versionOf(texts[path] ?? '') != null) return text;
+      if (text != null) return '\\version "$version"\n$text';
+      return mainConverted ? '\\version "$from"\n${texts[path] ?? ''}' : null;
+    }
+
+    return {for (final (i, f) in files.indexed) f.key: ?converted(i)};
   }
 
   /// [text], the file at [path], updated by convert-ly ([command]) from LilyPond [from]: null where
