@@ -544,10 +544,14 @@ played with its repeats than straight through (`MidiTempoMap.lengthOf`, to its l
 takes the score's own (`EditorController.scoreWarps`); the Audio tab's Warps from score button puts
 them in place of the map's at any time. They come from `ScoreForm` (`ScoreMetadata.form`): the
 first part's repeats and endings and every part's `<sound>` jumps and markers (a segno or coda
-symbol counts as a marker), unrolled by `playedOrder` as a player would: a repeat goes back to the
-last forward repeat or where the stretch began, as many times as it says; endings play on their
-times through (an ending's repeat goes back while a time through is to come); a repeat that starts
-inside another (its forward repeat written) is played whole each time through that one; D.C. / D.S.
+symbol counts as a marker), unrolled by `playedOrder` as a player would, from a stack of the
+repeats being played (the innermost last; under them, where no forward repeat started one, the
+stretch since the last repeat ended): a repeat goes back to its own start as many times as it says;
+endings play on their times through (an ending's repeat goes back while a time through is to come;
+the last, played once, ends its repeat, and a 1. alone sends back), a group of endings numbered
+again being another repeat's; a repeat that starts inside another is played whole each time
+through that one, as are two that start or end at one bar (`BarForm.repeatStarts`/`repeatEnds`,
+from `curator-repeats`); D.C. / D.S.
 are taken once, or the times `time-only` says, and after one, until playing goes past the bar that
 went back, repeats are left out (unless `after-jump`) and the last ending plays; To Coda jumps on
 (the time after a D.S.'s last, where `time-only` says) and Fine stops. A warp is wherever the next bar played isn't the next in the
@@ -2416,15 +2420,22 @@ written is what curation, sync, Align and Find Phrase read. Its point-and-click 
 letters, digits and `-._/` escaped `%xx` in lowercase), so no path of this computer is kept.
 
 The settings write what the score does too (`LilyPond.settingsVersion`, a revision of them: 4 its
-form, 5 its hairpins, 6 its titles): where each `\repeat volta` starts, and where it ends with how
-many times it is played and which alternative; segno and coda marks; a `\repeat segno`'s D.S. with
+form, 5 its hairpins, 6 its titles): where each `\repeat volta` ends (each alternative of it that
+goes back, the last too where it does), with where it starts, how many times it is played, which
+alternative and the context it was sent to (each context listened to as it is made: the reader takes
+an end as many times as the context that has it most, so two in one another over the same bars are
+two, one in two staves one); segno and coda marks; a `\repeat segno`'s D.S. with
 what it goes back to, how many times and which alternative it ends (none, a repeat of none, played
 whole each time); D.C., Fine and jumps in words; each Hairpin and DynamicTextSpanner (cresc. and dim.
 in words) with where it ends; and each score's titles (its `\header`'s and the file's), from
 LilyPond's `score-title`, which it calls for every score it engraves whatever a `\bookpart` sets,
 one a score in turn. The MusicXML written plays as LilyPond unfolds the piece: repeat times, endings
 as their brackets number them (`1.–3.` all three), forward repeats where a repeat starts though
-nothing is drawn there, `<sound>` segno, coda, tocoda, dalsegno, dacapo and fine (with `time-only`
+nothing is drawn there (one starting inside a bar with it, or with the next where another ends in it
+before), and how many start and end at a bar where its barlines can't say (one in another starting
+or ending with it) in `<identification>`'s `<miscellaneous-field name="curator-repeats">`
+(`ScoreForm.repeatsField`: `bar:starting:times,times`, those ending the innermost first), a repeat
+sign LilyPond says nothing of (a `\bar`'s) one of its own, `<sound>` segno, coda, tocoda, dalsegno, dacapo and fine (with `time-only`
 for a D.S. taken more than once), wedges numbered so that none two run at once on a part, a stop
 before a start at one moment, one never stopped ending where its voice does; a direction on a line
 that isn't a staff (`\new Dynamics` between a piano's staves) is the part's of the staff it is
@@ -2439,8 +2450,10 @@ page). `LilyPondBook` (`LilyPondRun.book`) tells which score a page is, the firs
 it that has a data line (a score set in a markup is numbered, but has no page or titles), and names
 each by its `\header`'s piece, else its title (`lilyPondScoreName`). Opening one, or Replace…,
 asks Which Score? (`chooseLilyPondScore`); the LilyPond editor offers them above the code, the one
-chosen followed by its name where an edit moves it, and Done showing the one in its place first
-where the file has none of that name now. A project keeps the score chosen alone
+chosen (meanwhile too) followed from the latest engraving that drew any (`followLilyPondScore`): by
+its name where that names it alone, else by its place where the file has as many as before; else,
+of several, its problems list says "Choose the score to keep." and Done stops there until one is
+chosen in the Score menu. A project keeps the score chosen alone
 (`LilyPondBook.pick`: its page, its data lines and titles made the first score's) with a line
 saying its place in the file (`{"t":"picked","s":-1,"index":k}`, `LilyPondBook.pickedIn`), so it is
 engraved again as the same score; such a project is saved as `lilypond` module 2, which a Curator
