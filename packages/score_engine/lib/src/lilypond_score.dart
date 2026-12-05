@@ -970,7 +970,8 @@ class _MusicXmlWriter {
 
   /// The volta brackets, each its first and last bar and its numbers ("1.", "2. 3.", "1.–3."):
   /// those in another's (a repeat with alternatives of its own in an alternative) apart, as
-  /// MusicXML's endings don't nest ([ScoreForm.endingsField] says them).
+  /// MusicXML's endings don't nest ([ScoreForm.endingsField] says them); one drawn on more than
+  /// one staff (a `Volta_engraver` in each) once.
   late final _voltas = () {
     final all = <({_Rec rec, int first, int last, Set<int> numbers, Frac from, Frac to})>[];
     for (final rec in r.records) {
@@ -984,14 +985,15 @@ class _MusicXmlWriter {
           numbers.add(n);
         }
       }
-      all.add((
+      final v = (
         rec: rec,
         first: first,
         last: end == null ? starts.length - 1 : math.max(first, _bar(end - Frac(1, 1 << 20))),
         numbers: numbers.isEmpty ? {1} : numbers,
         from: _Reader._moment(rec),
         to: end ?? finish,
-      ));
+      );
+      if (!all.any((o) => o.from == v.from && o.to == v.to && o.numbers.length == v.numbers.length && o.numbers.containsAll(v.numbers))) all.add(v);
     }
     // (in another by the time it is played over: two in one bar, a pickup's 1. and the 2. after
     // it, LilyPond's alternatives starting at one place in the bar, are one after the other)

@@ -289,6 +289,11 @@ void main() {
         final xml = read('Pickup Endings').musicXML;
         expect([xml.contains('<ending number="1" type="start"'), xml.contains(ScoreForm.endingsField)], [true, false]);
       }
+      // Brackets on every staff (a Volta_engraver in each) written once, an ending in another's too.
+      {
+        final xml = read('Brackets On Every Staff').musicXML;
+        expect([xml.contains('</ending><ending'), RegExp('name="${ScoreForm.endingsField}">([^<]*)').firstMatch(xml)?[1]], [false, '3-3:1 4-4:2']);
+      }
       // A MusicXML's repeats, its bars apart by spaces, each one's marks by '/' (F a forward repeat, B a backward, E1,3 an
       // ending starting and its numbers, e one going on, '.' none): endings out of order, a bracket in two, a 1.
       // alone (a backward alone after it going back to where it ends), a repeat on its own 1. in another, one in a 1. (of a

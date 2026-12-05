@@ -270,3 +270,13 @@ writtenApart = \relative c' { \repeat volta 2 { c1 d1 } }
     \new Staff { \clef bass \partCombine { \repeat percent 2 { c4 c c c } d1 } { \repeat percent 2 { e,4 e, e, e, } f,1 } }
   >>
 }
+
+% 21. Volta brackets on every staff (a Volta_engraver in each), endings in an ending too.
+\score {
+  \header { piece = "Brackets On Every Staff" }
+  <<
+    \new Staff { \repeat volta 2 { c'1 } \alternative { { d'1 } { \repeat volta 2 { e'1 } \alternative { { f'1 } { g'1 } } } } a'1 }
+    \new Staff { \clef bass \repeat volta 2 { c1 } \alternative { { d1 } { \repeat volta 2 { e1 } \alternative { { f1 } { g1 } } } } a1 }
+  >>
+  \layout { \context { \Score \remove "Volta_engraver" } \context { \Staff \consists "Volta_engraver" } }
+}
