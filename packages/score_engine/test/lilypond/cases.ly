@@ -303,3 +303,10 @@ writtenApart = \relative c' { \repeat volta 2 { c1 d1 } }
   \new Voice \with { \remove "Note_heads_engraver" \consists "Completion_heads_engraver" \remove "Rest_engraver" \consists "Completion_rest_engraver" }
   \relative c' { \repeat volta 2 { c1. d2 } e1 }
 }
+
+% 23. A repeat with an \applyContext written for the engraving's contexts (a forced line break).
+forceBreak = \applyContext #(lambda (ctx) (ly:grob-set-property! (ly:context-property ctx 'currentCommandColumn) 'line-break-permission 'force))
+\score {
+  \header { piece = "Context Applied" }
+  \new Staff \relative c' { c1 \repeat volta 2 { d1 \forceBreak e1 } f1 }
+}

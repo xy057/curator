@@ -151,9 +151,9 @@
 
 %% The order a score with repeats (\repeat volta, \repeat segno) is played in, as LilyPond unfolds
 %% it (\unfoldRepeats): each of its notes and rests is numbered (curator-id, said with its note or
-%% rest: "i"), and it is played unfolded before it is engraved, unseen and unheard (its warnings,
-%% the engraving's again, left unwritten): each moment of that with the numbers of those heard at
-%% it, in turn, then where it ends ("unfolded", of its run "r").
+%% rest: "i"), and it is played unfolded before it is engraved, unseen and unheard (what it and
+%% the music say, the engraving's again, left unwritten): each moment of that with the numbers of
+%% those heard at it, in turn, then where it ends ("unfolded", of its run "r").
 #(define curator:numbered 0)
 #(define curator:runs 0)
 #(define curator:heard '())
@@ -174,16 +174,19 @@
 
 #(define curator:unfolding #{ \midi { \context { \Score \consists #Curator_unfolded } } #})
 
-%% [thunk] with what LilyPond says to stderr thrown away (where it can be).
+%% [thunk] with what LilyPond and the music say (to stdout, to stderr) thrown away (where it can be).
 #(define (curator:unsaid thunk)
-   (let ((null (false-if-exception (open-fdes (if (string-contains %host-type "mingw") "NUL" "/dev/null") O_WRONLY))))
+   (let ((null (false-if-exception (open-fdes (if (string-contains %host-type "mingw") "NUL" "/dev/null") O_WRONLY)))
+         (quiet (lambda () (with-output-to-port (%make-void-port "w") (lambda () (with-error-to-port (%make-void-port "w") thunk))))))
      (if (not null)
-         (thunk)
-         (let ((saved (dup->fdes 2)))
+         (quiet)
+         (let ((saved (dup->fdes 1)) (saved-err (dup->fdes 2)))
            (dynamic-wind
-            (lambda () (force-output (current-error-port)) (dup2 null 2))
-            thunk
-            (lambda () (force-output (current-error-port)) (dup2 saved 2) (close-fdes saved) (close-fdes null)))))))
+            (lambda () (force-output (current-output-port)) (force-output (current-error-port)) (dup2 null 1) (dup2 null 2))
+            quiet
+            (lambda ()
+              (force-output (current-output-port)) (force-output (current-error-port))
+              (dup2 saved 1) (dup2 saved-err 2) (close-fdes saved) (close-fdes saved-err) (close-fdes null)))))))
 
 #(define (curator:unfold score)
    (curator:safely
@@ -204,9 +207,16 @@
                           (set! curator:numbered (1+ curator:numbered))))
                #f)
              music)
-            ;; a copy, unfolded (the lengths it keeps are the folded music's)
+            ;; a copy, unfolded (the lengths it keeps are the folded music's), its \applyContext
+            ;; left undone: written for the engraving's contexts, it may fail in these (where a
+            ;; failure stops LilyPond, the score unengraved)
             (set! copy (ly:music-deep-copy music))
-            (for-some-music (lambda (m) (ly:music-set-property! m 'length '()) #f) copy)
+            (for-some-music
+             (lambda (m)
+               (ly:music-set-property! m 'length '())
+               (if (eq? (ly:music-property m 'name) 'ApplyContext) (ly:music-set-property! m 'procedure (lambda (c) #f)))
+               #f)
+             copy)
             (set! copy (unfold-repeats '(volta segno) copy))
             (set! curator:heard '())
             (curator:unsaid (lambda () (ly:run-translator copy curator:unfolding)))
