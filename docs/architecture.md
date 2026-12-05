@@ -549,11 +549,15 @@ repeats being played (the innermost last; under them, where no forward repeat st
 stretch since the last repeat ended): a repeat goes back to its own start as many times as it says;
 endings play on their times through (an ending's repeat goes back while a time through is to come;
 the last, played once, ends its repeat, and a 1. alone sends back), a group of endings numbered
-again being another repeat's; a repeat that starts inside another is played whole each time
-through that one, as are two that start or end at one bar (`BarForm.repeatStarts`/`repeatEnds`,
+again being another repeat's, and endings in another's (a repeat with endings of its own in one,
+`BarForm.innerEndings`, from `curator-endings`) a level of their own, grouped by the ending they
+are in; the stretch whose endings no forward starts is their repeat once they are reached; a repeat
+that starts inside another is played whole each time through that one (one starting in a last
+ending goes on past it), as are two that start or end at one bar (`BarForm.repeatStarts`/`repeatEnds`,
 from `curator-repeats`); D.C. / D.S.
 are taken once, or the times `time-only` says, and after one, until playing goes past the bar that
-went back, repeats are left out (unless `after-jump`) and the last ending plays; To Coda jumps on
+went back, repeats are left out (unless `after-jump`: those it goes back into, the repeat it was
+taken in among them, played as before) and the last ending plays; To Coda jumps on
 (the time after a D.S.'s last, where `time-only` says) and Fine stops. A warp is wherever the next bar played isn't the next in the
 score. A Fine ends the file but not the score: the bars after it follow the last tempo. The lane works in the file's quarters and
 asks `MidiInScore` (the engine's) where they are in the score for beats and snapping, and when each
@@ -2422,9 +2426,12 @@ letters, digits and `-._/` escaped `%xx` in lowercase), so no path of this compu
 The settings write what the score does too (`LilyPond.settingsVersion`, a revision of them: 4 its
 form, 5 its hairpins, 6 its titles): where each `\repeat volta` ends (each alternative of it that
 goes back, the last too where it does), with where it starts, how many times it is played, which
-alternative and the context it was sent to (each context listened to as it is made: the reader takes
-an end as many times as the context that has it most, so two in one another over the same bars are
-two, one in two staves one); segno and coda marks; a `\repeat segno`'s D.S. with
+alternative and where it is written (its file, and the line and column it starts and ends at: the
+reader takes an end as many times as there are repeats written one inside another of those that
+have it, so the same repeat heard again, a stanza's or a parallel copy's, counts once, and two in
+one another over the same bars are two); a bar where a cadenza's barline is drawn (LilyPond's
+number for it the bar's again); each percent repeat's sign with where its copy starts and how
+long it is (the copy written with its voice's notes of the time before it); segno and coda marks; a `\repeat segno`'s D.S. with
 what it goes back to, how many times and which alternative it ends (none, a repeat of none, played
 whole each time); D.C., Fine and jumps in words; each Hairpin and DynamicTextSpanner (cresc. and dim.
 in words) with where it ends; and each score's titles (its `\header`'s and the file's), from
@@ -2434,9 +2441,13 @@ as their brackets number them (`1.–3.` all three), forward repeats where a rep
 nothing is drawn there (one starting inside a bar with it, or with the next where another ends in it
 before), and how many start and end at a bar where its barlines can't say (one in another starting
 or ending with it) in `<identification>`'s `<miscellaneous-field name="curator-repeats">`
-(`ScoreForm.repeatsField`: `bar:starting:times,times`, those ending the innermost first), a repeat
+(`ScoreForm.repeatsField`: `bar:starting:times,times`, those ending the innermost first), the
+brackets in another's (a repeat with alternatives of its own in an alternative; MusicXML's endings
+don't nest, its `<ending>`s the outermost) in `curator-endings` (`ScoreForm.endingsField`:
+`first-last:numbers`), a repeat
 sign LilyPond says nothing of (a `\bar`'s) one of its own, `<sound>` segno, coda, tocoda, dalsegno, dacapo and fine (with `time-only`
-for a D.S. taken more than once), wedges numbered so that none two run at once on a part, a stop
+for a D.S. taken more than once; the backward repeats of what a `\repeat segno` plays again
+`after-jump`), wedges numbered so that none two run at once on a part, a stop
 before a start at one moment, one never stopped ending where its voice does; a direction on a line
 that isn't a staff (`\new Dynamics` between a piano's staves) is the part's of the staff it is
 drawn with. In the engine's `test/lilypond/`, `form.ly` and `cases.ly` (a score for each thing its
@@ -2451,9 +2462,11 @@ it that has a data line (a score set in a markup is numbered, but has no page or
 each by its `\header`'s piece, else its title (`lilyPondScoreName`). Opening one, or Replace…,
 asks Which Score? (`chooseLilyPondScore`); the LilyPond editor offers them above the code, the one
 chosen (meanwhile too) followed from the latest engraving that drew any (`followLilyPondScore`): by
-its name where that names it alone, else by its place where the file has as many as before; else,
-of several, its problems list says "Choose the score to keep." and Done stops there until one is
-chosen in the Score menu. A project keeps the score chosen alone
+its name where that names it alone, else by its place where the file has as many as before (from a
+project's kept score, all it keeps of the file: the one of its name where that names one, else the
+one at its place, `LilyPondRun.kept`); else, of several, its problems list says "Choose the score
+to keep." and Done stops there until one is chosen in the Score menu, whatever is engraved
+meanwhile (a file of one score clears it). A project keeps the score chosen alone
 (`LilyPondBook.pick`: its page, its data lines and titles made the first score's) with a line
 saying its place in the file (`{"t":"picked","s":-1,"index":k}`, `LilyPondBook.pickedIn`), so it is
 engraved again as the same score; such a project is saved as `lilypond` module 2, which a Curator
@@ -2464,14 +2477,16 @@ before refuses (it would engrave it again as the file's first), one of the first
 file's; one convert-ly can't read, `"2.19"` or `"2"`, left as it is: `LilyPond.olderIn`) is updated
 to this one's syntax by LilyPond's convert-ly (`LilyPond.convert`: `bin/convert-ly`, on Windows
 `bin/python.exe bin/convert-ly.py`; each file through stdin from the version Curator read, a few at
-a time). The editor's Update Syntax (shown for such a score) puts each file's update in as a step
-of its Undo, then engraves it, what convert-ly said it couldn't convert listed with LilyPond's
+a time). The editor's Update Syntax (shown for such a score; one convert-ly can't read given to it
+too, which says why, an included file with none converted from the main file's) puts each file's
+update in as a step of its Undo, then engraves it, what convert-ly said it couldn't convert listed with LilyPond's
 problems (`LilyPond.conversionProblems`; a click goes to where the term is first written). One
 imported, or put in place by Replace…, that engraves nothing is updated and kept so where that
 engraves, which is said; where convert-ly said anything of it, it is shown in the editor first,
 with that (`changed`: its Done gives it back unchanged too). In the editor ⌘/ comments lines with
 `%` (a line starting `%{` or `%}` is commented with the others, never has its `%` taken off:
-`lilyPondComments`), ⇧⌘/ the selection with `%{ %}`.
+`lilyPondComments`; a folded line's hidden lines with it, where the least indented of them all
+starts, and given back as they were), ⇧⌘/ the selection with `%{ %}`.
 
 A project engraved by an older LilyPond, or with older settings (`LilyPondKept.outdated`; a newer
 one's is left as it is), offers Project Info ▸ Score ▸ Engrave Again: its source engraved again as
