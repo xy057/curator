@@ -581,9 +581,22 @@ abstract final class LilyPond {
 
     await Future.wait([for (var i = 0; i < Platform.numberOfProcessors.clamp(1, 8); i++) worker()]);
     return (
-      texts: {for (final (i, d) in done.indexed) older[i].key: ?d!.text},
+      texts: convertedTexts(texts, main, {for (final (i, d) in done.indexed) older[i].key: d!.text}),
       problems: [for (final d in done) ...d!.problems],
     );
+  }
+
+  /// Of [texts] (the main file at [main]), those [convert] changed ([converted], by path; null
+  /// where one is left as it was): an included file with no `\version`, converted from the main
+  /// file's, its own written (as convert-ly writes one) where the main file is left as it was
+  /// (convert-ly couldn't read or convert it), so it isn't converted again from that.
+  @visibleForTesting
+  static Map<String, String> convertedTexts(Map<String, String> texts, String main, Map<String, String?> converted) {
+    final mainLeft = converted.containsKey(main) && converted[main] == null;
+    return {
+      for (final MapEntry(key: path, value: text) in converted.entries)
+        if (text != null) path: mainLeft && path != main && versionOf(texts[path] ?? '') == null ? '\\version "$version"\n$text' : text,
+    };
   }
 
   /// [text], the file at [path], updated by convert-ly ([command]) from LilyPond [from]: null where
