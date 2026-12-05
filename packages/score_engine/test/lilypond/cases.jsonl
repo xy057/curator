@@ -319,6 +319,7 @@
 {"t":"Clef","s":5,"c":911,"l":26,"k":26,"m":"2","g":"0","glyph":"clefs.G","pos":-2,"oct":0}
 {"t":"KeySignature","s":5,"c":912,"l":26,"k":26,"m":"2","g":"0","alts":"()"}
 {"t":"ds","s":5,"m":"3","from":"1","ret":1,"alt":1}
+{"t":"repeat-start","s":5,"m":"3"}
 {"t":"measure","s":5,"m":"3","pos":"0","len":"1","bar":4,"sig":"(4 . 4)","timing":true}
 {"t":"NoteHead","s":5,"c":928,"l":26,"k":27,"m":"3","g":"0","cn":"Voice","st":26,"p":[0,3,"0"],"d":"1","tr":[0,0,"0"],"drum":"","sp":-3,"dl":0,"dd":0,"ds":"1"}
 {"t":"BarLine","s":5,"c":929,"l":26,"k":26,"m":"3","g":"0","glyph":".|:"}
@@ -454,6 +455,7 @@
 {"t":"TimeSignature","s":9,"c":1289,"l":42,"k":42,"m":"0","g":"0","sig":"(4 . 4)","style":"C"}
 {"t":"StaffSymbol","s":9,"c":1291,"l":42,"k":42,"m":"0","g":"0","lines":"(4.0 2.0 0.0 -2.0 -4.0)"}
 {"t":"VerticalAxisGroup","s":9,"c":1292,"l":42,"k":42,"m":"0","g":"0","aff":"()"}
+{"t":"repeat-start","s":9,"m":"1"}
 {"t":"measure","s":9,"m":"1","pos":"0","len":"1","bar":2,"sig":"(4 . 4)","timing":true}
 {"t":"NoteHead","s":9,"c":1308,"l":42,"k":43,"m":"1","g":"0","cn":"Voice","st":42,"p":[0,1,"0"],"d":"1","tr":[0,0,"0"],"drum":"","sp":-5,"dl":0,"dd":0,"ds":"1"}
 {"t":"BarLine","s":9,"c":1309,"l":42,"k":42,"m":"1","g":"0","glyph":".|:"}
@@ -613,6 +615,7 @@
 {"t":"TimeSignature","s":14,"c":1680,"l":66,"k":66,"m":"0","g":"0","sig":"(4 . 4)","style":"C"}
 {"t":"StaffSymbol","s":14,"c":1682,"l":66,"k":66,"m":"0","g":"0","lines":"(4.0 2.0 0.0 -2.0 -4.0)"}
 {"t":"VerticalAxisGroup","s":14,"c":1683,"l":66,"k":66,"m":"0","g":"0","aff":"()"}
+{"t":"repeat-start","s":14,"m":"1"}
 {"t":"measure","s":14,"m":"1","pos":"0","len":"1","bar":2,"sig":"(4 . 4)","timing":true}
 {"t":"NoteHead","s":14,"c":1699,"l":66,"k":67,"m":"1","g":"0","cn":"Voice","st":66,"p":[0,1,"0"],"d":"1","tr":[0,0,"0"],"drum":"","sp":-5,"dl":0,"dd":0,"ds":"1"}
 {"t":"BarLine","s":14,"c":1700,"l":66,"k":66,"m":"1","g":"0","glyph":".|:"}
@@ -644,6 +647,45 @@
 {"t":"span","s":14,"c":1741,"end":"4"}
 {"t":"span","s":14,"c":1721,"end":"3"}
 {"t":"end","s":14,"m":"5"}
+{"t":"ctx","s":15,"k":69,"n":"Global","id":"","p":-1}
+{"t":"ctx","s":15,"k":68,"n":"Score","id":"\\new","p":69}
+{"t":"repeat-start","s":15,"m":"0"}
+{"t":"measure","s":15,"m":"0","pos":"0","len":"1","bar":1,"sig":"(4 . 4)","timing":true}
+{"t":"ctx","s":15,"k":70,"n":"Staff","id":"","p":68}
+{"t":"ctx","s":15,"k":71,"n":"Voice","id":"","p":70}
+{"t":"NoteHead","s":15,"c":1787,"l":70,"k":71,"m":"0","g":"0","cn":"Voice","st":70,"p":[0,0,"0"],"d":"1","tr":[0,0,"0"],"drum":"","sp":-6,"dl":0,"dd":0,"ds":"1"}
+{"t":"Clef","s":15,"c":1788,"l":70,"k":70,"m":"0","g":"0","glyph":"clefs.G","pos":-2,"oct":0}
+{"t":"TimeSignature","s":15,"c":1789,"l":70,"k":70,"m":"0","g":"0","sig":"(4 . 4)","style":"C"}
+{"t":"StaffSymbol","s":15,"c":1791,"l":70,"k":70,"m":"0","g":"0","lines":"(4.0 2.0 0.0 -2.0 -4.0)"}
+{"t":"VerticalAxisGroup","s":15,"c":1792,"l":70,"k":70,"m":"0","g":"0","aff":"()"}
+{"t":"repeat-start","s":15,"m":"1"}
+{"t":"measure","s":15,"m":"1","pos":"0","len":"1","bar":2,"sig":"(4 . 4)","timing":true}
+{"t":"NoteHead","s":15,"c":1808,"l":70,"k":71,"m":"1","g":"0","cn":"Voice","st":70,"p":[0,1,"0"],"d":"1","tr":[0,0,"0"],"drum":"","sp":-5,"dl":0,"dd":0,"ds":"1"}
+{"t":"BarLine","s":15,"c":1809,"l":70,"k":70,"m":"1","g":"0","glyph":".|:"}
+{"t":"Clef","s":15,"c":1810,"l":70,"k":70,"m":"1","g":"0","glyph":"clefs.G","pos":-2,"oct":0}
+{"t":"KeySignature","s":15,"c":1811,"l":70,"k":70,"m":"1","g":"0","alts":"()"}
+{"t":"measure","s":15,"m":"2","pos":"0","len":"1","bar":3,"sig":"(4 . 4)","timing":true}
+{"t":"NoteHead","s":15,"c":1826,"l":70,"k":71,"m":"2","g":"0","cn":"Voice","st":70,"p":[0,2,"0"],"d":"1","tr":[0,0,"0"],"drum":"","sp":-4,"dl":0,"dd":0,"ds":"1"}
+{"t":"BarLine","s":15,"c":1827,"l":70,"k":70,"m":"2","g":"0","glyph":"|"}
+{"t":"Clef","s":15,"c":1828,"l":70,"k":70,"m":"2","g":"0","glyph":"clefs.G","pos":-2,"oct":0}
+{"t":"KeySignature","s":15,"c":1829,"l":70,"k":70,"m":"2","g":"0","alts":"()"}
+{"t":"repeat","s":15,"m":"3","rc":2,"ret":1,"alt":null}
+{"t":"measure","s":15,"m":"3","pos":"0","len":"1","bar":4,"sig":"(4 . 4)","timing":true}
+{"t":"NoteHead","s":15,"c":1844,"l":70,"k":71,"m":"3","g":"0","cn":"Voice","st":70,"p":[0,3,"0"],"d":"1","tr":[0,0,"0"],"drum":"","sp":-3,"dl":0,"dd":0,"ds":"1"}
+{"t":"BarLine","s":15,"c":1845,"l":70,"k":70,"m":"3","g":"0","glyph":":|."}
+{"t":"Clef","s":15,"c":1846,"l":70,"k":70,"m":"3","g":"0","glyph":"clefs.G","pos":-2,"oct":0}
+{"t":"KeySignature","s":15,"c":1847,"l":70,"k":70,"m":"3","g":"0","alts":"()"}
+{"t":"repeat","s":15,"m":"4","rc":2,"ret":1,"alt":null}
+{"t":"measure","s":15,"m":"4","pos":"0","len":"1","bar":5,"sig":"(4 . 4)","timing":true}
+{"t":"NoteHead","s":15,"c":1862,"l":70,"k":71,"m":"4","g":"0","cn":"Voice","st":70,"p":[0,4,"0"],"d":"1","tr":[0,0,"0"],"drum":"","sp":-2,"dl":0,"dd":0,"ds":"1"}
+{"t":"BarLine","s":15,"c":1863,"l":70,"k":70,"m":"4","g":"0","glyph":":|."}
+{"t":"Clef","s":15,"c":1864,"l":70,"k":70,"m":"4","g":"0","glyph":"clefs.G","pos":-2,"oct":0}
+{"t":"KeySignature","s":15,"c":1865,"l":70,"k":70,"m":"4","g":"0","alts":"()"}
+{"t":"measure","s":15,"m":"5","pos":"0","len":"1","bar":6,"sig":"(4 . 4)","timing":true}
+{"t":"BarLine","s":15,"c":1880,"l":70,"k":70,"m":"5","g":"0","glyph":"|"}
+{"t":"Clef","s":15,"c":1881,"l":70,"k":70,"m":"5","g":"0","glyph":"clefs.G","pos":-2,"oct":0}
+{"t":"KeySignature","s":15,"c":1882,"l":70,"k":70,"m":"5","g":"0","alts":"()"}
+{"t":"end","s":15,"m":"5"}
 {"t":"titles","s":0,"piece":"Ledger"}
 {"t":"titles","s":1,"piece":"Swells"}
 {"t":"titles","s":2,"piece":"Unterminated"}
@@ -658,3 +700,4 @@
 {"t":"titles","s":11,"piece":"Inner Score"}
 {"t":"titles","s":12,"piece":"After"}
 {"t":"titles","s":13,"piece":"Last Ending Twice"}
+{"t":"titles","s":14,"piece":"Nested"}

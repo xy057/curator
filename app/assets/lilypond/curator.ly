@@ -2,10 +2,11 @@
 %% The whole piece is set on one endless line, and every graphical object is tagged in the
 %% SVG with what made it (data-c: its number, data-g: its kind, data-l: the line, a staff or
 %% lyrics, it belongs to). What the score is (its contexts, bars, notes, clefs, keys and
-%% times, tempo and rehearsal marks, dynamics and hairpins, its form: how many times a repeat
-%% is played, its segni and codas, D.S., D.C. and Fine; and its titles) is written beside it, one JSON object a line, to the
-%% file CURATOR_LILYPOND_DATA names. Nothing here may stop a score from engraving: a failure is
-%% written as an error line and the score goes on.
+%% times, tempo and rehearsal marks, dynamics and hairpins, its form: where a repeat starts and
+%% how many times it is played, its segni and codas, D.S., D.C. and Fine; and its titles) is
+%% written beside it, one JSON object a line, to the file CURATOR_LILYPOND_DATA names. Nothing
+%% here may stop a score from engraving: a failure is written as an error line and the score
+%% goes on.
 
 %% Text is set in the font Curator draws it in, so that it is spaced as it is drawn (LilyPond's
 %% own, with the SVG backend, is the system's serif: Times on a Mac, narrower): the family
@@ -212,6 +213,10 @@
                          (curator:str (ly:context-property context 'timeSignature))
                          (if (ly:context-property context 'timing #t) "true" "false"))))))))
       (listeners
+       ;; where a repeat starts: LilyPond draws no sign at the start of the piece, nor of a repeat
+       ;; another starts with, so one in another is known by it
+       ((volta-repeat-start-event engraver ev)
+        (curator:form context "repeat-start" ""))
        ((volta-repeat-end-event engraver ev)
         (curator:form context "repeat"
                       (format #f ",\"rc\":~a,\"ret\":~a,\"alt\":~a"

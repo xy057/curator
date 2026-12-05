@@ -99,3 +99,10 @@ global = { s1 | \segnoMark \default s1 | s1 | \codaMark \default s1 | s1 \jump "
   \header { piece = "Last Ending Twice" }
   \new Staff \relative c' { c1 | \repeat volta 3 { d1 \alternative { \volta 1 { e1 } \volta 2,3 { f1 } } } g1 }
 }
+
+% 12. A repeat in another, both from the piece's start, where LilyPond draws no sign: the outer
+% one goes back to its own start, the inner one played whole each time through.
+\score {
+  \header { piece = "Nested" }
+  \new Staff \relative c' { \repeat volta 2 { c1 | \repeat volta 2 { d1 | e1 } f1 } g1 }
+}

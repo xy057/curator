@@ -233,7 +233,7 @@ class _Reader {
         case 'tie':
           tieStarts.add(_int(decoded['from']));
           tieStops.add(_int(decoded['to']));
-        case 'repeat' || 'segno' || 'coda' || 'ds' || 'fine' || 'jump':
+        case 'repeat' || 'repeat-start' || 'segno' || 'coda' || 'ds' || 'fine' || 'jump':
           if (formLines.add(line)) form.add(decoded);
         case 'error':
           break;
@@ -1123,6 +1123,12 @@ class _MusicXmlWriter {
       }
     }
     backward.addAll(_repeats.keys);
+    // Where a repeat starts, at a bar's start, whatever is drawn there (nothing at the piece's
+    // start, nor where a repeat starts with another): so one in another is known.
+    for (final rec in r.form) {
+      if (rec['t'] != 'repeat-start') continue;
+      if (starts.indexOf(_Reader._moment(rec)) case final bar when bar >= 0) forward.add(bar);
+    }
     // An ending's numbers as its bracket says them: "1.", "2. 3.", "1.–3." (each from 1 to 3).
     String endingNumbers(_Rec rec) {
       final numbers = <int>{};

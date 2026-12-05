@@ -233,6 +233,8 @@ void main() {
       expect(ScoreMetadata.read(read('Ranges').musicXML).form.playedOrder(), [0, 1, 2, 1, 2, 1, 2, 1, 3, 4]);
       // The last ending for two times through sends back once (its own repeat was counted from its first time, the second).
       expect(ScoreMetadata.read(read('Last Ending Twice').musicXML).form.playedOrder(), [0, 1, 2, 1, 3, 1, 3, 4]);
+      // A repeat in another: the outer one back to its own start (where nothing is drawn), the inner one whole each time.
+      expect(ScoreMetadata.read(read('Nested').musicXML).form.playedOrder(), [0, 1, 2, 1, 2, 3, 0, 1, 2, 1, 2, 3, 4]);
       // A piano's dynamics on a line between its staves are its own.
       {
         final d = _dynamics(read('Piano Dynamics'));

@@ -184,12 +184,14 @@ class ScoreForm {
   /// repeat (or where the stretch began) as many times as it says, an ending is played on its
   /// times through, D.C. and D.S. are taken once (or the times they say), and after one repeats
   /// are left out (unless `after-jump`), the last ending is played, To Coda jumps on and Fine
-  /// stops.
+  /// stops. A repeat that starts (a forward repeat) inside another that does is played whole each
+  /// time through that one, which then goes back to its own start.
   List<int> playedOrder() {
     final n = bars.length;
     // The last bar of the ending each bar is in, and the highest number of its group of
     // endings (those following one another).
     final endingEnd = List<int>.filled(n, -1), groupMost = List<int>.filled(n, 0), lastEnding = List.filled(n, false);
+    final groupBack = List.filled(n, false); // whether any of its group's endings goes back
     for (var i = 0; i < n;) {
       if (bars[i].endings == null) {
         i++;
@@ -206,13 +208,24 @@ class ScoreForm {
         if (i < n && bars[i].endings != null && bars[i].forward) break;
       }
       final most = group.map((g) => bars[g.$1].endings!.reduce(math.max)).reduce(math.max);
+      final back = [for (final (start, end) in group) for (var b = start; b <= end; b++) bars[b].backward != null].contains(true);
       for (final (gi, (start, end)) in group.indexed) {
         for (var b = start; b <= end; b++) {
           endingEnd[b] = end;
           groupMost[b] = most;
           lastEnding[b] = gi == group.length - 1;
+          groupBack[b] = back;
         }
       }
+    }
+    // The forward repeats inside another, each closed (by its backward, or its endings' last)
+    // while one before it is still open.
+    final nested = List.filled(n, false), open = <int>[];
+    for (var i = 0; i < n; i++) {
+      final bar = bars[i];
+      if (bar.forward) open.add(i);
+      final closes = bar.endings == null ? bar.backward != null : endingEnd[i] == i && lastEnding[i] && groupBack[i];
+      if (closes && open.isNotEmpty) nested[open.removeLast()] = open.isNotEmpty;
     }
     int? marker(Set<String> Function(BarForm) of, String name, bool Function(int) where) {
       int? any;
@@ -232,17 +245,21 @@ class ScoreForm {
     // Whether a D.C. or D.S. was taken, and from which bar: until playing goes past it (or takes a
     // To Coda, to new music), what is played again is played as its last time.
     var i = 0, pass = 1, sectionStart = 0, jumped = false, origin = -1;
+    // The repeats the one played is in: where each started, its time through.
+    final outer = <(int, int)>[];
     void jump(int to) {
       i = to;
       sectionStart = to;
       pass = 1;
       sent.clear();
+      outer.clear();
     }
 
     while (i < n && out.length < n * 32) {
       if (jumped && i > origin) jumped = false;
       final bar = bars[i];
       if (bar.forward && sectionStart != i) {
+        if (nested[i]) outer.add((sectionStart, pass));
         sectionStart = i;
         pass = 1;
       }
@@ -291,10 +308,15 @@ class ScoreForm {
           continue;
         }
       }
-      // On past a stretch's last repeat, or out of its endings: a new stretch.
+      // On past a stretch's last repeat, or out of its endings: a new stretch, or, out of a repeat
+      // in another, that one again.
       if ((bar.backward != null && bar.endings == null) || (bar.endings != null && (i + 1 >= n || bars[i + 1].endings == null))) {
-        sectionStart = i + 1;
-        pass = 1;
+        if (sectionStart < n && nested[sectionStart] && outer.isNotEmpty) {
+          (sectionStart, pass) = outer.removeLast();
+        } else {
+          sectionStart = i + 1;
+          pass = 1;
+        }
       }
       i++;
     }
