@@ -207,6 +207,11 @@ class _Reader {
       }
       if (decoded is! Map<String, Object?>) continue;
       final score = decoded['s'];
+      // (Written as titles are set, after every score: a line for each, counted apart.)
+      if (decoded['t'] == 'titles') {
+        if (score == 0) titles ??= decoded;
+        continue;
+      }
       if (score is int && score > 0) {
         scores = math.max(scores, score + 1);
         continue;
@@ -258,6 +263,10 @@ class _Reader {
 
   /// The notes ties start at and end at (their grob numbers).
   final tieStarts = <int>{}, tieStops = <int>{};
+
+  /// The score's titles, its `\header`'s and the file's: title, subtitle, composer, arranger,
+  /// poet, lyricist, piece and opus, those it has.
+  _Rec? titles;
 
   /// What gives the score its form, in time order: repeats' ends, segno and coda marks, D.S.
   /// and D.C., Fine, jumps in words.
@@ -781,7 +790,7 @@ class _Reader {
   }
 }
 
-/// The score as MusicXML: its parts and staves, bars, notes (voices, chords, ties, graces and
+/// The score as MusicXML: its titles, its parts and staves, bars, notes (voices, chords, ties, graces and
 /// tuplets), clefs, keys, times and transpositions, tempo and rehearsal marks, texts, dynamics and
 /// hairpins (cresc. and dim. in words too), repeats (and how many times each is played) and endings, and the jumps of its form: segni,
 /// codas, To Coda, D.S., D.C. and Fine, as `<sound>`s in its first part ([ScoreForm] reads them).
@@ -950,7 +959,9 @@ class _MusicXmlWriter {
       voices.putIfAbsent(_Reader._int(rec['k']), () => (part: part, events: [])).events.add(rec);
     }
 
-    out.write('<?xml version="1.0" encoding="UTF-8"?>\n<score-partwise version="4.0">\n<part-list>\n');
+    out.write('<?xml version="1.0" encoding="UTF-8"?>\n<score-partwise version="4.0">\n');
+    _titles();
+    out.write('<part-list>\n');
     final chains = [for (final p in parts) _groups(p.key, p.staves.first)];
     var open = <int>[];
     var number = 0;
@@ -985,6 +996,23 @@ class _MusicXmlWriter {
     }
     out.write('</score-partwise>\n');
     return out.toString();
+  }
+
+  /// The score's titles: the work (its title and opus), the movement (the score's piece) and who
+  /// made it.
+  void _titles() {
+    String said(String field) => '${r.titles?[field] ?? ''}'.trim();
+    final title = said('title'), opus = said('opus'), piece = said('piece');
+    if (title.isNotEmpty || opus.isNotEmpty) {
+      out.write('<work>${opus.isEmpty ? '' : '<work-number>${xmlEscaped(opus)}</work-number>'}'
+          '${title.isEmpty ? '' : '<work-title>${xmlEscaped(title)}</work-title>'}</work>\n');
+    }
+    if (piece.isNotEmpty) out.write('<movement-title>${xmlEscaped(piece)}</movement-title>\n');
+    final creators = [
+      for (final (field, type) in const [('composer', 'composer'), ('arranger', 'arranger'), ('poet', 'poet'), ('lyricist', 'lyricist')])
+        if (said(field) case final name when name.isNotEmpty) '<creator type="$type">${xmlEscaped(name)}</creator>',
+    ];
+    if (creators.isNotEmpty) out.write('<identification>${creators.join()}</identification>\n');
   }
 
   /// The groups (staff groups, choirs) a part stands in, outermost first.

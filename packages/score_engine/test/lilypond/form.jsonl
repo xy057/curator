@@ -115,3 +115,5 @@
 {"t":"Clef","s":1,"c":338,"l":6,"k":6,"m":"3","g":"0","glyph":"clefs.C","pos":0,"oct":0}
 {"t":"KeySignature","s":1,"c":339,"l":6,"k":6,"m":"3","g":"0","alts":"()"}
 {"t":"end","s":1,"m":"3"}
+{"t":"titles","s":0,"title":"Suite","composer":"J. S. Bach","piece":"Menuet"}
+{"t":"titles","s":1,"title":"Suite","composer":"J. S. Bach","piece":"Trio"}

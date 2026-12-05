@@ -2,8 +2,8 @@
 %% The whole piece is set on one endless line, and every graphical object is tagged in the
 %% SVG with what made it (data-c: its number, data-g: its kind, data-l: the line, a staff or
 %% lyrics, it belongs to). What the score is (its contexts, bars, notes, clefs, keys and
-%% times, tempo and rehearsal marks, dynamics and hairpins, and its form: how many times a
-%% repeat is played, its segni and codas, D.S., D.C. and Fine) is written beside it, one JSON object a line, to the
+%% times, tempo and rehearsal marks, dynamics and hairpins, its form: how many times a repeat
+%% is played, its segni and codas, D.S., D.C. and Fine; and its titles) is written beside it, one JSON object a line, to the
 %% file CURATOR_LILYPOND_DATA names. Nothing here may stop a score from engraving: a failure is
 %% written as an error line and the score goes on.
 
@@ -290,4 +290,23 @@
     \Score
     \consists #Curator_engraver
   }
+}
+
+%% Each score's titles (its \header's, and the file's), written as a score's titles are set, one
+%% line a score in turn, and none drawn: the header and footer stay off.
+#(define curator:titled -1)
+#(define-markup-command (curator-titles layout props) ()
+   (set! curator:titled (1+ curator:titled))
+   (curator:safely
+    (curator:emit
+     (format #f "{\"t\":\"titles\",\"s\":~a~a}" curator:titled
+             (apply string-append
+                    (map (lambda (field)
+                           (let ((v (chain-assoc-get (string->symbol (string-append "header:" field)) props #f)))
+                             (if (markup? v) (format #f ",~a:~a" (curator:str field) (curator:markup v)) "")))
+                         '("title" "subtitle" "composer" "arranger" "poet" "lyricist" "piece" "opus"))))))
+   empty-stencil)
+
+\paper {
+  scoreTitleMarkup = \markup \curator-titles
 }

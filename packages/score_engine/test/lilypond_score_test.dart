@@ -161,6 +161,9 @@ void main() {
       expect(dynamics.at('P1', 1.5), greaterThan(dynamics.at('P1', 0))); // c2.\< d2.\!
       expect(dynamics.at('P1', 18), lessThan(dynamics.at('P1', 15))); // a2.\> b2.\!
       expect(dynamics.at('P1', 24), greaterThan(dynamics.at('P1', 21))); // c2.\cresc d2.\!
+      // Titled as its \header says: the file's title and composer, the score's piece.
+      expect(ScoreMetadata.read(form.musicXML).title, 'Suite');
+      expect(form.musicXML, allOf(contains('<movement-title>Menuet</movement-title>'), contains('<creator type="composer">J. S. Bach</creator>')));
     }
   });
 }
