@@ -236,10 +236,10 @@ void main() {
       // A repeat in another: the outer one back to its own start (where nothing is drawn), the inner one whole each time.
       expect(ScoreMetadata.read(read('Nested').musicXML).form.playedOrder(), [0, 1, 2, 1, 2, 3, 0, 1, 2, 1, 2, 3, 4]);
       // Repeats in one another starting or ending together (the MusicXML's <identification> says how many at a bar), or both
-      // (each staff's two, not four), one in each alternative, alternatives in another's, and one played once before a
-      // repeat starting inside a bar (with it).
+      // (each staff's two, not four), one in each alternative, alternatives in another's, one played once before a
+      // repeat starting inside a bar (with it), and one heard several times: by stanzas, as a voice's parallel copies.
       expect({
-        for (final piece in ['Same Start', 'Same End', 'Same Bars', 'Same Start, Alternatives', 'Alternative Repeats', 'Nested Alternatives', 'Once'])
+        for (final piece in ['Same Start', 'Same End', 'Same Bars', 'Same Start, Alternatives', 'Alternative Repeats', 'Nested Alternatives', 'Once', 'Copies'])
           piece: ScoreMetadata.read(read(piece).musicXML).form.playedOrder(),
       }, {
         'Same Start': [0, 1, 0, 1, 2, 0, 1, 0, 1, 2, 3],
@@ -249,6 +249,7 @@ void main() {
         'Alternative Repeats': [0, 1, 1, 0, 2, 2, 3],
         'Nested Alternatives': [0, 1, 2, 1, 3, 1, 4, 5, 0, 1, 2, 1, 3, 1, 4, 6, 7],
         'Once': [0, 1, 2, 3, 3, 4, 5, 6, 4, 5, 6, 7],
+        'Copies': [0, 1, 0, 1, 2],
       });
       // A piano's dynamics on a line between its staves are its own.
       {

@@ -149,3 +149,17 @@ global = { s1 | \segnoMark \default s1 | s1 | \codaMark \default s1 | s1 \jump "
     \new Staff \relative c { \clef bass \repeat volta 2 { \repeat volta 2 { c1 | d1 } } e1 }
   >>
 }
+
+% 14. A repeat heard more than once that is still one: each stanza following its voice (\lyricsto,
+% \addlyrics), a voice of a \global and the music in parallel, \partCombine's two parts.
+\score {
+  \header { piece = "Copies" }
+  <<
+    \new Voice = "tune" \relative c' { \repeat volta 2 { c1 | d1 } e1 }
+    \new Lyrics \lyricsto "tune" { la la la }
+    \new Lyrics \lyricsto "tune" { lo lo lo }
+    \new Staff \new Voice << { \repeat volta 2 { s1*2 } s1 } \relative c' { \repeat volta 2 { c1 | d1 } e1 } >>
+    \new Staff \partCombine \relative c'' { \repeat volta 2 { c1 | d1 } e1 } \relative c' { \repeat volta 2 { c1 | d1 } e1 }
+    \new Staff { \new Voice \relative c' { \repeat volta 2 { c1 | d1 } e1 } \addlyrics { li li li } }
+  >>
+}

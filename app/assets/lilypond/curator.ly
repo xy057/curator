@@ -120,8 +120,8 @@
 
 %% One of the events that give the score its form, where it is: a repeat's end (where the
 %% repeat starts, how many times it is played, how many times it goes back, which alternative
-%% it ends: each of a repeat's that goes back has one, the last too where it does; and the
-%% context it was sent to, curator:listen-for-repeats), a segno or
+%% it ends: each of a repeat's that goes back has one, the last too where it does; and where it
+%% is written, curator:span), a segno or
 %% coda mark (its number), a D.S. or D.C. (where it goes back to, how many times, which
 %% alternative it ends: a \repeat segno of none has no coda of its own), a Fine
 %% (whether a repeat's last alternative is it) and a jump written as words.
@@ -130,24 +130,20 @@
     (curator:emit (format #f "{\"t\":\"~a\",\"s\":~a,\"m\":~a~a}" kind curator:score
                           (curator:moment (ly:context-current-moment context)) fields))))
 
-%% The context a repeat's end was sent to (a voice's; the score's, of one around its staves), by a
-%% number of its own: written with the end, so that a repeat a voice has twice (one in another,
-%% as long as it) is told from one each staff has. Each context is listened to as it is made: an
-%% event is heard where it is sent, then by those it is in, the score first.
-#(define curator:sources (make-hash-table))
-#(define curator:next-source 0)
-#(define (curator:listen-for-repeats ctx)
-   (ly:add-listener
-    (lambda (ev)
-      (curator:safely
-       (ly:event-set-property!
-        ev 'curator-source
-        (or (hashq-ref curator:sources ctx)
-            (let ((n curator:next-source))
-              (set! curator:next-source (1+ n))
-              (hashq-set! curator:sources ctx n)
-              n)))))
-    (ly:context-event-source ctx) 'volta-repeat-end-event))
+%% Where an event's music is written: its file, and the line and column it starts and ends at,
+%% or null. A repeat's end is heard once for each context that has it (a staff's, a voice's, a
+%% stanza's that follows the voice), and two parallel copies of a repeat (a \global of its own
+%% in a voice, \partCombine's parts) are each heard: one repeat in another as long as it is
+%% told from them by being written inside it.
+#(define (curator:span ev)
+   (let ((origin (ly:event-property ev 'origin #f)))
+     (if (ly:input-location? origin)
+         (let ((loc (ly:input-both-locations origin)))
+           (if (and (>= (length loc) 5) (string? (car loc)) (and-map integer? (list-head (cdr loc) 4)))
+               (format #f "[~a,~a,~a,~a,~a]" (curator:str (car loc))
+                       (list-ref loc 1) (list-ref loc 2) (list-ref loc 3) (list-ref loc 4))
+               "null"))
+         "null")))
 
 #(define (curator:text t)
    (curator:str (cond ((string? t) t) ((markup? t) (markup->string t)) (else ""))))
@@ -211,30 +207,12 @@
      (else #f)))
 
 #(define (Curator_engraver context)
-   (let ((pending '()) (spanners '()) (ties '()) (repeats '()) (first #t))
+   (let ((pending '()) (spanners '()) (ties '()) (first #t))
      (make-engraver
       ((initialize engraver)
        (set! curator:score (1+ curator:score))
-       (curator:safely (curator:key context))
-       (curator:safely
-        (curator:listen-for-repeats context)
-        (ly:add-listener (lambda (ev) (curator:safely (curator:listen-for-repeats (ly:event-property ev 'context))))
-                         (ly:context-events-below context) 'AnnounceNewContext)))
+       (curator:safely (curator:key context)))
       ((process-music engraver)
-       ;; the repeats' ends heard, now that each is marked with the context it was sent to
-       (curator:safely
-        (for-each
-         (lambda (ev)
-          (curator:form context "repeat"
-                        (let ((from (ly:event-property ev 'repeat-body-start-moment #f)))
-                          (format #f ",\"from\":~a,\"rc\":~a,\"ret\":~a,\"alt\":~a,\"by\":~a"
-                                  (if (ly:moment? from) (curator:moment from) "null")
-                                  (curator:count (ly:event-property ev 'repeat-count #f))
-                                  (curator:count (ly:event-property ev 'return-count #f))
-                                  (curator:count (ly:event-property ev 'alternative-number #f))
-                                  (curator:count (ly:event-property ev 'curator-source #f))))))
-         (reverse repeats)))
-       (set! repeats '())
        (curator:safely
         (let ((pos (ly:context-property context 'measurePosition))
               (now (ly:context-current-moment context)))
@@ -252,11 +230,17 @@
                          (curator:str (ly:context-property context 'timeSignature))
                          (if (ly:context-property context 'timing #t) "true" "false"))))))))
       (listeners
-       ;; with where the repeat starts (LilyPond draws no sign at the start of the piece, nor of
-       ;; a repeat another starts with), so one in another is known by it; written in
-       ;; process-music, with the context it was sent to
+       ;; where the repeat starts (LilyPond draws no sign at the start of the piece, nor of a
+       ;; repeat another starts with), so one in another is known by it
        ((volta-repeat-end-event engraver ev)
-        (set! repeats (cons ev repeats)))
+        (curator:form context "repeat"
+                      (let ((from (ly:event-property ev 'repeat-body-start-moment #f)))
+                        (format #f ",\"from\":~a,\"rc\":~a,\"ret\":~a,\"alt\":~a,\"span\":~a"
+                                (if (ly:moment? from) (curator:moment from) "null")
+                                (curator:count (ly:event-property ev 'repeat-count #f))
+                                (curator:count (ly:event-property ev 'return-count #f))
+                                (curator:count (ly:event-property ev 'alternative-number #f))
+                                (curator:span ev)))))
        ((segno-mark-event engraver ev)
         (curator:form context "segno" (format #f ",\"label\":~a" (curator:count (ly:event-property ev 'label #f)))))
        ((coda-mark-event engraver ev)

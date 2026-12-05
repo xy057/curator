@@ -196,12 +196,51 @@ class _Sig {
   final Signature signature;
 }
 
+/// Where a repeat is written: its file, and the line and column it starts and ends at.
+class _Span {
+  const _Span(this.file, this.start, this.end);
+  final String file;
+  final (int, int) start, end;
+
+  static _Span? of(Object? json) => switch (json) {
+        [final String file, final int l1, final int c1, final int l2, final int c2] => _Span(file, (l1, c1), (l2, c2)),
+        _ => null,
+      };
+
+  static int _cmp((int, int) a, (int, int) b) => a.$1 != b.$1 ? a.$1 - b.$1 : a.$2 - b.$2;
+
+  /// Whether [other] is written inside this, and isn't this.
+  bool holds(_Span other) => file == other.file && this != other && _cmp(start, other.start) <= 0 && _cmp(end, other.end) >= 0;
+
+  /// How many of [spans] are written most one in another.
+  static int deepest(List<_Span?> spans) {
+    final known = spans.nonNulls.toList()..sort((a, b) => _cmp(b.end, a.end) != 0 ? _cmp(b.end, a.end) : _cmp(a.start, b.start));
+    final depth = <int>[];
+    for (final (i, s) in known.indexed) {
+      var most = 0;
+      for (var j = 0; j < i; j++) {
+        if (known[j].holds(s)) most = math.max(most, depth[j]);
+      }
+      depth.add(most + 1);
+    }
+    return depth.fold(spans.isEmpty ? 0 : 1, math.max);
+  }
+
+  @override
+  bool operator ==(Object other) => other is _Span && other.file == file && other.start == start && other.end == end;
+
+  @override
+  int get hashCode => Object.hash(file, start, end);
+}
+
 class _Reader {
   _Reader(String data, this.groups) {
     // The form's lines, each once: a mark every staff plays (from a `\global` each includes) is
-    // heard, and written, for each. A repeat's end as many times as the context it was sent to
-    // (a voice) has it most: one in another as long as it is another.
-    final formLines = <String>{}, repeatsBy = <String, Map<Object?, int>>{}, repeatCopies = <String, int>{};
+    // heard, and written, for each. A repeat's end as many times as there are repeats written one
+    // in another of those that have it: each context that has a repeat hears its end (a stanza
+    // following a voice too), and two copies of one in parallel (a `\global` of its own in a
+    // voice, `\partCombine`'s parts) are written apart, not one inside the other.
+    final formLines = <String>{}, repeatSpans = <String, List<_Span?>>{}, repeatCopies = <String, int>{};
     for (final line in const LineSplitter().convert(data)) {
       if (line.trim().isEmpty) continue;
       final Object? decoded;
@@ -235,11 +274,12 @@ class _Reader {
         case 'tie':
           tieStarts.add(_int(decoded['from']));
           tieStops.add(_int(decoded['to']));
-        case 'repeat' when decoded.containsKey('by'):
-          final key = line.replaceFirst(RegExp(r',"by":[^,}]*'), ''), by = repeatsBy[key] ??= {};
-          final had = by[decoded['by']] = (by[decoded['by']] ?? 0) + 1;
-          if (had > (repeatCopies[key] ?? 0)) {
-            repeatCopies[key] = had;
+        case 'repeat' when decoded.containsKey('span'):
+          final key = jsonEncode({...decoded}..remove('span')), spans = repeatSpans[key] ??= [], span = _Span.of(decoded['span']);
+          if (spans.contains(span)) continue;
+          spans.add(span);
+          if (_Span.deepest(spans) > (repeatCopies[key] ?? 0)) {
+            repeatCopies[key] = _Span.deepest(spans);
             form.add(decoded);
           }
         case 'repeat' || 'segno' || 'coda' || 'ds' || 'fine' || 'jump':
