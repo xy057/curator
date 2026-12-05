@@ -266,12 +266,12 @@ class ScoreForm {
         }
       }
       if (bar.backward != null && (!jumped || bar.afterJump)) {
-        final times = bar.endings != null ? math.max(bar.backward!, groupMost[i]) : bar.backward!;
         final count = sent[i] ?? 0;
-        if (count + 1 < times) {
+        // An ending's repeat goes back while a time through the stretch is to come (1., 2., 3.:
+        // ending 2 sends back to the third; 1., 2.–3.: ending 2 to the third, not again), not
+        // by its own sends, which miss the times before it was first played.
+        if (bar.endings != null ? pass < math.max(bar.backward!, groupMost[i]) : count + 1 < bar.backward!) {
           sent[i] = count + 1;
-          // The next time through the stretch: each ending's repeat counts its own sends, but
-          // the times through are the stretch's (1., 2., 3.: ending 2 sends back to the third).
           pass++;
           i = sectionStart;
           continue;

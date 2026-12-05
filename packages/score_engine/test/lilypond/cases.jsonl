@@ -603,6 +603,47 @@
 {"t":"Clef","s":13,"c":1666,"l":62,"k":62,"m":"3","g":"0","glyph":"clefs.G","pos":-2,"oct":0}
 {"t":"KeySignature","s":13,"c":1667,"l":62,"k":62,"m":"3","g":"0","alts":"()"}
 {"t":"end","s":13,"m":"3"}
+{"t":"ctx","s":14,"k":65,"n":"Global","id":"","p":-1}
+{"t":"ctx","s":14,"k":64,"n":"Score","id":"\\new","p":65}
+{"t":"measure","s":14,"m":"0","pos":"0","len":"1","bar":1,"sig":"(4 . 4)","timing":true}
+{"t":"ctx","s":14,"k":66,"n":"Staff","id":"","p":64}
+{"t":"ctx","s":14,"k":67,"n":"Voice","id":"","p":66}
+{"t":"NoteHead","s":14,"c":1678,"l":66,"k":67,"m":"0","g":"0","cn":"Voice","st":66,"p":[0,0,"0"],"d":"1","tr":[0,0,"0"],"drum":"","sp":-6,"dl":0,"dd":0,"ds":"1"}
+{"t":"Clef","s":14,"c":1679,"l":66,"k":66,"m":"0","g":"0","glyph":"clefs.G","pos":-2,"oct":0}
+{"t":"TimeSignature","s":14,"c":1680,"l":66,"k":66,"m":"0","g":"0","sig":"(4 . 4)","style":"C"}
+{"t":"StaffSymbol","s":14,"c":1682,"l":66,"k":66,"m":"0","g":"0","lines":"(4.0 2.0 0.0 -2.0 -4.0)"}
+{"t":"VerticalAxisGroup","s":14,"c":1683,"l":66,"k":66,"m":"0","g":"0","aff":"()"}
+{"t":"measure","s":14,"m":"1","pos":"0","len":"1","bar":2,"sig":"(4 . 4)","timing":true}
+{"t":"NoteHead","s":14,"c":1699,"l":66,"k":67,"m":"1","g":"0","cn":"Voice","st":66,"p":[0,1,"0"],"d":"1","tr":[0,0,"0"],"drum":"","sp":-5,"dl":0,"dd":0,"ds":"1"}
+{"t":"BarLine","s":14,"c":1700,"l":66,"k":66,"m":"1","g":"0","glyph":".|:"}
+{"t":"Clef","s":14,"c":1701,"l":66,"k":66,"m":"1","g":"0","glyph":"clefs.G","pos":-2,"oct":0}
+{"t":"KeySignature","s":14,"c":1702,"l":66,"k":66,"m":"1","g":"0","alts":"()"}
+{"t":"measure","s":14,"m":"2","pos":"0","len":"1","bar":3,"sig":"(4 . 4)","timing":true}
+{"t":"NoteHead","s":14,"c":1717,"l":66,"k":67,"m":"2","g":"0","cn":"Voice","st":66,"p":[0,2,"0"],"d":"1","tr":[0,0,"0"],"drum":"","sp":-4,"dl":0,"dd":0,"ds":"1"}
+{"t":"BarLine","s":14,"c":1718,"l":66,"k":66,"m":"2","g":"0","glyph":"|"}
+{"t":"Clef","s":14,"c":1719,"l":66,"k":66,"m":"2","g":"0","glyph":"clefs.G","pos":-2,"oct":0}
+{"t":"KeySignature","s":14,"c":1720,"l":66,"k":66,"m":"2","g":"0","alts":"()"}
+{"t":"VoltaBracket","s":14,"c":1721,"l":-1,"k":64,"m":"2","g":"0","text":"1."}
+{"t":"repeat","s":14,"m":"3","rc":null,"ret":1,"alt":1}
+{"t":"measure","s":14,"m":"3","pos":"0","len":"1","bar":4,"sig":"(4 . 4)","timing":true}
+{"t":"NoteHead","s":14,"c":1737,"l":66,"k":67,"m":"3","g":"0","cn":"Voice","st":66,"p":[0,3,"0"],"d":"1","tr":[0,0,"0"],"drum":"","sp":-3,"dl":0,"dd":0,"ds":"1"}
+{"t":"BarLine","s":14,"c":1738,"l":66,"k":66,"m":"3","g":"0","glyph":":|."}
+{"t":"Clef","s":14,"c":1739,"l":66,"k":66,"m":"3","g":"0","glyph":"clefs.G","pos":-2,"oct":0}
+{"t":"KeySignature","s":14,"c":1740,"l":66,"k":66,"m":"3","g":"0","alts":"()"}
+{"t":"VoltaBracket","s":14,"c":1741,"l":-1,"k":64,"m":"3","g":"0","text":"2. 3."}
+{"t":"repeat","s":14,"m":"4","rc":null,"ret":1,"alt":2}
+{"t":"measure","s":14,"m":"4","pos":"0","len":"1","bar":5,"sig":"(4 . 4)","timing":true}
+{"t":"NoteHead","s":14,"c":1756,"l":66,"k":67,"m":"4","g":"0","cn":"Voice","st":66,"p":[0,4,"0"],"d":"1","tr":[0,0,"0"],"drum":"","sp":-2,"dl":0,"dd":0,"ds":"1"}
+{"t":"BarLine","s":14,"c":1757,"l":66,"k":66,"m":"4","g":"0","glyph":":|."}
+{"t":"Clef","s":14,"c":1758,"l":66,"k":66,"m":"4","g":"0","glyph":"clefs.G","pos":-2,"oct":0}
+{"t":"KeySignature","s":14,"c":1759,"l":66,"k":66,"m":"4","g":"0","alts":"()"}
+{"t":"measure","s":14,"m":"5","pos":"0","len":"1","bar":6,"sig":"(4 . 4)","timing":true}
+{"t":"BarLine","s":14,"c":1774,"l":66,"k":66,"m":"5","g":"0","glyph":"|"}
+{"t":"Clef","s":14,"c":1775,"l":66,"k":66,"m":"5","g":"0","glyph":"clefs.G","pos":-2,"oct":0}
+{"t":"KeySignature","s":14,"c":1776,"l":66,"k":66,"m":"5","g":"0","alts":"()"}
+{"t":"span","s":14,"c":1741,"end":"4"}
+{"t":"span","s":14,"c":1721,"end":"3"}
+{"t":"end","s":14,"m":"5"}
 {"t":"titles","s":0,"piece":"Ledger"}
 {"t":"titles","s":1,"piece":"Swells"}
 {"t":"titles","s":2,"piece":"Unterminated"}
@@ -616,3 +657,4 @@
 {"t":"titles","s":10,"piece":"Piano Dynamics"}
 {"t":"titles","s":11,"piece":"Inner Score"}
 {"t":"titles","s":12,"piece":"After"}
+{"t":"titles","s":13,"piece":"Last Ending Twice"}

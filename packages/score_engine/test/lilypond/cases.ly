@@ -93,3 +93,9 @@ global = { s1 | \segnoMark \default s1 | s1 | \codaMark \default s1 | s1 \jump "
   \header { piece = "After" }
   \new Staff \relative c'' { a1 | b1 | c1 }
 }
+
+% 11. The last ending for two times through: its repeat sends back once, not again.
+\score {
+  \header { piece = "Last Ending Twice" }
+  \new Staff \relative c' { c1 | \repeat volta 3 { d1 \alternative { \volta 1 { e1 } \volta 2,3 { f1 } } } g1 }
+}
