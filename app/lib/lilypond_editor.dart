@@ -160,6 +160,7 @@ class _LilyPondEditorState extends State<LilyPondEditor> with DiscardGuard<LilyP
       _run = run;
       if (!widget.outdated) _runTexts = _opened; // (else stale: Done engraves it again)
       _drawn = run.book.scores;
+      _drawnWhole = !run.kept;
       if (run.engraved) _read(run);
     }
   }
@@ -271,10 +272,11 @@ class _LilyPondEditorState extends State<LilyPondEditor> with DiscardGuard<LilyP
       _notes = const [];
       _lost = false;
       if (scores.isNotEmpty) {
-        final followed = followLilyPondScore(_drawn, scores, _score);
+        final followed = followLilyPondScore(_drawn, scores, _score, whole: _drawnWhole);
         _lost = followed == null;
         _score = followed ?? _score;
         _drawn = scores;
+        _drawnWhole = true;
       }
     });
     if (run.engraved) await _read(run);
@@ -283,6 +285,10 @@ class _LilyPondEditorState extends State<LilyPondEditor> with DiscardGuard<LilyP
   /// The scores of the latest engraving that drew any, [_score] one of them: from which the score
   /// chosen is followed to the next's ([_engrave]).
   List<LilyPondEntry> _drawn = const [];
+
+  /// Whether [_drawn] is every score of the file (not a project's kept one alone, as the editor
+  /// opened it).
+  bool _drawnWhole = true;
 
   /// Whether which score was chosen can't be told since the engraving before ([_engrave]).
   bool _lost = false;

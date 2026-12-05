@@ -219,10 +219,13 @@ melody = \\relative c'' {
 /// What a run of LilyPond gave: its SVG, a page for each score of the file, and the data file
 /// Curator's settings wrote (none when it engraved nothing), and what it reported.
 class LilyPondRun {
-  LilyPondRun({this.pages = const [], this.data, this.problems = const [], this.log = ''});
+  LilyPondRun({this.pages = const [], this.data, this.problems = const [], this.log = '', this.kept = false});
 
   /// A project's engraving, as it keeps it: one score.
-  LilyPondRun.of(LilyPondProject project) : this(pages: [project.svg], data: project.data);
+  LilyPondRun.of(LilyPondProject project) : this(pages: [project.svg], data: project.data, kept: true);
+
+  /// Whether it is a project's score alone, as kept ([LilyPondRun.of]): not every score of its file.
+  final bool kept;
 
   final List<String> pages;
   final String? data;

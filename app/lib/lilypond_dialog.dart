@@ -169,15 +169,18 @@ String lilyPondScoreName(LilyPondEntry score) => switch ((score.piece, score.tit
 /// Which of [after], a file's scores engraved again (some), is the one at [chosen] of [before],
 /// those engraved the time before: the one of its name, where that names only it before and after;
 /// else the one at its place, where the file has as many as before (renamed, or edited in place),
-/// or none were before; else, of several, null (only the user knows which).
-int? followLilyPondScore(List<LilyPondEntry> before, List<LilyPondEntry> after, int chosen) {
+/// or none were before; else, of several, null (only the user knows which). Where [before] is a
+/// project's kept score alone (not [whole]), its file's others unknown: the one of its name, where
+/// that names one, else the one at its place, where there is one.
+int? followLilyPondScore(List<LilyPondEntry> before, List<LilyPondEntry> after, int chosen, {bool whole = true}) {
   String? name(LilyPondEntry e) => e.piece.isEmpty && e.title.isEmpty ? null : lilyPondScoreName(e);
   if (before.where((e) => e.index == chosen).firstOrNull case final was? when name(was) != null) {
     final named = [for (final e in after) if (name(e) == name(was)) e.index];
-    if (named.length == 1 && before.where((e) => name(e) == name(was)).length == 1) return named.single;
+    if (named.length == 1 && (!whole || before.where((e) => name(e) == name(was)).length == 1)) return named.single;
   }
-  if (before.isNotEmpty && after.length != before.length && after.length > 1) return null;
-  return after.any((e) => e.index == chosen) ? chosen : after.first.index;
+  final placed = after.any((e) => e.index == chosen);
+  if (after.length > 1 && (whole ? before.isNotEmpty && after.length != before.length : !placed)) return null;
+  return placed ? chosen : after.first.index;
 }
 
 /// What a score of a file of several has: its parts, how many bars.
