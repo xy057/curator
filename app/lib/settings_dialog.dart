@@ -131,8 +131,8 @@ Future<void> _presentWindow(BuildContext context, _SettingsWindow window) => sho
       pageBuilder: (context, _, _) => window,
       transitionBuilder: (context, animation, _, child) {
         final curved = CurvedAnimation(parent: animation, curve: Curves.easeOutCubic, reverseCurve: Curves.easeOutCubic.flipped);
-        // Carbon's $overlay, as under its modals; a light shade in Refined.
-        final shade = CarbonColors.maybeOf(context)?.overlay ?? Colors.black.withValues(alpha: 0.2);
+        // Sky's overlay, as under its dialogs; a light shade in Refined.
+        final shade = SkyColors.maybeOf(context)?.overlay ?? Colors.black.withValues(alpha: 0.2);
         return FadeTransition(
           opacity: curved,
           alwaysIncludeSemantics: true, // see showAppDialog
@@ -435,11 +435,12 @@ final _categories = <_Category>[
       'Style',
       null,
       (c) => AppSegmented<UiStyle>(
-        segments: [for (final s in UiStyle.values) ButtonSegment(value: s, label: Text(s.label.tr))],
+        // Sky is the style's name, not the accent's word (which some languages translate).
+        segments: [for (final s in UiStyle.values) ButtonSegment(value: s, label: Text(s == UiStyle.sky ? s.label : s.label.tr))],
         selected: c.settings.uiStyle,
         onChanged: (v) => c.settings.uiStyle = v,
       ),
-      keywords: 'look controls switch button classic refined carbon ibm theme',
+      keywords: 'look controls switch button classic refined sky theme',
     ),
     _Item(
       'Text size',
@@ -1070,26 +1071,22 @@ class _SectionsPage extends StatelessWidget {
   /// their buttons stay in view.
   @override
   Widget build(BuildContext context) {
-    final decoration = BoxDecoration(color: _groupColor(context), borderRadius: AppStyle.of(context).radius(10));
+    final decoration = _groupDecoration(context);
     return Padding(
       padding: const EdgeInsets.fromLTRB(24, 18, 24, 24),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         DecoratedBox(
           decoration: decoration,
-          child: CarbonLayer(
-            child: _SettingRow(
-                title: 'Group sections',
-                help: null,
-                control: AppSwitch(value: c.controller!.groupSections, onChanged: c.controller!.setGroupSections)),
-          ),
+          child: _SettingRow(
+              title: 'Group sections',
+              help: null,
+              control: AppSwitch(value: c.controller!.groupSections, onChanged: c.controller!.setGroupSections)),
         ),
         const SizedBox(height: 18),
         Expanded(
           child: DecoratedBox(
             decoration: decoration,
-            child: ClipRRect(
-                borderRadius: AppStyle.of(context).radius(10),
-                child: CarbonLayer(child: SectionsEditor(controller: c.controller!))),
+            child: ClipRRect(borderRadius: AppStyle.of(context).radius(10), child: SectionsEditor(controller: c.controller!)),
           ),
         ),
       ]),
@@ -1372,7 +1369,6 @@ class _SettingsWindowState extends State<_SettingsWindow> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.colors;
     final size = MediaQuery.sizeOf(context);
     final refined = AppStyle.of(context).style == UiStyle.refined;
     return Center(
@@ -1380,15 +1376,13 @@ class _SettingsWindowState extends State<_SettingsWindow> {
         constraints: BoxConstraints(maxWidth: 760, maxHeight: (size.height - 64).clamp(360, 500)),
         child: Material(
           color: Theme.of(context).dialogTheme.backgroundColor,
-          // Refined: a dialog's elevation, the top one.
-          elevation: refined ? 24 : 16,
-          shadowColor: refined ? Theme.of(context).dialogTheme.shadowColor : Colors.black.withValues(alpha: 0.14),
+          // Refined: a dialog's elevation, the top one. Sky: none, its edge a line of ink.
+          elevation: refined ? 24 : 0,
+          shadowColor: refined ? Theme.of(context).dialogTheme.shadowColor : Colors.transparent,
           // Its outline changes with the theme at once, as every other line does, not on a Material's
           // own shape animation, which would trail the window's cross-fade.
           animationDuration: Duration.zero,
-          shape: AppStyle.of(context).isCarbon
-              ? const RoundedRectangleBorder()
-              : RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: BorderSide(color: colors.line)),
+          shape: floatingShape(context),
           clipBehavior: Clip.antiAlias,
           child: ListenableBuilder(
             listenable: Listenable.merge([widget.settings, _search, widget.updater, LilyPondInstaller.instance, ?widget.controller]),
@@ -1397,7 +1391,8 @@ class _SettingsWindowState extends State<_SettingsWindow> {
                 : Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                     _sidebar(context),
                     // Refined: the sidebar's tone alone parts it from the page, no line as well.
-                    if (AppStyle.of(context).isCarbon) VerticalDivider(width: 1, color: colors.line),
+                    // Sky: a line of ink, as 晴空's rail is edged.
+                    if (SkyColors.maybeOf(context) case final k?) VerticalDivider(width: 1, color: k.borderStrong),
                     Expanded(child: _content(context)),
                   ]),
           ),
@@ -1799,12 +1794,10 @@ class _EngravingWindowState extends State<_EngravingWindow> {
           child: RepaintBoundary(
             child: Material(
               color: Theme.of(context).dialogTheme.backgroundColor,
-              elevation: 16,
+              elevation: floatingElevation(context, 16),
               shadowColor: Colors.black.withValues(alpha: 0.2),
               animationDuration: Duration.zero,
-              shape: AppStyle.of(context).isCarbon
-                  ? const RoundedRectangleBorder()
-                  : RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: BorderSide(color: colors.line)),
+              shape: floatingShape(context),
               clipBehavior: Clip.antiAlias,
               child: ListenableBuilder(
                 listenable: Listenable.merge([ctx.settings, _controller]),
@@ -1834,26 +1827,34 @@ class _EngravingWindowState extends State<_EngravingWindow> {
 
 /// The sidebar's neutral tint: a step off the dialog's surface, without the accent, strong enough
 /// to stand without a dividing line (light: the well, a step past the nearly white chrome); in
-/// Carbon the modal's own $layer-01.
+/// Sky the window's own paper, a line of ink beside it.
 Color _sidebarColor(BuildContext context) {
   final colors = context.colors;
-  if (CarbonColors.maybeOf(context) case final k?) return k.layer01;
+  if (SkyColors.maybeOf(context) case final k?) return k.layer01;
   return _lightChrome(colors) ? colors.well : Color.lerp(colors.surface, colors.line, 0.32)!;
 }
 
 bool _lightChrome(AppColors colors) => colors.chrome != colors.surface && colors.surface.computeLuminance() > 0.5;
 
 /// A group's fill: a lighter step than the sidebar, so the groups sit on the page without borders
-/// (Carbon: a tile on $layer-02).
+/// (Sky: the page's paper, the group drawn by its lines, [_groupDecoration]).
 Color _groupColor(BuildContext context) {
   final colors = context.colors;
-  if (CarbonColors.maybeOf(context) case final k?) return k.layer02;
+  if (SkyColors.maybeOf(context) case final k?) return k.layer01;
   return _lightChrome(colors) ? colors.chrome : Color.lerp(colors.surface, colors.line, 0.22)!;
 }
 
-/// The line between a group's rows: in Carbon $border-subtle as it is on $layer-02 (the window's
-/// own line, in the dark, is the group's grey and would not show).
-Color _groupLine(BuildContext context) => CarbonColors.maybeOf(context)?.raised.borderSubtle ?? context.colors.line;
+/// A group of rows: Refined's tile of [_groupColor]; Sky's as 晴空's property list is, no card,
+/// a line of ink over it and a rule under it.
+BoxDecoration _groupDecoration(BuildContext context) => switch (SkyColors.maybeOf(context)) {
+      final k? => BoxDecoration(border: Border(top: BorderSide(color: k.borderStrong), bottom: BorderSide(color: k.borderSubtle))),
+      null => BoxDecoration(color: _groupColor(context), borderRadius: AppStyle.of(context).radius(10)),
+    };
+
+/// The line between a group's rows, and how far in from the group's ends it reaches (Sky's
+/// rules run its whole width, as a property list's do).
+Color _groupLine(BuildContext context) => SkyColors.maybeOf(context)?.borderSubtle ?? context.colors.line;
+double _groupIndent(BuildContext context, double refined) => AppStyle.of(context).isSky ? 0 : refined;
 
 /// Save as Default, slim beside a page's title: once saved (or already the same), a muted
 /// check and "Default" in its place.
@@ -1989,6 +1990,7 @@ class _Page extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
+    final sky = SkyColors.maybeOf(context);
     return ListView(
       padding: const EdgeInsets.fromLTRB(24, 18, 24, 24),
       // Every row laid out and in the accessibility tree, however far down: a row past the
@@ -1999,20 +2001,21 @@ class _Page extends StatelessWidget {
           if (i > 0) const SizedBox(height: 18),
           if (heading != null)
             Padding(
-              padding: const EdgeInsets.only(left: 4, bottom: 6),
-              child: Text(heading.trIn('heading'),
-                  style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: colors.textMuted, letterSpacing: 0.2)),
+              padding: EdgeInsets.only(left: sky != null ? 0 : 4, bottom: sky != null ? 8 : 6),
+              child: sky != null
+                  ? Text(skyLabel(heading.trIn('heading')), style: sky.label)
+                  : Text(heading.trIn('heading'),
+                      style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: colors.textMuted, letterSpacing: 0.2)),
             ),
           DecoratedBox(
-            decoration: BoxDecoration(color: _groupColor(context), borderRadius: AppStyle.of(context).radius(10)),
-            child: CarbonLayer(
-              child: Column(children: [
-                for (final (j, row) in rows.indexed) ...[
-                  if (j > 0) Divider(height: 1, indent: 14, endIndent: 14, color: _groupLine(context)),
-                  row,
-                ],
-              ]),
-            ),
+            decoration: _groupDecoration(context),
+            child: Column(children: [
+              for (final (j, row) in rows.indexed) ...[
+                if (j > 0)
+                  Divider(height: 1, indent: _groupIndent(context, 14), endIndent: _groupIndent(context, 14), color: _groupLine(context)),
+                row,
+              ],
+            ]),
           ),
         ],
         if (groups.isEmpty && empty != null)
@@ -2832,10 +2835,10 @@ class _AccentPicker extends StatelessWidget {
   Widget build(BuildContext context) {
     final dark = Theme.of(context).brightness == Brightness.dark;
     final style = AppStyle.of(context);
-    // Each as the style shows it: Carbon's IBM hue (square, as Carbon's swatches are).
+    // Each as the style shows it: Sky's flat 晴空 colour (square, as 晴空's swatches are).
     Color swatch(AccentColor accent) {
       final c = AppColors.of(accent, Theme.of(context).brightness, style.style);
-      return dark ? c.accent : c.accentStrong;
+      return dark || style.isSky ? c.accent : c.accentStrong;
     }
 
     final shape = style.rounded ? BoxShape.circle : BoxShape.rectangle;
@@ -3468,15 +3471,14 @@ class _AboutGroup extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => DecoratedBox(
-        decoration: BoxDecoration(color: _groupColor(context), borderRadius: AppStyle.of(context).radius(10)),
-        child: CarbonLayer(
-          child: Column(children: [
-            for (final (i, row) in rows.indexed) ...[
-              if (i > 0) Divider(height: 1, indent: indent, endIndent: 14, color: _groupLine(context)),
-              row,
-            ],
-          ]),
-        ),
+        decoration: _groupDecoration(context),
+        child: Column(children: [
+          for (final (i, row) in rows.indexed) ...[
+            if (i > 0)
+              Divider(height: 1, indent: _groupIndent(context, indent), endIndent: _groupIndent(context, 14), color: _groupLine(context)),
+            row,
+          ],
+        ]),
       );
 }
 
@@ -3540,9 +3542,9 @@ class _LinkTileState extends State<_LinkTile> {
   Widget build(BuildContext context) {
     final colors = context.colors;
     final style = AppStyle.of(context);
-    final k = CarbonColors.maybeOf(context);
+    final k = SkyColors.maybeOf(context);
     final fill = _groupColor(context);
-    final shade = k?.raised.layerHover ?? colors.line.withValues(alpha: 0.45); // a tile on the page: $layer-hover-02
+    final shade = k?.layerHover ?? colors.line.withValues(alpha: 0.45);
     final url = widget.url;
     final tile = FocusableActionDetector(
       mouseCursor: SystemMouseCursors.click,
@@ -3559,7 +3561,9 @@ class _LinkTileState extends State<_LinkTile> {
           decoration: BoxDecoration(
             color: _hover ? Color.alphaBlend(shade, fill) : fill,
             borderRadius: style.radius(10),
-            border: Border.all(color: _focus ? k?.focus ?? colors.accent : Colors.transparent, width: 2),
+            // Sky: framed in ink, as 晴空's tiles are.
+            border: Border.all(
+                color: _focus ? k?.focus ?? colors.accent : k?.borderStrong ?? Colors.transparent, width: _focus || k == null ? 2 : 1),
           ),
           child: Stack(children: [
             Center(
@@ -3615,7 +3619,11 @@ class _Pill extends StatelessWidget {
     final colors = context.colors;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
-      decoration: BoxDecoration(color: _groupColor(context), borderRadius: BorderRadius.circular(20)), // a tag: a pill in Carbon too
+      // A tag: a pill, or in Sky a square framed in a rule (晴空 has no round ends).
+      decoration: switch (SkyColors.maybeOf(context)) {
+        final k? => BoxDecoration(border: Border.all(color: k.borderSubtle)),
+        null => BoxDecoration(color: _groupColor(context), borderRadius: BorderRadius.circular(20)),
+      },
       child: SelectableText(
         text,
         style: TextStyle(

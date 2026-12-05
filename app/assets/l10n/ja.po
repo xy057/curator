@@ -587,9 +587,6 @@ msgstr "字幕の上昇"
 msgid "Captions"
 msgstr "字幕"
 
-msgid "Carbon"
-msgstr ""
-
 #: assets/extensions/captions/src/settings.lua
 msgid "Center"
 msgstr "中央"

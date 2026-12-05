@@ -567,9 +567,7 @@ class TimeReadoutState extends State<TimeReadout> {
             decoration: BoxDecoration(
                 color: fieldFill(context) ?? colors.accentWash,
                 borderRadius: AppStyle.of(context).radius(6),
-                border: AppStyle.of(context).isCarbon
-                    ? Border(bottom: BorderSide(color: CarbonColors.maybeOf(context)!.borderStrong))
-                    : Border.all(color: colors.line)),
+                border: Border.all(color: SkyColors.maybeOf(context)?.borderStrong ?? colors.line)),
             child: Text(shown.$3, style: mono.copyWith(fontSize: 12, fontWeight: FontWeight.w500, color: colors.text)),
           ),
         ),

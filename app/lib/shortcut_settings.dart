@@ -46,8 +46,8 @@ class KeyCaps extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    // On a Settings group: Carbon's $border-subtle as it is there.
-    final edge = CarbonColors.maybeOf(context)?.borderSubtle ?? colors.line;
+    // On a Settings group: Sky's rule, as between its rows.
+    final edge = SkyColors.maybeOf(context)?.borderSubtle ?? colors.line;
     return Row(mainAxisSize: MainAxisSize.min, spacing: 4, children: [
       for (final label in labels)
         Container(
@@ -175,7 +175,7 @@ class _KeyFieldState extends State<_KeyField> {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    final error = CarbonColors.maybeOf(context)?.error ?? colors.erase;
+    final error = SkyColors.maybeOf(context)?.error ?? colors.erase;
     final key = widget.keys[widget.command];
     // A key saved for it that another command has since been given (a newer version's own).
     final taken = key == null ? null : widget.keys.takenBy(widget.command, key);

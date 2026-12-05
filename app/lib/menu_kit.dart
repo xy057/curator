@@ -21,17 +21,21 @@ PopupMenuItem<T> menuItem<T>(BuildContext context, {T? value, bool enabled = tru
       child: child,
     );
 
-/// A menu's heading: a muted row that can't be chosen, its text on the same edge as the items'.
-PopupMenuItem<T> menuHeader<T>(BuildContext context, String text) => PopupMenuItem<T>(
-      enabled: false,
-      height: menuRowHeight(context),
-      padding: _itemPadding(context),
-      child: Text(text.tr, style: TextStyle(fontSize: 12, letterSpacing: AppStyle.of(context).isCarbon ? 0.32 : null)),
-    );
+/// A menu's heading: a muted row that can't be chosen, its text on the same edge as the items'
+/// (Sky: 晴空's label, small capitals in a monospace).
+PopupMenuItem<T> menuHeader<T>(BuildContext context, String text) {
+  final k = SkyColors.maybeOf(context);
+  return PopupMenuItem<T>(
+    enabled: false,
+    height: menuRowHeight(context),
+    padding: _itemPadding(context),
+    child: k != null ? Text(skyLabel(text.tr), style: k.label) : Text(text.tr, style: const TextStyle(fontSize: 12)),
+  );
+}
 
 /// A [PopupMenuDivider] with the space of a [menuRowHeight]'s row.
 PopupMenuDivider menuDivider(BuildContext context) =>
-    PopupMenuDivider(height: 9, color: CarbonColors.maybeOf(context)?.borderSubtle);
+    PopupMenuDivider(height: 9, color: SkyColors.maybeOf(context)?.borderSubtle);
 
 /// A checked item at [menuRowHeight], its check before it (the material one is a list tile, 40 px
 /// at the least however its theme is set).
@@ -47,7 +51,7 @@ PopupMenuItem<T> checkedMenuItem<T>(BuildContext context,
       checked: checked,
       child: Row(mainAxisSize: MainAxisSize.min, children: [
         SizedBox(width: 16, child: checked ? Icon(AppIcon.check.of(context), size: 16) : null),
-        SizedBox(width: AppStyle.of(context).isCarbon ? 8 : 6),
+        SizedBox(width: AppStyle.of(context).isSky ? 8 : 6),
         child,
       ]),
     ),
@@ -157,7 +161,7 @@ class AppPopupMenuButton<T> extends StatelessWidget {
 /// in over [AppStyle.menuOpen] (the material dropdown's rows are 48 px, its menu 300 ms).
 ///
 /// With a [label] it is a labelled field (the label over it). Without, it is bare: [boxed]
-/// outlines it (Carbon: fills it, a line under it), and [icon] replaces its arrow. Boxed or
+/// outlines it (Sky: a white field framed in ink), and [icon] replaces its arrow. Boxed or
 /// labelled, it is a dialog's field: [AppStyle.field] tall, 14 px text.
 class AppDropdown<T> extends StatefulWidget {
   const AppDropdown({
@@ -228,7 +232,7 @@ class _AppDropdownState<T> extends State<AppDropdown<T>> {
     final colors = context.colors;
     final theme = Theme.of(context);
     final app = AppStyle.of(context);
-    final k = CarbonColors.maybeOf(context);
+    final k = SkyColors.maybeOf(context);
     final enabled = w.onChanged != null;
     final selected = w.items.where((item) => item.value == w.value).firstOrNull;
     // In a dialog (boxed, labelled) it is the dialog's size: 36 px, 14 px text.
@@ -257,10 +261,7 @@ class _AppDropdownState<T> extends State<AppDropdown<T>> {
         // Over the field, not around it: a border in the decoration adds its width to the
         // padding, moving the text off [AppStyle.fieldInset] (and half a pixel more when open).
         foregroundDecoration: k != null
-            ? BoxDecoration(
-                border: _open
-                    ? Border.all(color: k.focus, width: 2)
-                    : Border(bottom: BorderSide(color: k.borderStrong)))
+            ? BoxDecoration(border: Border.all(color: _open ? k.focus : k.borderStrong, width: _open ? 2 : 1))
             : BoxDecoration(
                 border: Border.all(color: _open ? colors.accent : colors.line, width: _open ? 1.5 : 1),
                 borderRadius: BorderRadius.circular(8),
@@ -270,13 +271,12 @@ class _AppDropdownState<T> extends State<AppDropdown<T>> {
     } else {
       field = Padding(padding: EdgeInsets.symmetric(vertical: w.dense ? 2 : 4), child: field);
     }
-    // A dialog's menu is in the dialog's measures: 30 px rows (Carbon's small, 32), 14 px text.
+    // A dialog's menu is in the dialog's measures: 30 px rows (Sky's 32), 14 px text.
     final dialogRow = MenuItemButton.styleFrom(
-        minimumSize: Size(0, k != null ? 32 : 30),
-        textStyle: theme.textTheme.bodyMedium!.copyWith(fontSize: 14, letterSpacing: k != null ? 0.16 : 0));
-    // Carbon marks the chosen item with $layer-selected as well as its check.
-    final chosenRow = k == null ? null : ButtonStyle(backgroundColor: WidgetStateProperty.resolveWith(
-        (s) => s.contains(WidgetState.hovered) || s.contains(WidgetState.pressed) ? null : k.layerSelected));
+        minimumSize: Size(0, k != null ? 32 : 30), textStyle: theme.textTheme.bodyMedium!.copyWith(fontSize: 14, letterSpacing: 0));
+    // Sky sets the chosen item medium as well as checking it.
+    final chosenRow = k == null ? null : ButtonStyle(textStyle: WidgetStatePropertyAll(
+        theme.textTheme.bodyMedium!.copyWith(fontSize: inDialog ? 14 : 13, fontWeight: FontWeight.w500, letterSpacing: 0)));
     final menu = MenuAnchor(
       controller: _menu,
       childFocusNode: _focus,
@@ -346,22 +346,22 @@ class SettingsDropdown<T> extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    final k = CarbonColors.maybeOf(context);
+    final k = SkyColors.maybeOf(context);
     final onChanged = this.onChanged;
-    // Carbon: a small (32 px) select, filled, a line under it.
+    // Sky: a white field framed in ink, as its text fields are.
     final field = Container(
       height: 32,
       width: width,
-      padding: k != null ? const EdgeInsets.only(left: 16, right: 8) : const EdgeInsets.only(left: 10, right: 4),
+      padding: k != null ? const EdgeInsets.only(left: 12, right: 8) : const EdgeInsets.only(left: 10, right: 4),
       decoration: k != null
-          ? BoxDecoration(color: k.field, border: Border(bottom: BorderSide(color: k.borderStrong)))
+          ? BoxDecoration(color: k.field, border: Border.all(color: k.borderStrong))
           : BoxDecoration(border: Border.all(color: colors.line), borderRadius: BorderRadius.circular(8)),
       child: AppDropdown<T>(
         value: value,
         dense: true,
         isExpanded: width != null,
         icon: Icon(AppIcon.select.of(context), size: 16, color: k?.textPrimary ?? colors.textMuted),
-        style: k != null ? TextStyle(fontSize: 14, letterSpacing: 0.16, color: k.textPrimary) : TextStyle(fontSize: 13, color: colors.text),
+        style: k != null ? TextStyle(fontSize: 14, color: k.textPrimary) : TextStyle(fontSize: 13, color: colors.text),
         onChanged: onChanged == null ? null : (v) => onChanged(v as T),
         items: items,
       ),

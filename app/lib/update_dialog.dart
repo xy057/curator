@@ -78,7 +78,7 @@ class _UpdateDialog extends StatelessWidget {
           ]),
           content: SizedBox(
             // As wide as a dialog goes, less its padding; the notes as tall as there's room.
-            width: (size.width - 64 - (style.isCarbon ? 32 : 48)).clamp(420, 620),
+            width: (size.width - 64 - (style.isSky ? 32 : 48)).clamp(420, 620),
             child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               Text(release.published == null ? have : '${_day(release.published!)}  ·  $have', style: muted),
               const SizedBox(height: 10),
@@ -132,7 +132,8 @@ class _Tag extends StatelessWidget {
     final color = Theme.of(context).brightness == Brightness.dark ? colors.accent : colors.accentStrong;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
-      decoration: BoxDecoration(color: color.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(20)), // a tag: a pill in Carbon too
+      // A tag: a pill, square in Sky (晴空 has no round ends).
+      decoration: BoxDecoration(color: color.withValues(alpha: 0.12), borderRadius: AppStyle.of(context).radius(20)),
       child: Text(text, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w500, height: 1.2, letterSpacing: 0, color: color)),
     );
   }

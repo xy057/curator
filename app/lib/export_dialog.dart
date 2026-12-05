@@ -231,7 +231,7 @@ class _ExportDialogState extends State<_ExportDialog> {
   Widget build(BuildContext context) {
     final colors = context.colors;
     final setup = _stage == _Stage.setup;
-    final carbon = AppStyle.of(context).isCarbon;
+    final sky = AppStyle.of(context).isSky;
     final screen = MediaQuery.sizeOf(context);
     // A click outside doesn't close it (see showExportDialog), but Esc does, as Cancel would;
     // Return presses the footer's default button, as in an AppDialog.
@@ -243,12 +243,12 @@ class _ExportDialogState extends State<_ExportDialog> {
         _Stage.done => () => Navigator.pop(context),
         _Stage.failed => () => setState(() => _stage = _Stage.setup),
       },
-      child: _dialog(context, colors: colors, setup: setup, carbon: carbon, screen: screen),
+      child: _dialog(context, colors: colors, setup: setup, sky: sky, screen: screen),
     );
   }
 
   Widget _dialog(BuildContext context,
-      {required AppColors colors, required bool setup, required bool carbon, required Size screen}) {
+      {required AppColors colors, required bool setup, required bool sky, required Size screen}) {
     return Dialog(
       insetPadding: const EdgeInsets.all(32),
       clipBehavior: Clip.antiAlias,
@@ -268,9 +268,10 @@ class _ExportDialogState extends State<_ExportDialog> {
                   right: 0,
                   width: _sidebarWidth + 1,
                   // Refined: a tone strong enough to part the column alone (the well), no line as well.
+                  // Sky: the same paper, a line of ink parting it.
                   child: DecoratedBox(
-                    decoration: carbon
-                        ? BoxDecoration(color: colors.chrome, border: Border(left: BorderSide(color: colors.line)))
+                    decoration: sky
+                        ? BoxDecoration(color: colors.chrome, border: Border(left: BorderSide(color: SkyColors.maybeOf(context)!.borderStrong)))
                         : BoxDecoration(color: colors.well),
                   ),
                 ),
@@ -568,12 +569,11 @@ class _ExportDialogState extends State<_ExportDialog> {
 
   /// What comes out, or how it is going, and the buttons for the stage.
   Widget _footer(BuildContext context) {
-    final carbon = AppStyle.of(context).isCarbon;
     return DialogButtons(
       child: Padding(
-        padding: carbon ? const EdgeInsets.fromLTRB(16, 12, 16, 12) : const EdgeInsets.fromLTRB(24, 14, 24, 16),
+        padding: const EdgeInsets.fromLTRB(24, 14, 24, 16),
         child: SizedBox(
-          height: carbon ? 40 : 36,
+          height: 36,
           child: Row(children: [
             Expanded(
               child: switch (_stage) {
@@ -1044,8 +1044,7 @@ class _FrameRateState extends State<_FrameRate> {
   }
 }
 
-/// Notation runs off the frame at [bars]: a warning (Carbon's inline error notification) with
-/// a box to tick to export anyway.
+/// Notation runs off the frame at [bars]: a warning with a box to tick to export anyway.
 class _OverflowNotice extends StatelessWidget {
   const _OverflowNotice({required this.bars, required this.taken, required this.onTaken});
   final List<String> bars;
@@ -1055,16 +1054,16 @@ class _OverflowNotice extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    final k = CarbonColors.maybeOf(context);
+    final k = SkyColors.maybeOf(context);
     final error = k?.error ?? Theme.of(context).colorScheme.error;
     final dark = Theme.of(context).brightness == Brightness.dark;
     final text = k?.textPrimary ?? colors.text;
     return Container(
       padding: EdgeInsets.fromLTRB(k != null ? 13 : 12, 10, 12, 4),
       decoration: k != null
-          // $notification-background-error, $support-error edging it and down its left.
+          // Sky: a hairline of the error's crimson round it and a bar of it down its left.
           ? BoxDecoration(
-              color: dark ? k.layer01 : const Color(0xFFFFF1F1),
+              color: dark ? k.layer01 : const Color(0xFFFFF0F3),
               border: Border(
                 left: BorderSide(color: error, width: 3),
                 top: BorderSide(color: error.withValues(alpha: 0.4)),

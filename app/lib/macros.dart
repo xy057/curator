@@ -197,7 +197,7 @@ class MacrosMenu extends StatelessWidget {
               enabled: macroAction(context, controller, macro) != null,
               child: Row(children: [
                 Icon(macroIcon(macro).of(menu), size: 16),
-                SizedBox(width: AppStyle.of(menu).isCarbon ? 8 : 6),
+                SizedBox(width: AppStyle.of(menu).isSky ? 8 : 6),
                 Expanded(child: Text(_nameOf(macro), overflow: TextOverflow.ellipsis)),
                 if (_keyOf(keys, i) case final key?) ...[const SizedBox(width: 24), Text(key.label, style: TextStyle(fontSize: 12, color: menu.colors.textMuted))],
               ]),

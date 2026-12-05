@@ -408,7 +408,8 @@ class _RulerPainter extends CustomPainter {
         canvas.drawLine(Offset(x, labelled ? 8 : 17), Offset(x, size.height), warped ? jump : tick);
         if (labelled) {
           lastLabel = x;
-          _numbers.text('${c.beats.barNumber(i)}', TextStyle(fontSize: 11, color: warped ? colors.accentStrong : colors.textMuted)).paint(canvas, Offset(x + 4, 3));
+          _numbers.text('${c.beats.barNumber(i)}', colors.typeface(TextStyle(fontSize: 11, color: warped ? colors.accentStrong : colors.textMuted)))
+              .paint(canvas, Offset(x + 4, 3));
         }
       }
     }
@@ -682,7 +683,7 @@ class LaneLabel extends StatelessWidget {
         ),
         child: Row(children: [
           Expanded(
-            child: DefaultTextStyle(
+            child: DefaultTextStyle.merge(
               style: TextStyle(fontSize: 12.5, color: colors.text),
               overflow: TextOverflow.ellipsis,
               child: child,

@@ -536,7 +536,7 @@ What `app.setting` reads and sets:
 
 - `theme` ("light", "dark" or "system"): Light or dark.
 - `accent` ("#rrggbb"): The accent colour.
-- `style` ("refined" or "carbon"): The interface’s style.
+- `style` ("refined" or "sky"): The interface’s style.
 - `text_size` ("small", "medium" or "large"): The interface’s text size.
 - `density` ("compact", "standard" or "roomy"): How close the controls are set.
 - `reduce_motion` (true or false): Whether the interface moves less.

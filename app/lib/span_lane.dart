@@ -129,10 +129,10 @@ class _SpanLaneState extends State<SpanLane> with LaneCursor<SpanLane> {
   /// Labels as laid out in the lane, kept: playback repaints it every frame.
   final _labels = LabelCache(limit: 64);
 
-  TextPainter _label(String text, double maxWidth, Color color) => _labels.of(
-      (text, maxWidth, color),
+  TextPainter _label(String text, double maxWidth, Color color, AppColors colors) => _labels.of(
+      (text, maxWidth, color, colors.font),
       () => TextPainter(
-            text: model.labelSpan(text, TextStyle(fontSize: 11, color: color)),
+            text: model.labelSpan(text, colors.typeface(TextStyle(fontSize: 11, color: color))),
             textDirection: TextDirection.ltr,
             maxLines: 1,
             ellipsis: '…',
@@ -438,7 +438,7 @@ class _SpanLanePainter extends CustomPainter {
         final label = working ? null : s.model.label(i);
         if (label == null || x1 - x0 < 16) continue;
         // Whole points, so a scroll (which moves both ends) finds the same one.
-        final text = s._label(label, (x1 - x0 - 12).floorToDouble(), own != null ? const Color(0xFFFFFFFF) : (on ? colors.surface : colors.text));
+        final text = s._label(label, (x1 - x0 - 12).floorToDouble(), own != null ? const Color(0xFFFFFFFF) : (on ? colors.surface : colors.text), colors);
         text.paint(canvas, Offset(x0 + 6, rect.center.dy - text.height / 2));
       }
     }

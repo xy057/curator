@@ -135,11 +135,12 @@ class _ProviderTileState extends State<_ProviderTile> {
   Widget build(BuildContext context) {
     final colors = context.colors;
     final style = AppStyle.of(context);
-    final k = CarbonColors.maybeOf(context);
+    final k = SkyColors.maybeOf(context);
     final selected = widget.selected;
-    // As Settings' sidebar marks its page: the accent's tint (Carbon: its selected layer).
+    // As Settings' sidebar marks its page: the accent's tint (Sky: the tint and a frame of ink
+    // round it, as 晴空 marks the current specimen, the On and Off tags still reading on it).
     final fill = k != null
-        ? (selected ? k.layerSelected : _hover ? k.layerHover : k.layerHover.withValues(alpha: 0))
+        ? (selected || _hover ? k.layerHover : k.layerHover.withValues(alpha: 0))
         : selected
             ? colors.accentSoft
             : _hover
@@ -163,14 +164,20 @@ class _ProviderTileState extends State<_ProviderTile> {
               curve: style.curve,
               height: 38,
               padding: const EdgeInsets.only(left: 10, right: 6),
-              decoration: BoxDecoration(color: fill, borderRadius: style.radius(7)),
+              decoration: BoxDecoration(
+                color: fill,
+                borderRadius: style.radius(7),
+                border: k == null ? null : Border.all(color: selected ? k.borderStrong : Colors.transparent),
+              ),
               child: Row(children: [
                 Expanded(
                   child: Text(p.name, // the provider's own name: not translated
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                          fontSize: 13, color: colors.text, fontWeight: selected ? FontWeight.w600 : FontWeight.w400)),
+                          fontSize: k != null ? 14 : 13,
+                          color: colors.text,
+                          fontWeight: selected ? (k != null ? FontWeight.w500 : FontWeight.w600) : FontWeight.w400)),
                 ),
                 const SizedBox(width: 6),
                 _OnOffChip(on: p.enabled),
@@ -524,7 +531,7 @@ class _ProviderPaneState extends State<_ProviderPane> {
             decoration: BoxDecoration(color: widget.groupColor(context), borderRadius: AppStyle.of(context).radius(10)),
             child: Column(children: [
               for (final (i, m) in models.indexed) ...[
-                if (i > 0) Divider(height: 1, indent: 12, endIndent: 12, color: CarbonColors.maybeOf(context)?.raised.borderSubtle ?? colors.line),
+                if (i > 0) Divider(height: 1, indent: 12, endIndent: 12, color: SkyColors.maybeOf(context)?.borderSubtle ?? colors.line),
                 _ModelRow(
                   id: m,
                   info: p.infoOf(m),
@@ -684,11 +691,9 @@ class _Label extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final carbon = AppStyle.of(context).isCarbon;
-    return Text(text,
-        style: carbon
-            ? TextStyle(fontSize: 12, height: 16 / 12, letterSpacing: 0.32, color: context.colors.textMuted)
-            : TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: context.colors.textMuted));
+    final k = SkyColors.maybeOf(context);
+    return Text(k != null ? skyLabel(text) : text,
+        style: k?.label ?? TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: context.colors.textMuted));
   }
 }
 

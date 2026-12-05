@@ -206,7 +206,18 @@ class _DialogKeysState extends State<DialogKeys> {
 /// [ms] milliseconds of Material's motion, as the style has it ([AppStyle.duration]).
 Duration motion(BuildContext context, int ms) => AppStyle.of(context).duration(ms);
 
-/// A field with its [label] over it, as the app's dialogs label their fields (Carbon's label-01).
+/// A panel floating over the window (a settings window, Cura's bar, Find Phrase): Refined's with
+/// [radius] corners, outlined in the line's colour; Sky's square, edged in ink, as 晴空's are.
+ShapeBorder floatingShape(BuildContext context, {double radius = 12}) => switch (SkyColors.maybeOf(context)) {
+      final k? => RoundedRectangleBorder(side: BorderSide(color: k.borderStrong)),
+      null => RoundedRectangleBorder(borderRadius: BorderRadius.circular(radius), side: BorderSide(color: context.colors.line)),
+    };
+
+/// How high such a panel floats: [refined] in Refined; Sky's casts no shadow.
+double floatingElevation(BuildContext context, double refined) => AppStyle.of(context).isSky ? 0 : refined;
+
+/// A field with its [label] over it, as the app's dialogs label their fields (Sky: 晴空's label,
+/// small capitals in a monospace).
 class FieldLabel extends StatelessWidget {
   const FieldLabel({super.key, required this.label, required this.child});
   final String label;
@@ -214,26 +225,24 @@ class FieldLabel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final carbon = AppStyle.of(context).isCarbon;
+    final k = SkyColors.maybeOf(context);
     return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Padding(
-        padding: EdgeInsets.only(bottom: carbon ? 8 : 6),
-        child: Text(label.tr,
-            style: carbon
-                ? TextStyle(fontSize: 12, height: 16 / 12, letterSpacing: 0.32, color: context.colors.textMuted)
-                : TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: context.colors.textMuted)),
+        padding: EdgeInsets.only(bottom: k != null ? 7 : 6),
+        child: Text(k != null ? skyLabel(label.tr) : label.tr,
+            style: k?.label ?? TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: context.colors.textMuted)),
       ),
       child,
     ]);
   }
 }
 
-/// What a filled or outlined button with an icon (its `.icon`) takes over its own style: in
-/// Carbon the icon at the right end, 8 px in, in the room Carbon's buttons keep there (so it is as
-/// wide as it would be without one), the label at the left; nothing in Refined, whose icon goes
-/// before the label. A ghost (text) button needs none: its icon follows the label.
+/// What a filled or outlined button with an icon (its `.icon`) takes over its own style: in Sky
+/// the icon after the label (as 晴空 puts an arrow after a verb), a little nearer the edge than the
+/// label is to the other; nothing in Refined, whose icon goes before the label. A text button
+/// needs none.
 ButtonStyle? withIconStyle(BuildContext context) =>
-    AppStyle.of(context).isCarbon ? const ButtonStyle(padding: WidgetStatePropertyAll(EdgeInsets.fromLTRB(7, 0, 8, 0))) : null;
+    AppStyle.of(context).isSky ? const ButtonStyle(padding: WidgetStatePropertyAll(EdgeInsets.fromLTRB(16, 0, 12, 0))) : null;
 
 /// A toolbar's Undo and Redo buttons, [undo] or [redo] null when there is nothing to take back
 /// or do again.
@@ -243,8 +252,8 @@ List<Widget> undoRedoButtons(BuildContext context, {required VoidCallback? undo,
     ];
 
 /// The compact icon button used in every toolbar: [AppStyle.control] square, its label in the
-/// tooltip; when selected a neutral fill (Carbon's $background-selected) under an accent icon
-/// (Carbon's $icon-primary).
+/// tooltip; when selected a neutral fill under an accent icon (Sky: ink under a white one, as 晴空
+/// shows what is on).
 class ToolbarButton extends StatelessWidget {
   const ToolbarButton({
     super.key,
@@ -276,10 +285,10 @@ class ToolbarButton extends StatelessWidget {
   static ButtonStyle styleOf(BuildContext context, {bool selected = false, Color? color}) {
     final colors = context.colors;
     final style = AppStyle.of(context);
-    final carbon = CarbonColors.maybeOf(context);
+    final sky = SkyColors.maybeOf(context);
     final dark = Theme.of(context).brightness == Brightness.dark;
-    final fill = carbon?.backgroundSelected ?? (dark ? Colors.white : Colors.black).withValues(alpha: dark ? 0.1 : 0.05);
-    return (carbon == null ? IconButton.styleFrom(shape: RoundedRectangleBorder(borderRadius: style.radius(5))) : const ButtonStyle()).copyWith(
+    final fill = sky?.selectedInverse ?? (dark ? Colors.white : Colors.black).withValues(alpha: dark ? 0.1 : 0.05);
+    return (sky == null ? IconButton.styleFrom(shape: RoundedRectangleBorder(borderRadius: style.radius(5))) : const ButtonStyle()).copyWith(
       minimumSize: WidgetStatePropertyAll(Size.square(style.control)),
       maximumSize: WidgetStatePropertyAll(Size.square(style.control)),
       visualDensity: VisualDensity.compact,
@@ -287,11 +296,11 @@ class ToolbarButton extends StatelessWidget {
       foregroundColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.disabled)
           ? null
           : selected
-              ? (carbon != null ? colors.text : dark ? colors.accent : colors.accentStrong)
+              ? (sky?.textInverse ?? (dark ? colors.accent : colors.accentStrong))
               : color ??
                   // Refined: an icon at rest a little softer than text (a glyph is heavier than
                   // the words beside it), full strength under the pointer.
-                  (carbon != null || s.contains(WidgetState.hovered) || s.contains(WidgetState.pressed)
+                  (sky != null || s.contains(WidgetState.hovered) || s.contains(WidgetState.pressed)
                       ? colors.text
                       : Color.lerp(colors.text, colors.textMuted, 0.35))),
       backgroundColor: selected ? WidgetStatePropertyAll(fill) : null,
@@ -577,14 +586,15 @@ Duration stateDuration(Duration duration) => _appearanceChanging ? Duration.zero
 
 /// The app's on/off switch: always use it rather than [Switch]. Drawn alike on every platform:
 /// in [UiStyle.refined] a small track in the accent with a white knob that slides; in
-/// [UiStyle.carbon] Carbon's small toggle, $support-success when on, a check in its knob.
+/// [UiStyle.sky] a square frame of ink with an ink disc in it, the frame filled with the accent
+/// when on.
 class AppSwitch extends StatefulWidget {
   const AppSwitch({super.key, required this.value, required this.onChanged});
   final bool value;
   final ValueChanged<bool>? onChanged;
 
-  /// The track: Refined's, or Carbon's small toggle's.
-  static Size sizeOf(AppStyle style) => style.isCarbon ? const Size(32, 16) : const Size(34, 20);
+  /// The track: Refined's, or Sky's frame.
+  static Size sizeOf(AppStyle style) => style.isSky ? const Size(32, 16) : const Size(34, 20);
 
   @override
   State<AppSwitch> createState() => _AppSwitchState();
@@ -601,25 +611,29 @@ class _AppSwitchState extends State<AppSwitch> {
     final style = AppStyle.of(context);
     // The app's palette, or where there is none (a dialog shown on its own) the theme's.
     final colors = theme.extension<AppColors>();
-    final carbon = CarbonColors.maybeOf(context);
+    final sky = SkyColors.maybeOf(context);
     final dark = theme.brightness == Brightness.dark;
     final enabled = widget.onChanged != null;
     final accent = colors?.accent ?? theme.colorScheme.primary;
-    final on = carbon?.success ?? (dark ? accent : (colors?.accentStrong ?? accent));
-    final off = carbon?.toggleOff ?? (dark ? RefinedGreys.dark600 : RefinedGreys.g300);
-    // Carbon's toggle shows no hover; its disabled one is drawn, not faded.
-    final hoverShade = (dark ? Colors.white : Colors.black).withValues(alpha: _hovered && enabled && carbon == null ? 0.07 : 0);
-    CustomPainter painter(double t) => carbon == null
+    final on = dark ? accent : (colors?.accentStrong ?? accent);
+    final off = dark ? RefinedGreys.dark600 : RefinedGreys.g300;
+    final hoverShade = (dark ? Colors.white : Colors.black).withValues(alpha: _hovered && enabled ? 0.07 : 0);
+    CustomPainter painter(double t) => sky == null
         ? _SwitchPainter(
             t: t,
             track: Color.alphaBlend(hoverShade, Color.lerp(off, on, t)!),
             focus: _focused ? accent.withValues(alpha: 0.45) : null,
           )
-        : _CarbonTogglePainter(
+        // Off, the frame empty (the accent's tint under the pointer); on, the accent, the disc
+        // ink on it (晴空 puts ink, never white, on a colour). Disabled, drawn faint, not faded.
+        : _SkySwitchPainter(
             t: t,
-            track: enabled ? Color.lerp(off, on, t)! : carbon.buttonDisabled,
-            knob: enabled ? Colors.white : carbon.onColorDisabled,
-            focus: _focused ? (carbon.focus, carbon.focusInset) : null,
+            track: enabled
+                ? Color.lerp(_hovered ? sky.layerHover : sky.toggleOn.withValues(alpha: 0), sky.toggleOn, t)!
+                : Colors.transparent,
+            edge: enabled ? Color.lerp(sky.borderStrong, sky.onColor, t)! : sky.textDisabled,
+            knob: enabled ? Color.lerp(sky.textPrimary, sky.onColor, t)! : sky.textDisabled,
+            focus: _focused ? (sky.focus, sky.focusInset) : null,
           );
     return Semantics(
       toggled: widget.value,
@@ -634,7 +648,7 @@ class _AppSwitchState extends State<AppSwitch> {
         child: GestureDetector(
           onTap: enabled ? _toggle : null,
           child: Opacity(
-            opacity: enabled || carbon != null ? 1 : 0.45,
+            opacity: enabled || sky != null ? 1 : 0.45,
             // The tap area is a little larger than the track, as a Material switch's is.
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
@@ -678,45 +692,31 @@ class _SwitchPainter extends CustomPainter {
   bool shouldRepaint(_SwitchPainter old) => old.t != t || old.track != track || old.focus != focus;
 }
 
-/// Carbon's small toggle: a 32 × 16 track, a 10 px knob 3 px in, and when on a check in the
-/// knob in the track's colour; focused, a 1 px gap ($focus-inset) and a 2 px ring ($focus).
-class _CarbonTogglePainter extends CustomPainter {
-  _CarbonTogglePainter({required this.t, required this.track, required this.knob, required this.focus});
+/// Sky's switch: a 32 × 16 frame, a hairline of [edge], filled with [track]; a 10 px disc 3 px in
+/// that slides across it; focused, a 1 px gap and a 2 px ring round it.
+class _SkySwitchPainter extends CustomPainter {
+  _SkySwitchPainter({required this.t, required this.track, required this.edge, required this.knob, required this.focus});
   final double t;
-  final Color track, knob;
+  final Color track, edge, knob;
   final (Color, Color)? focus;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final r = size.height / 2;
-    final rect = RRect.fromRectAndRadius(Offset.zero & size, Radius.circular(r));
+    final rect = Offset.zero & size;
     if (focus case (final ring, final inset)) {
-      canvas.drawRRect(rect.inflate(2), Paint()..color = ring..style = PaintingStyle.stroke..strokeWidth = 2);
-      canvas.drawRRect(rect.inflate(0.5), Paint()..color = inset..style = PaintingStyle.stroke..strokeWidth = 1);
+      canvas.drawRect(rect.inflate(2), Paint()..color = ring..style = PaintingStyle.stroke..strokeWidth = 2);
+      canvas.drawRect(rect.inflate(0.5), Paint()..color = inset..style = PaintingStyle.stroke..strokeWidth = 1);
     }
-    canvas.drawRRect(rect, Paint()..color = track);
+    canvas.drawRect(rect, Paint()..color = track);
+    canvas.drawRect(rect.deflate(0.5), Paint()..color = edge..style = PaintingStyle.stroke..strokeWidth = 1);
     const inset = 3.0, knobSize = 10.0;
-    final knobCentre = Offset(inset + knobSize / 2 + (size.width - 2 * inset - knobSize) * t, r);
+    final knobCentre = Offset(inset + knobSize / 2 + (size.width - 2 * inset - knobSize) * t, size.height / 2);
     canvas.drawCircle(knobCentre, knobSize / 2, Paint()..color = knob);
-    if (t > 0.5) {
-      // Carbon's checkmark, 6 × 5 in the knob.
-      final o = knobCentre - const Offset(3, 2.5);
-      final check = Path()
-        ..moveTo(o.dx + 0.4, o.dy + 2.6)
-        ..lineTo(o.dx + 2.3, o.dy + 4.4)
-        ..lineTo(o.dx + 5.6, o.dy + 0.6);
-      canvas.drawPath(
-          check,
-          Paint()
-            ..color = track.withValues(alpha: (t - 0.5) * 2)
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 1.4
-            ..strokeCap = StrokeCap.square);
-    }
   }
 
   @override
-  bool shouldRepaint(_CarbonTogglePainter old) => old.t != t || old.track != track || old.knob != knob || old.focus != focus;
+  bool shouldRepaint(_SkySwitchPainter old) =>
+      old.t != t || old.track != track || old.edge != edge || old.knob != knob || old.focus != focus;
 }
 
 /// Painted in the window, but not in the still a change of appearance fades from (main.dart)
@@ -789,8 +789,8 @@ T withoutLeftOut<T>(T Function() capture) {
 /// The app's segmented control: always use it rather than [SegmentedButton]. A row of segments
 /// whose chosen one's fill slides to the segment clicked, each label taking the chosen colour as
 /// the fill passes under it: in [UiStyle.refined] a clear track and a light tint of the accent;
-/// in [UiStyle.carbon] Carbon's content switcher, edged in $border-inverse, the chosen segment
-/// $layer-selected-inverse. A click chooses at once ([onChanged]); the fill is
+/// in [UiStyle.sky] 晴空's segmented control, a frame of ink with ink between the segments, the
+/// chosen one ink, its label white. A click chooses at once ([onChanged]); the fill is
 /// [LeftOutOfStills], so a change of appearance it makes (Theme, Style) fades from a still
 /// without it, not one holding it where it started. Segments are as wide as the widest, or
 /// share the width given with [expand].
@@ -856,24 +856,24 @@ class _AppSegmentedState<T> extends State<AppSegmented<T>> with SingleTickerProv
   Widget build(BuildContext context) {
     final colors = context.colors;
     final style = AppStyle.of(context);
-    final carbon = CarbonColors.maybeOf(context);
+    final sky = SkyColors.maybeOf(context);
     final dark = Theme.of(context).brightness == Brightness.dark;
     final segments = widget.segments;
     final n = segments.length;
     final index = _indexOf(widget.selected);
     final shown = index >= 0;
     // Refined's chosen segment: the accent's light tint, edged with the accent, its label the
-    // accent reading on the tint (AppColors.accentOn). Carbon's: inverse, its label $text-inverse.
-    final chosen = carbon?.selectedInverse ?? colors.accentSoft;
-    final onChosen = carbon?.textInverse ?? colors.accentOn(chosen, dark: dark);
-    final unchosen = carbon?.textSecondary ?? colors.textMuted;
-    final inner = carbon == null ? 2.0 : 1.0;
+    // accent reading on the tint (AppColors.accentOn). Sky's: ink, its label white; the others ink.
+    final chosen = sky?.selectedInverse ?? colors.accentSoft;
+    final onChosen = sky?.textInverse ?? colors.accentOn(chosen, dark: dark);
+    final unchosen = sky?.textPrimary ?? colors.textMuted;
+    final inner = sky == null ? 2.0 : 0.0;
     final control = Container(
       height: 32,
       padding: EdgeInsets.all(inner),
       // Clear: the track takes the colour of what it is on, its edge marking it out.
       decoration: BoxDecoration(
-          border: Border.all(color: carbon?.borderInverse ?? colors.line), borderRadius: style.radius(7)),
+          border: Border.all(color: sky?.borderStrong ?? colors.line), borderRadius: style.radius(7)),
       child: AnimatedBuilder(
         animation: _at,
         builder: (context, _) {
@@ -890,7 +890,7 @@ class _AppSegmentedState<T> extends State<AppSegmented<T>> with SingleTickerProv
                   child: LeftOutOfStills(
                     moving: _moving,
                     child: DecoratedBox(
-                      decoration: carbon != null
+                      decoration: sky != null
                           ? BoxDecoration(color: chosen)
                           : BoxDecoration(
                               color: chosen,
@@ -904,15 +904,14 @@ class _AppSegmentedState<T> extends State<AppSegmented<T>> with SingleTickerProv
                   ),
                 ),
               ),
-            // Carbon: a short rule between two segments the fill isn't on.
-            if (carbon != null)
+            // Sky: a line of ink between two segments, the whole height, gone where the fill is.
+            if (sky != null)
               for (var i = 1; i < n; i++)
                 Align(
                   alignment: Alignment(-1 + 2 * i / n, 0),
                   child: Container(
                     width: 1,
-                    height: 16,
-                    color: carbon.borderSubtle.withValues(alpha: 1 - math.max(covered(i - 1), covered(i))),
+                    color: sky.borderStrong.withValues(alpha: 1 - math.max(covered(i - 1), covered(i))),
                   ),
                 ),
             Material(
@@ -926,7 +925,7 @@ class _AppSegmentedState<T> extends State<AppSegmented<T>> with SingleTickerProv
                       sliding: _at.isAnimating,
                       // As much of the chosen colour as the fill covers of this segment.
                       color: !s.enabled
-                          ? (carbon?.textDisabled ?? colors.textMuted.withValues(alpha: 0.5))
+                          ? (sky?.textDisabled ?? colors.textMuted.withValues(alpha: 0.5))
                           : Color.lerp(unchosen, onChosen, covered(i))!,
                       onTap: () => _choose(s.value),
                     ),
@@ -970,25 +969,26 @@ class _SegmentState extends State<_Segment> {
     final colors = context.colors;
     final theme = Theme.of(context);
     final style = AppStyle.of(context);
-    final carbon = CarbonColors.maybeOf(context);
+    final sky = SkyColors.maybeOf(context);
     final dark = theme.brightness == Brightness.dark;
     final s = widget.segment;
-    // Not chosen: a faint shade while hovered (Carbon's $layer-hover), and held down a faint
-    // tint of the accent, so a press already looks like the chosen one (Carbon's
-    // $background-active); none while the fill slides. Drawn here, not as the ink's overlay, so
-    // it fades out as the slide starts and back in when it lands (the ink would change colour in
-    // one frame). None is the hover's shade at no opacity: from another colour at none, the fade
-    // passes through that colour (Carbon's text, near black or white, at half the shade's opacity).
-    final none = (carbon?.layerHover ?? colors.text).withValues(alpha: 0);
+    // Not chosen: a faint shade while hovered (Sky: the accent's tint), and held down a faint
+    // tint of the accent, so a press already looks like the chosen one (Sky: a stronger tint);
+    // none while the fill slides. Drawn here, not as the ink's overlay, so it fades out as the
+    // slide starts and back in when it lands (the ink would change colour in one frame). None is
+    // the hover's shade at no opacity: from another colour at none, the fade passes through that
+    // colour (the text's, near black or white, at half the shade's opacity).
+    final none = (sky?.layerHover ?? colors.text).withValues(alpha: 0);
     final shade = widget.chosen || widget.sliding || !s.enabled
         ? none
         : _pressed
-            ? carbon?.backgroundActive ?? colors.accent.withValues(alpha: dark ? 0.2 : 0.14)
+            ? sky?.backgroundActive ?? colors.accent.withValues(alpha: dark ? 0.2 : 0.14)
             : _hovered
-                ? carbon?.layerHover ?? colors.text.withValues(alpha: dark ? 0.06 : 0.045)
+                ? sky?.layerHover ?? colors.text.withValues(alpha: dark ? 0.06 : 0.045)
                 : none;
-    final label = carbon != null
-        ? theme.textTheme.bodyMedium!.copyWith(fontSize: 14, letterSpacing: 0.16, color: widget.color)
+    // Sky: 晴空's, medium and spaced 0.08 em.
+    final label = sky != null
+        ? theme.textTheme.labelLarge!.copyWith(fontSize: 14, fontWeight: FontWeight.w500, letterSpacing: 1.1, color: widget.color)
         : theme.textTheme.labelLarge!.copyWith(fontSize: 13, fontWeight: FontWeight.w500, letterSpacing: 0, color: widget.color);
     final radius = style.radius(5);
     Widget button = Semantics(
@@ -1009,19 +1009,18 @@ class _SegmentState extends State<_Segment> {
           curve: style.curve,
           decoration: BoxDecoration(color: shade, borderRadius: radius),
           child: IconTheme.merge(
-            data: IconThemeData(color: widget.color, size: carbon != null ? 16 : 15),
+            data: IconThemeData(color: widget.color, size: sky != null ? 16 : 15),
             child: DefaultTextStyle.merge(
               style: label,
               maxLines: 1,
               child: Padding(
-                padding: EdgeInsets.symmetric(horizontal: carbon != null ? 16 : 12),
+                padding: EdgeInsets.symmetric(horizontal: sky != null ? 16 : 12),
                 child: Row(
-                    // Carbon's content switcher sets its labels at the start.
-                    mainAxisAlignment: carbon != null ? MainAxisAlignment.start : MainAxisAlignment.center,
+                    mainAxisAlignment: MainAxisAlignment.center,
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       ?s.icon,
-                      if (s.icon != null && s.label != null) SizedBox(width: carbon != null ? 8 : 6),
+                      if (s.icon != null && s.label != null) SizedBox(width: sky != null ? 8 : 6),
                       if (s.label case final label?) Flexible(child: label),
                     ]),
               ),
@@ -1036,14 +1035,14 @@ class _SegmentState extends State<_Segment> {
 }
 
 /// A field's borders as the style draws them, at rest and focused: Refined's outline (the
-/// accent's when focused, red when [bad]); Carbon's line under a filled field, and a 2 px ring
-/// in $focus (in $support-error when [bad]).
+/// accent's when focused, red when [bad]); Sky's square frame, a hairline of ink, 2 px of it
+/// when focused (of the error's crimson when [bad]).
 ({InputBorder rest, InputBorder focused}) fieldBorders(BuildContext context, {bool bad = false, double radius = 8}) {
   final colors = context.colors;
-  if (CarbonColors.maybeOf(context) case final k?) {
+  if (SkyColors.maybeOf(context) case final k?) {
     return (
-      rest: bad ? CarbonFieldBorder(ring: true, borderSide: BorderSide(color: k.error, width: 2)) : CarbonFieldBorder(borderSide: BorderSide(color: k.borderStrong)),
-      focused: CarbonFieldBorder(ring: true, borderSide: BorderSide(color: bad ? k.error : k.focus, width: 2)),
+      rest: SkyFieldBorder(borderSide: bad ? BorderSide(color: k.error, width: 2) : BorderSide(color: k.borderStrong)),
+      focused: SkyFieldBorder(borderSide: BorderSide(color: bad ? k.error : k.focus, width: 2)),
     );
   }
   // No gap: it is room for a floating label (labels are over the field), and it moves the text
@@ -1053,79 +1052,12 @@ class _SegmentState extends State<_Segment> {
   return (rest: border(bad ? colors.erase : colors.line), focused: border(bad ? colors.erase : colors.accent, 1.5));
 }
 
-/// A field's fill: Carbon's $field (a field on a layer), none in Refined.
-Color? fieldFill(BuildContext context) => CarbonColors.maybeOf(context)?.field;
-
-/// [child] on Carbon's second layer ($layer-02: a group on a page that is a layer itself, as
-/// Settings' groups are): its fields a layer up again ($field-03), its hovers and selection that
-/// layer's ([CarbonColors.raised]), as Carbon's layering has them, so a field stands out from the
-/// group it is in. Outside Carbon, or there already, [child] as it is.
-class CarbonLayer extends StatelessWidget {
-  const CarbonLayer({super.key, required this.child});
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final k = theme.extension<CarbonColors>();
-    if (k == null || k.isRaised) return child;
-    final up = k.raised;
-    return Theme(
-      data: theme.copyWith(
-        extensions: [for (final e in theme.extensions.values) if (e is! CarbonColors) e, up],
-        inputDecorationTheme: theme.inputDecorationTheme.copyWith(fillColor: up.field, hoverColor: up.fieldHover),
-      ),
-      child: child,
-    );
-  }
-}
-
-/// Carbon's field border: a line along the bottom of a filled field, or ([ring]) a square ring
-/// all round it (focused, or invalid). An outline to the [InputDecorator] in both, so the text
-/// sits at one place whichever it is.
-class CarbonFieldBorder extends OutlineInputBorder {
-  const CarbonFieldBorder({required super.borderSide, this.ring = false}) : super(borderRadius: BorderRadius.zero, gapPadding: 0);
-  final bool ring;
-
-  @override
-  CarbonFieldBorder copyWith({BorderSide? borderSide, BorderRadius? borderRadius, double? gapPadding}) =>
-      CarbonFieldBorder(borderSide: borderSide ?? this.borderSide, ring: ring);
-
-  @override
-  CarbonFieldBorder scale(double t) => CarbonFieldBorder(borderSide: borderSide.scale(t), ring: ring);
-
-  // Carbon's field changes its border at once.
-  @override
-  ShapeBorder? lerpFrom(ShapeBorder? a, double t) => this;
-
-  @override
-  ShapeBorder? lerpTo(ShapeBorder? b, double t) => b;
-
-  @override
-  void paint(Canvas canvas, Rect rect,
-      {double? gapStart, double gapExtent = 0.0, double gapPercentage = 0.0, TextDirection? textDirection}) {
-    final w = borderSide.width;
-    final paint = Paint()
-      ..color = borderSide.color
-      ..strokeWidth = w
-      ..style = PaintingStyle.stroke;
-    if (ring) {
-      canvas.drawRect(rect.deflate(w / 2), paint);
-    } else {
-      canvas.drawLine(rect.bottomLeft.translate(0, -w / 2), rect.bottomRight.translate(0, -w / 2), paint);
-    }
-  }
-
-  @override
-  bool operator ==(Object other) => other is CarbonFieldBorder && other.ring == ring && other.borderSide == borderSide;
-
-  @override
-  int get hashCode => Object.hash(ring, borderSide);
-}
+/// A field's fill: Sky's (white on paper), none in Refined.
+Color? fieldFill(BuildContext context) => SkyColors.maybeOf(context)?.field;
 
 /// A row of a sidebar's list, as Settings' pages are: in the refined style the chosen one in the
-/// accent's light tint, its label semibold; in Carbon's, its side nav's item. [label] is shown as
-/// given: translated, or a name.
+/// accent's light tint, its label semibold; in Sky's, ink with its label white, as 晴空 marks the
+/// page it is on. [label] is shown as given: translated, or a name.
 class SidebarTile extends StatefulWidget {
   const SidebarTile({super.key, required this.icon, required this.label, required this.selected, required this.onTap, this.trailing});
 
@@ -1152,15 +1084,15 @@ class _SidebarTileState extends State<SidebarTile> {
     final colors = context.colors;
     final selected = widget.selected;
     final style = AppStyle.of(context);
-    final k = CarbonColors.maybeOf(context);
+    final k = SkyColors.maybeOf(context);
     // Refined: the accent's light tint, as a chosen segment's, the label in the accent and
-    // semibold (the solid accent is left for the default button). Carbon: its side nav's item,
-    // $layer-selected with a 3 px bar of the accent at its left, the text semibold.
+    // semibold (the solid accent is left for the default button). Sky: ink, the label white and
+    // medium; a row under the pointer the accent's tint.
     final tinted = k == null && selected;
     // Greyed out: no hover, its label and icon faint.
     final off = widget.onTap == null, hover = _hover && !off;
     final fill = k != null
-        ? (selected ? k.layerSelected : hover ? k.layerHover : k.layerHover.withValues(alpha: 0))
+        ? (selected ? k.selectedInverse : hover ? k.layerHover : k.layerHover.withValues(alpha: 0))
         : tinted
             ? colors.accentSoft
             : hover
@@ -1169,7 +1101,7 @@ class _SidebarTileState extends State<SidebarTile> {
     final ink = off
         ? k?.textDisabled ?? colors.textMuted.withValues(alpha: 0.45)
         : k != null
-            ? (selected || hover ? k.textPrimary : k.textSecondary)
+            ? (selected ? k.textInverse : k.textPrimary)
             : tinted
                 ? colors.accentOn(fill, dark: Theme.of(context).brightness == Brightness.dark)
                 // The rows not chosen a step quieter, so the chosen one stands out without more weight.
@@ -1181,9 +1113,8 @@ class _SidebarTileState extends State<SidebarTile> {
         maxLines: 1,
         style: TextStyle(
           fontSize: k != null ? 14 : 13,
-          letterSpacing: k != null ? 0.16 : null,
           color: ink,
-          fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+          fontWeight: selected ? (k != null ? FontWeight.w500 : FontWeight.w600) : FontWeight.w400,
         ));
     return Padding(
       padding: EdgeInsets.only(bottom: k != null ? 0 : 1),
@@ -1202,15 +1133,8 @@ class _SidebarTileState extends State<SidebarTile> {
               duration: stateDuration(motion(context, 120)),
               curve: style.curve,
               height: k != null ? 32 : 30,
-              padding: EdgeInsets.only(left: k != null ? 13 : 8, right: 8),
-              decoration: BoxDecoration(
-                color: fill,
-                borderRadius: style.radius(5),
-                // $border-interactive: the accent, in the dark too.
-                border: k == null
-                    ? null
-                    : Border(left: BorderSide(color: selected ? colors.accent : Colors.transparent, width: 3)),
-              ),
+              padding: EdgeInsets.only(left: k != null ? 12 : 8, right: 8),
+              decoration: BoxDecoration(color: fill, borderRadius: style.radius(5)),
               child: Row(children: [
                 if (widget.icon case final icon?) ...[
                   Icon(icon, size: 16, color: k != null || tinted || off ? ink : colors.textMuted),
