@@ -106,3 +106,37 @@ global = { s1 | \segnoMark \default s1 | s1 | \codaMark \default s1 | s1 \jump "
   \header { piece = "Nested" }
   \new Staff \relative c' { \repeat volta 2 { c1 | \repeat volta 2 { d1 | e1 } f1 } g1 }
 }
+
+% 13. Repeats in one another that start or end together, one in each alternative, alternatives in
+% one another's, and one played once before a repeat starting inside a bar: as LilyPond unfolds them.
+\score {
+  \header { piece = "Same Start" }
+  \new Staff \relative c' { \repeat volta 2 { \repeat volta 2 { c1 | d1 } e1 } f1 }
+}
+
+\score {
+  \header { piece = "Same End" }
+  \new Staff \relative c' { \repeat volta 2 { c1 | \repeat volta 2 { d1 | e1 } } f1 }
+}
+
+\score {
+  \header { piece = "Same Start, Alternatives" }
+  \new Staff \relative c' { \repeat volta 2 { \repeat volta 2 { c1 } d1 } \alternative { { e1 } { f1 } } g1 }
+}
+
+\score {
+  \header { piece = "Alternative Repeats" }
+  \new Staff \relative c' { \repeat volta 2 { c1 } \alternative { { \repeat volta 2 { d1 } } { \repeat volta 2 { e1 } } } f1 }
+}
+
+\score {
+  \header { piece = "Nested Alternatives" }
+  \new Staff \relative c' {
+    \repeat volta 2 { c1 | \repeat volta 3 { d1 } \alternative { { e1 } { f1 } { g1 } } } \alternative { { a1 } { b1 } } c1
+  }
+}
+
+\score {
+  \header { piece = "Once" }
+  \new Staff \relative c' { \repeat volta 1 { c1 | d1 } e1 | \repeat volta 2 { f1 } g2. \repeat volta 2 { a4 | b1 | c2. } d4 | e1 }
+}

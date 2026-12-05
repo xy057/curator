@@ -118,8 +118,9 @@
 
 #(define (curator:count n) (if (integer? n) n "null"))
 
-%% One of the events that give the score its form, where it is: a repeat's end (how many
-%% times it is played, how many times it goes back, which alternative it ends), a segno or
+%% One of the events that give the score its form, where it is: a repeat's end (where the
+%% repeat starts, how many times it is played, how many times it goes back, which alternative
+%% it ends: each of a repeat's that goes back has one, the last too where it does), a segno or
 %% coda mark (its number), a D.S. or D.C. (where it goes back to, how many times, which
 %% alternative it ends: a \repeat segno of none has no coda of its own), a Fine
 %% (whether a repeat's last alternative is it) and a jump written as words.
@@ -213,16 +214,16 @@
                          (curator:str (ly:context-property context 'timeSignature))
                          (if (ly:context-property context 'timing #t) "true" "false"))))))))
       (listeners
-       ;; where a repeat starts: LilyPond draws no sign at the start of the piece, nor of a repeat
-       ;; another starts with, so one in another is known by it
-       ((volta-repeat-start-event engraver ev)
-        (curator:form context "repeat-start" ""))
+       ;; where the repeat starts (LilyPond draws no sign at the start of the piece, nor of a
+       ;; repeat another starts with), so one in another is known by it
        ((volta-repeat-end-event engraver ev)
         (curator:form context "repeat"
-                      (format #f ",\"rc\":~a,\"ret\":~a,\"alt\":~a"
-                              (curator:count (ly:event-property ev 'repeat-count #f))
-                              (curator:count (ly:event-property ev 'return-count #f))
-                              (curator:count (ly:event-property ev 'alternative-number #f)))))
+                      (let ((from (ly:event-property ev 'repeat-body-start-moment #f)))
+                        (format #f ",\"from\":~a,\"rc\":~a,\"ret\":~a,\"alt\":~a"
+                                (if (ly:moment? from) (curator:moment from) "null")
+                                (curator:count (ly:event-property ev 'repeat-count #f))
+                                (curator:count (ly:event-property ev 'return-count #f))
+                                (curator:count (ly:event-property ev 'alternative-number #f))))))
        ((segno-mark-event engraver ev)
         (curator:form context "segno" (format #f ",\"label\":~a" (curator:count (ly:event-property ev 'label #f)))))
        ((coda-mark-event engraver ev)

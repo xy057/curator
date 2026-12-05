@@ -11,6 +11,7 @@ import 'musicxml_kit.dart' show writtenFifthsOf, xmlEscaped;
 import 'native/constants.dart';
 import 'number_text.dart';
 import 'score_editing.dart' show Frac;
+import 'score_form.dart' show ScoreForm;
 import 'score_metadata.dart';
 import 'spacers.dart';
 
@@ -233,7 +234,7 @@ class _Reader {
         case 'tie':
           tieStarts.add(_int(decoded['from']));
           tieStops.add(_int(decoded['to']));
-        case 'repeat' || 'repeat-start' || 'segno' || 'coda' || 'ds' || 'fine' || 'jump':
+        case 'repeat' || 'segno' || 'coda' || 'ds' || 'fine' || 'jump':
           if (formLines.add(line)) form.add(decoded);
         case 'error':
           break;
@@ -828,17 +829,75 @@ class _MusicXmlWriter {
     return starts[bar] == m ? math.max(0, bar - 1) : bar;
   }
 
-  /// The bars a repeat ends at, as the repeat says (whatever its barline is drawn as), with how
-  /// many times each is played: 2 unless more.
-  late final _repeats = () {
-    final times = <int, int>{};
+  /// Where the score's repeats start and end, by bar, as LilyPond says (whatever is drawn there):
+  /// how many start with each (one in another can start with it), and the times each ending with
+  /// it is played (2 unless more), the innermost first. Of a repeat with alternatives, each that
+  /// goes back ends it; one played once (`\repeat volta 1`) none. One starting inside a bar starts
+  /// with that bar, or with the next where another ends in it before. A repeat sign LilyPond says
+  /// nothing of (one drawn with `\bar`) starts or ends one of its own.
+  late final _repeatBars = () {
+    // Each repeat's ends, as LilyPond heard them (in time order): one with alternatives is told
+    // from another starting with it by its alternatives' numbers, on from its last end's.
+    final repeats = <(Frac?, List<_Rec>)>[], latest = <Frac, int>{};
     for (final rec in r.form) {
-      final back = rec['ret'];
-      if (rec['t'] != 'repeat' || back is! int || back < 1) continue;
-      final bar = _endingAt(_Reader._moment(rec));
-      times[bar] = math.max(times[bar] ?? 2, back + 1);
+      if (rec['t'] != 'repeat') continue;
+      final from = _whole(rec['from']), alt = rec['alt'];
+      final k = from == null ? null : latest[from];
+      final before = k == null ? null : repeats[k].$2.last['alt'];
+      if (k != null && alt is int && before is int && alt > before) {
+        repeats[k].$2.add(rec);
+        continue;
+      }
+      if (from != null) latest[from] = repeats.length;
+      repeats.add((from, [rec]));
     }
-    return times;
+    final starting = <int, int>{}, saidStarts = <int>{}, saidEnds = <int>{};
+    final ends = <int, List<({Frac? from, bool alt, int order, int times})>>{};
+    var order = 0;
+    for (final (from, recs) in repeats) {
+      final back = <(int, int)>[];
+      for (final rec in recs) {
+        final bar = _endingAt(_Reader._moment(rec));
+        saidEnds.add(bar);
+        if (rec['ret'] case final int ret when ret > 0) back.add((bar, ret + 1));
+      }
+      int? start;
+      if (from != null) {
+        start = _bar(from);
+        if (starts[start] != from &&
+            r.form.any((e) => e['t'] == 'repeat' && (e['ret'] is int && (e['ret'] as int) > 0) &&
+                _Reader._moment(e) > starts[start!] && _Reader._moment(e) <= from)) {
+          start = math.min(start + 1, _endingAt(_Reader._moment(recs.last)));
+        }
+        saidStarts.add(start);
+      }
+      if (back.isEmpty) continue; // played once
+      if (start != null) starting[start] = (starting[start] ?? 0) + 1;
+      for (final (bar, times) in back) {
+        ends.putIfAbsent(bar, () => []).add((from: start == null ? null : from, alt: recs.first['alt'] is int, order: order++, times: times));
+      }
+    }
+    for (final rec in r.records) {
+      if (rec['t'] != 'BarLine') continue;
+      final glyph = '${rec['glyph'] ?? ''}', m = _Reader._moment(rec);
+      final bar = starts.indexOf(m);
+      if (glyph.endsWith(':') && bar >= 0 && !saidStarts.contains(bar)) starting.putIfAbsent(bar, () => 1);
+      if (!glyph.startsWith(':')) continue;
+      final at = m == finish ? starts.length - 1 : math.max(0, bar < 0 ? _bar(m) : bar - 1);
+      if (!saidEnds.contains(at)) ends.putIfAbsent(at, () => [(from: null, alt: false, order: order++, times: 2)]);
+    }
+    // the innermost first: the one starting last; of two starting together, one with alternatives
+    // (the other ends after them)
+    int inner(({Frac? from, bool alt, int order, int times}) a, ({Frac? from, bool alt, int order, int times}) b) =>
+        a.from != b.from
+            ? (b.from == null ? -1 : a.from == null ? 1 : b.from!.compareTo(a.from!))
+            : a.alt != b.alt
+                ? (a.alt ? -1 : 1)
+                : a.order.compareTo(b.order);
+    return (
+      starting: starting,
+      ending: {for (final MapEntry(key: bar, value: list) in ends.entries) bar: [for (final e in list..sort(inner)) e.times]},
+    );
   }();
 
   /// The jumps of the score's form, by bar: the segni and codas a bar starts with (by name), the
@@ -1023,7 +1082,15 @@ class _MusicXmlWriter {
       for (final (field, type) in const [('composer', 'composer'), ('arranger', 'arranger'), ('poet', 'poet'), ('lyricist', 'lyricist')])
         if (said(field) case final name when name.isNotEmpty) '<creator type="$type">${xmlEscaped(name)}</creator>',
     ];
-    if (creators.isNotEmpty) out.write('<identification>${creators.join()}</identification>\n');
+    // where more repeats start or end at a bar than its barlines can say (one in another)
+    final repeats = ScoreForm.repeatsText({
+      for (final bar in {..._repeatBars.starting.keys, ..._repeatBars.ending.keys})
+        bar: (starting: _repeatBars.starting[bar] ?? 0, ending: _repeatBars.ending[bar] ?? const []),
+    });
+    final misc = repeats == null
+        ? ''
+        : '<miscellaneous><miscellaneous-field name="${ScoreForm.repeatsField}">$repeats</miscellaneous-field></miscellaneous>';
+    if (creators.isNotEmpty || misc.isNotEmpty) out.write('<identification>${creators.join()}$misc</identification>\n');
   }
 
   /// The groups (staff groups, choirs) a part stands in, outermost first.
@@ -1103,7 +1170,7 @@ class _MusicXmlWriter {
     }
     final volta = <int, List<_Rec>>{};
     final voltaStops = <int, List<_Rec>>{};
-    final forward = <int>{}, backward = <int>{};
+    final forward = _repeatBars.starting.keys.toSet(), backward = _repeatBars.ending;
     final styles = <int, String>{};
     for (final rec in r.records) {
       if (rec['t'] == 'VoltaBracket') {
@@ -1116,18 +1183,9 @@ class _MusicXmlWriter {
       if (rec['t'] == 'BarLine') {
         final glyph = '${rec['glyph'] ?? ''}', m = _Reader._moment(rec);
         final bar = starts.indexOf(m);
-        if (glyph.endsWith(':') && bar >= 0) forward.add(bar);
-        if (glyph.startsWith(':')) backward.add(m == finish ? starts.length - 1 : math.max(0, bar < 0 ? _bar(m) : bar - 1));
         final style = switch (glyph) { '|.' || ':|.' => 'light-heavy', '||' => 'light-light', _ => null };
         if (style != null) styles[m == finish ? starts.length - 1 : math.max(0, (bar < 0 ? _bar(m) + 1 : bar) - 1)] = style;
       }
-    }
-    backward.addAll(_repeats.keys);
-    // Where a repeat starts, at a bar's start, whatever is drawn there (nothing at the piece's
-    // start, nor where a repeat starts with another): so one in another is known.
-    for (final rec in r.form) {
-      if (rec['t'] != 'repeat-start') continue;
-      if (starts.indexOf(_Reader._moment(rec)) case final bar when bar >= 0) forward.add(bar);
     }
     // An ending's numbers as its bracket says them: "1.", "2. 3.", "1.–3." (each from 1 to 3).
     String endingNumbers(_Rec rec) {
@@ -1255,14 +1313,14 @@ class _MusicXmlWriter {
         if (_form.daCapo.contains(bar)) out.write('<sound dacapo="yes"$times/>\n');
       }
       final stops = voltaStops[bar] ?? const <_Rec>[];
-      if (backward.contains(bar) || stops.isNotEmpty || styles.containsKey(bar)) {
+      if (backward.containsKey(bar) || stops.isNotEmpty || styles.containsKey(bar)) {
         out.write('<barline location="right">');
         if (styles[bar] case final style?) out.write('<bar-style>$style</bar-style>');
         for (final v in stops) {
-          out.write('<ending number="${endingNumbers(v)}" type="${backward.contains(bar) ? 'stop' : 'discontinue'}"/>');
+          out.write('<ending number="${endingNumbers(v)}" type="${backward.containsKey(bar) ? 'stop' : 'discontinue'}"/>');
         }
-        if (backward.contains(bar)) {
-          final times = _repeats[bar] ?? 2;
+        // (the outermost's times: those of each, where more than one ends, in <identification>)
+        if (backward[bar]?.last case final times?) {
           out.write('<repeat direction="backward"${times > 2 ? ' times="$times"' : ''}/>');
         }
         out.write('</barline>\n');
