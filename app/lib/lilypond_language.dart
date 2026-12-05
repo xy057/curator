@@ -459,12 +459,18 @@ class _LilyPondComments implements CodeCommentFormatter {
       return n;
     }
 
+    // a folded line's hidden lines too, commented with it: where the least indented of all starts
     int? least;
-    for (var i = s.startIndex; i <= s.endIndex; i++) {
-      if (lines[i].text.isNotEmpty) least = math.min(least ?? 1 << 30, indented(lines[i].text));
+    void measure(CodeLine line) {
+      if (line.text.isNotEmpty) least = math.min(least ?? 1 << 30, indented(line.text));
+      line.chunks.forEach(measure);
     }
-    if (least == null) return value;
+
+    for (var i = s.startIndex; i <= s.endIndex; i++) {
+      measure(lines[i]);
+    }
     final at = least;
+    if (at == null) return value;
     const prefix = '% ';
     CodeLine commented(CodeLine line) =>
         line.text.isEmpty ? line : line.copyWith(text: line.text.substring(0, at) + prefix + line.text.substring(at), chunks: [for (final c in line.chunks) commented(c)]);

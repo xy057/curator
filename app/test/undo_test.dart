@@ -37,7 +37,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/painting.dart' show Size;
 import 'package:flutter/services.dart' show KeyDownEvent, KeyRepeatEvent, LogicalKeyboardKey, PhysicalKeyboardKey, TextEditingValue, TextSelection;
 import 'package:flutter/widgets.dart' show BuildContext, FocusNode, KeyEventResult;
-import 'package:re_editor/re_editor.dart' show CodeLineEditingController, CodeLineEditingValue, CodeLines, CodeLineSelection, TextLineBreak;
+import 'package:re_editor/re_editor.dart' show CodeLine, CodeLineEditingController, CodeLineEditingValue, CodeLines, CodeLineSelection, TextLineBreak;
 import 'package:score_engine/score_engine.dart';
 
 import '../../packages/score_engine/test/demo_score.dart' show flutePianoScore;
@@ -1661,6 +1661,15 @@ convert-ly.py: warning: There was 1 error.
       (block, 2, 4),
       ('c4', 0, 0),
     ]);
+    // A folded one's hidden lines with it, where the least indented of all starts (never in the middle of one).
+    final folded = lilyPondComments.format(
+        CodeLineEditingValue(
+          codeLines: CodeLines.of([const CodeLine('    %{', [CodeLine('  c4 d'), CodeLine('c4'), CodeLine('    %}')]), const CodeLine('}')]),
+          selection: const CodeLineSelection.collapsed(index: 0, offset: 4),
+        ),
+        '  ',
+        true);
+    expect((folded.codeLines.asString(TextLineBreak.lf), folded.selection.baseOffset), ('%     %{\n%   c4 d\n% c4\n%     %}\n}', 6));
   });
 }
 
