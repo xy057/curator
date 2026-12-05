@@ -240,12 +240,14 @@ void main() {
       // repeat starting inside a bar (with it), one heard several times (by stanzas, as a voice's parallel copies), and
       // repeats in a \repeat segno, or one around it, a cadenza's (its bars where barlines are drawn), a repeat with
       // alternatives of its own in an alternative, and more \repeat segno with repeats, played as LilyPond unfolds them
-      // (the MusicXML says the order), alternatives in a body, repeats one in another written apart, pickup endings.
+      // (the MusicXML says the order), alternatives in a body, repeats one in another written apart, pickup endings, and
+      // going back to a bar that starts with no note drawn (a spacer's, a chord name's) or to a note split over a barline.
       expect({
         for (final piece in ['Same Start', 'Same End', 'Same Bars', 'Same Start, Alternatives', 'Alternative Repeats', 'Nested Alternatives', 'Once', 'Copies', 'Volta In Segno', 'Segno In Volta',
             'Volta Ends Segno', 'Cadenza Repeat', 'Unmetered Repeat', 'In The Last Alternative', 'In The First Alternative', 'Segno Alternatives',
             'Segno Three Times In Volta', 'Segno Alternatives In Volta', 'Segno In First Alternative', 'Segno In Segno', 'Segno Ends Volta',
-            'Alternatives In Body', 'Written Apart', 'Pickup Endings'])
+            'Alternatives In Body', 'Written Apart', 'Pickup Endings', 'Spacer At Repeat', 'Spacer At Segno', 'Chord Names At Repeat',
+            'Split Over Barline'])
           piece: ScoreMetadata.read(read(piece).musicXML).form.playedOrder(),
       }, {
         'Same Start': [0, 1, 0, 1, 2, 0, 1, 0, 1, 2, 3],
@@ -272,6 +274,10 @@ void main() {
         'Alternatives In Body': [0, 1, 3, 4, 0, 2, 3, 5, 6],
         'Written Apart': [0, 1, 0, 1, 0, 1, 0, 1, 2],
         'Pickup Endings': [0, 1, 2, 1, 2, 3],
+        'Spacer At Repeat': [0, 1, 2, 3, 1, 2, 4, 5],
+        'Spacer At Segno': [0, 1, 2, 1, 2, 3],
+        'Chord Names At Repeat': [0, 1, 0, 1, 2],
+        'Split Over Barline': [0, 1, 0, 1, 2],
       });
       // A repeat's end written with each context that heard it (curator.ly's for a while, no order said): once.
       {

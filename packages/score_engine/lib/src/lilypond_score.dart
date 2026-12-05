@@ -1249,18 +1249,20 @@ class _MusicXmlWriter {
   /// unfolded, its notes and rests numbered: each heard where it is played); null where that
   /// can't say: no such run (a piece of no repeats), a jump in words (LilyPond doesn't take one),
   /// voices that don't keep together (a repeat in one, the music written once in another), a run
-  /// not starting where the piece does or not ending where it does.
+  /// not starting where the piece does or not ending where it does, one going back where no repeat
+  /// or D.S. of the score goes back, or on where nothing of its form is.
   List<int>? _unfoldedOrder() {
     final end = r.end;
     if (end == null || r.unfolded.isEmpty || r.form.any((f) => f['t'] == 'jump')) return null;
     // where each note and rest is in the score (a multi-measure rest drawn in each of its bars,
-    // where it starts)
-    final folded = <int, List<Frac>>{}, long = <int, Frac>{};
+    // where it starts), and how long it is heard (a grace note, no time)
+    final folded = <int, List<Frac>>{}, long = <int, Frac>{}, lasts = <int, Frac>{};
     for (final rec in r.records) {
       if (!const {'NoteHead', 'TabNoteHead', 'Rest', 'MultiMeasureRest'}.contains(rec['t'])) continue;
       if (rec['i'] case final int id) {
         (folded[id] ??= []).add(_Reader._moment(rec));
         if (rec['t'] == 'MultiMeasureRest') long[id] = _whole(rec['d']) ?? Frac.zero;
+        lasts[id] ??= _Reader._grace(rec) ? Frac.zero : (_whole(rec['d']) ?? Frac.zero);
       }
     }
     folded.updateAll((id, at) {
@@ -1271,25 +1273,62 @@ class _MusicXmlWriter {
       }
       return kept;
     });
-    // its run: the one that heard its notes
-    int? run;
-    var most = 0;
-    for (final MapEntry(key: k, value: heard) in r.unfolded.entries) {
-      final known = heard.fold(0, (n, h) => n + h.$2.where(folded.containsKey).length);
-      if (known > most) (run, most) = (k, known);
+    // Where playing may go elsewhere: back only as a repeat or a D.S. of the score goes (from its
+    // end to its start), on from and to where its form says something (a repeat's end or start, a
+    // bracket's, a mark), else a barline.
+    final back = <(Frac, Frac)>{}, marks = <Frac>{Frac.zero, finish};
+    for (final f in r.form) {
+      final m = _whole(f['m']), from = _whole(f['from']);
+      if (m != null) marks.add(m);
+      if (from != null) marks.add(from);
+      if (m != null && from != null && (f['t'] == 'repeat' || f['t'] == 'ds')) back.add((m, from));
     }
-    final runEnd = r.unfoldedEnds[run];
-    if (run == null || runEnd == null) return null;
+    for (final v in [..._voltas.outer, ..._voltas.inner]) {
+      marks.addAll([v.from, v.to]);
+    }
+    final barlines = {...starts, finish};
+    int likely(Frac from, Frac to) => back.contains((from, to))
+        ? 3
+        : to < from
+            ? 0
+            : marks.contains(from) && marks.contains(to)
+                ? 2
+                : (marks.contains(from) || barlines.contains(from)) && (marks.contains(to) || barlines.contains(to))
+                    ? 1
+                    : 0;
+    // its run: of those that heard its notes, the one most did that it can follow
+    final runs = [
+      for (final MapEntry(key: k, value: heard) in r.unfolded.entries)
+        if (heard.fold(0, (n, h) => n + h.$2.where(folded.containsKey).length) case final known when known > 0) (k, known),
+    ]..sort((a, b) => b.$2.compareTo(a.$2));
+    for (final (run, _) in runs) {
+      if (_followed(r.unfolded[run]!, r.unfoldedEnds[run], end, folded, lasts, {...marks, ...barlines}, likely) case final order?) {
+        return order;
+      }
+    }
+    return null;
+  }
+
+  /// The bars run [heard] (ending at [runEnd]) plays of a score ending at [end] whose notes are
+  /// [folded] (each heard [lasts] long), each place it goes elsewhere (from and to one of [places])
+  /// as [likely] as can be (0: it can't); null where it can't be followed.
+  List<int>? _followed(List<(Frac, List<int>)> heard, Frac? runEnd, Frac end, Map<int, List<Frac>> folded, Map<int, Frac> lasts,
+      Set<Frac> places, int Function(Frac from, Frac to) likely) {
+    if (runEnd == null) return null;
     // Where playing goes on elsewhere in the score: the moment of the run, and how far the
     // score's is from it. Each note heard where it is in the score (one heard again, as a
-    // repeat played unfolded is, there where the last left off, else at its turn); all those
-    // heard at a moment agree.
+    // repeat played unfolded is, there where the last left off, else where it is likeliest to go
+    // from there, else at its turn); all those heard at a moment agree. It goes there between
+    // the end of the last note heard and the next, where it is likeliest to (a time heard with
+    // no note drawn, a spacer's, before or after it).
     final turns = <int, int>{};
     final moves = <(Frac, Frac)>[];
     Frac? offset;
-    for (final (u, ids) in r.unfolded[run]!) {
+    var reach = Frac.zero;
+    for (final (u, ids) in heard) {
       Set<Frac>? agreed;
       Frac? inTurn;
+      var lasting = Frac.zero;
       for (final id in ids) {
         final at = folded[id];
         if (at == null || at.isEmpty) continue;
@@ -1297,13 +1336,45 @@ class _MusicXmlWriter {
         final offsets = {for (final f in at) f - u};
         agreed = agreed == null ? offsets : agreed.intersection(offsets);
         inTurn ??= at[(turn - 1) % at.length] - u;
+        if ((lasts[id] ?? Frac.zero) > lasting) lasting = lasts[id]!;
       }
       if (agreed == null) continue;
       if (agreed.isEmpty) return null;
-      if (offset != null && agreed.contains(offset)) continue;
-      offset = agreed.length == 1 ? agreed.single : (agreed.contains(inTurn) ? inTurn! : (agreed.toList()..sort()).first);
-      if (moves.isEmpty && offset != Frac.zero) return null;
-      moves.add((u, offset));
+      if (offset != null && agreed.contains(offset)) {
+        if (u + lasting > reach) reach = u + lasting;
+        continue;
+      }
+      if (offset == null) {
+        if (!agreed.contains(Frac.zero)) return null;
+        offset = Frac.zero;
+        moves.add((Frac.zero, offset));
+      } else {
+        // of each place it may go, the moment it goes likeliest, and how likely
+        final was = offset, from = reach < u ? reach : u;
+        (Frac, Frac, int)? best;
+        for (final to in agreed.toList()..sort()) {
+          final candidates = {
+            from,
+            u,
+            for (final p in places)
+              for (final j in [p - was, p - to])
+                if (j >= from && j <= u) j,
+          };
+          for (final j in candidates.toList()..sort()) {
+            final how = likely(j + was, j + to);
+            if (how == 0) continue;
+            final better = best == null ||
+                how > best.$3 ||
+                (how == best.$3 && to != best.$2 && to == inTurn && best.$2 != inTurn) ||
+                (how == best.$3 && to == best.$2 && j > best.$1);
+            if (better) best = (j, to, how);
+          }
+        }
+        if (best == null) return null;
+        offset = best.$2;
+        moves.add((best.$1, offset));
+      }
+      reach = u + lasting;
     }
     if (moves.isEmpty || runEnd + moves.last.$2 != end) return null;
     // Its stretches' bars in turn (one going on in the bar the last left, past an ending in it:
@@ -1311,7 +1382,7 @@ class _MusicXmlWriter {
     final order = <int>[];
     Frac? left;
     for (final (k, (u, d)) in moves.indexed) {
-      final from = k == 0 ? Frac.zero : u + d, to = (k + 1 < moves.length ? moves[k + 1].$1 : runEnd) + d;
+      final from = u + d, to = (k + 1 < moves.length ? moves[k + 1].$1 : runEnd) + d;
       if (from < Frac.zero || to > finish || from >= to) return null;
       var bar = _bar(from);
       if (left != null && order.isNotEmpty && order.last == bar && from >= left) bar++;

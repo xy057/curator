@@ -280,3 +280,26 @@ writtenApart = \relative c' { \repeat volta 2 { c1 d1 } }
   >>
   \layout { \context { \Score \remove "Volta_engraver" } \context { \Staff \consists "Volta_engraver" } }
 }
+
+% 22. The order where playing goes back to a bar that starts with no note drawn (a spacer's, a
+% chord name's) or to a note split over a barline (Completion_heads_engraver's).
+\score {
+  \header { piece = "Spacer At Repeat" }
+  \new Staff \relative c' { c1 \repeat volta 2 { s2 d2 | e1 } \alternative { { f1 } { g1 } } a1 }
+}
+
+\score {
+  \header { piece = "Spacer At Segno" }
+  \new Staff \relative c' { c1 \repeat segno 2 { s2 d2 | e1 } f1 }
+}
+
+\score {
+  \header { piece = "Chord Names At Repeat" }
+  << \new ChordNames \chordmode { \repeat volta 2 { c1 f1 } g1 } \new Staff \relative c'' { \repeat volta 2 { s1 a1 } b1 } >>
+}
+
+\score {
+  \header { piece = "Split Over Barline" }
+  \new Voice \with { \remove "Note_heads_engraver" \consists "Completion_heads_engraver" \remove "Rest_engraver" \consists "Completion_rest_engraver" }
+  \relative c' { \repeat volta 2 { c1. d2 } e1 }
+}
