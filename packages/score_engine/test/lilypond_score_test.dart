@@ -310,7 +310,8 @@ void main() {
       // alone (a backward alone after it going back to where it ends), a repeat on its own 1. in another, one in a 1. (of a
       // repeat no forward starts too), one starting in a last ending, going on past it, and endings in a repeat's body (after a
       // 1. alone too), a 2. in two around a repeat in it, and a 1. starting with a repeat of its own, of a repeat no forward starts;
-      // endings starting a repeat's body after bars of none, and a repeat's 1. with a repeat of its own in it, after its start.
+      // endings starting a repeat's body after bars of none, and a repeat's 1. with a repeat of its own in it, after its start;
+      // a D.C. or D.S. in a 1. that sends none back (S a segno, DC a D.C., DS a D.S.): after it, the last ending.
       List<int> played(String bars) {
         Set<int>? numbers;
         return ScoreForm([
@@ -321,6 +322,9 @@ void main() {
                 backward: marks.contains('B') ? 2 : null,
                 endings: e != null ? numbers = {for (final n in e.substring(1).split(',')) int.parse(n)} : (marks.contains('e') ? numbers : null),
                 endingStart: e != null,
+                segnos: marks.contains('S') ? const {''} : const {},
+                daCapo: marks.contains('DC'),
+                dalSegno: marks.contains('DS') ? '' : null,
               ),
         ]).playedOrder();
       }
@@ -340,6 +344,9 @@ void main() {
         '. F/E1/B e/B E2': [0, 1, 1, 2, 0, 3],
         '. F/E1 E2 . B .': [0, 1, 3, 4, 2, 3, 4, 5],
         '. F/E1 F/e e/B e/B E2 .': [0, 1, 2, 3, 2, 3, 4, 5, 6],
+        '. E1/DC E2 .': [0, 1, 0, 2, 3],
+        'S . E1/DS E2 .': [0, 1, 2, 0, 1, 3, 4],
+        '. E1 e/DC E2 e .': [0, 1, 2, 0, 3, 4, 5],
       };
       expect({for (final bars in forms.keys) bars: played(bars)}, forms);
       // A piano's dynamics on a line between its staves are its own.

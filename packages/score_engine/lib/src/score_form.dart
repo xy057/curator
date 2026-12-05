@@ -427,6 +427,11 @@ class ScoreForm {
             i = end;
             done(owner);
           }
+          // (the D.C. or D.S. in an ending left out: the rest of its group played as after it,
+          // its last ending)
+          if (jumped && origin >= first && origin <= end) {
+            for (origin = end; origin + 1 < n && e.groupStart[origin + 1] == first; origin++) {}
+          }
           i = end + 1;
           past = true;
           break;
