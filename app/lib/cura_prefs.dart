@@ -17,12 +17,16 @@ abstract final class CuraNotes {
   /// [text] as a note holds it: line breaks as spaces, trimmed, [CuraMemory.chars] UTF-16 units at
   /// most (a character of two kept whole or not at all).
   static String line(String text) {
-    final t = text.replaceAll(RegExp('[\r\n  ]+'), ' ').trim();
+    final t = flat(text);
     if (t.length <= CuraMemory.chars) return t;
     var end = CuraMemory.chars;
     if (t.codeUnitAt(end - 1) >= 0xD800 && t.codeUnitAt(end - 1) <= 0xDBFF) end--;
     return t.substring(0, end).trimRight();
   }
+
+  /// [text] as [line] holds it before cutting it short: what is measured against
+  /// [CuraMemory.chars] where it is refused rather than cut.
+  static String flat(String text) => text.replaceAll(RegExp('[\r\n  ]+'), ' ').trim();
 
   /// The notes [json] keeps ([write]); none where it is damaged, or a newer version's.
   static List<CuraNote> read(String? json) {

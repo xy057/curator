@@ -137,7 +137,7 @@ abstract class CuraChat extends ChangeNotifier {
         if (command.rest.isEmpty) return false;
         final refused = !settings.curaMemoryOn
             ? 'Memory is off.'.tr
-            : command.rest.length > CuraMemory.chars
+            : CuraNotes.flat(command.rest).length > CuraMemory.chars
                 ? 'A note is {n} characters at most.'.fill({'n': CuraMemory.chars})
                 : settings.keepCuraNote(null, command.rest) == null
                     ? null
