@@ -1736,9 +1736,10 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
   /// its text in the project's text font, [fonts]' ([LilyPond.textFontFor]); of a file of several
   /// scores, the one chosen ([chooseLilyPondScore]). Written for an older LilyPond and engraving
   /// nothing, its syntax is updated (convert-ly: [LilyPond.convert]) and kept so where that
-  /// engraves, which is said. Where it engraves nothing, its errors are said, and Edit… opens the
-  /// LilyPond editor to put them right: what is done there is what it gives. Null when cancelled,
-  /// or nothing engraved.
+  /// engraves, which is said; where convert-ly said what it couldn't update, it is shown in the
+  /// LilyPond editor first, with that. Where it engraves nothing, its errors are said, and Edit…
+  /// opens the LilyPond editor to put them right: what is done there is what it gives. Null when
+  /// cancelled, or nothing engraved.
   Future<LilyPondEdit?> _engraveLilyPond(LilySource source, ScoreFonts fonts) async {
     final textFont = await LilyPond.textFontFor(fonts.text);
     if (!mounted) return null;
@@ -1746,13 +1747,18 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
     if (run == null || !mounted) return null;
     final older = run.engraved || !LilyPond.canConvert ? const <String, String>{} : LilyPond.olderIn(source.texts, source.path);
     if (older.isNotEmpty) {
-      final updated = source.withTexts(await LilyPond.convert(source.texts, source.path).then((c) => c.texts, onError: (Object _) => const <String, String>{}));
+      final converted = await LilyPond.convert(source.texts, source.path)
+          .catchError((Object _) => (texts: const <String, String>{}, problems: const <LilyProblem>[]));
+      final updated = source.withTexts(converted.texts);
       if (!mounted) return null;
       if (!updated.sameAs(source)) {
         final again = await engraveWithLilyPond(context, updated, textFont: textFont, downloadHub: widget.onDownloadHub);
         if (again == null || !mounted) return null;
         if (again.engraved) {
-          final edit = await _chosen(updated, again);
+          var edit = await _chosen(updated, again);
+          if (edit != null && mounted && converted.problems.isNotEmpty) {
+            edit = await _editLilyPondImport(updated, again, textFont, score: edit.score, notes: converted.problems);
+          }
           if (edit != null && mounted) {
             ScaffoldMessenger.of(context).showSnackBar(SnackBar(
                 content: Text('“{name}” updated from LilyPond {version}.'.fill({'name': source.name, 'version': older[source.path] ?? older.values.first}))));
@@ -1763,10 +1769,24 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
     }
     if (run.engraved) return _chosen(source, run);
     if (!await showLilyPondErrors(context, source.name, run, canEdit: true) || !mounted) return null;
+    return _editLilyPondImport(source, run, textFont);
+  }
+
+  /// [source], a score on its way into a project, in the LilyPond editor ([showLilyPondEditor]):
+  /// as [run] engraved it, the score at [score] shown, what convert-ly said of it ([notes], its
+  /// syntax updated so: Done gives it back unchanged too).
+  Future<LilyPondEdit?> _editLilyPondImport(LilySource source, LilyPondRun run, String textFont,
+      {int score = 0, List<LilyProblem> notes = const []}) async {
     // Cura's conversation over it ends with the editor: the score isn't the project's yet.
     final owner = Object();
     final edit = await showLilyPondEditor(context, source,
-        run: run, textFont: textFont, downloadHub: widget.onDownloadHub, cura: CuraCodeRuns.of(owner, 'lilypond', CuraCodeKinds.lilyPond));
+        run: run,
+        score: score,
+        updated: notes.isNotEmpty,
+        notes: notes,
+        textFont: textFont,
+        downloadHub: widget.onDownloadHub,
+        cura: CuraCodeRuns.of(owner, 'lilypond', CuraCodeKinds.lilyPond));
     CuraCodeRuns.forget(owner);
     return edit;
   }

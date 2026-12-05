@@ -38,14 +38,17 @@ typedef LilyPondEdit = ({LilySource source, LilyPondRun run, int score});
 /// nothing changed. [run]: an engraving of [source] made already, shown as it opens ([outdated]:
 /// made by an older Curator, so Done engraves it again). Of a file of several scores, the one at
 /// [score] is shown, another chosen above the code. Written for an older LilyPond, Update Syntax
-/// updates it with LilyPond's convert-ly. Its text is set and drawn in [textFont] (see
-/// [LilyPond.textFontFor]). Without LilyPond, Engrave asks for it, [downloadHub] opening Settings ▸
-/// Download Hub over the editor. With [cura], Cura works on the source beside it, never engraving
-/// it.
+/// updates it with LilyPond's convert-ly; [updated]: it was updated so already (not as its file
+/// is), what convert-ly said of it [notes], and Done gives it back unchanged too. Its text is set
+/// and drawn in [textFont] (see [LilyPond.textFontFor]). Without LilyPond, Engrave asks for it,
+/// [downloadHub] opening Settings ▸ Download Hub over the editor. With [cura], Cura works on the
+/// source beside it, never engraving it.
 Future<LilyPondEdit?> showLilyPondEditor(BuildContext context, LilySource source,
         {LilyPondRun? run,
         int score = 0,
         bool outdated = false,
+        bool updated = false,
+        List<LilyProblem> notes = const [],
         String textFont = TextFonts.academico,
         required VoidCallback downloadHub,
         CuraCodeRun? cura}) =>
@@ -54,7 +57,16 @@ Future<LilyPondEdit?> showLilyPondEditor(BuildContext context, LilySource source
       transitionDuration: motion(context, 200),
       reverseTransitionDuration: motion(context, 160),
       pageBuilder: (_, _, _) =>
-          LilyPondEditor(source: source, run: run, score: score, outdated: outdated, textFont: textFont, downloadHub: downloadHub, cura: cura),
+          LilyPondEditor(
+              source: source,
+              run: run,
+              score: score,
+              outdated: outdated,
+              updated: updated,
+              notes: notes,
+              textFont: textFont,
+              downloadHub: downloadHub,
+              cura: cura),
       transitionsBuilder: (_, animation, _, child) =>
           FadeTransition(opacity: CurvedAnimation(parent: animation, curve: Curves.easeOutCubic), child: child),
     ));
@@ -66,13 +78,16 @@ class LilyPondEditor extends StatefulWidget {
       this.run,
       this.score = 0,
       this.outdated = false,
+      this.updated = false,
+      this.notes = const [],
       this.textFont = TextFonts.academico,
       required this.downloadHub,
       this.cura});
   final LilySource source;
   final LilyPondRun? run;
   final int score;
-  final bool outdated;
+  final bool outdated, updated;
+  final List<LilyProblem> notes;
   final String textFont;
   final VoidCallback downloadHub;
 
@@ -112,7 +127,7 @@ class _LilyPondEditorState extends State<LilyPondEditor> with DiscardGuard<LilyP
   /// Whether convert-ly is updating the syntax ([_updateSyntax]); what it said, until the score is
   /// engraved again.
   bool _updating = false;
-  List<LilyProblem> _notes = const [];
+  late List<LilyProblem> _notes = widget.notes;
 
   /// The files written for an older LilyPond, each with the version ([LilyPond.olderIn]): known
   /// until a file changes.
@@ -392,7 +407,7 @@ class _LilyPondEditorState extends State<LilyPondEditor> with DiscardGuard<LilyP
 
   Future<void> _done() async {
     if (left || !await _curaMayClose()) return;
-    if (!_edited && !_rechosen && !widget.outdated && (widget.run?.engraved ?? false)) return leave();
+    if (!_edited && !_rechosen && !widget.outdated && !widget.updated && (widget.run?.engraved ?? false)) return leave();
     if (_stale) {
       final asked = questionsAsked;
       await _engrave();
