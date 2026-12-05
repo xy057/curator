@@ -237,6 +237,9 @@ class _Agent {
   /// What runs made room for took: a line each, before the first turn.
   var earlier = '';
 
+  /// How much of [earlier], from its start, is what [compact] summed up; 0: none.
+  var summed = 0;
+
   /// What the model was given of the host as it was ([CuraTools.brief]): each block's text as
   /// given or named; [briefed] once it has been given all of it.
   final shown = <String, String>{};
@@ -461,6 +464,7 @@ class _Agent {
       s._used = (input: s._used.input + usage.input, cached: s._used.cached + usage.cached, output: s._used.output + usage.output);
       if (end != null || turn.calls.isNotEmpty || turn.text.trim().isEmpty) return false;
       earlier = '[the conversation so far, summed up]\n${CuraSession._cut(turn.text.trim(), s.budget)}';
+      summed = earlier.length;
       turns.clear();
       measured = null;
       briefed = false;
@@ -531,12 +535,13 @@ class _Agent {
     }
     // The oldest lines go too, whole, past the budget's characters (a quarter of it in tokens): the
     // last one stays; after what compact summed up (all that came before them, cut to the budget's
-    // characters already), every one may go, but never the summary.
+    // characters already), every one may go, but never the summary, told by where it ends
+    // ([summed]), not by its text, which may quote such lines.
     const line = '\n[earlier: ';
     while (earlier.length > s.budget) {
-      final at = earlier.indexOf(line);
+      final at = earlier.indexOf(line, summed);
       if (at < 0) break;
-      if (earlier.startsWith('[earlier: ')) {
+      if (summed == 0) {
         earlier = earlier.substring(at + 1);
       } else {
         final end = earlier.indexOf(line, at + 1);
