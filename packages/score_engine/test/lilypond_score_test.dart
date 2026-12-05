@@ -338,7 +338,7 @@ void main() {
         expect([d.at('P1', 5), d.at('P1', 13)], [d.at('P1', 1), greaterThan(d.at('P1', 9))]);
       }
       // A percent repeat's copies play what they repeat: a bar's, in a repeat, and two bars', tied as it is (a tie into it,
-      // from before it, not).
+      // from before it, not), and of voices of their own.
       {
         final percent = read('Percent');
         final starts = [0.0];
@@ -350,6 +350,13 @@ void main() {
           (67, false), (67, true), (67, false),
         ]);
         expect(ScoreMetadata.read(percent.musicXML).form.playedOrder(), [0, 1, 2, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+        // Of voices of their own, << \\ >>'s and \partCombine's.
+        final voices = read('Percent Voices');
+        final notes = soundingNotes(voices.musicXML, [0, 4, 8, 12]).toList();
+        List<int> bar(double start) => [for (final n in notes) if (n.start >= start && n.start < start + 4) n.midi]..sort();
+        expect([bar(0), bar(4), bar(8)], [
+          [40, 40, 40, 40, 48, 48, 48, 48, 64, 72, 74], [40, 40, 40, 40, 48, 48, 48, 48, 64, 72, 74], [41, 50, 65], //
+        ]);
       }
     }
   });

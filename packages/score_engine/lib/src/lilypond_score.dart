@@ -1135,7 +1135,9 @@ class _MusicXmlWriter {
       voices.putIfAbsent(_Reader._int(rec['k']), () => (part: part, events: [])).events.add(rec);
     }
     // A percent repeat's copy (`\repeat percent`: a sign drawn in place of its notes) played as
-    // what it repeats, the time before it: those of the voice that has it, the earliest first;
+    // what it repeats, the time before it: those of the voice that has it, the earliest first (or,
+    // its notes in voices of their own, << \\ >> or \partCombine's, of those on its staff that
+    // play in the time it repeats and not in the copy's);
     // its notes tied as theirs are to and from notes copied with them (not a tie into the time
     // copied, from before it). Where each note's ties are: its own, or as a copy's were copied.
     final at = <int, Frac>{
@@ -1149,15 +1151,25 @@ class _MusicXmlWriter {
           if ((_whole(rec['from']), _whole(rec['len'])) case (final from?, final len?) when len > Frac.zero) (rec: rec, from: from, len: len),
     ]..sort((a, b) => a.from.compareTo(b.from));
     for (final p in percents) {
-      final events = voices[_Reader._int(p.rec['k'])]?.events;
-      if (events == null) continue;
-      final from = p.from - p.len;
+      final from = p.from - p.len, line = _Reader._int(p.rec['l']);
+      bool within(_Rec e, Frac start) => _Reader._moment(e) >= start && _Reader._moment(e) < start + p.len;
+      var copying = [
+        if (voices[_Reader._int(p.rec['k'])]?.events case final events? when events.any((e) => within(e, from))) events,
+      ];
+      if (copying.isEmpty) {
+        copying = [
+          for (final v in voices.values)
+            if (v.events.any((e) => _Reader._int(e['l']) == line && within(e, from)) && !v.events.any((e) => within(e, p.from))) v.events,
+        ];
+      }
       String? copied(Frac? m) => m != null && m >= from && m < p.from ? '${m + p.len}' : null;
-      events.addAll([
-        for (final e in [...events])
-          if (_Reader._moment(e) case final m when m >= from && m < p.from)
-            {...e, 'm': '${m + p.len}', 'tf': copied(tied(e, 'tf', r.tiedFrom)), 'tt': copied(tied(e, 'tt', r.tiedTo))},
-      ]);
+      for (final events in copying) {
+        events.addAll([
+          for (final e in [...events])
+            if (within(e, from))
+              {...e, 'm': '${_Reader._moment(e) + p.len}', 'tf': copied(tied(e, 'tf', r.tiedFrom)), 'tt': copied(tied(e, 'tt', r.tiedTo))},
+        ]);
+      }
     }
 
     out.write('<?xml version="1.0" encoding="UTF-8"?>\n<score-partwise version="4.0">\n');

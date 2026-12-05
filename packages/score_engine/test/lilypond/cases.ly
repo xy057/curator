@@ -261,3 +261,12 @@ writtenApart = \relative c' { \repeat volta 2 { c1 d1 } }
   \header { piece = "Pickup Endings" }
   \new Staff \relative c' { \partial 4 g4 | \repeat volta 2 { c4 d e f | g2. } \alternative { { g,4 } { g'4 | c,1 } } }
 }
+
+% 20. A percent repeat of voices of their own, << \\ >>'s and \partCombine's.
+\score {
+  \header { piece = "Percent Voices" }
+  \new PianoStaff <<
+    \new Staff { \repeat percent 2 { << { c''2 d''2 } \\ { e'1 } >> } f'1 }
+    \new Staff { \clef bass \partCombine { \repeat percent 2 { c4 c c c } d1 } { \repeat percent 2 { e,4 e, e, e, } f,1 } }
+  >>
+}
