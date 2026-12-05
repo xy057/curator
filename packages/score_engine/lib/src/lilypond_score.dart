@@ -951,7 +951,8 @@ class _MusicXmlWriter {
   /// The jumps of the score's form, by bar: the segni and codas a bar starts with (by name), the
   /// To Coda, D.S. (the segno's name) and D.C. at a bar's end, and the Fine a jump ends at; of a
   /// D.S. or D.C. taken more than once (`\repeat segno 3`, "D.S. 2 V."), how many times, its
-  /// To Coda's taken the time after.
+  /// To Coda's taken the time after; and the bars a `\repeat segno` plays again (where it goes
+  /// back to, to its D.S. or D.C.), their repeats played each time, as LilyPond unfolds it.
   ///
   /// A `\repeat segno` says where it goes back to, and, of one with alternatives, a coda mark
   /// inside it is where its last time leaves for what follows them (the coda), or, when its last
@@ -964,6 +965,7 @@ class _MusicXmlWriter {
     final toCoda = <int, String>{}, dalSegno = <int, String>{};
     final daCapo = <int>{}, fine = <int>{};
     final times = <int, int>{}, codaTime = <int, int>{};
+    final again = <(int, int)>[];
     List<_Rec> of(String kind) =>
         [for (final rec in r.form) if (rec['t'] == kind) rec]..sort((a, b) => _Reader._moment(a).compareTo(_Reader._moment(b)));
     final segnoMarks = of('segno'), codaMarks = of('coda'), fines = of('fine');
@@ -980,6 +982,7 @@ class _MusicXmlWriter {
       final end = _endingAt(at);
       final back = switch (back0['ret']) { final int n when n > 1 => n, _ => 1 };
       if (back > 1) times[end] = back;
+      again.add((from == null ? 0 : _bar(from), end));
       final segno = from != null
           ? segnoMarks.where((s) => _Reader._moment(s) == from).firstOrNull
           : segnoMarks.where((s) => _Reader._moment(s) < at).lastOrNull;
@@ -1029,7 +1032,10 @@ class _MusicXmlWriter {
         if (segnoMarks.where((s) => _Reader._moment(s) < at).lastOrNull case final segno?) dalSegno[_endingAt(at)] = segnoNames[segno]!;
       }
     }
-    return (segnos: segnos, codas: codas, toCoda: toCoda, dalSegno: dalSegno, daCapo: daCapo, fine: fine, times: times, codaTime: codaTime);
+    return (
+      segnos: segnos, codas: codas, toCoda: toCoda, dalSegno: dalSegno, daCapo: daCapo, fine: fine, times: times, codaTime: codaTime,
+      again: again,
+    );
   }();
 
   /// What the data file says of the bar that starts at a moment (the first, of several): looked
@@ -1369,7 +1375,8 @@ class _MusicXmlWriter {
         }
         // (the outermost's times: those of each, where more than one ends, in <identification>)
         if (backward[bar]?.last case final times?) {
-          out.write('<repeat direction="backward"${times > 2 ? ' times="$times"' : ''}/>');
+          final again = _form.again.any((a) => a.$1 <= bar && bar <= a.$2) ? ' after-jump="yes"' : '';
+          out.write('<repeat direction="backward"${times > 2 ? ' times="$times"' : ''}$again/>');
         }
         out.write('</barline>\n');
       }

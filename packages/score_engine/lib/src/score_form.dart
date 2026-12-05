@@ -286,6 +286,7 @@ class ScoreForm {
 
     final out = <int>[];
     final taken = <int>{}; // the D.C. / D.S. / To Coda taken
+    final takenIn = <int, List<_Playing>>{}; // a D.C. or D.S. → the repeats it was taken in, gone back into
     final reached = <int, int>{}; // a bar → times it has been played
     // Whether a D.C. or D.S. was taken, and from which bar: until playing goes past it (or takes a
     // To Coda, to new music), what is played again is played as its last time.
@@ -299,13 +300,18 @@ class ScoreForm {
     // A backward repeat (its bar, and which of the bar's) → the times it has sent back, until it
     // is done (whichever repeat is being played).
     final sent = <(int, int), int>{};
-    void jump(int to) {
+    // Played on from [to]: back (a D.C. or D.S.) in the repeats it is in, those it goes back
+    // into (what is played again in them played as before: a repeat sent back as many times
+    // again), which it gives; on (To Coda) none.
+    List<_Playing> jump(int to) {
+      final from = i;
       i = to;
-      open
-        ..clear()
-        ..add(_Playing(to, stretch: true));
+      open.removeWhere((r) => to > from || r.start > to);
+      final kept = [for (final r in open) if (!r.stretch) r];
+      if (open.isEmpty) open.add(_Playing(to, stretch: true));
       owners.clear();
-      sent.clear();
+      sent.removeWhere((at, _) => to > from || (at.$1 >= to && at.$1 <= from));
+      return kept;
     }
 
     // [r] and those in it are done: on past it, in the one it is in, else a new stretch.
@@ -397,6 +403,8 @@ class ScoreForm {
         if ((!jumped || bar.afterJump) && (ending ? r.pass < math.max(times, groupMost[i]) : count + 1 < times)) {
           sent[(i, k)] = count + 1;
           r.pass++;
+          // a D.C. or D.S. in it taken again, each time through it (one taken in it, played on)
+          taken.removeWhere((at) => at >= r.start && at < i && (takenIn[at]?.any((p) => identical(p, r)) ?? false));
           i = r.start;
           back = true;
           break;
@@ -405,16 +413,25 @@ class ScoreForm {
         if (!ending || (endingEnd[i] == i && lastEnding[i])) done(r);
       }
       if (back) continue;
+      // A D.C. or D.S. from a repeat's last ending: that repeat is done.
+      void leave() {
+        if (bar.endings != null && lastEnding[i]) {
+          if (owners[groupStart[i]] case final r?) done(r);
+        }
+      }
+
       if (bar.daCapo && (bar.jumpTimes?.contains(time) ?? taken.add(i))) {
         (jumped, origin) = (true, i);
-        jump(0);
+        leave();
+        takenIn[origin] = jump(0);
         continue;
       }
       if (bar.dalSegno != null && (bar.jumpTimes?.contains(time) ?? taken.add(i))) {
         final segno = marker((b) => b.segnos, bar.dalSegno!, (j) => j <= i);
         if (segno != null) {
           (jumped, origin) = (true, i);
-          jump(segno);
+          leave();
+          takenIn[origin] = jump(segno);
           continue;
         }
       }

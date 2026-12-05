@@ -237,9 +237,11 @@ void main() {
       expect(ScoreMetadata.read(read('Nested').musicXML).form.playedOrder(), [0, 1, 2, 1, 2, 3, 0, 1, 2, 1, 2, 3, 4]);
       // Repeats in one another starting or ending together (the MusicXML's <identification> says how many at a bar), or both
       // (each staff's two, not four), one in each alternative, alternatives in another's, one played once before a
-      // repeat starting inside a bar (with it), and one heard several times: by stanzas, as a voice's parallel copies.
+      // repeat starting inside a bar (with it), one heard several times (by stanzas, as a voice's parallel copies), and
+      // repeats in a \repeat segno, or one around it.
       expect({
-        for (final piece in ['Same Start', 'Same End', 'Same Bars', 'Same Start, Alternatives', 'Alternative Repeats', 'Nested Alternatives', 'Once', 'Copies'])
+        for (final piece in ['Same Start', 'Same End', 'Same Bars', 'Same Start, Alternatives', 'Alternative Repeats', 'Nested Alternatives', 'Once', 'Copies', 'Volta In Segno', 'Segno In Volta',
+            'Volta Ends Segno'])
           piece: ScoreMetadata.read(read(piece).musicXML).form.playedOrder(),
       }, {
         'Same Start': [0, 1, 0, 1, 2, 0, 1, 0, 1, 2, 3],
@@ -250,6 +252,9 @@ void main() {
         'Nested Alternatives': [0, 1, 2, 1, 3, 1, 4, 5, 0, 1, 2, 1, 3, 1, 4, 6, 7],
         'Once': [0, 1, 2, 3, 3, 4, 5, 6, 4, 5, 6, 7],
         'Copies': [0, 1, 0, 1, 2],
+        'Volta In Segno': [0, 1, 1, 2, 1, 1, 2, 3],
+        'Segno In Volta': [0, 1, 1, 2, 0, 1, 1, 2, 3],
+        'Volta Ends Segno': [0, 1, 2, 1, 2, 1, 2, 1, 2, 3],
       });
       // A MusicXML's repeats, its bars apart by spaces, each one's marks by '/' (F a forward repeat, B a backward, E1,3 an
       // ending starting and its numbers, e one going on, '.' none): endings out of order, a bracket in two, a 1.

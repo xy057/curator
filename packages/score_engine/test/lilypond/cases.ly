@@ -163,3 +163,20 @@ global = { s1 | \segnoMark \default s1 | s1 | \codaMark \default s1 | s1 \jump "
     \new Staff { \new Voice \relative c' { \repeat volta 2 { c1 | d1 } e1 } \addlyrics { li li li } }
   >>
 }
+
+% 15. Repeats in a \repeat segno, played each time through it, and one around it, going back to
+% its own start.
+\score {
+  \header { piece = "Volta In Segno" }
+  \new Staff \relative c' { c1 | \repeat segno 2 { \repeat volta 2 { d1 } e1 } f1 }
+}
+
+\score {
+  \header { piece = "Segno In Volta" }
+  \new Staff \relative c' { \repeat volta 2 { c1 | \repeat segno 2 { d1 } e1 } f1 }
+}
+
+\score {
+  \header { piece = "Volta Ends Segno" }
+  \new Staff \relative c' { c1 \repeat segno 2 { \repeat volta 2 { d1 e1 } } f1 }
+}
