@@ -21,7 +21,8 @@ import 'ui_kit.dart';
 /// Code being edited: monospace, numbered lines, what [folds] finds folded (default: brackets'
 /// insides), each line coloured as the [controller] says (its span builder: `lilyPondCode`,
 /// `musicXmlCode`); what [prompts] offers where the caret is shown under it as it is typed (with
-/// what [kindOf] says each is beside it); Find (⌘F) and Replace (⌥⌘F) at its top right.
+/// what [kindOf] says each is beside it); Find (⌘F) and Replace (⌥⌘F) at its top right; lines
+/// commented out and in again by ⌘/ (⇧⌘/ the selection) as [comments] writes a comment.
 class CodeView extends StatelessWidget {
   const CodeView({
     super.key,
@@ -31,6 +32,7 @@ class CodeView extends StatelessWidget {
     required this.prompts,
     this.kindOf,
     this.folds,
+    this.comments,
     this.readOnly = false,
     this.pairs = true,
   });
@@ -46,6 +48,7 @@ class CodeView extends StatelessWidget {
   final CodeFindController findController;
   final FocusNode focusNode;
   final CodeChunkAnalyzer? folds;
+  final CodeCommentFormatter? comments;
   final CodeAutocompletePromptsBuilder prompts;
   final String? Function(CodePrompt prompt)? kindOf;
 
@@ -64,6 +67,7 @@ class CodeView extends StatelessWidget {
         readOnly: readOnly,
         autocompleteSymbols: pairs,
         chunkAnalyzer: folds,
+        commentFormatter: comments,
         wordWrap: false,
         padding: const EdgeInsets.fromLTRB(4, 8, 12, 8),
         style: CodeEditorStyle(

@@ -6966,3 +6966,15 @@ msgstr ""
 #: lib/settings_dialog.dart
 msgid "Engrave Again"
 msgstr ""
+
+#: lib/lilypond_editor.dart
+msgid "Written for LilyPond {version}"
+msgstr ""
+
+#: lib/lilypond_editor.dart
+msgid "Update Syntax"
+msgstr ""
+
+#: lib/main.dart
+msgid "“{name}” updated from LilyPond {version}."
+msgstr ""

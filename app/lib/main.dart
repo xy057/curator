@@ -1734,19 +1734,34 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
 
   /// [source] engraved by LilyPond (asked for from Settings ▸ Download Hub when it isn't here),
   /// its text in the project's text font, [fonts]' ([LilyPond.textFontFor]); of a file of several
-  /// scores, the one chosen ([chooseLilyPondScore]). Where it engraves nothing, its errors are
-  /// said, and Edit… opens the LilyPond editor to put them right: what is done there is what it
-  /// gives. Null when cancelled, or nothing engraved.
+  /// scores, the one chosen ([chooseLilyPondScore]). Written for an older LilyPond and engraving
+  /// nothing, its syntax is updated (convert-ly: [LilyPond.convert]) and kept so where that
+  /// engraves, which is said. Where it engraves nothing, its errors are said, and Edit… opens the
+  /// LilyPond editor to put them right: what is done there is what it gives. Null when cancelled,
+  /// or nothing engraved.
   Future<LilyPondEdit?> _engraveLilyPond(LilySource source, ScoreFonts fonts) async {
     final textFont = await LilyPond.textFontFor(fonts.text);
     if (!mounted) return null;
     final run = await engraveWithLilyPond(context, source, textFont: textFont, downloadHub: widget.onDownloadHub);
     if (run == null || !mounted) return null;
-    if (run.engraved) {
-      if (run.book.scores.length < 2) return (source: source, run: run, score: run.book.scores.firstOrNull?.index ?? 0);
-      final score = await chooseLilyPondScore(context, source.name, run.book);
-      return score == null || !mounted ? null : (source: source, run: run, score: score);
+    final older = run.engraved || !LilyPond.canConvert ? const <String, String>{} : LilyPond.olderIn(source.texts, source.path);
+    if (older.isNotEmpty) {
+      final updated = source.withTexts(await LilyPond.convert(source.texts, source.path).then((c) => c.texts, onError: (Object _) => const <String, String>{}));
+      if (!mounted) return null;
+      if (!updated.sameAs(source)) {
+        final again = await engraveWithLilyPond(context, updated, textFont: textFont, downloadHub: widget.onDownloadHub);
+        if (again == null || !mounted) return null;
+        if (again.engraved) {
+          final edit = await _chosen(updated, again);
+          if (edit != null && mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                content: Text('“{name}” updated from LilyPond {version}.'.fill({'name': source.name, 'version': older[source.path] ?? older.values.first}))));
+          }
+          return edit;
+        }
+      }
     }
+    if (run.engraved) return _chosen(source, run);
     if (!await showLilyPondErrors(context, source.name, run, canEdit: true) || !mounted) return null;
     // Cura's conversation over it ends with the editor: the score isn't the project's yet.
     final owner = Object();
@@ -1754,6 +1769,14 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
         run: run, textFont: textFont, downloadHub: widget.onDownloadHub, cura: CuraCodeRuns.of(owner, 'lilypond', CuraCodeKinds.lilyPond));
     CuraCodeRuns.forget(owner);
     return edit;
+  }
+
+  /// [run]'s score of [source]: of several, the one chosen ([chooseLilyPondScore]); null when
+  /// cancelled.
+  Future<LilyPondEdit?> _chosen(LilySource source, LilyPondRun run) async {
+    if (run.book.scores.length < 2) return (source: source, run: run, score: run.book.scores.firstOrNull?.index ?? 0);
+    final score = await chooseLilyPondScore(context, source.name, run.book);
+    return score == null || !mounted ? null : (source: source, run: run, score: score);
   }
 
   /// A LilyPond score: engraved by LilyPond (asked for when it isn't here), then a new project of

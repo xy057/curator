@@ -96,6 +96,23 @@ melody = \\relative c'' {
 }
 ''');
 
+  /// Its files' text, by path: the main file's at [path].
+  Map<String, String> get texts => {
+        path: text,
+        for (final MapEntry(key: p, value: bytes) in files.entries) p: utf8.decode(bytes, allowMalformed: true),
+      };
+
+  /// It with the files of [changed] (by path, as [texts] names them) of that text.
+  LilySource withTexts(Map<String, String> changed) => LilySource(
+        name: name,
+        text: changed[path] ?? text,
+        folder: folder,
+        origin: origin,
+        files: {
+          for (final MapEntry(key: p, value: bytes) in files.entries) p: switch (changed[p]) { final t? => utf8.encode(t), null => bytes },
+        },
+      );
+
   /// [text] as a LilyPond string, quoted: its `\` and `"` escaped.
   static String quoted(String text) => '"${text.replaceAll(r'\', r'\\').replaceAll('"', r'\"')}"';
 
@@ -466,6 +483,112 @@ abstract final class LilyPond {
             file: file, line: int.parse(m.group(2)!), column: int.parse(m.group(3)!), error: m.group(4) != 'warning'));
       } else if (plain.firstMatch(line) case final m?) {
         out.add(LilyProblem(m.group(2)!.trim(), error: m.group(1) != 'warning'));
+      }
+    }
+    return out;
+  }
+
+  // MARK: Updating the syntax
+
+  /// [text]'s `\version` (`"2.18.2"` as `[2, 18, 2]`), on a line no comment takes; null where it
+  /// has none.
+  static List<int>? versionOf(String text) => switch (_version.firstMatch(text)) {
+        final m? => [for (final n in m[1]!.split('.')) int.parse(n)],
+        null => null,
+      };
+
+  static final _version = RegExp(r'^[^%\n]*\\version\s*"(\d{1,4}(?:\.\d{1,4})*)"', multiLine: true);
+
+  /// Whether [v] is a LilyPond older than this one.
+  static bool _older(List<int> v) {
+    final now = [for (final n in version.split('.')) int.parse(n)];
+    for (var i = 0; i < now.length; i++) {
+      final n = i < v.length ? v[i] : 0;
+      if (n != now[i]) return n < now[i];
+    }
+    return false;
+  }
+
+  /// Which of a score's files ([texts], by path; the main one at [main]) are written for an older
+  /// LilyPond than this one, each with the version it is from: its own `\version`, or (an included
+  /// file with none) the main file's.
+  static Map<String, String> olderIn(Map<String, String> texts, String main) {
+    final mainVersion = versionOf(texts[main] ?? '');
+    return {
+      for (final MapEntry(key: path, value: text) in texts.entries)
+        if (versionOf(text) ?? (path == main ? null : mainVersion) case final v? when _older(v)) path: v.join('.'),
+    };
+  }
+
+  /// Its convert-ly, which updates a score written for an older LilyPond to this one's syntax, as
+  /// a command (on Windows its script, run by the Python it comes with); null when it isn't here.
+  static List<String>? get _convertLy {
+    if (!installed) return null;
+    String at(String name) => [folder.path, 'bin', name].join(Platform.pathSeparator);
+    final command = Platform.isWindows ? [at('python.exe'), at('convert-ly.py')] : [at('convert-ly')];
+    return command.every((p) => File(p).existsSync()) ? command : null;
+  }
+
+  /// Whether [convert] can be run here.
+  static bool get canConvert => _convertLy != null;
+
+  /// The files of [texts] written for an older LilyPond ([olderIn]) updated to this one's syntax
+  /// by its convert-ly, each `\version` this LilyPond's: those it changed, by path, and what it
+  /// said (what it couldn't convert, and why). Throws a [StateError] when it isn't here.
+  static Future<({Map<String, String> texts, List<LilyProblem> problems})> convert(Map<String, String> texts, String main) async {
+    final command = _convertLy;
+    if (command == null) throw StateError('convert-ly is not installed.');
+    final older = olderIn(texts, main).entries.toList();
+    final done = await Future.wait([
+      for (final MapEntry(key: path, value: from) in older)
+        () async {
+          final text = texts[path]!;
+          final process = await Process.start(
+            command.first,
+            [...command.skip(1), '-c', if (versionOf(text) == null) ...['-n', '--from=$from'], '-'],
+            environment: {'PYTHONIOENCODING': 'utf-8'},
+          );
+          const decoder = Utf8Decoder(allowMalformed: true);
+          final out = process.stdout.transform(decoder).join(), err = process.stderr.transform(decoder).join();
+          process.stdin.add(utf8.encode(text));
+          await process.stdin.close();
+          final code = await process.exitCode;
+          final converted = (await out).replaceAll('\r\n', '\n');
+          final problems = conversionProblems(await err, path);
+          if (code != 0 && problems.every((p) => !p.error)) problems.add(LilyProblem('convert-ly stopped.', file: path, error: true));
+          return (path: path, text: code == 0 && converted.isNotEmpty && converted != text ? converted : null, problems: problems);
+        }(),
+    ]);
+    return (
+      texts: {for (final d in done) d.path: ?d.text},
+      problems: [for (final d in done) ...d.problems],
+    );
+  }
+
+  /// What convert-ly said of the file at [path] ([said]): what it can't convert, each with what
+  /// it says after (why, or what to do), its warnings and errors; not how far it got.
+  @visibleForTesting
+  static List<LilyProblem> conversionProblems(String said, String path) {
+    final out = <LilyProblem>[];
+    final progress = RegExp(r'^(?:Applying conversion:\s*)?(?:\d+(?:\.\d+)+,?\s*)*');
+    final tagged = RegExp(r'^(?:convert-ly: )?(warning|error|programming error): (.*)$');
+    var open = false; // the last line's message goes on in this one
+    for (final line in const LineSplitter().convert(said)) {
+      final text = line.replaceFirst(progress, '').trim();
+      if (text.isEmpty ||
+          text.startsWith('convert-ly (') ||
+          text.startsWith('convert-ly: Processing') ||
+          RegExp(r'There (?:was|were) \d+ errors?\.$').hasMatch(text)) {
+        open = false;
+      } else if (tagged.firstMatch(text) case final m?) {
+        out.add(LilyProblem(m[2]!.trim(), file: path, error: m[1] != 'warning'));
+        open = false;
+      } else if (open) {
+        final last = out.removeLast();
+        out.add(LilyProblem('${last.message} $text', file: path, error: last.error));
+      } else {
+        out.add(LilyProblem(text, file: path));
+        open = true;
       }
     }
     return out;

@@ -6993,3 +6993,15 @@ msgstr "由旧版 Curator 刻谱"
 #: lib/settings_dialog.dart
 msgid "Engrave Again"
 msgstr "重新刻谱"
+
+#: lib/lilypond_editor.dart
+msgid "Written for LilyPond {version}"
+msgstr "为 LilyPond {version} 编写"
+
+#: lib/lilypond_editor.dart
+msgid "Update Syntax"
+msgstr "更新语法"
+
+#: lib/main.dart
+msgid "“{name}” updated from LilyPond {version}."
+msgstr "已将“{name}”从 LilyPond {version} 更新。"

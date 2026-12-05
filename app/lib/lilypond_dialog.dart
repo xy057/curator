@@ -218,6 +218,7 @@ const monospace = TextStyle(fontFamily: 'Menlo', fontFamilyFallback: ['Consolas'
 /// [problem] as LilyPond says it: `score.ly:12:5: syntax error…`.
 String describeLilyProblem(LilyProblem problem) => switch (problem) {
       LilyProblem(:final file?, :final line?, :final column?) => '$file:$line:$column: ${problem.message}',
+      LilyProblem(:final file?, line: null) => '$file: ${problem.message}', // convert-ly's
       _ => problem.message,
     };
 
