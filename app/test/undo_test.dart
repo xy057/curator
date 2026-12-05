@@ -1627,14 +1627,16 @@ convert-ly.py: warning: There was 1 error.
       ('a.ly', false, r'Not smart enough to convert \bar ".". \bar "." now produces a thick barline. Please refer to the manual for details, and update manually.'),
       ('a.ly', true, "Invalid version string `2.19' Valid version strings consist of three numbers, separated by dots, e.g. `2.8.12'"),
     ]);
-    // Which files it is offered for: none of a version it can't read (after any space), the first in the text, a comment's too.
+    // Which files it is offered for: none of a version it can't read (after any space), the first in the text, a comment's too;
+    // where it is run, those too, for what it says of them.
     expect([
       LilyPond.olderIn({
         'a.ly': r'\version "2.18.2"', 'b.ly': r'\version "2.19"', 'c.ly': r'\version "2"', 'd.ly': '% \\version "2.19"\n\\version "2.18.2"',
         'e.ly': 'x', 'f.ly': r'\version "2.24"', 'g.ly': r'\version "2.26.0"', 'h.ly': '\\version\t"2.19"', 'i.ly': '\\version\n"2.18.2"',
       }, 'a.ly'),
       LilyPond.olderIn({'a.ly': r'\version "2.19"', 'e.ly': 'x'}, 'a.ly'),
-    ], [{'a.ly': '2.18.2', 'e.ly': '2.18.2', 'f.ly': '2.24', 'i.ly': '2.18.2'}, isEmpty]);
+      LilyPond.olderIn({'a.ly': r'\version "2.18.2"', 'b.ly': r'\version "2.19"'}, 'a.ly', unread: true),
+    ], [{'a.ly': '2.18.2', 'e.ly': '2.18.2', 'f.ly': '2.24', 'i.ly': '2.18.2'}, isEmpty, {'a.ly': '2.18.2', 'b.ly': '2.19'}]);
     // A project engraved by an older LilyPond, or with older settings, is engraved again; by a newer one, not.
     expect([
       for (final (version, settings) in [('2.24.4', LilyPond.settingsVersion), ('2.26.0', LilyPond.settingsVersion), ('2.28.0', LilyPond.settingsVersion),

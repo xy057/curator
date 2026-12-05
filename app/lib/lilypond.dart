@@ -522,12 +522,13 @@ abstract final class LilyPond {
 
   /// Which of a score's files ([texts], by path; the main one at [main]) are written for an older
   /// LilyPond than this one, each with the version it is from: its own `\version`, or (an included
-  /// file with none) the main file's; none convert-ly can't read ([_convertible]).
-  static Map<String, String> olderIn(Map<String, String> texts, String main) {
+  /// file with none) the main file's; none convert-ly can't read ([_convertible]) but where
+  /// [unread] (to be given to it, which says why).
+  static Map<String, String> olderIn(Map<String, String> texts, String main, {bool unread = false}) {
     final mainText = texts[main] ?? '', mainVersion = _convertible(mainText) ? versionOf(mainText) : null;
     return {
       for (final MapEntry(key: path, value: text) in texts.entries)
-        if (versionOf(text) ?? (path == main ? null : mainVersion) case final v? when _older(v) && _convertible(text)) path: v.join('.'),
+        if (versionOf(text) ?? (path == main ? null : mainVersion) case final v? when _older(v) && (unread || _convertible(text))) path: v.join('.'),
     };
   }
 
@@ -559,7 +560,8 @@ abstract final class LilyPond {
   static Future<({Map<String, String> texts, List<LilyProblem> problems})> convert(Map<String, String> texts, String main) async {
     final command = _convertLy;
     if (command == null) throw StateError('convert-ly is not installed.');
-    final older = olderIn(texts, main).entries.toList();
+    // those it can't read too, for what it says of them
+    final older = olderIn(texts, main, unread: true).entries.toList();
     // a few at a time: a score of many files, each convert-ly holding three of the app's pipes
     final done = List<({String? text, List<LilyProblem> problems})?>.filled(older.length, null);
     var next = 0;
