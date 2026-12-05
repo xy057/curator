@@ -547,7 +547,9 @@ abstract final class LilyPond {
           final text = texts[path]!;
           final process = await Process.start(
             command.first,
-            [...command.skip(1), '-c', if (versionOf(text) == null) ...['-n', '--from=$from'], '-'],
+            // from the version read here: convert-ly's own is the first `\version` in the text, one a
+            // comment takes too; none added where there is none (an included file)
+            [...command.skip(1), '-c', '-n', '--from=$from', '-'],
             environment: {'PYTHONIOENCODING': 'utf-8'},
           );
           const decoder = Utf8Decoder(allowMalformed: true);
