@@ -15,7 +15,7 @@ msgstr ""
 "X-Crowdin-File-ID: 21\n"
 "Language-Team: Spanish\n"
 "Language: es_ES\n"
-"PO-Revision-Date: 2026-12-04 23:31\n"
+"PO-Revision-Date: 2026-12-05 05:33\n"
 
 #: lib/condensing_editor.dart lib/instrument_lanes/lane_header.dart
 msgid " and "
@@ -584,9 +584,6 @@ msgstr "Elevación del subtítulo"
 #: lib/web_player/player.dart assets/extensions/captions/connect.json assets/extensions/captions/extension.json assets/extensions/captions/src/sheet.lua
 msgid "Captions"
 msgstr "subtítulos"
-
-msgid "Carbon"
-msgstr "Carbón"
 
 #: assets/extensions/captions/src/settings.lua
 msgid "Center"
