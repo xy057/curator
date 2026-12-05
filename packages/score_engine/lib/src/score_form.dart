@@ -238,7 +238,9 @@ class ScoreForm {
     // The first and last bar of the group of endings (those following one another) each bar is
     // in, the last bar of its ending, whether that is the group's last, and the highest number of
     // the group. An ending numbered again (one of its numbers the group's already) starts a group
-    // of its own: that of the repeat it ends next (a repeat's endings in one's just before its).
+    // of its own: that of the repeat it ends next (a repeat's endings in one's just before its);
+    // but one numbered as the one just before, which sent none back, goes on with it (a bracket
+    // in two).
     final groupStart = List<int>.filled(n, -1), endingEnd = List<int>.filled(n, -1), groupMost = List<int>.filled(n, 0);
     final lastEnding = List.filled(n, false);
     for (var i = 0; i < n;) {
@@ -250,7 +252,8 @@ class ScoreForm {
       var most = 0;
       while (i < n && bars[i].endings != null) {
         final start = i;
-        while (i + 1 < n && bars[i + 1].endings != null && !bars[i + 1].endingStart) {
+        bool goesOn(Set<int> next) => next.length == bars[start].endings!.length && next.containsAll(bars[start].endings!) && bars[i].repeatEnds.isEmpty;
+        while (i + 1 < n && bars[i + 1].endings != null && (!bars[i + 1].endingStart || goesOn(bars[i + 1].endings!))) {
           i++;
         }
         group.add((start, i));

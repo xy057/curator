@@ -252,7 +252,7 @@ void main() {
         'Copies': [0, 1, 0, 1, 2],
       });
       // A MusicXML's repeats, its bars apart by spaces, each one's marks by '/' (F a forward repeat, B a backward, E1,3 an
-      // ending starting and its numbers, e one going on, '.' none): endings out of order.
+      // ending starting and its numbers, e one going on, '.' none): endings out of order, a bracket in two.
       List<int> played(String bars) {
         Set<int>? numbers;
         return ScoreForm([
@@ -268,6 +268,8 @@ void main() {
       }
       const forms = {
         '. F E1,3/B E2/B .': [0, 1, 2, 1, 3, 1, 2, 4],
+        'F . E1 E1/B E2 .': [0, 1, 2, 3, 0, 1, 4, 5],
+        'F . E1/B E2 E2 .': [0, 1, 2, 0, 1, 3, 4, 5],
       };
       expect({for (final bars in forms.keys) bars: played(bars)}, forms);
       // A piano's dynamics on a line between its staves are its own.
