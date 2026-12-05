@@ -309,7 +309,8 @@ void main() {
       // ending starting and its numbers, e one going on, '.' none): endings out of order, a bracket in two, a 1.
       // alone (a backward alone after it going back to where it ends), a repeat on its own 1. in another, one in a 1. (of a
       // repeat no forward starts too), one starting in a last ending, going on past it, and endings in a repeat's body (after a
-      // 1. alone too), a 2. in two around a repeat in it, and a 1. starting with a repeat of its own, of a repeat no forward starts.
+      // 1. alone too), a 2. in two around a repeat in it, and a 1. starting with a repeat of its own, of a repeat no forward starts;
+      // endings starting a repeat's body after bars of none, and a repeat's 1. with a repeat of its own in it, after its start.
       List<int> played(String bars) {
         Set<int>? numbers;
         return ScoreForm([
@@ -337,6 +338,8 @@ void main() {
         '. F E1/B F E1 E2 . E1/B E2 .': [0, 1, 2, 1, 3, 4, 6, 7, 3, 5, 6, 8, 9],
         '. F E1/B F E1/B F/E2 B/e E2 .': [0, 1, 2, 1, 3, 4, 3, 5, 6, 5, 6, 7, 8],
         '. F/E1/B e/B E2': [0, 1, 1, 2, 0, 3],
+        '. F/E1 E2 . B .': [0, 1, 3, 4, 2, 3, 4, 5],
+        '. F/E1 F/e e/B e/B E2 .': [0, 1, 2, 3, 2, 3, 4, 5, 6],
       };
       expect({for (final bars in forms.keys) bars: played(bars)}, forms);
       // A piano's dynamics on a line between its staves are its own.

@@ -386,8 +386,11 @@ class ScoreForm {
       // it). (One starting with it, in another's or where none started one, ends it where its
       // first ending sends back at its last bar alone, and no more times than repeats start with
       // it, |: [1. :|] [2.]; not where it does before, |: [1. |: :| :|] [2.], nor where the
-      // other's ends there too.) Gone back into a group played past (to a repeat started in its
-      // last ending), a bar as any other.
+      // other's ends there too, a repeat started in the ending after its first bar sending back
+      // its own, |: [1. |: :| :|] [2.] with the inner's forward later. Where its first ending
+      // sends none back but those, endings in a repeat's body, |: [1.] [2.] :|, one starting with
+      // it where none started one.) Gone back into a group played past (to a repeat started in
+      // its last ending), a bar as any other.
       final playing = <int>[]; // (the levels of those it is played in)
       var past = false;
       for (final (l, e) in levels.indexed) {
@@ -396,12 +399,22 @@ class ScoreForm {
         final first = e.groupStart[i], key = (l, first);
         if (owners[key] case final had when had == null || !open.contains(had)) {
           if (had != null && i != first && !jumped) continue;
-          bool ownEnd() {
-            final ends = bars[e.endingEnd[first]].repeatEnds.length;
-            return ends > 0 && ends <= starting && [for (var b = first; b < e.endingEnd[first]; b++) bars[b]].every((b) => b.repeatEnds.isEmpty);
+          // (how many of those starting with it, or going on into it, its first ending sends back
+          // at its last bar; null where one is sent back before)
+          int? sends() {
+            final last = e.endingEnd[first];
+            var inner = 0;
+            for (var b = first; b < last; b++) {
+              if (b > first) inner += bars[b].repeatStarts;
+              inner -= bars[b].repeatEnds.length;
+              if (inner < 0) return null;
+            }
+            return bars[last].repeatEnds.length - inner - (last > first ? bars[last].repeatStarts : 0);
           }
 
-          if (starting > 0 && (i == first ? ownEnd() : open.last.stretch)) start();
+          if (starting > 0 && (i == first ? switch (sends()) { 0 => open.last.stretch, final n? => n > 0 && n <= starting, null => false } : open.last.stretch)) {
+            start();
+          }
           owners[key] = open.last..stretch = false;
         }
         playing.add(l);
