@@ -295,10 +295,14 @@ void main() {
         ].join('\n');
         expect(ScoreMetadata.read(LilyPondScore.read(kept.svg, data).musicXML).form.playedOrder(), [0, 1, 0, 1, 2]);
       }
-      // Pickup endings (a 1. of a beat, the 2. finishing its bar) one after the other, not one in another's.
+      // Pickup endings (a 1. of a beat, the 2. finishing its bar) one after the other, not one in another's: one ending of
+      // both (one to a barline), played as its barlines say too.
       {
         final xml = read('Pickup Endings').musicXML;
-        expect([xml.contains('<ending number="1" type="start"'), xml.contains(ScoreForm.endingsField)], [true, false]);
+        final bare = xml.replaceAll(RegExp('<miscellaneous-field name="${ScoreForm.orderField}">[^<]*</miscellaneous-field>'), '');
+        expect([xml.contains('<ending number="1, 2" type="start">1. 2.</ending>'), xml.contains(ScoreForm.endingsField), ScoreMetadata.read(bare).form.playedOrder()], [
+          true, false, [0, 1, 2, 1, 2, 3], //
+        ]);
       }
       // Brackets on every staff (a Volta_engraver in each) written once, an ending in another's too.
       {

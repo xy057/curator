@@ -1497,14 +1497,24 @@ class _MusicXmlWriter {
       wedges[_Reader._int(rec['c'])] = n;
       wedgeStops.putIfAbsent(_bar(end), () => []).add((rec, end));
     }
-    final volta = <int, List<_Rec>>{};
-    final voltaStops = <int, List<_Rec>>{};
+    // The endings, one to a barline (MusicXML's say no more): brackets starting in one bar (a
+    // pickup's 1. and the 2. after it, LilyPond's alternatives starting at one place in the bar)
+    // one ending of all their numbers, to where the first of them ends (the repeat's end), the
+    // bars after it played after the repeat
+    final volta = <int, ({List<_Rec> recs, Set<int> numbers, int last})>{};
+    for (final v in _voltas.outer) {
+      final o = volta[v.first];
+      volta[v.first] = o == null
+          ? (recs: [v.rec], numbers: v.numbers, last: v.last)
+          : (recs: [...o.recs, v.rec], numbers: {...o.numbers, ...v.numbers}, last: math.min(o.last, v.last));
+    }
+    String endingNumbers(Set<int> numbers) => (numbers.toList()..sort()).join(', ');
+    final voltaStops = <int, String>{};
+    for (final e in volta.values) {
+      voltaStops.putIfAbsent(e.last, () => endingNumbers(e.numbers));
+    }
     final forward = _repeatBars.starting.keys.toSet(), backward = _repeatBars.ending;
     final styles = <int, String>{};
-    for (final v in _voltas.outer) {
-      volta.putIfAbsent(v.first, () => []).add(v.rec);
-      voltaStops.putIfAbsent(v.last, () => []).add(v.rec);
-    }
     for (final rec in r.records) {
       if (rec['t'] == 'BarLine') {
         final glyph = '${rec['glyph'] ?? ''}', m = _Reader._moment(rec);
@@ -1513,9 +1523,6 @@ class _MusicXmlWriter {
         if (style != null) styles[m == finish ? starts.length - 1 : math.max(0, (bar < 0 ? _bar(m) + 1 : bar) - 1)] = style;
       }
     }
-    // An ending's numbers as its bracket says them
-    String endingNumbers(_Rec rec) => _voltas.outer.firstWhere((v) => identical(v.rec, rec)).numbers.join(', ');
-
     // Each voice's events, by bar.
     final byBar = <int, Map<int, List<_Rec>>>{};
     for (final v in voices) {
@@ -1535,8 +1542,9 @@ class _MusicXmlWriter {
       out.write('<measure number="${xmlEscaped(number)}"${pickup ? ' implicit="yes"' : ''}>\n');
       if (forward.contains(bar) || volta.containsKey(bar)) {
         out.write('<barline location="left">');
-        for (final v in volta[bar] ?? const <_Rec>[]) {
-          out.write('<ending number="${endingNumbers(v)}" type="start">${xmlEscaped('${v['text'] ?? ''}')}</ending>');
+        if (volta[bar] case final e?) {
+          final text = [for (final v in e.recs) '${v['text'] ?? ''}'.trim()].where((t) => t.isNotEmpty).join(' ');
+          out.write('<ending number="${endingNumbers(e.numbers)}" type="start">${xmlEscaped(text)}</ending>');
         }
         if (forward.contains(bar)) out.write('<repeat direction="forward"/>');
         out.write('</barline>\n');
@@ -1628,13 +1636,11 @@ class _MusicXmlWriter {
         if (_form.dalSegno[bar] case final n?) out.write('<sound dalsegno="${xmlEscaped(n)}"$times/>\n');
         if (_form.daCapo.contains(bar)) out.write('<sound dacapo="yes"$times/>\n');
       }
-      final stops = voltaStops[bar] ?? const <_Rec>[];
-      if (backward.containsKey(bar) || stops.isNotEmpty || styles.containsKey(bar)) {
+      final stop = voltaStops[bar];
+      if (backward.containsKey(bar) || stop != null || styles.containsKey(bar)) {
         out.write('<barline location="right">');
         if (styles[bar] case final style?) out.write('<bar-style>$style</bar-style>');
-        for (final v in stops) {
-          out.write('<ending number="${endingNumbers(v)}" type="${backward.containsKey(bar) ? 'stop' : 'discontinue'}"/>');
-        }
+        if (stop != null) out.write('<ending number="$stop" type="${backward.containsKey(bar) ? 'stop' : 'discontinue'}"/>');
         // (the outermost's times: those of each, where more than one ends, in <identification>)
         if (backward[bar]?.last case final times?) {
           final again = _form.again.any((a) => a.$1 <= bar && bar <= a.$2) ? ' after-jump="yes"' : '';
