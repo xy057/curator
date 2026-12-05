@@ -215,6 +215,11 @@ void main() {
         // c4\< d\! e\> f\!: the diminuendo from where the crescendo left it.
         expect([at(13) > at(12), at(14.5) < at(14), at(14) > at(12)], everyElement(isTrue));
       }
+      // A hairpin LilyPond threw away (never ended) swells nothing.
+      {
+        final d = _dynamics(read('Unterminated'));
+        expect([d.at('P1', 5), d.at('P1', 13)], [d.at('P1', 1), greaterThan(d.at('P1', 9))]);
+      }
     }
   });
 }

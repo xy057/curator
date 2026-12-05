@@ -1065,13 +1065,14 @@ class _MusicXmlWriter {
       };
       if (ours) directions.putIfAbsent(_bar(_Reader._moment(rec)), () => []).add(rec);
     }
-    // Each hairpin's number (none two at once) and where it stops (at the end, where it says
-    // none).
+    // Each hairpin's number (none two at once) and where it stops. One that says no end was
+    // thrown away by LilyPond (never ended: "unterminated crescendo"), and isn't drawn.
     final wedges = <int, int>{}, wedgeStops = <int, List<(_Rec, Frac)>>{};
     final open = <(Frac, int)>[];
     for (final rec in [for (final list in directions.values) ...list]..sort((a, b) => _Reader._moment(a).compareTo(_Reader._moment(b)))) {
       if (rec['t'] != 'Hairpin' && rec['t'] != 'DynamicTextSpanner') continue;
-      final start = _Reader._moment(rec), end = r.spanEnds[_Reader._int(rec['c'])] ?? finish;
+      final start = _Reader._moment(rec), end = r.spanEnds[_Reader._int(rec['c'])];
+      if (end == null) continue;
       open.removeWhere((w) => w.$1 <= start);
       var n = 1;
       while (open.any((w) => w.$2 == n)) {

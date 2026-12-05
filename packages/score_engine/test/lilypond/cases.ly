@@ -20,3 +20,9 @@
     c4\p\< d e f | g\f\> a b c | d1\p | c4\< d\! e\> f\! | c1\p\cresc | d1 | e1\f\dim | f1 | g1\p
   }
 }
+
+% 3. A hairpin never ended (its voice stops first): LilyPond throws it away.
+\score {
+  \header { piece = "Unterminated" }
+  \new Staff \relative c'' { << { c4\p\< d e f } \\ { c,1 } >> g'1 | a1 | b1\f | c1 }
+}
