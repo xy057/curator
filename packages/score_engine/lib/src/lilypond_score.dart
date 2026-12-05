@@ -1064,6 +1064,14 @@ class _MusicXmlWriter {
       if (s.signature is! ClefSignature && line != p.staves.first) continue;
       changes.putIfAbsent(_bar(s.moment), () => []).add(s);
     }
+    // The staff each line is drawn with, of this part's: its staves, and a line between them (a
+    // piano's dynamics, `\new Dynamics`) by the staff it is drawn with.
+    final numbered = {for (final (k, line) in p.staves.indexed) r.staffNumber[line]: k + 1};
+    final saidOn = {
+      ...staffIndex,
+      for (final MapEntry(key: line, value: n) in r.lineStaff.entries)
+        if (!r.staffNumber.containsKey(line)) line: ?numbered[n],
+    };
     // What is said at a moment: marks above the score (in the first part), texts and dynamics.
     final directions = <int, List<_Rec>>{};
     for (final rec in r.records) {
@@ -1071,7 +1079,7 @@ class _MusicXmlWriter {
       final line = _Reader._int(rec['l']);
       final ours = switch (kind) {
         'MetronomeMark' || 'RehearsalMark' || 'TextMark' || 'SectionLabel' => first,
-        'DynamicText' || 'TextScript' || 'Hairpin' || 'DynamicTextSpanner' => staffIndex.containsKey(line),
+        'DynamicText' || 'TextScript' || 'Hairpin' || 'DynamicTextSpanner' => saidOn.containsKey(line),
         _ => false,
       };
       if (ours) directions.putIfAbsent(_bar(_Reader._moment(rec)), () => []).add(rec);
@@ -1213,12 +1221,12 @@ class _MusicXmlWriter {
       for (final k in order) {
         final (:at, :d, :stop) = said[k];
         if (!stop) {
-          _direction(d, start, staffIndex, many, wedge: wedges[_Reader._int(d['c'])]);
+          _direction(d, start, saidOn, many, wedge: wedges[_Reader._int(d['c'])]);
           continue;
         }
         final offset = _ticks(at - start);
         out.write('<direction><direction-type><wedge type="stop" number="${wedges[_Reader._int(d['c'])]}"/></direction-type>'
-            '${offset > 0 ? '<offset>$offset</offset>' : ''}${_staff(d, staffIndex, many)}</direction>\n');
+            '${offset > 0 ? '<offset>$offset</offset>' : ''}${_staff(d, saidOn, many)}</direction>\n');
       }
       var cursor = 0;
       final played = byBar[bar] ?? const {};

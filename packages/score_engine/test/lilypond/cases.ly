@@ -72,3 +72,13 @@ global = { s1 | \segnoMark \default s1 | s1 | \codaMark \default s1 | s1 \jump "
   \header { piece = "Ranges" }
   \new Staff \relative c' { c1 | \repeat volta 4 { d1 \alternative { \volta 1,2,3 { e1 } \volta 4 { f1 } } } g1 }
 }
+
+% 9. A piano's dynamics on a line of their own between its staves.
+\score {
+  \header { piece = "Piano Dynamics" }
+  \new PianoStaff <<
+    \new Staff \relative c'' { c1 | d | e | f }
+    \new Dynamics { s1\p\< | s1 | s1\f\> | s1\p }
+    \new Staff \relative c { \clef bass c1 | d | e | f }
+  >>
+}

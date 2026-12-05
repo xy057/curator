@@ -231,6 +231,11 @@ void main() {
       ]);
       // An ending for three times through ("1.–3.").
       expect(ScoreMetadata.read(read('Ranges').musicXML).form.playedOrder(), [0, 1, 2, 1, 2, 1, 2, 1, 3, 4]);
+      // A piano's dynamics on a line between its staves are its own.
+      {
+        final d = _dynamics(read('Piano Dynamics'));
+        expect([d.at('P1', 4) > d.at('P1', 0), d.at('P1', 10) < d.at('P1', 8)], [true, true]);
+      }
       // A hairpin LilyPond threw away (never ended) swells nothing.
       {
         final d = _dynamics(read('Unterminated'));
