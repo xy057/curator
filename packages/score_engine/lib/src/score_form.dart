@@ -568,7 +568,15 @@ class _Endings {
       var most = 0;
       while (i < n && numbers[i] != null && around[i] == within) {
         final start = i;
-        bool goesOn(Set<int> next) => next.length == numbers[start]!.length && next.containsAll(numbers[start]!) && bars[i].repeatEnds.isEmpty;
+        // (numbered as the one before, which sent none back: a repeat ending in it started in it)
+        bool goesOn(Set<int> next) {
+          if (next.length != numbers[start]!.length || !next.containsAll(numbers[start]!)) return false;
+          var open = 0;
+          for (var b = start; b <= i; b++) {
+            open += bars[b].repeatStarts - bars[b].repeatEnds.length;
+          }
+          return bars[i].repeatEnds.isEmpty || open >= 0;
+        }
         while (i + 1 < n && numbers[i + 1] != null && around[i + 1] == within && (!starts[i + 1] || goesOn(numbers[i + 1]!))) {
           i++;
         }
