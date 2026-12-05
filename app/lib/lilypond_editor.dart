@@ -217,9 +217,10 @@ class _LilyPondEditorState extends State<LilyPondEditor> with DiscardGuard<LilyP
   // MARK: Engraving
 
   /// Engraves the source as it is now (where LilyPond isn't here, it is asked for: see
-  /// [engraveWithLilyPond]); its problems shown, its drawing once read.
+  /// [engraveWithLilyPond]); its problems shown, its drawing once read. Not while Update Syntax is
+  /// at work (⌘R): it engraves what it gives.
   Future<void> _engrave() async {
-    if (_engraving != null) return;
+    if (_engraving != null || _updating) return;
     final source = _current(), texts = _texts();
     LilyPondRun run;
     if (!LilyPond.installed) {
