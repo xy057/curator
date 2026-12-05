@@ -140,7 +140,7 @@ enum CuraWire {
     // latest's mark wouldn't find it); the latest turn marked unless it is one of them.
     final marked = c.marks && c.prompts ? {...[for (final (i, t) in kept.indexed) if (t.role == CuraRole.user && t.prompt != null) i].reversed.take(2)} : const <int>{};
     final stay = c.hour ? _hour : _mark, tail = c.marks && kept.isNotEmpty && !marked.contains(kept.length - 1);
-    return switch (this) {
+    return whole(switch (this) {
       openai => {
           'model': model,
           'messages': [
@@ -177,7 +177,36 @@ enum CuraWire {
             },
           ],
         },
-    };
+    }) as Map<String, Object?>;
+  }
+
+  /// [value] (a request's body, or part of one) with each half of a character on its own (a
+  /// surrogate without its other half, as Lua, a plugin or a cut can leave of an emoji) as U+FFFD:
+  /// jsonEncode writes one as \ud83d, which a provider refuses as JSON, and with it every later
+  /// request, the turn holding it being kept. Text that is whole stays as it was.
+  static Object? whole(Object? value) => switch (value) {
+        final String s => _wholeText(s),
+        final Map<String, Object?> m => <String, Object?>{for (final MapEntry(:key, value: v) in m.entries) key: whole(v)},
+        final List<Object?> l => [for (final v in l) whole(v)],
+        _ => value,
+      };
+
+  static String _wholeText(String s) {
+    StringBuffer? out;
+    var from = 0;
+    for (var i = 0; i < s.length; i++) {
+      final unit = s.codeUnitAt(i);
+      if ((unit & 0xF800) != 0xD800) continue;
+      if (unit <= 0xDBFF && i + 1 < s.length && (s.codeUnitAt(i + 1) & 0xFC00) == 0xDC00) {
+        i++;
+        continue;
+      }
+      (out ??= StringBuffer())
+        ..write(s.substring(from, i))
+        ..write('\uFFFD');
+      from = i + 1;
+    }
+    return out == null ? s : (out..write(s.substring(from))).toString();
   }
 
   /// [turns] as OpenAI's messages; with [parts] each user turn a text part of its own (the

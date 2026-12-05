@@ -5,6 +5,8 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'package:score_engine/score_engine.dart' show CuraTools;
+
 import 'lilypond_language.dart';
 
 /// The Scheme words Cura may add to a score (after `#` or `$`): values, and functions that only
@@ -386,7 +388,7 @@ class _Strict {
       return _datum(quoted: true);
     }
     final end = _end(s, from - 1);
-    return end - from > 24 ? '${s.substring(from, from + 24)}…' : s.substring(from, end);
+    return end - from > 24 ? '${CuraTools.clip(s.substring(from, end), 24)}…' : s.substring(from, end);
   }
 
   String? _datum({required bool quoted}) {
@@ -439,7 +441,7 @@ class _Strict {
     while (i < s.length && i - from <= _longest && !_delimiters.contains(s[i])) {
       i++;
     }
-    if (i - from > _longest) return '${s.substring(from, from + 24)}…';
+    if (i - from > _longest) return '${CuraTools.clip(s.substring(from, i), 24)}…';
     final word = s.substring(from, i);
     if (word.isEmpty) return from == at + 1 ? s[at] : c;
     if (_number.hasMatch(word) || _truth.contains(word) || from == at + 1 && _bare.contains(word)) return null;
