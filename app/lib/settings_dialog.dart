@@ -16,7 +16,7 @@ import 'app_colors.dart';
 import 'app_icons.dart';
 import 'app_logo.dart';
 import 'app_settings.dart';
-import 'cura_prefs.dart' show CuraCommand, CuraCommands, CuraNote;
+import 'cura_prefs.dart' show CuraCommand, CuraCommands, CuraNote, CuraNotes;
 import 'attacca_version.dart';
 import 'color_dialog.dart';
 import 'audio_panel.dart' show pickAudio;
@@ -2348,7 +2348,8 @@ class _CuraText extends StatelessWidget {
 }
 
 /// Text of Cura's as the user writes it, titled [title], at most [most] UTF-16 units, in [lines]
-/// lines, a line where [oneLine] (a line break typed or pasted a space): Save gives it, Cancel
+/// lines, a line where [oneLine] (a line break typed or pasted a space, and the line measured as
+/// memory keeps it: trimmed): Save gives it, Cancel
 /// nothing; with [needed], Save only while there is some (a note: Delete takes one out).
 class _CuraTextDialog extends StatefulWidget {
   const _CuraTextDialog(
@@ -2389,7 +2390,8 @@ class _CuraTextDialogState extends State<_CuraTextDialog> {
           // would by itself (characters), so that nothing typed is cut off later.
           child: AppTextField(controller: _text, label: '', lines: widget.lines, autofocus: true, inputFormatters: [
             if (widget.oneLine) TextInputFormatter.withFunction((before, after) => after.copyWith(text: after.text.replaceAll(RegExp('[\r\n\u2028\u2029]'), ' '))),
-            TextInputFormatter.withFunction((before, after) => after.text.length <= widget.most ? after : before),
+            // A note measured as memory keeps it (trimmed: a line pasted with its line break fits).
+            TextInputFormatter.withFunction((before, after) => (widget.oneLine ? CuraNotes.flat(after.text) : after.text).length <= widget.most ? after : before),
           ]),
         ),
         actions: [

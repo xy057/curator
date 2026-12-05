@@ -2182,7 +2182,13 @@ requests left, when they are the last two) and the run going on; the bar says so
 said, a call made instead), room is made as before (`makeRoom`): results over 200
 characters become a stub, thinking is dropped (DeepSeek's reasoning kept: it wants it back), and
 the oldest runs a line each, the latest kept;
-the lines themselves no more than the budget's characters, the oldest going first. A run still
+the lines themselves no more than the budget's characters, the oldest going first, a summary
+before them kept whole (where it ends is kept, `summed`, not read from its text, which may quote
+such lines). A request never carries half a character: what is cut short is cut a whole character
+at a time (`CuraTools.clip`), and every body leaves `CuraWire.body` with a surrogate standing
+alone (what Lua's `string.sub` or a plugin's line can leave of an emoji) as U+FFFD
+(`CuraWire.whole`): jsonEncode would write it as `\ud83d`, which a provider refuses as JSON, and
+with it every later request, the turn being kept. A run still
 ends "Out of room" past a quarter again of the budget (about 94% of what an answer leaves). A
 history's size is what the provider last counted and, since, its characters, four a token, a
 character past ASCII counted as four (`CuraTurn.weigh`: Chinese or Japanese about a token each).

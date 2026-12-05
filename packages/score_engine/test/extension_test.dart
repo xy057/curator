@@ -829,6 +829,10 @@ void main() {
           {'read display', 'read help', 'plan', 'write display', 'write pdf', 'run lanes', 'run lua', 'run cmd', 'agent', 'ask'});
       expect(CuraTools(host).useOf((id: 'x', name: 'read', args: {'at': 'nowhere/x'})), (tool: 'read', area: null));
       expect(CuraTools(host).useOf((id: 'x', name: 'shell', args: const {})), isNull);
+      // Half an emoji (Lua's string.sub, a cut) goes out as U+FFFD, never as \ud83d, which a provider refuses as JSON.
+      final emoji = '😀', half = emoji.substring(0, 1);
+      expect([CuraWire.whole({'a': ['x$emoji', 'y$half', '${emoji.substring(1)}z', '$half$emoji']}), CuraTools.clip('ab$emoji', 3)],
+          [{'a': ['x$emoji', 'y\uFFFD', '\uFFFDz', '\uFFFD$emoji']}, 'ab']);
       expect([CuraTools(host).useOf((id: 'x', name: 'read', args: {'at': '/display/firstBar'})), CuraTools(host).useOf((id: 'x', name: 'write', args: {'at': '?'}))],
           [(tool: 'read', area: 'display'), (tool: 'write', area: null)]);
       expect([session.used.input > 3000, session.used.cached, session.busy], [isTrue, 8, isFalse]);

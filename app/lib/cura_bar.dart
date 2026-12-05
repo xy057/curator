@@ -8,6 +8,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:score_engine/score_engine.dart' show CuraTools;
 
 import 'app_colors.dart';
 import 'app_icons.dart';
@@ -51,7 +52,7 @@ class CuraRun extends CuraChat {
     final lines = script == null || script.text.trim().isEmpty
         ? null
         : '${script.path} ${script.from == script.to ? 'line ${script.from}' : 'lines ${script.from}-${script.to}'}:\n'
-            '${script.text.length > 4000 ? '${script.text.substring(0, 4000)}…' : script.text}';
+            '${script.text.length > 4000 ? '${CuraTools.clip(script.text, 4000)}…' : script.text}';
     return switch ((curaSelection(controller), lines)) {
       (null, null) => null,
       (final project?, null) => project,

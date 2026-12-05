@@ -430,7 +430,7 @@ class CuraCodeRun extends CuraChat {
   String? get selection {
     final s = site?.selection;
     if (s == null || s.text.trim().isEmpty) return null;
-    final text = s.text.length > 4000 ? '${s.text.substring(0, 4000)}…' : s.text;
+    final text = s.text.length > 4000 ? '${CuraTools.clip(s.text, 4000)}…' : s.text;
     return '${s.path} ${s.from == s.to ? 'line ${s.from}' : 'lines ${s.from}-${s.to}'}:\n$text';
   }
 
