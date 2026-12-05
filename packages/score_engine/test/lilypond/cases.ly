@@ -180,3 +180,15 @@ global = { s1 | \segnoMark \default s1 | s1 | \codaMark \default s1 | s1 \jump "
   \header { piece = "Volta Ends Segno" }
   \new Staff \relative c' { c1 \repeat segno 2 { \repeat volta 2 { d1 e1 } } f1 }
 }
+
+% 16. A repeat starting with a cadenza, at a barline, and one in a piece with no time: a bar starts
+% at each barline drawn in a cadenza.
+\score {
+  \header { piece = "Cadenza Repeat" }
+  \new Staff \relative c' { c1 \repeat volta 2 { \cadenzaOn d4 e4 f4 \cadenzaOff \bar "|" } g1 }
+}
+
+\score {
+  \header { piece = "Unmetered Repeat" }
+  \new Staff \relative c' { \cadenzaOn c4 d4 e4 \bar "|" \repeat volta 2 { f4 g4 a4 } b4 \bar "|." \cadenzaOff }
+}

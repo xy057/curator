@@ -207,7 +207,18 @@
      (else #f)))
 
 #(define (Curator_engraver context)
-   (let ((pending '()) (spanners '()) (ties '()) (first #t))
+   (let ((pending '()) (spanners '()) (ties '()) (first #t) (measured #f))
+     ;; A bar starting now: where in the bar it is, the bar's length, number and time.
+     (define (measure now pos)
+       (set! first #f)
+       (set! measured (ly:moment-main now))
+       (curator:emit
+        (format #f "{\"t\":\"measure\",\"s\":~a,\"m\":~a,\"pos\":~a,\"len\":~a,\"bar\":~a,\"sig\":~a,\"timing\":~a}"
+                curator:score (curator:moment now) (curator:moment pos)
+                (curator:str (ly:context-property context 'measureLength))
+                (ly:context-property context 'currentBarNumber 0)
+                (curator:str (ly:context-property context 'timeSignature))
+                (if (ly:context-property context 'timing #t) "true" "false"))))
      (make-engraver
       ((initialize engraver)
        (set! curator:score (1+ curator:score))
@@ -217,18 +228,10 @@
         (let ((pos (ly:context-property context 'measurePosition))
               (now (ly:context-current-moment context)))
           ;; A bar starts where the position in the bar is 0 again (in a cadenza, timing off, it
-          ;; stays where it was: one bar).
+          ;; stays where it was: there where a barline is drawn, stop-translation-timestep).
           (if (and (ly:moment? pos) (= 0 (ly:moment-grace now))
                    (or first (and (ly:context-property context 'timing #t) (equal? 0 (ly:moment-main pos)))))
-              (begin
-                (set! first #f)
-                (curator:emit
-                 (format #f "{\"t\":\"measure\",\"s\":~a,\"m\":~a,\"pos\":~a,\"len\":~a,\"bar\":~a,\"sig\":~a,\"timing\":~a}"
-                         curator:score (curator:moment now) (curator:moment pos)
-                         (curator:str (ly:context-property context 'measureLength))
-                         (ly:context-property context 'currentBarNumber 0)
-                         (curator:str (ly:context-property context 'timeSignature))
-                         (if (ly:context-property context 'timing #t) "true" "false"))))))))
+              (measure now pos)))))
       (listeners
        ;; where the repeat starts (LilyPond draws no sign at the start of the piece, nor of a
        ;; repeat another starts with), so one in another is known by it
@@ -286,7 +289,16 @@
                      (curator:emit (format #f "{\"t\":~a,\"s\":~a,\"c\":~a,\"l\":~a,\"k\":~a,\"m\":~a,\"g\":~a~a}"
                                            (curator:str name) curator:score id line (curator:key ctx)
                                            (curator:moment now) (curator:str (ly:moment-grace now)) extra)))))))
-          grobs)))
+          grobs)
+         ;; in a cadenza, a bar starts where a barline is drawn (not one drawn as nothing, \bar "")
+         (curator:safely
+          (if (and (not (ly:context-property context 'timing #t))
+                   (not (equal? measured (ly:moment-main now)))
+                   (any (lambda (entry)
+                          (and (eq? (grob::name (car entry)) 'BarLine)
+                               (not (equal? "" (ly:grob-property (car entry) 'glyph "")))))
+                        grobs))
+              (measure now (ly:context-property context 'measurePosition))))))
       ((finalize engraver)
        (curator:safely
         (for-each
