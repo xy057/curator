@@ -471,5 +471,5 @@ String? curaSelection(EditorController c, {int most = 1500}) {
   if (c.spacers.hasSelection) lines.add('a spacer');
   if (lines.isEmpty) return null;
   final text = lines.join('\n');
-  return text.length <= most ? text : '${text.substring(0, most)}…';
+  return text.length <= most ? text : '${CuraTools.clip(text, most)}…';
 }

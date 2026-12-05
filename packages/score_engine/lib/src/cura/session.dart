@@ -198,14 +198,7 @@ class CuraSession {
 
   /// [text] in [most] UTF-16 units at most, an ellipsis for the rest; a character of two units
   /// kept whole or not at all.
-  static String _cut(String text, int most) {
-    if (text.length <= most) return text;
-    var end = most - 1;
-    if (end > 0 && _high(text.codeUnitAt(end - 1))) end--;
-    return '${text.substring(0, end)}…';
-  }
-
-  static bool _high(int unit) => unit >= 0xD800 && unit <= 0xDBFF;
+  static String _cut(String text, int most) => text.length <= most ? text : '${CuraTools.clip(text, most - 1)}…';
 
   /// The characters of the tools offered.
   late final int _fixed = offered.fold<int>(0, (n, t) => n + t.name.length + t.description.length + jsonEncode(t.parameters).length);

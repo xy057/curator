@@ -303,6 +303,17 @@ How to work:
 - Make every call you can in one turn: those that don't depend on each other together, and several edits at once. With several steps, keep a plan, sent beside other calls.${helpers ? ' Hand a self-contained part to a helper (agent): it sees nothing of this conversation but the code as it is, so say all it needs.' : ''}
 ${memory ? _remembers : ''}${prefs.askFirst ? _askFirst(kind.runs ? 'the code or run it' : 'the code', helpers: helpers) : ''}- Ask only what is the user's to decide. ${_answer(prefs)}: what changed and where, and what you couldn't do. Show code only when asked, or a few lines of it.''';
 
+  /// [text]'s first [most] UTF-16 units at most, a character of two units kept whole or not at
+  /// all: half of one would be sent as a lone surrogate, which a provider refuses as JSON (and the
+  /// turn holding it, with every later request).
+  static String clip(String text, int most) {
+    if (text.length <= most) return text;
+    var end = math.max(0, most);
+    final unit = end > 0 ? text.codeUnitAt(end - 1) : 0;
+    if (unit >= 0xD800 && unit <= 0xDBFF) end--;
+    return text.substring(0, end);
+  }
+
   /// [markdown] split at its headings (#, ## and ###; not in a fenced block) into docs' topics:
   /// each heading's path of slugs ("reference/libraries/score", a heading with `code` named by
   /// it), what comes before the first heading with the first. Joined, their texts give [markdown]
@@ -625,7 +636,7 @@ ${memory ? _remembers : ''}${prefs.askFirst ? _askFirst(kind.runs ? 'the code or
       final line = lines[last], room = most - 60 - out.length;
       if (line.length > room) {
         if (last == from - 1) {
-          out.write('${line.substring(0, room)}…');
+          out.write('${clip(line, room)}…');
           last++;
         }
         break;
@@ -959,7 +970,7 @@ ${memory ? _remembers : ''}${prefs.askFirst ? _askFirst(kind.runs ? 'the code or
           if (lower.codeUnitAt(counted) == 0x0A) n++;
         }
         final line = hits.length < found ? lines[n - 1].trim() : null;
-        final hit = line == null ? null : '$name:$n: ${line.length > foundLine ? '${line.substring(0, foundLine)}…' : line}';
+        final hit = line == null ? null : '$name:$n: ${line.length > foundLine ? '${clip(line, foundLine)}…' : line}';
         if (hit != null && size + hit.length < most - 60) {
           hits.add(hit);
           size += hit.length + 1;
@@ -1072,7 +1083,7 @@ ${memory ? _remembers : ''}${prefs.askFirst ? _askFirst(kind.runs ? 'the code or
   void _print(String line) {
     final out = _printed;
     if (out == null || _size > most) return;
-    out.add(line.length > most ? line.substring(0, most) : line);
+    out.add(CuraTools.clip(line, most));
     _size += line.length + 1;
   }
 
@@ -1152,7 +1163,7 @@ class _Capped implements Sink<String> {
   _Capped(this.most);
   final int most;
   final _out = StringBuffer();
-  String get text => _out.length > most ? _out.toString().substring(0, most) : _out.toString();
+  String get text => CuraTools.clip(_out.toString(), most);
 
   @override
   void add(String chunk) {
