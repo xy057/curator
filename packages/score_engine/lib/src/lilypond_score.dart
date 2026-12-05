@@ -1416,10 +1416,11 @@ class LilyPondBook {
       }
     }
     int place(int score) => picked != null && score == 0 ? picked : score;
+    // A page is the score of the first thing drawn on it that has a line (not all have: a ledger
+    // line's spanner, often drawn first, has none).
     final byPlace = <int, String>{};
     for (final page in pages) {
-      final first = _drawn.firstMatch(page);
-      final score = first == null ? null : grobs[int.parse(first[1]!)];
+      final score = _drawn.allMatches(page).map((d) => grobs[int.parse(d[1]!)]).nonNulls.firstOrNull;
       if (score != null) byPlace.putIfAbsent(place(score), () => page);
     }
     final entries = <LilyPondEntry>[];

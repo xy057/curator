@@ -1,0 +1,14 @@
+\version "2.26.0"
+% A score apiece for what LilyPondScore's reading once got wrong: cases-N.svg and cases.jsonl are
+% LilyPond 2.26.0's engraving of this with Curator's settings (app/assets/lilypond/curator.ly),
+% made in this folder by
+%   CURATOR_LILYPOND_DATA=$PWD/cases.jsonl lilypond --loglevel=WARN -dbackend=svg -fsvg \
+%     -dinclude-settings=$PWD/../../../../app/assets/lilypond/curator.ly -o cases cases.ly
+%   sed -i '' "s|textedit://$PWD/|textedit:///score/|g" cases-*.svg
+% (the links' folder made /score, so no path of the computer it was made on is kept).
+
+% 1. Its page told by what is drawn on it: a ledger line's spanner, drawn first, says nothing.
+\score {
+  \header { piece = "Ledger" }
+  \new Staff \relative c' { c4 d e f | g1 }
+}

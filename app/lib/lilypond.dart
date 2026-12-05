@@ -237,8 +237,10 @@ class LilyPondRun {
   late final LilyPondBook book = LilyPondBook.read(engraved ? pages : const [], data ?? '');
 
   /// The score at [index] in its file (the first, where it has none there), as a project keeps it
-  /// ([LilyPondBook.pick]); null when it engraved nothing.
-  ({String svg, String data, int index})? score(int index) => book.pick(index);
+  /// ([LilyPondBook.pick]); its first page and the whole data file where no page could be told to
+  /// be a score's; null when it engraved nothing.
+  ({String svg, String data, int index})? score(int index) =>
+      book.pick(index) ?? (engraved ? (svg: pages.first, data: data!, index: 0) : null);
 
   /// What a project keeps of [source] as this run engraved it ([engraved]): the score at [score]
   /// in its file.

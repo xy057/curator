@@ -187,5 +187,20 @@ void main() {
       expect(kept.pick(1)!.data, trio.data);
       expect(LilyPondBook.pickedIn(book.pick(0)!.data), 0);
     }
+
+    // test/lilypond/cases.ly: a score apiece for what was once read wrong, each found by its piece.
+    {
+      final cases = LilyPondBook.read([
+        for (final f in Directory('test/lilypond').listSync())
+          if (f is File && RegExp(r'^cases(-\d+)?\.svg$').hasMatch(f.uri.pathSegments.last)) f.readAsStringSync(),
+      ], File('test/lilypond/cases.jsonl').readAsStringSync());
+      LilyPondScore read(String piece) {
+        final kept = cases.pick(cases.scores.singleWhere((e) => e.piece == piece).index)!;
+        return LilyPondScore.read(kept.svg, kept.data);
+      }
+
+      // Its page told by what is drawn on it, a ledger line's spanner first.
+      expect(read('Ledger').engraving.measures, hasLength(2));
+    }
   });
 }
