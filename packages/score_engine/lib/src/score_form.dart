@@ -493,10 +493,10 @@ class ScoreForm {
         }
       }
       // Out of a group of endings: the repeat it ends is done (one started in its last ending, in
-      // it, goes on).
+      // it, goes on); not out of one that sends none back (endings in a repeat's body: on in it).
       for (final l in playing.reversed) {
         final e = levels[l];
-        if (e.endingEnd[i] == i && e.lastEnding[i]) {
+        if (e.endingEnd[i] == i && e.lastEnding[i] && e.groupBack[i]) {
           if (owners[(l, e.groupStart[i])] case final r?) done(r, keepFrom: e.endingFirst[i]);
         }
       }

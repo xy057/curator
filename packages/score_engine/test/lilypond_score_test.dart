@@ -292,7 +292,8 @@ void main() {
       // A MusicXML's repeats, its bars apart by spaces, each one's marks by '/' (F a forward repeat, B a backward, E1,3 an
       // ending starting and its numbers, e one going on, '.' none): endings out of order, a bracket in two, a 1.
       // alone (a backward alone after it going back to where it ends), a repeat on its own 1. in another, one in a 1. (of a
-      // repeat no forward starts too), and one starting in a last ending, going on past it.
+      // repeat no forward starts too), one starting in a last ending, going on past it, and endings in a repeat's body (after a
+      // 1. alone too).
       List<int> played(String bars) {
         Set<int>? numbers;
         return ScoreForm([
@@ -316,6 +317,8 @@ void main() {
         'F F/E1/B e/B E2': [0, 1, 1, 2, 0, 3],
         '. . E1 e/F/B e/B': [0, 1, 2, 3, 3, 4, 0, 1],
         'F E1/B E2/F . B .': [0, 1, 0, 2, 3, 4, 2, 3, 4, 5],
+        'F . E1 E2 . E1/B E2 .': [0, 1, 2, 4, 5, 0, 1, 3, 4, 6, 7],
+        '. F E1/B F E1 E2 . E1/B E2 .': [0, 1, 2, 1, 3, 4, 6, 7, 3, 5, 6, 8, 9],
       };
       expect({for (final bars in forms.keys) bars: played(bars)}, forms);
       // A piano's dynamics on a line between its staves are its own.
