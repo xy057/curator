@@ -15,7 +15,7 @@ msgstr ""
 "X-Crowdin-File-ID: 21\n"
 "Language-Team: Chinese Traditional\n"
 "Language: zh_TW\n"
-"PO-Revision-Date: 2026-12-05 05:33\n"
+"PO-Revision-Date: 2026-12-05 18:32\n"
 
 #: lib/condensing_editor.dart lib/instrument_lanes/lane_header.dart
 msgid " and "
@@ -1951,7 +1951,7 @@ msgstr "儲存…"
 msgid "Saving…"
 msgstr "正在儲存…"
 
-#: lib/editor_toolbar.dart lib/video_panel.dart lib/web_export_dialog.dart lib/web_player/player.dart
+#: lib/editor_toolbar.dart lib/lilypond_editor.dart lib/video_panel.dart lib/web_export_dialog.dart lib/web_player/player.dart
 msgid "Score"
 msgstr "樂譜"
 
@@ -6940,5 +6940,53 @@ msgstr ""
 
 #: lib/settings_dialog.dart
 msgid "Couldn’t Keep the Note"
+msgstr ""
+
+#: lib/lilypond_dialog.dart
+msgid "Score {n}"
+msgstr ""
+
+#: lib/lilypond_dialog.dart
+msgid "1 bar"
+msgstr ""
+
+#: lib/lilypond_dialog.dart
+msgid "{n} bars"
+msgstr ""
+
+#: lib/lilypond_dialog.dart
+msgid "{parts} · 1 bar"
+msgstr ""
+
+#: lib/lilypond_dialog.dart
+msgid "{parts} · {n} bars"
+msgstr ""
+
+#: lib/lilypond_dialog.dart
+msgid "Which Score?"
+msgstr ""
+
+#: lib/settings_dialog.dart
+msgid "Engraved by an older Curator"
+msgstr ""
+
+#: lib/settings_dialog.dart
+msgid "Engrave Again"
+msgstr ""
+
+#: lib/lilypond_editor.dart
+msgid "Written for LilyPond {version}"
+msgstr ""
+
+#: lib/lilypond_editor.dart
+msgid "Update Syntax"
+msgstr ""
+
+#: lib/main.dart
+msgid "“{name}” updated from LilyPond {version}."
+msgstr ""
+
+#: lib/lilypond_editor.dart
+msgid "Choose the score to keep."
 msgstr ""
 
