@@ -253,9 +253,10 @@ class LilyPondRun {
 
 /// What a LilyPond project keeps, as this Curator has it.
 extension LilyPondKept on LilyPondProject {
-  /// Whether it was engraved by another LilyPond, or with older settings than this Curator's:
-  /// engraved again, it reads what they didn't (a form, hairpins, titles).
-  bool get outdated => version != LilyPond.version || settings < LilyPond.settingsVersion;
+  /// Whether it was engraved by an older LilyPond, or with older settings than this Curator's:
+  /// engraved again, it reads what they didn't (a form, hairpins, titles). Not by a newer one (a
+  /// newer Curator's), which this LilyPond may not read.
+  bool get outdated => LilyPond.isOlder(version) || settings < LilyPond.settingsVersion;
 }
 
 /// LilyPond, which engraves a LilyPond project's score: the official build of [version],
@@ -500,6 +501,12 @@ abstract final class LilyPond {
       };
 
   static final _version = RegExp(r'^[^%\n]*\\version\s*"(\d{1,4}(?:\.\d{1,4})*)"', multiLine: true);
+
+  /// Whether LilyPond [version] (`2.24.4`) is older than this one; one that can't be read is.
+  static bool isOlder(String version) {
+    final v = [for (final n in version.split('.')) int.tryParse(n)];
+    return v.contains(null) || _older([for (final n in v) n!]);
+  }
 
   /// Whether [v] is a LilyPond older than this one.
   static bool _older(List<int> v) {

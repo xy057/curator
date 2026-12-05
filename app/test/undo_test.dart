@@ -22,7 +22,7 @@ import 'package:curated_score/editor_controller.dart';
 import 'package:curated_score/file_names.dart';
 import 'package:curated_score/l10n/l10n.dart';
 import 'package:curated_score/curascript_language.dart' show curaScriptCode;
-import 'package:curated_score/lilypond.dart' show LilyPond;
+import 'package:curated_score/lilypond.dart' show LilyPond, LilyPondKept;
 import 'package:curated_score/lilypond_cura.dart';
 import 'package:curated_score/lilypond_language.dart' show lilyPondComments;
 import 'package:curated_score/lua_language.dart' show luaCode;
@@ -1635,6 +1635,12 @@ convert-ly.py: warning: There was 1 error.
       }, 'a.ly'),
       LilyPond.olderIn({'a.ly': r'\version "2.19"', 'e.ly': 'x'}, 'a.ly'),
     ], [{'a.ly': '2.18.2', 'e.ly': '2.18.2', 'f.ly': '2.24'}, isEmpty]);
+    // A project engraved by an older LilyPond, or with older settings, is engraved again; by a newer one, not.
+    expect([
+      for (final (version, settings) in [('2.24.4', LilyPond.settingsVersion), ('2.26.0', LilyPond.settingsVersion), ('2.28.0', LilyPond.settingsVersion),
+        ('2.28.0', LilyPond.settingsVersion - 1), ('2.26.0', LilyPond.settingsVersion + 1), ('', LilyPond.settingsVersion)])
+        LilyPondProject(svg: '', data: '', version: version, settings: settings).outdated,
+    ], [true, false, false, true, false, true]);
     // ⌘/ in the LilyPond editor: a line starting a block comment, or ending one, is commented, never has its % taken off;
     // ⌘/ again gives it back as it was.
     (String, int, int) comment(String text, CodeLineSelection selection) {
