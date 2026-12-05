@@ -76,9 +76,11 @@ class _ProjectTextViewState extends State<ProjectTextView> {
   void initState() {
     super.initState();
     // What was left unapplied as it last closed, taken up again: the project as it is now
-    // taken in ([_refresh]), as it is where the file couldn't be written.
+    // taken in ([_refresh]), as it is where the file couldn't be written; that, as read from the
+    // file, with \n between its lines as the code has them, so that a file with CRLF isn't
+    // changed before anything is typed.
     final kept = _c.text.unapplied.value;
-    _shown = kept?.shown ?? _now() ?? _c.projectState.text ?? '';
+    _shown = kept?.shown ?? _now() ?? (_c.projectState.text ?? '').replaceAll(RegExp(r'\r\n?'), '\n');
     _code = curaScriptCode(kept?.text ?? _shown);
     _last = codeText(_code);
     _changed = _last != _shown;
