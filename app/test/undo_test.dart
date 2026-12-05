@@ -1684,15 +1684,31 @@ convert-ly.py: warning: There was 1 error.
       (block, 2, 4),
       ('c4', 0, 0),
     ]);
-    // A folded one's hidden lines with it, where the least indented of all starts (never in the middle of one).
-    final folded = lilyPondComments.format(
-        CodeLineEditingValue(
-          codeLines: CodeLines.of([const CodeLine('    %{', [CodeLine('  c4 d'), CodeLine('c4'), CodeLine('    %}')]), const CodeLine('}')]),
-          selection: const CodeLineSelection.collapsed(index: 0, offset: 4),
-        ),
-        '  ',
-        true);
-    expect((folded.codeLines.asString(TextLineBreak.lf), folded.selection.baseOffset), ('%     %{\n%   c4 d\n% c4\n%     %}\n}', 6));
+    // A folded one's hidden lines with it, where the least indented of all starts (never in the middle of one), a block
+    // comment's start or any other; ⌘/ again gives them back.
+    CodeLineEditingValue toggle(CodeLineEditingValue v) => lilyPondComments.format(v, '  ', true);
+    String shown(CodeLineEditingValue v) => v.codeLines.asString(TextLineBreak.lf);
+    final folded = toggle(CodeLineEditingValue(
+      codeLines: CodeLines.of([const CodeLine('    %{', [CodeLine('  c4 d'), CodeLine('c4'), CodeLine('    %}')]), const CodeLine('}')]),
+      selection: const CodeLineSelection.collapsed(index: 0, offset: 4),
+    ));
+    final music = CodeLineEditingValue(
+      codeLines: CodeLines.of([
+        const CodeLine('music = {'), const CodeLine(r'    \relative {', [CodeLine('c4 d e f'), CodeLine('g1 a b c')]), const CodeLine('    }'),
+        const CodeLine('}'),
+      ]),
+      selection: const CodeLineSelection(baseIndex: 0, baseOffset: 0, extentIndex: 1, extentOffset: 4),
+    );
+    final foldedBlock = CodeLineEditingValue(
+      codeLines: CodeLines.of([const CodeLine('  %{', [CodeLine('  c4 d'), CodeLine('  e f')]), const CodeLine('  %}'), const CodeLine('g4')]),
+      selection: const CodeLineSelection.collapsed(index: 0, offset: 2),
+    );
+    expect([(shown(folded), folded.selection.baseOffset), shown(toggle(music)), shown(toggle(toggle(music))), shown(toggle(toggle(foldedBlock)))], [
+      ('%     %{\n%   c4 d\n% c4\n%     %}\n}', 6),
+      '% music = {\n%     \\relative {\n% c4 d e f\n% g1 a b c\n    }\n}',
+      shown(music),
+      shown(foldedBlock),
+    ]);
   });
 }
 
