@@ -66,3 +66,9 @@ global = { s1 | \segnoMark \default s1 | s1 | \codaMark \default s1 | s1 \jump "
   \header { piece = "Three Times, Coda Mark" }
   \new Staff \relative c' { c1 | \repeat segno 3 { d1 \codaMark \default e1 } f1 }
 }
+
+% 8. An ending for three times through, its bracket "1.–3.".
+\score {
+  \header { piece = "Ranges" }
+  \new Staff \relative c' { c1 | \repeat volta 4 { d1 \alternative { \volta 1,2,3 { e1 } \volta 4 { f1 } } } g1 }
+}

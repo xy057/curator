@@ -229,6 +229,8 @@ void main() {
         [0, 1, 2, 1, 2, 1, 3, 4],
         [0, 1, 2, 1, 2, 1, 2, 3],
       ]);
+      // An ending for three times through ("1.–3.").
+      expect(ScoreMetadata.read(read('Ranges').musicXML).form.playedOrder(), [0, 1, 2, 1, 2, 1, 2, 1, 3, 4]);
       // A hairpin LilyPond threw away (never ended) swells nothing.
       {
         final d = _dynamics(read('Unterminated'));

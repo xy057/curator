@@ -886,7 +886,7 @@ class _MusicXmlWriter {
         segnos.putIfAbsent(_bar(from), () => {}).add(n);
         dalSegno[end] = n;
       }
-      if (back0.containsKey('alt') && back0['alt'] == null) continue; // (said since settings 6, unreleased before)
+      if (back0.containsKey('alt') && back0['alt'] == null) continue; // (data written before 'alt' was: as with one)
       final leave = codaMarks.where((c) => !used.contains(c) && _Reader._moment(c) > (from ?? Frac.zero) && _Reader._moment(c) < at).firstOrNull;
       if (leave == null) continue;
       used.add(leave);
@@ -1115,8 +1115,16 @@ class _MusicXmlWriter {
       }
     }
     backward.addAll(_repeats.keys);
+    // An ending's numbers as its bracket says them: "1.", "2. 3.", "1.–3." (each from 1 to 3).
     String endingNumbers(_Rec rec) {
-      final numbers = [for (final m in RegExp(r'\d+').allMatches('${rec['text'] ?? ''}')) m.group(0)!];
+      final numbers = <int>{};
+      for (final m in RegExp(r'(\d+)(?:\.?\s*[-–]\s*(\d+))?').allMatches('${rec['text'] ?? ''}')) {
+        final from = int.tryParse(m[1]!);
+        if (from == null) continue;
+        for (var n = from; n <= math.min(int.tryParse(m[2] ?? '') ?? from, from + 32); n++) {
+          numbers.add(n);
+        }
+      }
       return numbers.isEmpty ? '1' : numbers.join(', ');
     }
 
