@@ -273,6 +273,11 @@ void main() {
         'Written Apart': [0, 1, 0, 1, 0, 1, 0, 1, 2],
         'Pickup Endings': [0, 1, 2, 1, 2, 3],
       });
+      // Pickup endings (a 1. of a beat, the 2. finishing its bar) one after the other, not one in another's.
+      {
+        final xml = read('Pickup Endings').musicXML;
+        expect([xml.contains('<ending number="1" type="start"'), xml.contains(ScoreForm.endingsField)], [true, false]);
+      }
       // A MusicXML's repeats, its bars apart by spaces, each one's marks by '/' (F a forward repeat, B a backward, E1,3 an
       // ending starting and its numbers, e one going on, '.' none): endings out of order, a bracket in two, a 1.
       // alone (a backward alone after it going back to where it ends), a repeat on its own 1. in another, one in a 1. (of a

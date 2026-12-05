@@ -968,7 +968,7 @@ class _MusicXmlWriter {
   /// those in another's (a repeat with alternatives of its own in an alternative) apart, as
   /// MusicXML's endings don't nest ([ScoreForm.endingsField] says them).
   late final _voltas = () {
-    final all = <({_Rec rec, int first, int last, Set<int> numbers})>[];
+    final all = <({_Rec rec, int first, int last, Set<int> numbers, Frac from, Frac to})>[];
     for (final rec in r.records) {
       if (rec['t'] != 'VoltaBracket') continue;
       final first = _bar(_Reader._moment(rec)), end = r.spanEnds[_Reader._int(rec['c'])];
@@ -985,10 +985,14 @@ class _MusicXmlWriter {
         first: first,
         last: end == null ? starts.length - 1 : math.max(first, _bar(end - Frac(1, 1 << 20))),
         numbers: numbers.isEmpty ? {1} : numbers,
+        from: _Reader._moment(rec),
+        to: end ?? finish,
       ));
     }
-    bool inOther(({_Rec rec, int first, int last, Set<int> numbers}) v) =>
-        all.any((o) => o.first <= v.first && v.last <= o.last && (o.first < v.first || v.last < o.last));
+    // (in another by the time it is played over: two in one bar, a pickup's 1. and the 2. after
+    // it, LilyPond's alternatives starting at one place in the bar, are one after the other)
+    bool inOther(({_Rec rec, int first, int last, Set<int> numbers, Frac from, Frac to}) v) =>
+        all.any((o) => o.from <= v.from && v.to <= o.to && (o.from < v.from || v.to < o.to));
     return (outer: [for (final v in all) if (!inOther(v)) v], inner: [for (final v in all) if (inOther(v)) v]);
   }();
 
