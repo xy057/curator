@@ -254,23 +254,36 @@ class _LilyPondEditorState extends State<LilyPondEditor> with DiscardGuard<LilyP
   }
 
   /// [run]'s engraving read (on another isolate) and drawn, in place of the one before: the score
-  /// chosen, or the first where the file no longer has it.
+  /// chosen, or the first where the file no longer has it; why not where it can't be. Read again
+  /// meanwhile (another chosen), the latest is drawn.
   Future<void> _read(LilyPondRun run) async {
     final picked = run.score(_score);
     if (picked == null) return;
     _score = picked.index;
+    final read = ++_reads;
+    bool current() => mounted && run == _run && read == _reads;
     try {
       final score = await LilyPond.readScore(picked.svg, picked.data);
-      if (!mounted || run != _run) return;
+      if (!current()) return;
       setState(() {
+        _unreadable = null;
         _drawing?.dispose();
         _drawing = LilyPondDrawing(score, textFontFamily: TextFonts.familyOf(widget.textFont));
       });
       _markCaretLine();
     } on Object catch (e) {
-      if (mounted && run == _run) setState(() => _unreadable = describeError(e));
+      // not the score before it drawn in its place
+      if (current()) {
+        setState(() {
+          _unreadable = describeError(e);
+          _drawing?.dispose();
+          _drawing = null;
+        });
+      }
     }
   }
+
+  int _reads = 0;
 
   /// Update Syntax: the files written for an older LilyPond updated to this one's by its convert-ly
   /// ([LilyPond.convert]), each a step of its file's Undo (not one typed in meanwhile); then
