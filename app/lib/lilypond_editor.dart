@@ -159,6 +159,7 @@ class _LilyPondEditorState extends State<LilyPondEditor> with DiscardGuard<LilyP
     if (widget.run case final run?) {
       _run = run;
       if (!widget.outdated) _runTexts = _opened; // (else stale: Done engraves it again)
+      _drawn = run.book.scores;
       if (run.engraved) _read(run);
     }
   }
@@ -234,12 +235,12 @@ class _LilyPondEditorState extends State<LilyPondEditor> with DiscardGuard<LilyP
 
   /// Engraves the source as it is now (where LilyPond isn't here, it is asked for: see
   /// [engraveWithLilyPond]); its problems shown, its drawing once read. Not while Update Syntax is
-  /// at work (⌘R): it engraves what it gives. The score chosen of a file's several stays chosen
-  /// where the scores moved (one put before it), by its name; [_lost] where the file has several
-  /// and none of that name now, another shown in its place.
+  /// at work (⌘R): it engraves what it gives. The score chosen of a file's several (meanwhile too)
+  /// stays chosen where the scores moved ([followLilyPondScore]), an engraving that failed between
+  /// passed over; [_lost] where which it is can't be told.
   Future<void> _engrave() async {
     if (_engraving != null || _updating) return;
-    final source = _current(), texts = _texts(), was = _chosenName;
+    final source = _current(), texts = _texts();
     LilyPondRun run;
     if (!LilyPond.installed) {
       final got = await engraveWithLilyPond(context, source, textFont: widget.textFont, downloadHub: widget.downloadHub)
@@ -262,35 +263,28 @@ class _LilyPondEditorState extends State<LilyPondEditor> with DiscardGuard<LilyP
       }
       if (!mounted || cancel.cancelled) return;
     }
-    final scores = run.book.scores, named = [for (final e in scores) if (lilyPondScoreName(e) == was) e.index];
+    final scores = run.book.scores;
     setState(() {
       _run = run;
       _runTexts = texts;
       _unreadable = null;
       _notes = const [];
       _lost = false;
-      if (was != null && !named.contains(_score)) {
-        if (named.length == 1) {
-          _score = named.single;
-        } else {
-          _lost = scores.length > 1;
-        }
+      if (scores.isNotEmpty) {
+        final followed = followLilyPondScore(_drawn, scores, _score);
+        _lost = followed == null;
+        _score = followed ?? _score;
+        _drawn = scores;
       }
     });
     if (run.engraved) await _read(run);
   }
 
-  /// What the score shown is called ([lilyPondScoreName]); null before one is, or where its
-  /// `\header` names it nothing (only its place does).
-  String? get _chosenName => switch (_run?.book.scores ?? const []) {
-        [] => null,
-        final scores => switch (scores.firstWhere((e) => e.index == _score, orElse: () => scores.first)) {
-            final e when e.piece.isEmpty && e.title.isEmpty => null,
-            final e => lilyPondScoreName(e),
-          },
-      };
+  /// The scores of the latest engraving that drew any, [_score] one of them: from which the score
+  /// chosen is followed to the next's ([_engrave]).
+  List<LilyPondEntry> _drawn = const [];
 
-  /// Whether the score chosen is gone from the file since the engraving before ([_engrave]).
+  /// Whether which score was chosen can't be told since the engraving before ([_engrave]).
   bool _lost = false;
 
   /// [run]'s engraving read (on another isolate) and drawn, in place of the one before: the score

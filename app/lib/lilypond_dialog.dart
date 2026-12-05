@@ -166,6 +166,20 @@ String lilyPondScoreName(LilyPondEntry score) => switch ((score.piece, score.tit
       _ => 'Score {n}'.fill({'n': score.index + 1}),
     };
 
+/// Which of [after], a file's scores engraved again (some), is the one at [chosen] of [before],
+/// those engraved the time before: the one of its name, where that names only it before and after;
+/// else the one at its place, where the file has as many as before (renamed, or edited in place),
+/// or none were before; else, of several, null (only the user knows which).
+int? followLilyPondScore(List<LilyPondEntry> before, List<LilyPondEntry> after, int chosen) {
+  String? name(LilyPondEntry e) => e.piece.isEmpty && e.title.isEmpty ? null : lilyPondScoreName(e);
+  if (before.where((e) => e.index == chosen).firstOrNull case final was? when name(was) != null) {
+    final named = [for (final e in after) if (name(e) == name(was)) e.index];
+    if (named.length == 1 && before.where((e) => name(e) == name(was)).length == 1) return named.single;
+  }
+  if (before.isNotEmpty && after.length != before.length && after.length > 1) return null;
+  return after.any((e) => e.index == chosen) ? chosen : after.first.index;
+}
+
 /// What a score of a file of several has: its parts, how many bars.
 String lilyPondScoreDetail(LilyPondEntry score) {
   final parts = score.parts.join(', ');

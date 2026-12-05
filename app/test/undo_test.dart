@@ -24,6 +24,7 @@ import 'package:curated_score/l10n/l10n.dart';
 import 'package:curated_score/curascript_language.dart' show curaScriptCode;
 import 'package:curated_score/lilypond.dart' show LilyPond, LilyPondKept;
 import 'package:curated_score/lilypond_cura.dart';
+import 'package:curated_score/lilypond_dialog.dart' show followLilyPondScore;
 import 'package:curated_score/lilypond_language.dart' show lilyPondComments;
 import 'package:curated_score/lua_language.dart' show luaCode;
 import 'package:curated_score/macros.dart' show macroRanText;
@@ -1637,6 +1638,21 @@ convert-ly.py: warning: There was 1 error.
       LilyPond.olderIn({'a.ly': r'\version "2.19"', 'e.ly': 'x'}, 'a.ly'),
       LilyPond.olderIn({'a.ly': r'\version "2.18.2"', 'b.ly': r'\version "2.19"'}, 'a.ly', unread: true),
     ], [{'a.ly': '2.18.2', 'e.ly': '2.18.2', 'f.ly': '2.24', 'i.ly': '2.18.2'}, isEmpty, {'a.ly': '2.18.2', 'b.ly': '2.19'}]);
+    // The score chosen of a file's several, its file engraved again: by its name where that is its alone, else by its place
+    // where the file has as many scores, else (of several) asked for.
+    LilyPondEntry s(int index, String piece, [String title = '']) => (index: index, title: title, piece: piece, parts: const [], bars: 1);
+    final ab = [s(0, 'A'), s(1, 'B')], suite = [for (var i = 0; i < 3; i++) s(i, '', 'Suite')];
+    expect([
+      followLilyPondScore(ab, [s(0, 'New'), s(1, 'A'), s(2, 'B')], 1),
+      followLilyPondScore(ab, [s(0, 'A'), s(1, 'B minor')], 1),
+      followLilyPondScore(ab, [s(0, 'B')], 1),
+      followLilyPondScore([...ab, s(2, 'C')], [s(0, 'A'), s(1, 'C')], 1),
+      followLilyPondScore(suite, [...suite, s(3, '', 'Suite')], 2),
+      followLilyPondScore(suite, suite, 2),
+      followLilyPondScore(const [], ab, 1),
+      followLilyPondScore([s(0, ''), s(1, '')], [s(0, ''), s(1, ''), s(2, '')], 1),
+      followLilyPondScore([s(0, '', 'Suite'), s(1, '', 'Suite')], [s(0, 'Prelude', 'Suite'), s(1, '', 'Suite')], 1),
+    ], [2, 1, 0, null, null, 2, 1, null, 1]);
     // A project engraved by an older LilyPond, or with older settings, is engraved again; by a newer one, not.
     expect([
       for (final (version, settings) in [('2.24.4', LilyPond.settingsVersion), ('2.26.0', LilyPond.settingsVersion), ('2.28.0', LilyPond.settingsVersion),
