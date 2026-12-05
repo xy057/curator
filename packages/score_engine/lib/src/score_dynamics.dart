@@ -106,26 +106,26 @@ class _PartDynamics {
   factory _PartDynamics.of(List<(double, double)> marks, List<(double, double)> moments, List<(double, double, bool)> wedges) {
     marks.sort((a, b) => a.$1.compareTo(b.$1));
     wedges.sort((a, b) => a.$1.compareTo(b.$1));
-    double markAt(double q) {
-      var level = ScoreDynamics.standard;
-      for (final (at, l) in marks) {
-        if (at > q + 1e-9) break;
-        level = l;
+    final ramps = <(double, double, double, double)>[];
+    final added = <(double, double)>[];
+    // The level at [q]: the last mark's, or the last hairpin's before it where that ended later.
+    double levelAt(double q) {
+      var level = ScoreDynamics.standard, since = double.negativeInfinity;
+      for (final (at, l) in [...marks, ...added]) {
+        if (at <= q + 1e-9 && at >= since) (level, since) = (l, at);
       }
       return level;
     }
 
-    final ramps = <(double, double, double, double)>[];
-    final added = <(double, double)>[];
     for (final (start, end, louder) in wedges) {
       if (end <= start + 1e-9) continue;
-      final from = ramps.isNotEmpty && ramps.last.$2 >= start - 1e-9 ? ramps.last.$4 : markAt(start);
+      final from = ramps.isNotEmpty && ramps.last.$2 >= start - 1e-9 ? ramps.last.$4 : levelAt(start);
       // The mark it reaches: at its end or within a beat after; else a step on.
       final reached = marks.where((m) => m.$1 >= end - 1e-9 && m.$1 <= end + 1).firstOrNull?.$2;
       final to = (reached ?? from + (louder ? ScoreDynamics.step : -ScoreDynamics.step)).clamp(0.05, 1.0);
       ramps.add((start, end, from, to));
-      // Where no mark ends it, it leaves its level until the next.
-      if (reached == null) added.add((end, to));
+      // It leaves its level until the next mark.
+      added.add((end, to));
     }
     final all = [...marks, ...added]..sort((a, b) => a.$1.compareTo(b.$1));
     moments.sort((a, b) => a.$1.compareTo(b.$1));

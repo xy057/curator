@@ -212,6 +212,8 @@ void main() {
         final d = _dynamics(read('Swells'));
         double at(double q) => d.at('P1', q);
         expect([at(3.5) > at(0), at(7.5) < at(4), at(23) > at(16), at(31) < at(24)], everyElement(isTrue));
+        // c4\< d\! e\> f\!: the diminuendo from where the crescendo left it.
+        expect([at(13) > at(12), at(14.5) < at(14), at(14) > at(12)], everyElement(isTrue));
       }
     }
   });

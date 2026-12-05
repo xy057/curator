@@ -1,7 +1,7 @@
 name: curated_score
 description: "Curator: animated score videos, curated instrument by instrument."
 publish_to: 'none'
-version: 0.10.1018+1018
+version: 0.10.1019+1019
 
 environment:
   sdk: ^3.13.4
