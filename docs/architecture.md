@@ -553,7 +553,8 @@ endings play on their times through (an ending's repeat goes back while a time t
 the last, played once, ends its repeat, and a 1. alone sends back; a group that sends none back,
 endings in a repeat's body, doesn't end it), a group of endings numbered again being another
 repeat's (one starting with the group owns it only where its first ending sends back at its last
-bar alone; a bracket goes on into the next numbered as it is where a repeat ending in it started in
+bar alone, or, sending none back but those of repeats started in it, where none started the
+endings' body; a bracket goes on into the next numbered as it is where a repeat ending in it started in
 it, a 2. drawn in two around a repeat in it), and endings in another's (a repeat with endings of its own in one,
 `BarForm.innerEndings`, from `curator-endings`) a level of their own, grouped by the ending they
 are in; the stretch whose endings no forward starts is their repeat once they are reached; a repeat
@@ -562,7 +563,8 @@ ending goes on past it), as are two that start or end at one bar (`BarForm.repea
 from `curator-repeats`); D.C. / D.S.
 are taken once, or the times `time-only` says, and after one, until playing goes past the bar that
 went back, repeats are left out (unless `after-jump`: those it goes back into, the repeat it was
-taken in among them, played as before) and the last ending plays; To Coda jumps on
+taken in among them, played as before) and the last ending plays (an ending the D.C. or D.S. is
+in left out after it, the rest of its group played as after it); To Coda jumps on
 (the time after a D.S.'s last, where `time-only` says) and Fine stops. A warp is wherever the next bar played isn't the next in the
 score. A Fine ends the file but not the score: the bars after it follow the last tempo. The lane works in the file's quarters and
 asks `MidiInScore` (the engine's) where they are in the score for beats and snapping, and when each
@@ -2437,9 +2439,15 @@ have it, so the same repeat heard again, a stanza's or a parallel copy's, counts
 one another over the same bars are two; one written with the context that heard it, `by`, as builds
 1047–1048 wrote it, once); a bar where a cadenza's barline is drawn (LilyPond's
 number for it the bar's again); each percent repeat's sign with where its copy starts and how
-long it is (the copy written with its voice's notes of the time before it, tied as they are to and
-from notes copied with them; where its voice has none then, those of the voices on its staff that
-have and have none in the copy's time, `<< \\ >>`'s and `\partCombine`'s); segno and coda marks; a `\repeat segno`'s D.S. with
+long it is, each `\repeat percent` numbered (where its music starts, a `percent` record with its
+number and length, written as the score ends so its contexts keep their numbers) and the notes and
+rests written in it marked with the numbers of those they are in (`pc`; each tied on in it, `tie`,
+but in music part-combined, which LilyPond ties as its parts' voices fall); the copy written with
+exactly what its repeat marks, whichever voice has it (its repeat the one its voice starts where it
+repeats, else one starting on its staff no other sign there took: `\partCombine`'s parts, whose notes
+and signs fall in voices apart; none found, its voice's notes of the time before it), tied as they
+are to and from notes copied with them, and one marked tied on with none drawn from it to the note
+at its end of the same pitch in its voice (a copy's, or the music's after the last); segno and coda marks; a `\repeat segno`'s D.S. with
 what it goes back to, how many times and which alternative it ends (none, a repeat of none, played
 whole each time); D.C., Fine and jumps in words; each Hairpin and DynamicTextSpanner (cresc. and dim.
 in words) with where it ends; and each score's titles (its `\header`'s and the file's), from
@@ -2447,17 +2455,24 @@ LilyPond's `score-title`, which it calls for every score it engraves whatever a 
 one a score in turn; and, of a score with volta or segno repeats, the order LilyPond plays it in:
 its notes and rests numbered (`curator-id`, a record's `i`), it is played unfolded (a copy,
 `\unfoldRepeats` of those repeats, run through `ly:run-translator` with a `Curator_unfolded`
-translator before it is engraved, unseen and unheard) and each moment's notes heard written
+translator before it is engraved, unseen and unheard: each `\applyContext` in it left undone, the
+engraving's, and what it and the music print to stdout and stderr unwritten; music two scores share,
+`#m` in each, numbered once, by the first) and each moment's notes heard written
 (`{"t":"unfolded","r":run,"m":moment,"i":[ids]}`, then the run's end). The MusicXML written plays
 as LilyPond unfolds the piece: the order its bars are played in, where that run says it (each note
-followed from where it is heard to where it is written), in `<identification>`'s
+followed from where it is heard to where it is written, playing going elsewhere between the end of
+the last note heard and the next, where it is likeliest: back only from where a repeat or a D.S. of
+the score ends to where it starts, on from and to where its form says something, else a barline;
+of the runs that heard the score's notes, the first that can be followed so), in `<identification>`'s
 `<miscellaneous-field name="curator-order">` (`ScoreForm.orderField`), which `ScoreForm` plays as it
 says; where it can't (no such run; a jump in words, which LilyPond doesn't take; voices that don't
 keep together, a repeat in one and the music written once in another; a run not starting or ending
 where the piece does), as its barlines say: repeat times, endings
 as their brackets number them (`1.–3.` all three; a bracket drawn on more than one staff, a
-`Volta_engraver` in each, once; two starting in one bar, a pickup's 1. and the 2. after it, one
-after the other, as the time they are played over says), forward repeats where a repeat starts though
+`Volta_engraver` in each, once; those starting in one bar, a pickup's 1. and the 2. after it,
+LilyPond's alternatives starting at one place in it, one `<ending>` of all their numbers, a
+barline having one, stopped where the first ends, the bars after it played after the repeat),
+forward repeats where a repeat starts though
 nothing is drawn there (one starting inside a bar with it, or with the next where another ends in it
 before), and how many start and end at a bar where its barlines can't say (one in another starting
 or ending with it) in `<identification>`'s `<miscellaneous-field name="curator-repeats">`
@@ -2498,9 +2513,10 @@ file's; one convert-ly can't read, `"2.19"` or `"2"`, left as it is: `LilyPond.o
 to this one's syntax by LilyPond's convert-ly (`LilyPond.convert`: `bin/convert-ly`, on Windows
 `bin/python.exe bin/convert-ly.py`; each file through stdin from the version Curator read, a few at
 a time). The editor's Update Syntax (shown for such a score; one convert-ly can't read given to it
-too, which says why, an included file with none converted from the main file's, and given its own
-`\version` where the main file is left as it was, as convert-ly writes one, so it isn't converted
-again: `LilyPond.convertedTexts`) puts each file's
+too, which says why, an included file with none converted from the main file's and given its own,
+as convert-ly writes one: this LilyPond's where it is converted, the one it is from where it is left
+and the main file isn't, so whatever comes of the main file's it isn't converted again, nor taken
+for converted: `LilyPond.convertedTexts`) puts each file's
 update in as a step of its Undo, then engraves it, what convert-ly said it couldn't convert listed with LilyPond's
 problems (`LilyPond.conversionProblems`; a click goes to where the term is first written). One
 imported, or put in place by Replace…, that engraves nothing is updated and kept so where that
