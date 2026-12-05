@@ -533,11 +533,12 @@ abstract final class LilyPond {
 
   /// Whether convert-ly reads [text]'s version, as it does whatever version it is told to convert
   /// from: the first `\version` in it, a comment's too, of three numbers, or of two with an even
-  /// second (a stable LilyPond); it stops at any other. A text with none it reads.
+  /// second (a stable LilyPond); it stops at any other. A text with none it reads. Its string is
+  /// read after any space, as it is given ([_converted]).
   static bool _convertible(String text) {
-    final strict = RegExp(r'\\version *"([0-9]+(?:[.]([0-9]+))([.][0-9]+)?)"').firstMatch(text);
+    final strict = RegExp(r'\\version\s*"([0-9]+(?:[.]([0-9]+))([.][0-9]+)?)"').firstMatch(text);
     if (strict != null && (strict[3] != null || (int.tryParse(strict[2]!)?.isEven ?? false))) return true;
-    return !RegExp(r'\\version *"[0-9.]+"').hasMatch(text);
+    return !RegExp(r'\\version\s*"[0-9.]+"').hasMatch(text);
   }
 
   /// Its convert-ly, which updates a score written for an older LilyPond to this one's syntax, as
@@ -589,7 +590,9 @@ abstract final class LilyPond {
     );
     const decoder = Utf8Decoder(allowMalformed: true);
     final out = process.stdout.transform(decoder).join(), err = process.stderr.transform(decoder).join();
-    process.stdin.add(utf8.encode(text));
+    // its `\version` read and rewritten as LilyPond reads it, after any space: convert-ly's only
+    // after spaces (one after a tab or a line break kept as it was, the file's syntax updated)
+    process.stdin.add(utf8.encode(text.replaceAllMapped(RegExp(r'\\version(\s+)"'), (m) => m[1]!.replaceAll(' ', '').isEmpty ? m[0]! : r'\version "')));
     await process.stdin.close();
     final code = await process.exitCode;
     final converted = (await out).replaceAll('\r\n', '\n');
