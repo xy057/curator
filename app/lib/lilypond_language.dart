@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 import 'package:re_editor/re_editor.dart';
 
@@ -429,6 +431,93 @@ class _LilyPondLine {
     if (starts == null || scopes == null || to <= from || (scopes.isNotEmpty && scopes.last == scope)) return;
     starts.add(from);
     scopes.add(scope);
+  }
+}
+
+/// LilyPond's comments, as ⌘/ and ⇧⌘/ put them: a `%` at the start of each line chosen (taken off
+/// where each has one), a `%{ %}` around what is chosen. A line that starts with `%{` or `%}`, a
+/// block comment's start or end, is code to ⌘/: commented with the others, its `%` never taken
+/// off (that left an open `{`, or a `}`, to read as music). A folded line's hidden lines are
+/// commented with it, and given back with it, each as it is.
+final CodeCommentFormatter lilyPondComments = _LilyPondComments();
+
+class _LilyPondComments implements CodeCommentFormatter {
+  static final _plain = DefaultCodeCommentFormatter(singleLinePrefix: '%', multiLinePrefix: '%{', multiLineSuffix: '%}');
+  static final _block = RegExp(r'^\s*%[{}]');
+
+  /// A line commented by ⌘/: its indent, then `%` (and the space after it), not a block's.
+  static final _commented = RegExp(r'^(\s*)%(?![{}]) ?');
+
+  @override
+  CodeLineEditingValue format(CodeLineEditingValue value, String indent, bool single) {
+    final s = value.selection, lines = value.codeLines;
+    final chosen = [if (lines.length > s.endIndex) for (var i = s.startIndex; i <= s.endIndex; i++) lines[i]];
+    if (!single || !chosen.any((line) => _block.hasMatch(line.text) || line.chunks.isNotEmpty)) {
+      return _plain.format(value, indent, single);
+    }
+    // Every line not empty commented, a folded one's hidden lines too: each given back.
+    final texts = <String>[];
+    void gather(CodeLine line) {
+      if (line.text.isNotEmpty) texts.add(line.text);
+      line.chunks.forEach(gather);
+    }
+
+    chosen.forEach(gather);
+    if (texts.isNotEmpty && texts.every(_commented.hasMatch)) {
+      CodeLine uncommented(CodeLine line) =>
+          line.copyWith(text: line.text.replaceFirstMapped(_commented, (m) => m[1]!), chunks: [for (final c in line.chunks) uncommented(c)]);
+      final out = CodeLines.from(lines);
+      for (var i = s.startIndex; i <= s.endIndex; i++) {
+        out[i] = uncommented(lines[i]);
+      }
+      int moved(int index, int offset) {
+        final m = _commented.firstMatch(lines[index].text);
+        if (m == null) return offset;
+        final at = m[1]!.length;
+        return offset <= at ? offset : math.max(at, offset - (m.end - at));
+      }
+
+      return value.copyWith(
+        codeLines: out,
+        selection: s.copyWith(baseOffset: moved(s.baseIndex, s.baseOffset), extentOffset: moved(s.extentIndex, s.extentOffset)),
+      );
+    }
+    // Each line not empty commented where the least indented of them starts, as re_editor does.
+    int indented(String text) {
+      var n = 0;
+      while (indent.isNotEmpty && text.startsWith(indent, n)) {
+        n += indent.length;
+      }
+      return n;
+    }
+
+    // a folded line's hidden lines too, commented with it: where the least indented of all starts
+    int? least;
+    void measure(CodeLine line) {
+      if (line.text.isNotEmpty) least = math.min(least ?? 1 << 30, indented(line.text));
+      line.chunks.forEach(measure);
+    }
+
+    for (var i = s.startIndex; i <= s.endIndex; i++) {
+      measure(lines[i]);
+    }
+    final at = least;
+    if (at == null) return value;
+    const prefix = '% ';
+    CodeLine commented(CodeLine line) =>
+        line.text.isEmpty ? line : line.copyWith(text: line.text.substring(0, at) + prefix + line.text.substring(at), chunks: [for (final c in line.chunks) commented(c)]);
+    final out = CodeLines.from(lines);
+    for (var i = s.startIndex; i <= s.endIndex; i++) {
+      out[i] = commented(lines[i]);
+    }
+    // The selection's start moves on with its text from where the comment goes, its end after it.
+    final baseFirst = s.baseIndex < s.extentIndex || (s.baseIndex == s.extentIndex && s.baseOffset <= s.extentOffset);
+    int moved(int index, int offset, bool start) =>
+        lines[index].text.isNotEmpty && (offset > at || (offset == at && (start || s.isCollapsed))) ? offset + prefix.length : offset;
+    return value.copyWith(
+      codeLines: out,
+      selection: s.copyWith(baseOffset: moved(s.baseIndex, s.baseOffset, baseFirst), extentOffset: moved(s.extentIndex, s.extentOffset, !baseFirst)),
+    );
   }
 }
 

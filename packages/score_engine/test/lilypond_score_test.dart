@@ -13,6 +13,15 @@ import 'package:score_engine/src/lilypond_svg.dart' show LilyPath;
 LilyPondScore _fixture() => LilyPondScore.read(
     File('test/lilypond/fixture.svg').readAsStringSync(), File('test/lilypond/fixture.jsonl').readAsStringSync());
 
+/// How loud [score]'s parts are as its directions say.
+ScoreDynamics _dynamics(LilyPondScore score) {
+  final starts = [0.0];
+  for (final m in score.engraving.measures) {
+    starts.add(starts.last + m.duration);
+  }
+  return ScoreDynamics.read(score.musicXML, starts);
+}
+
 void main() {
   final score = _fixture();
   final data = score.engraving;
@@ -144,6 +153,256 @@ void main() {
       final again = await plain.withRequest(const EngraveRequest(spacers: [spacer]));
       expect(again.engraving.staves.length, 7);
       expect(again.lilypond, same(loaded));
+    }
+
+    // Played as LilyPond's repeats say (test/lilypond/form.ly): three times through, an ending each
+    // time, a D.S. that leaves for the coda on its way back.
+    {
+      final form = LilyPondScore.read(File('test/lilypond/form-1.svg').readAsStringSync(), File('test/lilypond/form.jsonl').readAsStringSync());
+      final order = ScoreMetadata.read(form.musicXML).form.playedOrder();
+      expect([for (final b in order) b + 1], [1, 2, 1, 2, 1, 2, 3, 4, 3, 5, 6, 7, 8, 9, 6, 7, 10, 11]);
+      // Its hairpins, and cresc. in words, swell what the player map shows.
+      final dynamics = _dynamics(form);
+      expect(dynamics.at('P1', 1.5), greaterThan(dynamics.at('P1', 0))); // c2.\< d2.\!
+      expect(dynamics.at('P1', 18), lessThan(dynamics.at('P1', 15))); // a2.\> b2.\!
+      expect(dynamics.at('P1', 24), greaterThan(dynamics.at('P1', 21))); // c2.\cresc d2.\!
+      // Titled as its \header says: the file's title and composer, the score's piece.
+      expect(ScoreMetadata.read(form.musicXML).title, 'Suite');
+      expect(form.musicXML, allOf(contains('<movement-title>Menuet</movement-title>'), contains('<creator type="composer">J. S. Bach</creator>')));
+    }
+
+    // A file of two scores: either kept, as the first, saying which it was.
+    {
+      final pages = [for (final n in [1, 2]) File('test/lilypond/form-$n.svg').readAsStringSync()];
+      final book = LilyPondBook.read(pages, File('test/lilypond/form.jsonl').readAsStringSync());
+      expect([for (final e in book.scores) (e.index, e.title, e.piece, e.parts.join(', '), e.bars)], [
+        (0, 'Suite', 'Menuet', 'Violin', 11),
+        (1, 'Suite', 'Trio', 'Viola', 4),
+      ]);
+      final trio = book.pick(1)!;
+      final read = LilyPondScore.read(trio.svg, trio.data);
+      final metadata = ScoreMetadata.read(read.musicXML);
+      expect([for (final p in metadata.parts) p.name], ['Viola']);
+      expect(read.engraving.warnings, isEmpty);
+      expect(metadata.form.playedOrder(), [0, 1, 2, 3, 0, 1]); // D.C. al Fine
+      // Kept, it is still the second.
+      expect(LilyPondBook.pickedIn(trio.data), 1);
+      final kept = LilyPondBook.read([trio.svg], trio.data);
+      expect([for (final e in kept.scores) e.index], [1]);
+      expect(kept.pick(1)!.data, trio.data);
+      expect(LilyPondBook.pickedIn(book.pick(0)!.data), 0);
+    }
+
+    // test/lilypond/cases.ly: a score apiece for what was once read wrong, each found by its piece.
+    {
+      final cases = LilyPondBook.read([
+        for (final f in Directory('test/lilypond').listSync())
+          if (f is File && RegExp(r'^cases(-\d+)?\.svg$').hasMatch(f.uri.pathSegments.last)) f.readAsStringSync(),
+      ], File('test/lilypond/cases.jsonl').readAsStringSync());
+      LilyPondScore read(String piece) {
+        final kept = cases.pick(cases.scores.singleWhere((e) => e.piece == piece).index)!;
+        return LilyPondScore.read(kept.svg, kept.data);
+      }
+
+      // Its page told by what is drawn on it, a ledger line's spanner first.
+      expect(read('Ledger').engraving.measures, hasLength(2));
+
+      // Hairpins one after another, each heard, the next starting in the bar the last stops in.
+      {
+        final d = _dynamics(read('Swells'));
+        double at(double q) => d.at('P1', q);
+        expect([at(3.5) > at(0), at(7.5) < at(4), at(23) > at(16), at(31) < at(24)], everyElement(isTrue));
+        // c4\< d\! e\> f\!: the diminuendo from where the crescendo left it.
+        expect([at(13) > at(12), at(14.5) < at(14), at(14) > at(12)], everyElement(isTrue));
+      }
+      // Marks every staff plays (a \global's) are each one mark: the To Coda goes past the D.S.
+      expect(ScoreMetadata.read(read('Global').musicXML).form.playedOrder(), [0, 1, 2, 3, 4, 1, 2, 5, 6]);
+      // Past a D.S. al Coda's coda, played as written: another D.S. al Coda, a repeat.
+      expect(ScoreMetadata.read(read('Codas').musicXML).form.playedOrder(), [0, 1, 2, 3, 1, 2, 4, 5, 6, 7, 5, 6, 8]);
+      expect(ScoreMetadata.read(read('Coda Repeat').musicXML).form.playedOrder(), [0, 1, 2, 1, 3, 4, 3, 4, 5]);
+      // Segno repeats taken more than once, as LilyPond unfolds them.
+      expect([
+        for (final piece in ['Three Times', 'Three Times, Alternatives', 'Three Times, Coda Mark'])
+          ScoreMetadata.read(read(piece).musicXML).form.playedOrder(),
+      ], [
+        [0, 1, 2, 1, 2, 1, 2, 3],
+        [0, 1, 2, 1, 2, 1, 3, 4],
+        [0, 1, 2, 1, 2, 1, 2, 3],
+      ]);
+      // An ending for three times through ("1.–3.").
+      expect(ScoreMetadata.read(read('Ranges').musicXML).form.playedOrder(), [0, 1, 2, 1, 2, 1, 2, 1, 3, 4]);
+      // The last ending for two times through sends back once (its own repeat was counted from its first time, the second).
+      expect(ScoreMetadata.read(read('Last Ending Twice').musicXML).form.playedOrder(), [0, 1, 2, 1, 3, 1, 3, 4]);
+      // A repeat in another: the outer one back to its own start (where nothing is drawn), the inner one whole each time.
+      expect(ScoreMetadata.read(read('Nested').musicXML).form.playedOrder(), [0, 1, 2, 1, 2, 3, 0, 1, 2, 1, 2, 3, 4]);
+      // Repeats in one another starting or ending together (the MusicXML's <identification> says how many at a bar), or both
+      // (each staff's two, not four), one in each alternative, alternatives in another's, one played once before a
+      // repeat starting inside a bar (with it), one heard several times (by stanzas, as a voice's parallel copies), and
+      // repeats in a \repeat segno, or one around it, a cadenza's (its bars where barlines are drawn), a repeat with
+      // alternatives of its own in an alternative, and more \repeat segno with repeats, played as LilyPond unfolds them
+      // (the MusicXML says the order), alternatives in a body, repeats one in another written apart, pickup endings, and
+      // going back to a bar that starts with no note drawn (a spacer's, a chord name's) or to a note split over a barline, and
+      // a repeat with an \applyContext written for the engraving's contexts (played unfolded unseen, it stopped LilyPond), and
+      // music two scores share, not copied (#m), each in its own order.
+      expect({
+        for (final piece in ['Same Start', 'Same End', 'Same Bars', 'Same Start, Alternatives', 'Alternative Repeats', 'Nested Alternatives', 'Once', 'Copies', 'Volta In Segno', 'Segno In Volta',
+            'Volta Ends Segno', 'Cadenza Repeat', 'Unmetered Repeat', 'In The Last Alternative', 'In The First Alternative', 'Segno Alternatives',
+            'Segno Three Times In Volta', 'Segno Alternatives In Volta', 'Segno In First Alternative', 'Segno In Segno', 'Segno Ends Volta',
+            'Alternatives In Body', 'Written Apart', 'Pickup Endings', 'Spacer At Repeat', 'Spacer At Segno', 'Chord Names At Repeat',
+            'Split Over Barline', 'Context Applied', 'Shared Once', 'Shared Twice'])
+          piece: ScoreMetadata.read(read(piece).musicXML).form.playedOrder(),
+      }, {
+        'Same Start': [0, 1, 0, 1, 2, 0, 1, 0, 1, 2, 3],
+        'Same End': [0, 1, 2, 1, 2, 0, 1, 2, 1, 2, 3],
+        'Same Bars': [0, 1, 0, 1, 0, 1, 0, 1, 2],
+        'Same Start, Alternatives': [0, 0, 1, 2, 0, 0, 1, 3, 4],
+        'Alternative Repeats': [0, 1, 1, 0, 2, 2, 3],
+        'Nested Alternatives': [0, 1, 2, 1, 3, 1, 4, 5, 0, 1, 2, 1, 3, 1, 4, 6, 7],
+        'Once': [0, 1, 2, 3, 3, 4, 5, 6, 4, 5, 6, 7],
+        'Copies': [0, 1, 0, 1, 2],
+        'Volta In Segno': [0, 1, 1, 2, 1, 1, 2, 3],
+        'Segno In Volta': [0, 1, 1, 2, 0, 1, 1, 2, 3],
+        'Volta Ends Segno': [0, 1, 2, 1, 2, 1, 2, 1, 2, 3],
+        'Cadenza Repeat': [0, 1, 1, 2],
+        'Unmetered Repeat': [0, 1, 1, 2],
+        'In The Last Alternative': [0, 1, 0, 2, 3, 2, 4, 5],
+        'In The First Alternative': [0, 1, 2, 1, 3, 0, 4, 5],
+        'Segno Alternatives': [0, 1, 2, 0, 3, 0, 1, 2, 0, 3, 4],
+        'Segno Three Times In Volta': [0, 1, 1, 1, 2, 0, 1, 1, 1, 2, 3],
+        'Segno Alternatives In Volta': [0, 1, 2, 1, 3, 0, 1, 2, 1, 3, 4],
+        'Segno In First Alternative': [0, 1, 2, 2, 3, 1, 4, 5],
+        'Segno In Segno': [0, 1, 2, 2, 3, 1, 2, 2, 3, 4],
+        'Segno Ends Volta': [0, 1, 1, 0, 1, 1, 2],
+        'Alternatives In Body': [0, 1, 3, 4, 0, 2, 3, 5, 6],
+        'Written Apart': [0, 1, 0, 1, 0, 1, 0, 1, 2],
+        'Pickup Endings': [0, 1, 2, 1, 2, 3],
+        'Spacer At Repeat': [0, 1, 2, 3, 1, 2, 4, 5],
+        'Spacer At Segno': [0, 1, 2, 1, 2, 3],
+        'Chord Names At Repeat': [0, 1, 0, 1, 2],
+        'Split Over Barline': [0, 1, 0, 1, 2],
+        'Context Applied': [0, 1, 2, 1, 2, 3],
+        'Shared Once': [0, 1, 2, 1, 3, 4],
+        'Shared Twice': [0, 1, 2, 1, 3, 4, 0, 1, 2, 1, 3, 4],
+      });
+      // A repeat's end written with each context that heard it (curator.ly's for a while, no order said): once.
+      {
+        final kept = cases.pick(cases.scores.singleWhere((e) => e.piece == 'Copies').index)!;
+        var by = 0;
+        final data = [
+          for (final line in kept.data.split('\n'))
+            if (!line.startsWith('{"t":"unfolded"') && !(line.startsWith('{"t":"repeat"') && by >= 2))
+              line.replaceAllMapped(RegExp(r'"span":(\[[^\]]*\]|null)'), (_) => '"by":${by++}'),
+        ].join('\n');
+        expect(ScoreMetadata.read(LilyPondScore.read(kept.svg, data).musicXML).form.playedOrder(), [0, 1, 0, 1, 2]);
+      }
+      // Pickup endings (a 1. of a beat, the 2. finishing its bar) one after the other, not one in another's: one ending of
+      // both (one to a barline), played as its barlines say too.
+      {
+        final xml = read('Pickup Endings').musicXML;
+        final bare = xml.replaceAll(RegExp('<miscellaneous-field name="${ScoreForm.orderField}">[^<]*</miscellaneous-field>'), '');
+        expect([xml.contains('<ending number="1, 2" type="start">1. 2.</ending>'), xml.contains(ScoreForm.endingsField), ScoreMetadata.read(bare).form.playedOrder()], [
+          true, false, [0, 1, 2, 1, 2, 3], //
+        ]);
+      }
+      // Brackets on every staff (a Volta_engraver in each) written once, an ending in another's too.
+      {
+        final xml = read('Brackets On Every Staff').musicXML;
+        expect([xml.contains('</ending><ending'), RegExp('name="${ScoreForm.endingsField}">([^<]*)').firstMatch(xml)?[1]], [false, '3-3:1 4-4:2']);
+      }
+      // A MusicXML's repeats, its bars apart by spaces, each one's marks by '/' (F a forward repeat, B a backward, E1,3 an
+      // ending starting and its numbers, e one going on, '.' none): endings out of order, a bracket in two, a 1.
+      // alone (a backward alone after it going back to where it ends), a repeat on its own 1. in another, one in a 1. (of a
+      // repeat no forward starts too), one starting in a last ending, going on past it, and endings in a repeat's body (after a
+      // 1. alone too), a 2. in two around a repeat in it, and a 1. starting with a repeat of its own, of a repeat no forward starts;
+      // endings starting a repeat's body after bars of none, and a repeat's 1. with a repeat of its own in it, after its start;
+      // a D.C. or D.S. in a 1. that sends none back (S a segno, DC a D.C., DS a D.S.): after it, the last ending.
+      List<int> played(String bars) {
+        Set<int>? numbers;
+        return ScoreForm([
+          for (final marks in [for (final bar in bars.split(' ')) bar.split('/')])
+            if (marks.where((m) => m.startsWith('E')).firstOrNull case final e)
+              BarForm(
+                forward: marks.contains('F'),
+                backward: marks.contains('B') ? 2 : null,
+                endings: e != null ? numbers = {for (final n in e.substring(1).split(',')) int.parse(n)} : (marks.contains('e') ? numbers : null),
+                endingStart: e != null,
+                segnos: marks.contains('S') ? const {''} : const {},
+                daCapo: marks.contains('DC'),
+                dalSegno: marks.contains('DS') ? '' : null,
+              ),
+        ]).playedOrder();
+      }
+      const forms = {
+        '. F E1,3/B E2/B .': [0, 1, 2, 1, 3, 1, 2, 4],
+        'F . E1 E1/B E2 .': [0, 1, 2, 3, 0, 1, 4, 5],
+        'F . E1/B E2 E2 .': [0, 1, 2, 0, 1, 3, 4, 5],
+        'F E1/B . F B B .': [0, 1, 0, 2, 3, 4, 3, 4, 5, 5, 6],
+        'F E1/B . F B . E1/B E2 .': [0, 1, 0, 2, 3, 4, 3, 4, 5, 6, 5, 7, 8],
+        'F . F/E1/B E2 ./B .': [0, 1, 2, 3, 4, 0, 1, 2, 3, 4, 5],
+        'F F/E1/B e/B E2': [0, 1, 1, 2, 0, 3],
+        '. . E1 e/F/B e/B': [0, 1, 2, 3, 3, 4, 0, 1],
+        'F E1/B E2/F . B .': [0, 1, 0, 2, 3, 4, 2, 3, 4, 5],
+        'F . E1 E2 . E1/B E2 .': [0, 1, 2, 4, 5, 0, 1, 3, 4, 6, 7],
+        '. F E1/B F E1 E2 . E1/B E2 .': [0, 1, 2, 1, 3, 4, 6, 7, 3, 5, 6, 8, 9],
+        '. F E1/B F E1/B F/E2 B/e E2 .': [0, 1, 2, 1, 3, 4, 3, 5, 6, 5, 6, 7, 8],
+        '. F/E1/B e/B E2': [0, 1, 1, 2, 0, 3],
+        '. F/E1 E2 . B .': [0, 1, 3, 4, 2, 3, 4, 5],
+        '. F/E1 F/e e/B e/B E2 .': [0, 1, 2, 3, 2, 3, 4, 5, 6],
+        '. E1/DC E2 .': [0, 1, 0, 2, 3],
+        'S . E1/DS E2 .': [0, 1, 2, 0, 1, 3, 4],
+        '. E1 e/DC E2 e .': [0, 1, 2, 0, 3, 4, 5],
+      };
+      expect({for (final bars in forms.keys) bars: played(bars)}, forms);
+      // A piano's dynamics on a line between its staves are its own.
+      {
+        final d = _dynamics(read('Piano Dynamics'));
+        expect([d.at('P1', 4) > d.at('P1', 0), d.at('P1', 10) < d.at('P1', 8)], [true, true]);
+      }
+      // Each named as its own header says, after a score set in a markup (numbered, no titles).
+      expect([for (final e in cases.scores) e.piece], everyElement(isNotEmpty));
+      expect(read('After').engraving.measures, hasLength(3));
+      expect(read('After').musicXML, contains('<movement-title>After</movement-title>'));
+      // A hairpin LilyPond threw away (never ended) swells nothing.
+      {
+        final d = _dynamics(read('Unterminated'));
+        expect([d.at('P1', 5), d.at('P1', 13)], [d.at('P1', 1), greaterThan(d.at('P1', 9))]);
+      }
+      // A percent repeat's copies play what they repeat: a bar's, in a repeat, and two bars', tied as it is (a tie into it,
+      // from before it, not), and of voices of their own.
+      {
+        final percent = read('Percent');
+        final starts = [0.0];
+        for (final m in percent.engraving.measures) {
+          starts.add(starts.last + m.duration);
+        }
+        expect([for (final n in soundingNotes(percent.musicXML, starts)) (n.midi, n.tied)], [
+          (60, false), (62, false), (62, false), (64, false), (64, true), (65, false), (64, false), (64, true), (65, false), //
+          (67, false), (67, true), (67, false),
+        ]);
+        expect(ScoreMetadata.read(percent.musicXML).form.playedOrder(), [0, 1, 2, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+        // Of voices of their own, << \\ >>'s and \partCombine's.
+        final voices = read('Percent Voices');
+        final notes = soundingNotes(voices.musicXML, [0, 4, 8, 12]).toList();
+        List<int> bar(double start) => [for (final n in notes) if (n.start >= start && n.start < start + 4) n.midi]..sort();
+        expect([bar(0), bar(4), bar(8)], [
+          [40, 40, 40, 40, 48, 48, 48, 48, 64, 72, 74], [40, 40, 40, 40, 48, 48, 48, 48, 64, 72, 74], [41, 50, 65], //
+        ]);
+        // What is written in it alone (curator.ly's number of the repeat with it): beside a voice with a percent repeat of
+        // its own, a voice ending at the sign and one silent in the copy; a voice's rest with voices of their own after it;
+        // and a note tied on at its end to the note after it.
+        List<List<int>> bars(String piece, int count) {
+          final notes = soundingNotes(read(piece).musicXML, [for (var b = 0; b <= count; b++) 4.0 * b]).toList();
+          return [for (var b = 0; b < count; b++) [for (final n in notes) if (n.start >= 4 * b && n.start < 4 * b + 4) n.midi]..sort()];
+        }
+        expect([bars('Percent Beside Percent', 4), bars('Percent Beside Voices', 3), bars('Percent Of A Rest', 3)], [
+          [[55, 64, 72, 72], [55, 64, 72, 72], [55, 64, 72, 72], [65, 74]],
+          [[60, 64, 67, 72], [64, 72], [60, 74]],
+          [[64, 72, 74, 76], [64, 72, 74, 76], [65]],
+        ]);
+        expect([for (final n in soundingNotes(read('Percent Tied On').musicXML, [0, 4, 8, 12])) (n.midi, n.tied)], [
+          (60, false), (62, false), (60, false), (62, false), (62, true), //
+        ]);
+      }
     }
   });
 }

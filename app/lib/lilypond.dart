@@ -6,7 +6,7 @@ import 'dart:isolate';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart' show rootBundle;
-import 'package:score_engine/score_engine.dart' show FontFace, LilyPondScore, TextFonts;
+import 'package:score_engine/score_engine.dart' show FontFace, LilyPondBook, LilyPondScore, TextFonts;
 
 import 'app_folders.dart';
 import 'downloader.dart';
@@ -95,6 +95,23 @@ melody = \\relative c'' {
   \\new Staff \\with { instrumentName = ${quoted(part)} } \\melody
 }
 ''');
+
+  /// Its files' text, by path: the main file's at [path].
+  Map<String, String> get texts => {
+        path: text,
+        for (final MapEntry(key: p, value: bytes) in files.entries) p: utf8.decode(bytes, allowMalformed: true),
+      };
+
+  /// It with the files of [changed] (by path, as [texts] names them) of that text.
+  LilySource withTexts(Map<String, String> changed) => LilySource(
+        name: name,
+        text: changed[path] ?? text,
+        folder: folder,
+        origin: origin,
+        files: {
+          for (final MapEntry(key: p, value: bytes) in files.entries) p: switch (changed[p]) { final t? => utf8.encode(t), null => bytes },
+        },
+      );
 
   /// [text] as a LilyPond string, quoted: its `\` and `"` escaped.
   static String quoted(String text) => '"${text.replaceAll(r'\', r'\\').replaceAll('"', r'\"')}"';
@@ -199,21 +216,50 @@ melody = \\relative c'' {
       text.replaceAll(RegExp(r'%\{[\s\S]*?%\}'), '').replaceAll(RegExp(r'%[^\n]*'), '');
 }
 
-/// What a run of LilyPond gave: its SVG and the data file Curator's settings wrote (both null
-/// when it engraved nothing), and what it reported.
+/// What a run of LilyPond gave: its SVG, a page for each score of the file, and the data file
+/// Curator's settings wrote (none when it engraved nothing), and what it reported.
 class LilyPondRun {
-  const LilyPondRun({this.svg, this.data, this.problems = const [], this.log = ''});
-  final String? svg, data;
+  LilyPondRun({this.pages = const [], this.data, this.problems = const [], this.log = '', this.kept = false});
+
+  /// A project's engraving, as it keeps it: one score.
+  LilyPondRun.of(LilyPondProject project) : this(pages: [project.svg], data: project.data, kept: true);
+
+  /// Whether it is a project's score alone, as kept ([LilyPondRun.of]): not every score of its file.
+  final bool kept;
+
+  final List<String> pages;
+  final String? data;
   final List<LilyProblem> problems;
 
   /// Everything it said, as it said it.
   final String log;
 
-  bool get engraved => svg != null && data != null;
+  bool get engraved => pages.isNotEmpty && data != null;
 
-  /// What a project keeps of [source] as this run engraved it ([engraved]).
-  LilyPondProject keep(LilySource source) => LilyPondProject(
-      folder: source.folder, files: source.files, svg: svg!, data: data!, version: LilyPond.version, settings: LilyPond.settingsVersion);
+  /// The scores it engraved: more than one where the file has several (`\score`s, a `\book`'s).
+  late final LilyPondBook book = LilyPondBook.read(engraved ? pages : const [], data ?? '');
+
+  /// The score at [index] in its file (the first, where it has none there), as a project keeps it
+  /// ([LilyPondBook.pick]); its first page and the whole data file where no page could be told to
+  /// be a score's; null when it engraved nothing.
+  ({String svg, String data, int index})? score(int index) =>
+      book.pick(index) ?? (engraved ? (svg: pages.first, data: data!, index: 0) : null);
+
+  /// What a project keeps of [source] as this run engraved it ([engraved]): the score at [score]
+  /// in its file.
+  LilyPondProject keep(LilySource source, {int score = 0}) {
+    final kept = this.score(score)!;
+    return LilyPondProject(
+        folder: source.folder, files: source.files, svg: kept.svg, data: kept.data, version: LilyPond.version, settings: LilyPond.settingsVersion);
+  }
+}
+
+/// What a LilyPond project keeps, as this Curator has it.
+extension LilyPondKept on LilyPondProject {
+  /// Whether it was engraved by an older LilyPond, or with older settings than this Curator's:
+  /// engraved again, it reads what they didn't (a form, hairpins, titles, the order it is played
+  /// in). Not by a newer one (a newer Curator's), which this LilyPond may not read.
+  bool get outdated => LilyPond.isOlder(version) || settings < LilyPond.settingsVersion;
 }
 
 /// LilyPond, which engraves a LilyPond project's score: the official build of [version],
@@ -226,9 +272,13 @@ abstract final class LilyPond {
   static const version = '2.26.0';
 
   /// The revision of Curator's settings ([settingsAsset]) a project's engraving was made with:
-  /// one older than this build's can be engraved again from its source. 3: text set in the
-  /// project's text font ([engrave]); 2 in Academico; 1 in the system's serif.
-  static const settingsVersion = 3;
+  /// one older than this build's can be engraved again from its source. 7: the order it is played
+  /// in written, as LilyPond unfolds it (a percent repeat's copy, a cadenza's bars, where a repeat
+  /// is written too); 6: titles written; 5:
+  /// hairpins written; 4: the score's form written (repeats' times, segni, codas, D.S., D.C. and
+  /// Fine); 3: text set in the project's text font ([engrave]); 2 in Academico; 1 in the system's
+  /// serif.
+  static const settingsVersion = 7;
 
   /// [svg] and [data] (a run's, or a project's) read as a score on another isolate: a long
   /// score's takes a while. Static, so its closure takes nothing else along ([LilySource.readApart]).
@@ -348,14 +398,15 @@ abstract final class LilyPond {
       if (cancel?.cancelled ?? false) throw const DownloadException(DownloadProblem.cancelled);
       final text = log.toString();
       final problems = parseProblems(text, workPath: work.path);
-      final svg = _page(output);
+      final pages = _pages(output);
       final data = dataFile.existsSync() ? dataFile.readAsStringSync() : null;
       if (code != 0 && problems.every((p) => !p.error)) {
         problems.add(LilyProblem(text.trim().split('\n').lastOrNull ?? 'LilyPond stopped.', error: true));
       }
+      final engraved = pages.isNotEmpty && data != null;
       return LilyPondRun(
-        svg: svg == null || data == null ? null : relativeLinks(svg, work.path),
-        data: svg == null ? null : data,
+        pages: engraved ? [for (final page in pages) relativeLinks(page, work.path)] : const [],
+        data: engraved ? data : null,
         problems: problems,
         log: text.replaceAll('${work.path}${Platform.pathSeparator}', ''),
       );
@@ -364,18 +415,21 @@ abstract final class LilyPond {
     }
   }
 
-  /// The page LilyPond drew the score on: `<output>.svg`, or of several pages (a book with a
-  /// title page) the first with anything Curator's settings tagged.
-  static String? _page(String output) {
-    final single = File('$output.svg');
-    if (single.existsSync()) return single.readAsStringSync();
-    for (var n = 1; n < 1000; n++) {
-      final page = File('$output-$n.svg');
-      if (!page.existsSync()) return null;
-      final svg = page.readAsStringSync();
-      if (svg.contains('data-c=')) return svg;
-    }
-    return null;
+  /// The pages LilyPond drew the scores on, one a score, in the file's order: `<output>.svg`, or
+  /// of several pages (several scores, a page of words) `<output>-<n>.svg`; each `\book` after the
+  /// first as `<output>-curator-book<k>` (Curator's settings name it so). Those with anything the
+  /// settings tagged.
+  static List<String> _pages(String output) {
+    final name = output.split(Platform.pathSeparator).last;
+    final page = RegExp('^${RegExp.escape(name)}(?:-curator-book(\\d{1,6}))?(?:-(\\d{1,6}))?\\.svg\$');
+    final found = <(int, int, File)>[
+      for (final f in File(output).parent.listSync().whereType<File>())
+        if (page.firstMatch(f.path.split(Platform.pathSeparator).last) case final m?) (int.parse(m[1] ?? '0'), int.parse(m[2] ?? '0'), f),
+    ]..sort((a, b) => a.$1 != b.$1 ? a.$1.compareTo(b.$1) : a.$2.compareTo(b.$2));
+    return [
+      for (final (_, _, f) in found)
+        if (f.readAsStringSync() case final svg when svg.contains('data-c=')) svg,
+    ];
   }
 
   /// [svg] with its point-and-click links naming each file by its path in the score's folder
@@ -439,6 +493,169 @@ abstract final class LilyPond {
             file: file, line: int.parse(m.group(2)!), column: int.parse(m.group(3)!), error: m.group(4) != 'warning'));
       } else if (plain.firstMatch(line) case final m?) {
         out.add(LilyProblem(m.group(2)!.trim(), error: m.group(1) != 'warning'));
+      }
+    }
+    return out;
+  }
+
+  // MARK: Updating the syntax
+
+  /// [text]'s `\version` (`"2.18.2"` as `[2, 18, 2]`), on a line no comment takes; null where it
+  /// has none.
+  static List<int>? versionOf(String text) => switch (_version.firstMatch(text)) {
+        final m? => [for (final n in m[1]!.split('.')) int.parse(n)],
+        null => null,
+      };
+
+  static final _version = RegExp(r'^[^%\n]*\\version\s*"(\d{1,4}(?:\.\d{1,4})*)"', multiLine: true);
+
+  /// Whether LilyPond [version] (`2.24.4`) is older than this one; one that can't be read is.
+  static bool isOlder(String version) {
+    final v = [for (final n in version.split('.')) int.tryParse(n)];
+    return v.contains(null) || _older([for (final n in v) n!]);
+  }
+
+  /// Whether [v] is a LilyPond older than this one.
+  static bool _older(List<int> v) {
+    final now = [for (final n in version.split('.')) int.parse(n)];
+    for (var i = 0; i < now.length; i++) {
+      final n = i < v.length ? v[i] : 0;
+      if (n != now[i]) return n < now[i];
+    }
+    return false;
+  }
+
+  /// Which of a score's files ([texts], by path; the main one at [main]) are written for an older
+  /// LilyPond than this one, each with the version it is from: its own `\version`, or (an included
+  /// file with none) the main file's; none convert-ly can't read ([_convertible]) but where
+  /// [unread] (to be given to it, which says why: an included file with none of its own is
+  /// converted from the main file's then).
+  static Map<String, String> olderIn(Map<String, String> texts, String main, {bool unread = false}) {
+    final mainText = texts[main] ?? '', mainVersion = unread || _convertible(mainText) ? versionOf(mainText) : null;
+    return {
+      for (final MapEntry(key: path, value: text) in texts.entries)
+        if (versionOf(text) ?? (path == main ? null : mainVersion) case final v? when _older(v) && (unread || _convertible(text))) path: v.join('.'),
+    };
+  }
+
+  /// Whether convert-ly reads [text]'s version, as it does whatever version it is told to convert
+  /// from: the first `\version` in it, a comment's too, of three numbers, or of two with an even
+  /// second (a stable LilyPond); it stops at any other. A text with none it reads. Its string is
+  /// read after any space, as it is given ([_converted]).
+  static bool _convertible(String text) {
+    final strict = RegExp(r'\\version\s*"([0-9]+(?:[.]([0-9]+))([.][0-9]+)?)"').firstMatch(text);
+    if (strict != null && (strict[3] != null || (int.tryParse(strict[2]!)?.isEven ?? false))) return true;
+    return !RegExp(r'\\version\s*"[0-9.]+"').hasMatch(text);
+  }
+
+  /// Its convert-ly, which updates a score written for an older LilyPond to this one's syntax, as
+  /// a command (on Windows its script, run by the Python it comes with); null when it isn't here.
+  static List<String>? get _convertLy {
+    if (!installed) return null;
+    String at(String name) => [folder.path, 'bin', name].join(Platform.pathSeparator);
+    final command = Platform.isWindows ? [at('python.exe'), at('convert-ly.py')] : [at('convert-ly')];
+    return command.every((p) => File(p).existsSync()) ? command : null;
+  }
+
+  /// Whether [convert] can be run here.
+  static bool get canConvert => _convertLy != null;
+
+  /// The files of [texts] written for an older LilyPond ([olderIn]) updated to this one's syntax
+  /// by its convert-ly, each `\version` this LilyPond's: those it changed, by path, and what it
+  /// said (what it couldn't convert, and why). Throws a [StateError] when it isn't here.
+  static Future<({Map<String, String> texts, List<LilyProblem> problems})> convert(Map<String, String> texts, String main) async {
+    final command = _convertLy;
+    if (command == null) throw StateError('convert-ly is not installed.');
+    // those it can't read too, for what it says of them
+    final older = olderIn(texts, main, unread: true), files = older.entries.toList();
+    // a few at a time: a score of many files, each convert-ly holding three of the app's pipes
+    final done = List<({String? text, List<LilyProblem> problems})?>.filled(files.length, null);
+    var next = 0;
+    Future<void> worker() async {
+      while (next < files.length) {
+        final i = next++;
+        final MapEntry(key: path, value: from) = files[i];
+        done[i] = await _converted(command, path, texts[path]!, from);
+      }
+    }
+
+    await Future.wait([for (var i = 0; i < Platform.numberOfProcessors.clamp(1, 8); i++) worker()]);
+    return (
+      texts: convertedTexts(texts, main, older, [for (final d in done) d!.text]),
+      problems: [for (final d in done) ...d!.problems],
+    );
+  }
+
+  /// Of [texts] (the main file at [main]), those [convert] changed: of the files it was run on
+  /// ([older], [olderIn]'s, each with the version it is from), what convert-ly gave ([results], in
+  /// turn; null where one is left as it was). An included file with no `\version` (converted from
+  /// the main file's) gets its own, as convert-ly writes one: this LilyPond's where it is
+  /// converted, the one it is from where it is left and the main file isn't, so whatever comes
+  /// of the main file's (left, its conversion not put in, undone) it isn't converted again, nor
+  /// taken for converted.
+  @visibleForTesting
+  static Map<String, String> convertedTexts(Map<String, String> texts, String main, Map<String, String> older, List<String?> results) {
+    final files = older.entries.toList();
+    final mainConverted = files.indexed.any((f) => f.$2.key == main && results[f.$1] != null);
+    String? converted(int i) {
+      final MapEntry(key: path, value: from) = files[i];
+      final text = results[i];
+      if (path == main || versionOf(texts[path] ?? '') != null) return text;
+      if (text != null) return '\\version "$version"\n$text';
+      return mainConverted ? '\\version "$from"\n${texts[path] ?? ''}' : null;
+    }
+
+    return {for (final (i, f) in files.indexed) f.key: ?converted(i)};
+  }
+
+  /// [text], the file at [path], updated by convert-ly ([command]) from LilyPond [from]: null where
+  /// it is as it was, or convert-ly stopped; what it said.
+  static Future<({String? text, List<LilyProblem> problems})> _converted(List<String> command, String path, String text, String from) async {
+    final process = await Process.start(
+      command.first,
+      // from the version read here: convert-ly's own is the first `\version` in the text, one a
+      // comment takes too; none added where there is none (an included file)
+      [...command.skip(1), '-c', '-n', '--from=$from', '-'],
+      environment: {'PYTHONIOENCODING': 'utf-8'},
+    );
+    const decoder = Utf8Decoder(allowMalformed: true);
+    final out = process.stdout.transform(decoder).join(), err = process.stderr.transform(decoder).join();
+    // its `\version` read and rewritten as LilyPond reads it, after any space: convert-ly's only
+    // after spaces (one after a tab or a line break kept as it was, the file's syntax updated)
+    process.stdin.add(utf8.encode(text.replaceAllMapped(RegExp(r'\\version(\s+)"'), (m) => m[1]!.replaceAll(' ', '').isEmpty ? m[0]! : r'\version "')));
+    await process.stdin.close();
+    final code = await process.exitCode;
+    final converted = (await out).replaceAll('\r\n', '\n');
+    final problems = conversionProblems(await err, path);
+    if (code != 0 && problems.every((p) => !p.error)) problems.add(LilyProblem('convert-ly stopped.', file: path, error: true));
+    return (text: code == 0 && converted.isNotEmpty && converted != text ? converted : null, problems: problems);
+  }
+
+  /// What convert-ly said of the file at [path] ([said]): what it can't convert, each with what
+  /// it says after (why, or what to do), its warnings and errors; not how far it got. It names
+  /// itself as it was run: `convert-ly`, on Windows `convert-ly.py`.
+  @visibleForTesting
+  static List<LilyProblem> conversionProblems(String said, String path) {
+    final out = <LilyProblem>[];
+    final progress = RegExp(r'^(?:Applying conversion:\s*)?(?:\d+(?:\.\d+)+,?\s*)*');
+    const name = r'convert-ly(?:\.py)?';
+    final own = RegExp('^$name(?: \\(|: Processing)'), done = RegExp(r'There (?:was|were) \d+ errors?\.$');
+    // an error about a file names it first, none from stdin: `error: : Invalid version string`
+    final tagged = RegExp('^(?:$name: )?(warning|error|programming error):(?:\\s*:)? (.*)\$');
+    var open = false; // the last line's message goes on in this one
+    for (final line in const LineSplitter().convert(said)) {
+      final text = line.replaceFirst(progress, '').trim();
+      if (text.isEmpty || own.hasMatch(text) || done.hasMatch(text)) {
+        open = false;
+      } else if (tagged.firstMatch(text) case final m?) {
+        out.add(LilyProblem(m[2]!.trim(), file: path, error: m[1] != 'warning'));
+        open = true; // its second line: `Stopping at last successful rule`
+      } else if (open) {
+        final last = out.removeLast();
+        out.add(LilyProblem('${last.message} $text', file: path, error: last.error));
+      } else {
+        out.add(LilyProblem(text, file: path));
+        open = true;
       }
     }
     return out;

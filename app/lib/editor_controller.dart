@@ -441,7 +441,8 @@ class EditorController extends ChangeNotifier {
       final error = run.problems.where((p) => p.error).firstOrNull;
       throw FormatException(error?.message ?? 'Nothing to engrave.');
     }
-    final made = (project: run.keep(text), score: await LilyPond.readScore(run.svg!, run.data!));
+    final kept = run.keep(text, score: LilyPondBook.pickedIn(lilypond.data)); // the same of a file's several
+    final made = (project: kept, score: await LilyPond.readScore(kept.svg, kept.data));
     if (identical(_source, source)) _lilyPondEngravings[fonts.text] = made; // else another score opened meanwhile
     return made;
   }

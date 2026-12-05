@@ -149,7 +149,7 @@ score-wide ones. (`app/test/in_step_test.dart` checks this table is `ProjectModu
 | Module | Version | Optional | Settings | Holds | Files |
 | --- | --- | --- | --- | --- | --- |
 | `pdf` | 2 | no | no | A PDF score's layout: its pages' systems, staves and barlines, masks, instruments, meter and key | |
-| `lilypond` | 1 | no | no | A LilyPond score's: the files it includes, which LilyPond engraved it, the main file's folder | `lilypond/files/<path>`, `lilypond/score.svg`, `lilypond/score.jsonl` |
+| `lilypond` | 2 | no | no | A LilyPond score's: the files it includes, which LilyPond engraved it, the main file's folder; which of the file's scores it is (2: another than the first; the first's written 1) | `lilypond/files/<path>`, `lilypond/score.svg`, `lilypond/score.jsonl` |
 | `midi` | 1 | yes | no | How the MIDI view's rows are drawn | |
 | `fonts` | 1 | no | yes | The music, text and captions' fonts; whether an added music font is embedded | `fonts/<name>.font`, `fonts/<name>.json` |
 | `engraving` | 1 | no | yes | Engraving options over the app's, typography, the flags that change the engraving | |
@@ -201,7 +201,9 @@ So that every file ever written still opens, and the Curators before still say w
   raise its `version` and add a step from the old one to its `migrations`. Raise it whenever a
   Curator before would lose or misread the change (one that reads it and saves again writes only
   what it knows). A Curator that doesn't know the new version then asks for an update, unless the
-  module is optional.
+  module is optional. Where only some projects hold what the old one would misread, those are
+  written in the new version and the rest in the old, so a Curator before still opens them
+  (`ProjectModule.versionOf`: `lilypond` is 2 only for a score other than its file's first).
 - **Optional** only when nothing the score shows or plays depends on it: a Curator before opens
   the project without it, and keeps it.
 - **Something new** with no place in a module is a new module: a new id, version 1, in

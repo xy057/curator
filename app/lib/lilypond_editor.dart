@@ -22,10 +22,12 @@ import 'lilypond.dart';
 import 'lilypond_cura.dart';
 import 'lilypond_dialog.dart';
 import 'lilypond_language.dart';
+import 'menu_kit.dart';
 import 'ui_kit.dart';
 
-/// What the LilyPond editor gives back: the score as edited, and LilyPond's engraving of it.
-typedef LilyPondEdit = ({LilySource source, LilyPondRun run});
+/// What the LilyPond editor gives back: the score as edited, LilyPond's engraving of it, and
+/// which of the file's scores is the one (its place in the file: 0 the first, or the only one).
+typedef LilyPondEdit = ({LilySource source, LilyPondRun run, int score});
 
 /// A LilyPond score's source in an editor of its own, over the window: its files (the main one
 /// and those it includes) as code, highlighted, what can be typed offered as it is; under them the
@@ -33,26 +35,60 @@ typedef LilyPondEdit = ({LilySource source, LilyPondRun run});
 /// what the caret's line wrote is marked), and what LilyPond said was wrong (a click goes there).
 /// Engrave (⌘R) engraves it again. Done gives back the source with its engraving, engraving it
 /// first when it changed since (and staying, its errors shown, when LilyPond found any); null when
-/// nothing changed. [run]: an engraving of [source] made already, shown as it opens. Its text
-/// is set and drawn in [textFont] (see [LilyPond.textFontFor]). Without LilyPond, Engrave asks
-/// for it, [downloadHub] opening Settings ▸ Download Hub over the editor. With [cura], Cura works
-/// on the source beside it, never engraving it.
+/// nothing changed. [run]: an engraving of [source] made already, shown as it opens ([outdated]:
+/// made by an older Curator, so Done engraves it again). Of a file of several scores, the one at
+/// [score] is shown, another chosen above the code. Written for an older LilyPond, Update Syntax
+/// updates it with LilyPond's convert-ly. [changed]: the source or its engraving isn't the
+/// project's (updated so already, [notes] what convert-ly said of it; or engraved again), so Done
+/// gives it back unchanged too. Its text is set
+/// and drawn in [textFont] (see [LilyPond.textFontFor]). Without LilyPond, Engrave asks for it,
+/// [downloadHub] opening Settings ▸ Download Hub over the editor. With [cura], Cura works on the
+/// source beside it, never engraving it.
 Future<LilyPondEdit?> showLilyPondEditor(BuildContext context, LilySource source,
-        {LilyPondRun? run, String textFont = TextFonts.academico, required VoidCallback downloadHub, CuraCodeRun? cura}) =>
+        {LilyPondRun? run,
+        int score = 0,
+        bool outdated = false,
+        bool changed = false,
+        List<LilyProblem> notes = const [],
+        String textFont = TextFonts.academico,
+        required VoidCallback downloadHub,
+        CuraCodeRun? cura}) =>
     Navigator.of(context, rootNavigator: true).push<LilyPondEdit>(PageRouteBuilder(
       opaque: true,
       transitionDuration: motion(context, 200),
       reverseTransitionDuration: motion(context, 160),
-      pageBuilder: (_, _, _) => LilyPondEditor(source: source, run: run, textFont: textFont, downloadHub: downloadHub, cura: cura),
+      pageBuilder: (_, _, _) =>
+          LilyPondEditor(
+              source: source,
+              run: run,
+              score: score,
+              outdated: outdated,
+              changed: changed,
+              notes: notes,
+              textFont: textFont,
+              downloadHub: downloadHub,
+              cura: cura),
       transitionsBuilder: (_, animation, _, child) =>
           FadeTransition(opacity: CurvedAnimation(parent: animation, curve: Curves.easeOutCubic), child: child),
     ));
 
 class LilyPondEditor extends StatefulWidget {
   const LilyPondEditor(
-      {super.key, required this.source, this.run, this.textFont = TextFonts.academico, required this.downloadHub, this.cura});
+      {super.key,
+      required this.source,
+      this.run,
+      this.score = 0,
+      this.outdated = false,
+      this.changed = false,
+      this.notes = const [],
+      this.textFont = TextFonts.academico,
+      required this.downloadHub,
+      this.cura});
   final LilySource source;
   final LilyPondRun? run;
+  final int score;
+  final bool outdated, changed;
+  final List<LilyProblem> notes;
   final String textFont;
   final VoidCallback downloadHub;
 
@@ -76,8 +112,10 @@ class _LilyPondEditorState extends State<LilyPondEditor> with DiscardGuard<LilyP
   late final Map<String, String> _opened = _texts();
   late String _shown = _paths.first;
 
-  /// The latest engraving, what it engraved, and its drawing (once read).
+  /// The latest engraving, what it engraved, and its drawing (once read): of a file of several
+  /// scores, the one at [_score].
   LilyPondRun? _run;
+  late int _score = widget.score;
   Map<String, String>? _runTexts;
   LilyPondDrawing? _drawing;
 
@@ -86,6 +124,16 @@ class _LilyPondEditorState extends State<LilyPondEditor> with DiscardGuard<LilyP
 
   /// The engraving under way.
   DownloadCancel? _engraving;
+
+  /// Whether convert-ly is updating the syntax ([_updateSyntax]); what it said, until the score is
+  /// engraved again.
+  bool _updating = false;
+  late List<LilyProblem> _notes = widget.notes;
+
+  /// The files written for an older LilyPond, each with the version ([LilyPond.olderIn]): known
+  /// until a file changes.
+  Map<String, String> get _older => _olderKnown ??= LilyPond.olderIn(_texts(), _source.path);
+  Map<String, String>? _olderKnown;
 
   final _editorFocus = FocusNode(debugLabel: 'LilyPond code');
   final _hScroll = ScrollController(), _vScroll = ScrollController();
@@ -110,7 +158,9 @@ class _LilyPondEditorState extends State<LilyPondEditor> with DiscardGuard<LilyP
     }
     if (widget.run case final run?) {
       _run = run;
-      _runTexts = _opened;
+      if (!widget.outdated) _runTexts = _opened; // (else stale: Done engraves it again)
+      _drawn = run.book.scores;
+      _drawnWhole = !run.kept;
       if (run.engraved) _read(run);
     }
   }
@@ -139,8 +189,11 @@ class _LilyPondEditorState extends State<LilyPondEditor> with DiscardGuard<LilyP
 
   bool get _edited => !mapEquals(_texts(), _opened);
 
+  /// Whether another score of the file is chosen than the one it opened on.
+  bool get _rechosen => _score != widget.score;
+
   @override
-  bool get losesWork => _edited;
+  bool get losesWork => _edited || _rechosen;
 
   @override
   String get discardContent => 'The score stays as it was.'.tr;
@@ -163,6 +216,7 @@ class _LilyPondEditorState extends State<LilyPondEditor> with DiscardGuard<LilyP
   /// caret's notes marked). The editor tells this when it takes a file's controller too, as it is
   /// built: then after that frame.
   void _codeChanged() {
+    _olderKnown = null;
     if (SchedulerBinding.instance.schedulerPhase != SchedulerPhase.persistentCallbacks) return _showChange();
     if (_changePending) return;
     _changePending = true;
@@ -181,9 +235,12 @@ class _LilyPondEditorState extends State<LilyPondEditor> with DiscardGuard<LilyP
   // MARK: Engraving
 
   /// Engraves the source as it is now (where LilyPond isn't here, it is asked for: see
-  /// [engraveWithLilyPond]); its problems shown, its drawing once read.
+  /// [engraveWithLilyPond]); its problems shown, its drawing once read. Not while Update Syntax is
+  /// at work (⌘R): it engraves what it gives. The score chosen of a file's several (meanwhile too)
+  /// stays chosen where the scores moved ([followLilyPondScore]), an engraving that failed between
+  /// passed over; [_lost] where which it is can't be told.
   Future<void> _engrave() async {
-    if (_engraving != null) return;
+    if (_engraving != null || _updating) return;
     final source = _current(), texts = _texts();
     LilyPondRun run;
     if (!LilyPond.installed) {
@@ -207,28 +264,110 @@ class _LilyPondEditorState extends State<LilyPondEditor> with DiscardGuard<LilyP
       }
       if (!mounted || cancel.cancelled) return;
     }
+    final scores = run.book.scores;
     setState(() {
       _run = run;
       _runTexts = texts;
       _unreadable = null;
+      _notes = const [];
+      if (scores.isNotEmpty) {
+        final followed = followLilyPondScore(_drawn, scores, _score, whole: _drawnWhole);
+        _lost = scores.length > 1 && (_lost || followed == null);
+        _score = followed ?? _score;
+        _drawn = scores;
+        _drawnWhole = true;
+      }
     });
     if (run.engraved) await _read(run);
   }
 
-  /// [run]'s engraving read (on another isolate) and drawn, in place of the one before.
+  /// The scores of the latest engraving that drew any, [_score] one of them: from which the score
+  /// chosen is followed to the next's ([_engrave]).
+  List<LilyPondEntry> _drawn = const [];
+
+  /// Whether [_drawn] is every score of the file (not a project's kept one alone, as the editor
+  /// opened it).
+  bool _drawnWhole = true;
+
+  /// Whether which score was chosen couldn't be told at an engraving ([_engrave]), and none has
+  /// been chosen in the Score menu since (nor has the file but one now).
+  bool _lost = false;
+
+  /// [run]'s engraving read (on another isolate) and drawn, in place of the one before: the score
+  /// chosen, or the first where the file no longer has it; why not where it can't be. Read again
+  /// meanwhile (another chosen), the latest is drawn.
   Future<void> _read(LilyPondRun run) async {
-    final (svg, data) = (run.svg!, run.data!);
+    final picked = run.score(_score);
+    if (picked == null) return;
+    _score = picked.index;
+    final read = ++_reads;
+    bool current() => mounted && run == _run && read == _reads;
     try {
-      final score = await LilyPond.readScore(svg, data);
-      if (!mounted || run != _run) return;
+      final score = await LilyPond.readScore(picked.svg, picked.data);
+      if (!current()) return;
       setState(() {
+        _unreadable = null;
         _drawing?.dispose();
         _drawing = LilyPondDrawing(score, textFontFamily: TextFonts.familyOf(widget.textFont));
       });
       _markCaretLine();
     } on Object catch (e) {
-      if (mounted && run == _run) setState(() => _unreadable = describeError(e));
+      // not the score before it drawn in its place
+      if (current()) {
+        setState(() {
+          _unreadable = describeError(e);
+          _drawing?.dispose();
+          _drawing = null;
+        });
+      }
     }
+  }
+
+  int _reads = 0;
+
+  /// Update Syntax: the files written for an older LilyPond updated to this one's by its convert-ly
+  /// ([LilyPond.convert]), each a step of its file's Undo (not one typed in meanwhile); then
+  /// engraved, what convert-ly said listed with what LilyPond says.
+  Future<void> _updateSyntax() async {
+    if (_updating || _engraving != null) return;
+    final before = _texts();
+    setState(() => _updating = true);
+    ({Map<String, String> texts, List<LilyProblem> problems}) done;
+    try {
+      done = await LilyPond.convert(before, _source.path);
+    } on Object catch (e) {
+      done = (texts: const {}, problems: [LilyProblem(describeError(e), error: true)]);
+    } finally {
+      if (mounted) setState(() => _updating = false);
+    }
+    if (!mounted) return;
+    for (final MapEntry(key: path, value: text) in done.texts.entries) {
+      if (_code[path] case final c? when c.text == before[path]) putText(c, text);
+    }
+    await _engrave();
+    if (mounted) setState(() => _notes = done.problems);
+  }
+
+  /// Where in [path] what convert-ly couldn't convert ([note]) is first written: its line (from 1)
+  /// and column (from 0); the file's top where it doesn't say.
+  ({int line, int column}) _whereNoted(String path, String note) {
+    final term = RegExp(r'^Not smart enough to convert (.+?)\.(?:\s|$)').firstMatch(note)?[1];
+    final text = _code[path]?.text ?? '';
+    final at = term == null ? -1 : text.indexOf(term);
+    if (at < 0) return (line: 1, column: 0);
+    final before = text.substring(0, at);
+    return (line: '\n'.allMatches(before).length + 1, column: at - (before.lastIndexOf('\n') + 1));
+  }
+
+  /// Shows the score at [index] of the file's, which Done keeps.
+  void _choose(int index) {
+    if (_run == null) return;
+    if (index == _score) return setState(() => _lost = false);
+    setState(() {
+      _score = index;
+      _lost = false;
+    });
+    unawaited(_read(_run!));
   }
 
   // MARK: Going to the source
@@ -273,19 +412,20 @@ class _LilyPondEditorState extends State<LilyPondEditor> with DiscardGuard<LilyP
 
   Future<void> _done() async {
     if (left || !await _curaMayClose()) return;
-    if (!_edited && (widget.run?.engraved ?? false)) return leave();
+    if (!_edited && !_rechosen && !widget.outdated && !widget.changed && (widget.run?.engraved ?? false)) return leave();
     if (_stale) {
       final asked = questionsAsked;
       await _engrave();
       // Cancel's question put meanwhile (or quitting's, the same), or left: its answer decides
       // (Done again takes it).
       if (!undisturbed(asked)) return;
-      // Engraved just now: its errors are seen before it is taken (Done again takes it).
-      if (_stale || (_run?.problems.any((p) => p.error) ?? false)) return;
+      // Engraved just now: its errors are seen before it is taken, and another score of the file
+      // in the place of the one chosen, gone (Done again takes it).
+      if (_stale || _lost || (_run?.problems.any((p) => p.error) ?? false)) return;
     }
     final run = _run;
     if (run == null || !run.engraved) return; // LilyPond's errors say why
-    leave((source: _current(), run: run));
+    leave((source: _current(), run: run, score: _score));
   }
 
   @override
@@ -296,7 +436,7 @@ class _LilyPondEditorState extends State<LilyPondEditor> with DiscardGuard<LilyP
 
   Future<void> _cancel() async {
     if (left || !await _curaMayClose()) return;
-    if (!_edited) return discard();
+    if (!losesWork) return discard();
     if (await askToDiscard() && mounted) {
       discard();
     } else if (mounted && !left) {
@@ -390,7 +530,7 @@ class _LilyPondEditorState extends State<LilyPondEditor> with DiscardGuard<LilyP
                         Expanded(child: _editor(context)),
                         _divider(context, constraints.maxHeight),
                         SizedBox(height: preview, child: _preview(context)),
-                        if (_problems.isNotEmpty) ...[Divider(height: 1, color: colors.line), _problemList(context)],
+                        if (_problems.isNotEmpty || _lost) ...[Divider(height: 1, color: colors.line), _problemList(context)],
                       ]);
                     },
                   ),
@@ -423,9 +563,21 @@ class _LilyPondEditorState extends State<LilyPondEditor> with DiscardGuard<LilyP
             Flexible(
                 child: Text(_source.name, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: colors.textMuted))),
             const SizedBox(width: 12),
-            if (_engraving != null) PulsingDot(color: colors.accent, size: 8),
+            if (_engraving != null || _updating) PulsingDot(color: colors.accent, size: 8),
           ]),
         ),
+        if (_run?.engraved ?? false)
+          if (_run!.book.scores case final scores when scores.length > 1) ...[
+            ToolbarValueMenu<int>(
+              tooltip: 'Score'.tr,
+              label: lilyPondScoreName(scores.firstWhere((e) => e.index == _score, orElse: () => scores.first)),
+              items: (context) => [
+                for (final e in scores) checkedMenuItem(context, value: e.index, checked: e.index == _score, child: Text(lilyPondScoreName(e))),
+              ],
+              onSelected: _choose,
+            ),
+            const ToolbarDivider(),
+          ],
         ...undoRedoButtons(context, undo: c.canUndo ? c.undo : null, redo: c.canRedo ? c.redo : null),
         ToolbarButton(icon: AppIcon.search.of(context), tooltip: 'Find ({key})'.fill({'key': shortcut('⌘F')}), onPressed: _find),
         if (widget.cura != null)
@@ -436,14 +588,21 @@ class _LilyPondEditorState extends State<LilyPondEditor> with DiscardGuard<LilyP
             onPressed: () => _curaShown ? setState(() => _curaShown = false) : _curaKey(),
           ),
         const ToolbarDivider(),
+        if (LilyPond.canConvert && _older.isNotEmpty) ...[
+          Tip(
+            message: 'Written for LilyPond {version}'.fill({'version': _older[_source.path] ?? _older.values.first}),
+            child: OutlinedButton(onPressed: _engraving == null && !_updating ? _updateSyntax : null, child: Text('Update Syntax'.tr)),
+          ),
+          const SizedBox(width: 8),
+        ],
         Tip(
           message: 'Engrave ({key})'.fill({'key': shortcut('⌘R')}),
-          child: OutlinedButton(onPressed: _engraving == null ? _engrave : null, child: Text('Engrave'.tr)),
+          child: OutlinedButton(onPressed: _engraving == null && !_updating ? _engrave : null, child: Text('Engrave'.tr)),
         ),
         const ToolbarDivider(),
         OutlinedButton(onPressed: _cancel, child: Text('Cancel'.tr)),
         const SizedBox(width: 8),
-        FilledButton(onPressed: _engraving == null ? _done : null, child: Text('Done'.tr)),
+        FilledButton(onPressed: _engraving == null && !_updating ? _done : null, child: Text('Done'.tr)),
       ]),
     );
   }
@@ -484,6 +643,7 @@ class _LilyPondEditorState extends State<LilyPondEditor> with DiscardGuard<LilyP
         focusNode: _editorFocus,
         prompts: _prompts,
         kindOf: _kind,
+        comments: lilyPondComments,
       ),
     );
   }
@@ -584,15 +744,31 @@ class _LilyPondEditorState extends State<LilyPondEditor> with DiscardGuard<LilyP
     if (link != null) _goTo(link.file, link.line, link.column);
   }
 
-  /// LilyPond's problems with the latest engraving: errors first.
+  /// LilyPond's problems with the latest engraving, and what convert-ly said updating the syntax
+  /// for it: errors first.
   List<LilyProblem> get _problems => [
         ...?_run?.problems.where((p) => p.error),
+        ..._notes.where((p) => p.error),
+        ..._notes.where((p) => !p.error),
         ...?_run?.problems.where((p) => !p.error),
       ];
 
   Widget _problemList(BuildContext context) => CodeProblemList(problems: [
+        // which score Done keeps, where it can't be told ([_lost]): the one shown, or one chosen
+        if (_lost) (text: 'Choose the score to keep.'.tr, error: true, onTap: null),
         for (final p in _problems)
-          (text: describeLilyProblem(p), error: p.error, onTap: p.line == null ? null : () => _goTo(p.file, p.line!, (p.column ?? 1) - 1)),
+          (
+            text: describeLilyProblem(p),
+            error: p.error,
+            onTap: switch (p) {
+              LilyProblem(:final line?) => () => _goTo(p.file, line, (p.column ?? 1) - 1),
+              LilyProblem(:final file?) when _code.containsKey(file) => () {
+                  final at = _whereNoted(file, p.message);
+                  _goTo(file, at.line, at.column);
+                },
+              _ => null,
+            },
+          ),
       ]);
 }
 

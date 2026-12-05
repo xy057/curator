@@ -31,8 +31,12 @@ abstract class ProjectModule {
   /// `score`, `media` or `modules`.
   final String id;
 
-  /// The version [write] writes.
+  /// The version [write] writes: of a state, [versionOf].
   final int version;
+
+  /// The version [write] writes of [state]: [version], or an older one where a Curator that
+  /// knows only that one reads what [state] holds as this one does (and opens the project).
+  int versionOf(ProjectState state) => version;
 
   /// Whether a Curator that can't read it (one too old) may open the project without it, and
   /// keep it as it is ([ForeignModule]): nothing the score shows or plays depends on it.
@@ -997,8 +1001,17 @@ final class _Pdf extends ProjectModule {
 /// with the data beside it `lilypond/score.jsonl`, so it opens without LilyPond; which LilyPond
 /// engraved it, and where the main file is among the files. A Curator that can't read it can't
 /// show the score.
+///
+/// 2: the score kept may be another than the first of its file's (its data's `picked` line), which
+/// a Curator of 1 shows, but engraves again as the first; a project of the first one is written 1.
 final class _LilyPond extends ProjectModule {
-  const _LilyPond() : super('lilypond');
+  const _LilyPond() : super('lilypond', version: 2);
+
+  @override
+  int versionOf(ProjectState state) => switch (state.lilypond) {
+        final lilypond? when LilyPondBook.pickedIn(lilypond.data) != 0 => 2,
+        _ => 1,
+      };
 
   static const _svg = 'lilypond/score.svg', _data = 'lilypond/score.jsonl';
 

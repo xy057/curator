@@ -83,13 +83,15 @@ Future<void> showSettingsDialog(
 
 /// Edit ▸ Project Settings… (⇧⌘,): the open project's own settings, laid out as Settings
 /// ([_projectCategories]). Each change is an edit: an Undo step, saved with the project.
-/// [editScore] is Project Info's Edit…, called once this window is gone; [replaceScore] its
+/// [editScore] is Project Info's Edit…, called once this window is gone, as [engraveAgain] is
+/// (Engrave Again, a LilyPond score's engraved by an older Curator); [replaceScore] its
 /// Replace… (the app's, which asks first), called over it with a way to close it; [downloadHub]
 /// opens Settings ▸ Download Hub, called once this window is gone (one settings window at a
 /// time), where a LilyPond score's text font asks for LilyPond.
 Future<void> showProjectSettingsDialog(BuildContext context, AppSettings settings, EditorController controller,
         {String? page,
         Future<void> Function()? editScore,
+        Future<void> Function()? engraveAgain,
         Future<void> Function(VoidCallback leave)? replaceScore,
         VoidCallback? downloadHub}) =>
     _showWindow(
@@ -101,6 +103,7 @@ Future<void> showProjectSettingsDialog(BuildContext context, AppSettings setting
         updater: Updater(), // nothing here asks it
         page: page,
         editScore: editScore,
+        engraveAgain: engraveAgain,
         replaceScore: replaceScore,
         downloadHub: downloadHub,
       ),
@@ -276,6 +279,7 @@ typedef _Context = ({
   EditorController? controller,
   Updater updater,
   Future<void> Function()? editScore,
+  Future<void> Function()? engraveAgain,
   Future<void> Function(VoidCallback leave)? replaceScore,
   VoidCallback? downloadHub, // Settings ▸ Download Hub, the window it is called from gone
 });
@@ -694,6 +698,19 @@ final _projectCategories = <_Category>[
                   },
             child: Text('Edit…'.tr),
           ),
+          // A LilyPond score engraved by an older Curator: what it didn't read (a form, hairpins,
+          // titles) read as it is engraved again.
+          if (c.engraveAgain != null && open && (c.controller!.lilypond?.outdated ?? false))
+            Tip(
+              message: 'Engraved by an older Curator'.tr,
+              child: OutlinedButton(
+                onPressed: () {
+                  Navigator.pop(context); // LilyPond's dialog, and the replacement's question, take the window
+                  c.engraveAgain!();
+                },
+                child: Text('Engrave Again'.tr),
+              ),
+            ),
           OutlinedButton(
             onPressed: c.replaceScore == null || !open
                 ? null
@@ -1206,13 +1223,14 @@ class _SettingsWindow extends StatefulWidget {
       this.page,
       this.search,
       this.editScore,
+      this.engraveAgain,
       this.replaceScore,
       this.downloadHub});
   final _Window kind;
 
   /// Searched for when it opens (File ▸ Attacca ▸ Settings…: its rows); null: nothing.
   final String? search;
-  final Future<void> Function()? editScore;
+  final Future<void> Function()? editScore, engraveAgain;
   final Future<void> Function(VoidCallback leave)? replaceScore;
   final VoidCallback? downloadHub;
   final AppSettings settings;
@@ -1278,6 +1296,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
       controller: widget.controller,
       updater: Updater(),
       editScore: null,
+      engraveAgain: null,
       replaceScore: null,
       downloadHub: hub == null
           ? null
@@ -1315,6 +1334,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
         controller: widget.controller,
         updater: widget.updater,
         editScore: widget.editScore,
+        engraveAgain: widget.engraveAgain,
         replaceScore: widget.replaceScore,
         downloadHub: widget.downloadHub == null ? null : _downloadHub,
       );

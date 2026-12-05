@@ -22,7 +22,10 @@ import 'package:curated_score/editor_controller.dart';
 import 'package:curated_score/file_names.dart';
 import 'package:curated_score/l10n/l10n.dart';
 import 'package:curated_score/curascript_language.dart' show curaScriptCode;
+import 'package:curated_score/lilypond.dart' show LilyPond, LilyPondKept;
 import 'package:curated_score/lilypond_cura.dart';
+import 'package:curated_score/lilypond_dialog.dart' show followLilyPondScore;
+import 'package:curated_score/lilypond_language.dart' show lilyPondComments;
 import 'package:curated_score/lua_language.dart' show luaCode;
 import 'package:curated_score/macros.dart' show macroRanText;
 import 'package:curated_score/media_converter.dart';
@@ -35,7 +38,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/painting.dart' show Size;
 import 'package:flutter/services.dart' show KeyDownEvent, KeyRepeatEvent, LogicalKeyboardKey, PhysicalKeyboardKey, TextEditingValue, TextSelection;
 import 'package:flutter/widgets.dart' show BuildContext, FocusNode, KeyEventResult;
-import 'package:re_editor/re_editor.dart' show CodeLineEditingController, CodeLineSelection;
+import 'package:re_editor/re_editor.dart' show CodeLine, CodeLineEditingController, CodeLineEditingValue, CodeLines, CodeLineSelection, TextLineBreak;
 import 'package:score_engine/score_engine.dart';
 
 import '../../packages/score_engine/test/demo_score.dart' show flutePianoScore;
@@ -1606,6 +1609,123 @@ void main() {
       curaLilyPondShape('{' * 200000);
       expect(clock.elapsed, lessThan(const Duration(seconds: 10)));
     }
+    // What convert-ly says as Update Syntax lists it: under the name it runs by on Windows too, an error's second line its own.
+    expect([
+      for (final p in LilyPond.conversionProblems(r'''convert-ly.py (GNU LilyPond) 2.26.0
+
+convert-ly.py: Processing `'...
+Applying conversion: 2.12.3, 2.13.0, 2.13.1,
+Not smart enough to convert \bar ".".
+\bar "." now produces a thick barline.
+Please refer to the manual for details, and update manually.
+2.13.4, 2.13.10, 2.26.0
+convert-ly.py: error: : Invalid version string `2.19'
+Valid version strings consist of three numbers, separated by dots, e.g. `2.8.12'
+convert-ly.py: warning: There was 1 error.
+''', 'a.ly'))
+        (p.file, p.error, p.message),
+    ], [
+      ('a.ly', false, r'Not smart enough to convert \bar ".". \bar "." now produces a thick barline. Please refer to the manual for details, and update manually.'),
+      ('a.ly', true, "Invalid version string `2.19' Valid version strings consist of three numbers, separated by dots, e.g. `2.8.12'"),
+    ]);
+    // Which files it is offered for: none of a version it can't read (after any space), the first in the text, a comment's too;
+    // where it is run, those too, for what it says of them, and an included file with none, from the main file's: converted,
+    // its own written (this LilyPond's), so not converted again whatever comes of the main file's (left, typed in, undone);
+    // left where the main file is converted, the one it is from written, so offered again.
+    Map<String, String> converted(Map<String, String> texts, List<String?> results) =>
+        LilyPond.convertedTexts(texts, 'a.ly', LilyPond.olderIn(texts, 'a.ly', unread: true), results);
+    final kept = converted({'a.ly': r'\version "2.18.2"', 'e.ly': 'x'}, [r'\version "2.26.0"', null]);
+    expect([
+      LilyPond.olderIn({
+        'a.ly': r'\version "2.18.2"', 'b.ly': r'\version "2.19"', 'c.ly': r'\version "2"', 'd.ly': '% \\version "2.19"\n\\version "2.18.2"',
+        'e.ly': 'x', 'f.ly': r'\version "2.24"', 'g.ly': r'\version "2.26.0"', 'h.ly': '\\version\t"2.19"', 'i.ly': '\\version\n"2.18.2"',
+      }, 'a.ly'),
+      LilyPond.olderIn({'a.ly': r'\version "2.19"', 'e.ly': 'x'}, 'a.ly'),
+      LilyPond.olderIn({'a.ly': r'\version "2.18.2"', 'b.ly': r'\version "2.19"'}, 'a.ly', unread: true),
+      LilyPond.olderIn({'a.ly': r'\version "2.19"', 'e.ly': 'x'}, 'a.ly', unread: true),
+      converted({'a.ly': r'\version "2.19"', 'e.ly': 'x', 'f.ly': r'\version "2.18.2"'}, [null, 'y', 'z']),
+      LilyPond.olderIn({'a.ly': r'\version "2.19.0"', 'e.ly': '\\version "${LilyPond.version}"\ny'}, 'a.ly', unread: true),
+      converted({'a.ly': r'\version "2.18.2"', 'e.ly': 'x'}, ['w', 'y']),
+      LilyPond.olderIn({'a.ly': r'\version "2.18.2"', ...converted({'a.ly': r'\version "2.18.2"', 'e.ly': 'x'}, ['w', 'y'])..remove('a.ly')}, 'a.ly'),
+      kept,
+      LilyPond.olderIn(kept, 'a.ly'),
+    ], [
+      {'a.ly': '2.18.2', 'e.ly': '2.18.2', 'f.ly': '2.24', 'i.ly': '2.18.2'}, isEmpty, {'a.ly': '2.18.2', 'b.ly': '2.19'},
+      {'a.ly': '2.19', 'e.ly': '2.19'}, {'e.ly': '\\version "${LilyPond.version}"\ny', 'f.ly': 'z'}, {'a.ly': '2.19.0'},
+      {'a.ly': 'w', 'e.ly': '\\version "${LilyPond.version}"\ny'}, {'a.ly': '2.18.2'},
+      {'a.ly': r'\version "2.26.0"', 'e.ly': '\\version "2.18.2"\nx'}, {'e.ly': '2.18.2'},
+    ]);
+    // The score chosen of a file's several, its file engraved again: by its name where that is its alone, else by its place
+    // where the file has as many scores, else (of several) asked for; a project's, as kept, by its name, else its place.
+    LilyPondEntry s(int index, String piece, [String title = '']) => (index: index, title: title, piece: piece, parts: const [], bars: 1);
+    final ab = [s(0, 'A'), s(1, 'B')], suite = [for (var i = 0; i < 3; i++) s(i, '', 'Suite')];
+    expect([
+      followLilyPondScore(ab, [s(0, 'New'), s(1, 'A'), s(2, 'B')], 1),
+      followLilyPondScore(ab, [s(0, 'A'), s(1, 'B minor')], 1),
+      followLilyPondScore(ab, [s(0, 'B')], 1),
+      followLilyPondScore([...ab, s(2, 'C')], [s(0, 'A'), s(1, 'C')], 1),
+      followLilyPondScore(suite, [...suite, s(3, '', 'Suite')], 2),
+      followLilyPondScore(suite, suite, 2),
+      followLilyPondScore(const [], ab, 1),
+      followLilyPondScore([s(0, ''), s(1, '')], [s(0, ''), s(1, ''), s(2, '')], 1),
+      followLilyPondScore([s(0, '', 'Suite'), s(1, '', 'Suite')], [s(0, 'Prelude', 'Suite'), s(1, '', 'Suite')], 1),
+      // (a project's kept score alone before, as the editor opens it)
+      followLilyPondScore([s(2, '')], [s(0, ''), s(1, ''), s(2, '')], 2, whole: false),
+      followLilyPondScore([s(2, '', 'Suite')], suite, 2, whole: false),
+      followLilyPondScore([s(1, 'B')], [s(0, 'B'), s(1, 'C')], 1, whole: false),
+      followLilyPondScore([s(2, '')], ab, 2, whole: false),
+    ], [2, 1, 0, null, null, 2, 1, null, 1, 2, 2, 0, null]);
+    // A project engraved by an older LilyPond, or with older settings, is engraved again; by a newer one, not.
+    expect([
+      for (final (version, settings) in [('2.24.4', LilyPond.settingsVersion), ('2.26.0', LilyPond.settingsVersion), ('2.28.0', LilyPond.settingsVersion),
+        ('2.28.0', LilyPond.settingsVersion - 1), ('2.26.0', LilyPond.settingsVersion + 1), ('', LilyPond.settingsVersion)])
+        LilyPondProject(svg: '', data: '', version: version, settings: settings).outdated,
+    ], [true, false, false, true, false, true]);
+    // ⌘/ in the LilyPond editor: a line starting a block comment, or ending one, is commented, never has its % taken off;
+    // ⌘/ again gives it back as it was.
+    (String, int, int) comment(String text, CodeLineSelection selection) {
+      final out = lilyPondComments.format(CodeLineEditingValue(codeLines: CodeLines.fromText(text), selection: selection), '  ', true);
+      return (out.codeLines.asString(TextLineBreak.lf), out.selection.baseOffset, out.selection.extentOffset);
+    }
+    final block = '  %{\n  c4 d\n\n  %}', all = const CodeLineSelection(baseIndex: 0, baseOffset: 2, extentIndex: 3, extentOffset: 4);
+    expect([
+      comment('%{ note %} c4', const CodeLineSelection.collapsed(index: 0, offset: 3)),
+      comment('% %{ note %} c4', const CodeLineSelection.collapsed(index: 0, offset: 5)),
+      comment(block, all),
+      comment('  % %{\n  % c4 d\n\n  % %}', const CodeLineSelection(baseIndex: 0, baseOffset: 4, extentIndex: 3, extentOffset: 6)),
+      comment('% c4', const CodeLineSelection.collapsed(index: 0, offset: 0)),
+    ], [
+      ('% %{ note %} c4', 5, 5),
+      ('%{ note %} c4', 3, 3),
+      ('  % %{\n  % c4 d\n\n  % %}', 4, 6),
+      (block, 2, 4),
+      ('c4', 0, 0),
+    ]);
+    // A folded one's hidden lines with it, where the least indented of all starts (never in the middle of one), a block
+    // comment's start or any other; ⌘/ again gives them back.
+    CodeLineEditingValue toggle(CodeLineEditingValue v) => lilyPondComments.format(v, '  ', true);
+    String shown(CodeLineEditingValue v) => v.codeLines.asString(TextLineBreak.lf);
+    final folded = toggle(CodeLineEditingValue(
+      codeLines: CodeLines.of([const CodeLine('    %{', [CodeLine('  c4 d'), CodeLine('c4'), CodeLine('    %}')]), const CodeLine('}')]),
+      selection: const CodeLineSelection.collapsed(index: 0, offset: 4),
+    ));
+    final music = CodeLineEditingValue(
+      codeLines: CodeLines.of([
+        const CodeLine('music = {'), const CodeLine(r'    \relative {', [CodeLine('c4 d e f'), CodeLine('g1 a b c')]), const CodeLine('    }'),
+        const CodeLine('}'),
+      ]),
+      selection: const CodeLineSelection(baseIndex: 0, baseOffset: 0, extentIndex: 1, extentOffset: 4),
+    );
+    final foldedBlock = CodeLineEditingValue(
+      codeLines: CodeLines.of([const CodeLine('  %{', [CodeLine('  c4 d'), CodeLine('  e f')]), const CodeLine('  %}'), const CodeLine('g4')]),
+      selection: const CodeLineSelection.collapsed(index: 0, offset: 2),
+    );
+    expect([(shown(folded), folded.selection.baseOffset), shown(toggle(music)), shown(toggle(toggle(music))), shown(toggle(toggle(foldedBlock)))], [
+      ('%     %{\n%   c4 d\n% c4\n%     %}\n}', 6),
+      '% music = {\n%     \\relative {\n% c4 d e f\n% g1 a b c\n    }\n}',
+      shown(music),
+      shown(foldedBlock),
+    ]);
   });
 }
 

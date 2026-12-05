@@ -1,5 +1,5 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:score_engine/score_engine.dart' show TextFonts;
+import 'package:score_engine/score_engine.dart' show LilyPondBook, LilyPondEntry, TextFonts;
 
 import 'app_colors.dart';
 import 'dialog_kit.dart';
@@ -158,12 +158,84 @@ class _LilyPondDialogState extends State<LilyPondDialog> {
   }
 }
 
+/// What a score of a file of several is called: its `\header`'s piece, else its title, else its
+/// place ("Score 2"). Names, never translated.
+String lilyPondScoreName(LilyPondEntry score) => switch ((score.piece, score.title)) {
+      (final piece, _) when piece.isNotEmpty => piece,
+      (_, final title) when title.isNotEmpty => title,
+      _ => 'Score {n}'.fill({'n': score.index + 1}),
+    };
+
+/// Which of [after], a file's scores engraved again (some), is the one at [chosen] of [before],
+/// those engraved the time before: the one of its name, where that names only it before and after;
+/// else the one at its place, where the file has as many as before (renamed, or edited in place),
+/// or none were before; else, of several, null (only the user knows which). Where [before] is a
+/// project's kept score alone (not [whole]), its file's others unknown: the one of its name, where
+/// that names one, else the one at its place, where there is one.
+int? followLilyPondScore(List<LilyPondEntry> before, List<LilyPondEntry> after, int chosen, {bool whole = true}) {
+  String? name(LilyPondEntry e) => e.piece.isEmpty && e.title.isEmpty ? null : lilyPondScoreName(e);
+  if (before.where((e) => e.index == chosen).firstOrNull case final was? when name(was) != null) {
+    final named = [for (final e in after) if (name(e) == name(was)) e.index];
+    if (named.length == 1 && (!whole || before.where((e) => name(e) == name(was)).length == 1)) return named.single;
+  }
+  final placed = after.any((e) => e.index == chosen);
+  if (after.length > 1 && (whole ? before.isNotEmpty && after.length != before.length : !placed)) return null;
+  return placed ? chosen : after.first.index;
+}
+
+/// What a score of a file of several has: its parts, how many bars.
+String lilyPondScoreDetail(LilyPondEntry score) {
+  final parts = score.parts.join(', ');
+  return switch ((parts.isEmpty, score.bars == 1)) {
+    (true, true) => '1 bar'.tr,
+    (true, false) => '{n} bars'.fill({'n': score.bars}),
+    (false, true) => '{parts} · 1 bar'.fill({'parts': parts}),
+    (false, false) => '{parts} · {n} bars'.fill({'parts': parts, 'n': score.bars}),
+  };
+}
+
+/// Which of the scores LilyPond engraved of [name] ([book], several) the project is: their place
+/// in the file; null when cancelled. [current]: the one marked first.
+Future<int?> chooseLilyPondScore(BuildContext context, String name, LilyPondBook book, {int? current}) => showAppDialog<int>(
+      context: context,
+      builder: (context) {
+        final colors = context.colors;
+        return AppDialog(
+          title: Text('Which Score?'.tr),
+          content: SizedBox(
+            width: dialogWidth(context, 420),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 360),
+              child: ListView(shrinkWrap: true, children: [
+                for (final score in book.scores)
+                  InkWell(
+                    key: ValueKey('LilyPond score ${score.index}'),
+                    autofocus: score.index == (current ?? book.scores.first.index),
+                    borderRadius: AppStyle.of(context).radius(6),
+                    onTap: () => Navigator.pop(context, score.index),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 2, children: [
+                        Text(lilyPondScoreName(score), style: TextStyle(color: colors.text)),
+                        Text(lilyPondScoreDetail(score), style: TextStyle(fontSize: 12.5, color: colors.textMuted)),
+                      ]),
+                    ),
+                  ),
+              ]),
+            ),
+          ),
+          actions: [OutlinedButton(onPressed: () => Navigator.pop(context), child: Text('Cancel'.tr))],
+        );
+      },
+    );
+
 /// The system's monospace font, as the app shows code: LilyPond's source, what it said.
 const monospace = TextStyle(fontFamily: 'Menlo', fontFamilyFallback: ['Consolas', 'monospace']);
 
 /// [problem] as LilyPond says it: `score.ly:12:5: syntax error…`.
 String describeLilyProblem(LilyProblem problem) => switch (problem) {
       LilyProblem(:final file?, :final line?, :final column?) => '$file:$line:$column: ${problem.message}',
+      LilyProblem(:final file?, line: null) => '$file: ${problem.message}', // convert-ly's
       _ => problem.message,
     };
 

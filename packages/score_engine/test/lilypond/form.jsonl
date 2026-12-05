@@ -1,0 +1,119 @@
+{"t":"ctx","s":0,"k":1,"n":"Global","id":"","p":-1}
+{"t":"ctx","s":0,"k":0,"n":"Score","id":"\\new","p":1}
+{"t":"measure","s":0,"m":"0","pos":"0","len":"3/4","bar":1,"sig":"(3 . 4)","timing":true}
+{"t":"ctx","s":0,"k":2,"n":"Staff","id":"","p":0}
+{"t":"ctx","s":0,"k":3,"n":"Voice","id":"","p":2}
+{"t":"NoteHead","s":0,"c":2,"l":2,"k":3,"m":"0","g":"0","cn":"Voice","st":2,"p":[1,0,"0"],"d":"3/4","tr":[0,0,"0"],"drum":"","sp":1,"dl":1,"dd":1,"ds":"1"}
+{"t":"Hairpin","s":0,"c":3,"l":2,"k":3,"m":"0","g":"0","grow":1}
+{"t":"Clef","s":0,"c":4,"l":2,"k":2,"m":"0","g":"0","glyph":"clefs.G","pos":-2,"oct":0}
+{"t":"TimeSignature","s":0,"c":5,"l":2,"k":2,"m":"0","g":"0","sig":"(3 . 4)","style":"C"}
+{"t":"StaffSymbol","s":0,"c":7,"l":2,"k":2,"m":"0","g":"0","lines":"(4.0 2.0 0.0 -2.0 -4.0)"}
+{"t":"InstrumentName","s":0,"c":8,"l":2,"k":2,"m":"0","g":"0","long":"Violin","short":""}
+{"t":"VerticalAxisGroup","s":0,"c":9,"l":2,"k":2,"m":"0","g":"0","aff":"()"}
+{"t":"measure","s":0,"m":"3/4","pos":"0","len":"3/4","bar":2,"sig":"(3 . 4)","timing":true}
+{"t":"NoteHead","s":0,"c":28,"l":2,"k":3,"m":"3/4","g":"0","cn":"Voice","st":2,"p":[1,1,"0"],"d":"3/4","tr":[0,0,"0"],"drum":"","sp":2,"dl":1,"dd":1,"ds":"1"}
+{"t":"BarLine","s":0,"c":29,"l":2,"k":2,"m":"3/4","g":"0","glyph":"|"}
+{"t":"Clef","s":0,"c":30,"l":2,"k":2,"m":"3/4","g":"0","glyph":"clefs.G","pos":-2,"oct":0}
+{"t":"KeySignature","s":0,"c":31,"l":2,"k":2,"m":"3/4","g":"0","alts":"()"}
+{"t":"repeat","s":0,"m":"3/2","rc":3,"ret":2,"alt":null}
+{"t":"measure","s":0,"m":"3/2","pos":"0","len":"3/4","bar":3,"sig":"(3 . 4)","timing":true}
+{"t":"NoteHead","s":0,"c":48,"l":2,"k":3,"m":"3/2","g":"0","cn":"Voice","st":2,"p":[1,2,"0"],"d":"3/4","tr":[0,0,"0"],"drum":"","sp":3,"dl":1,"dd":1,"ds":"1"}
+{"t":"BarLine","s":0,"c":49,"l":2,"k":2,"m":"3/2","g":"0","glyph":":..:"}
+{"t":"Clef","s":0,"c":50,"l":2,"k":2,"m":"3/2","g":"0","glyph":"clefs.G","pos":-2,"oct":0}
+{"t":"KeySignature","s":0,"c":51,"l":2,"k":2,"m":"3/2","g":"0","alts":"()"}
+{"t":"measure","s":0,"m":"9/4","pos":"0","len":"3/4","bar":4,"sig":"(3 . 4)","timing":true}
+{"t":"NoteHead","s":0,"c":68,"l":2,"k":3,"m":"9/4","g":"0","cn":"Voice","st":2,"p":[1,3,"0"],"d":"3/4","tr":[0,0,"0"],"drum":"","sp":4,"dl":1,"dd":1,"ds":"1"}
+{"t":"BarLine","s":0,"c":69,"l":2,"k":2,"m":"9/4","g":"0","glyph":"|"}
+{"t":"Clef","s":0,"c":70,"l":2,"k":2,"m":"9/4","g":"0","glyph":"clefs.G","pos":-2,"oct":0}
+{"t":"KeySignature","s":0,"c":71,"l":2,"k":2,"m":"9/4","g":"0","alts":"()"}
+{"t":"VoltaBracket","s":0,"c":72,"l":-1,"k":0,"m":"9/4","g":"0","text":"1."}
+{"t":"repeat","s":0,"m":"3","rc":null,"ret":1,"alt":1}
+{"t":"measure","s":0,"m":"3","pos":"0","len":"3/4","bar":5,"sig":"(3 . 4)","timing":true}
+{"t":"NoteHead","s":0,"c":90,"l":2,"k":3,"m":"3","g":"0","cn":"Voice","st":2,"p":[1,4,"0"],"d":"3/4","tr":[0,0,"0"],"drum":"","sp":5,"dl":1,"dd":1,"ds":"1"}
+{"t":"BarLine","s":0,"c":91,"l":2,"k":2,"m":"3","g":"0","glyph":":|."}
+{"t":"Clef","s":0,"c":92,"l":2,"k":2,"m":"3","g":"0","glyph":"clefs.G","pos":-2,"oct":0}
+{"t":"KeySignature","s":0,"c":93,"l":2,"k":2,"m":"3","g":"0","alts":"()"}
+{"t":"VoltaBracket","s":0,"c":94,"l":-1,"k":0,"m":"3","g":"0","text":"2."}
+{"t":"segno","s":0,"m":"15/4","label":null}
+{"t":"measure","s":0,"m":"15/4","pos":"0","len":"3/4","bar":6,"sig":"(3 . 4)","timing":true}
+{"t":"NoteHead","s":0,"c":111,"l":2,"k":3,"m":"15/4","g":"0","cn":"Voice","st":2,"p":[1,5,"0"],"d":"3/4","tr":[0,0,"0"],"drum":"","sp":6,"dl":1,"dd":1,"ds":"1"}
+{"t":"Hairpin","s":0,"c":112,"l":2,"k":3,"m":"15/4","g":"0","grow":-1}
+{"t":"BarLine","s":0,"c":113,"l":2,"k":2,"m":"15/4","g":"0","glyph":"|"}
+{"t":"Clef","s":0,"c":114,"l":2,"k":2,"m":"15/4","g":"0","glyph":"clefs.G","pos":-2,"oct":0}
+{"t":"KeySignature","s":0,"c":115,"l":2,"k":2,"m":"15/4","g":"0","alts":"()"}
+{"t":"measure","s":0,"m":"9/2","pos":"0","len":"3/4","bar":7,"sig":"(3 . 4)","timing":true}
+{"t":"NoteHead","s":0,"c":134,"l":2,"k":3,"m":"9/2","g":"0","cn":"Voice","st":2,"p":[1,6,"0"],"d":"3/4","tr":[0,0,"0"],"drum":"","sp":7,"dl":1,"dd":1,"ds":"1"}
+{"t":"BarLine","s":0,"c":135,"l":2,"k":2,"m":"9/2","g":"0","glyph":"|"}
+{"t":"Clef","s":0,"c":136,"l":2,"k":2,"m":"9/2","g":"0","glyph":"clefs.G","pos":-2,"oct":0}
+{"t":"KeySignature","s":0,"c":137,"l":2,"k":2,"m":"9/2","g":"0","alts":"()"}
+{"t":"coda","s":0,"m":"21/4","label":null}
+{"t":"measure","s":0,"m":"21/4","pos":"0","len":"3/4","bar":8,"sig":"(3 . 4)","timing":true}
+{"t":"NoteHead","s":0,"c":154,"l":2,"k":3,"m":"21/4","g":"0","cn":"Voice","st":2,"p":[2,0,"0"],"d":"3/4","tr":[0,0,"0"],"drum":"","sp":8,"dl":1,"dd":1,"ds":"1"}
+{"t":"DynamicTextSpanner","s":0,"c":155,"l":2,"k":3,"m":"21/4","g":"0","grow":1}
+{"t":"BarLine","s":0,"c":156,"l":2,"k":2,"m":"21/4","g":"0","glyph":"|"}
+{"t":"Clef","s":0,"c":157,"l":2,"k":2,"m":"21/4","g":"0","glyph":"clefs.G","pos":-2,"oct":0}
+{"t":"KeySignature","s":0,"c":158,"l":2,"k":2,"m":"21/4","g":"0","alts":"()"}
+{"t":"measure","s":0,"m":"6","pos":"0","len":"3/4","bar":9,"sig":"(3 . 4)","timing":true}
+{"t":"NoteHead","s":0,"c":177,"l":2,"k":3,"m":"6","g":"0","cn":"Voice","st":2,"p":[2,1,"0"],"d":"3/4","tr":[0,0,"0"],"drum":"","sp":9,"dl":1,"dd":1,"ds":"1"}
+{"t":"BarLine","s":0,"c":178,"l":2,"k":2,"m":"6","g":"0","glyph":"|"}
+{"t":"Clef","s":0,"c":179,"l":2,"k":2,"m":"6","g":"0","glyph":"clefs.G","pos":-2,"oct":0}
+{"t":"KeySignature","s":0,"c":180,"l":2,"k":2,"m":"6","g":"0","alts":"()"}
+{"t":"ds","s":0,"m":"27/4","from":"15/4","ret":1,"alt":1}
+{"t":"measure","s":0,"m":"27/4","pos":"0","len":"3/4","bar":10,"sig":"(3 . 4)","timing":true}
+{"t":"NoteHead","s":0,"c":197,"l":2,"k":3,"m":"27/4","g":"0","cn":"Voice","st":2,"p":[2,2,"0"],"d":"3/4","tr":[0,0,"0"],"drum":"","sp":10,"dl":1,"dd":1,"ds":"1"}
+{"t":"BarLine","s":0,"c":198,"l":2,"k":2,"m":"27/4","g":"0","glyph":"||"}
+{"t":"Clef","s":0,"c":199,"l":2,"k":2,"m":"27/4","g":"0","glyph":"clefs.G","pos":-2,"oct":0}
+{"t":"KeySignature","s":0,"c":200,"l":2,"k":2,"m":"27/4","g":"0","alts":"()"}
+{"t":"SectionLabel","s":0,"c":201,"l":-1,"k":0,"m":"27/4","g":"0","text":"Coda"}
+{"t":"measure","s":0,"m":"15/2","pos":"0","len":"3/4","bar":11,"sig":"(3 . 4)","timing":true}
+{"t":"NoteHead","s":0,"c":219,"l":2,"k":3,"m":"15/2","g":"0","cn":"Voice","st":2,"p":[2,3,"0"],"d":"3/4","tr":[0,0,"0"],"drum":"","sp":11,"dl":1,"dd":1,"ds":"1"}
+{"t":"BarLine","s":0,"c":220,"l":2,"k":2,"m":"15/2","g":"0","glyph":"|"}
+{"t":"Clef","s":0,"c":221,"l":2,"k":2,"m":"15/2","g":"0","glyph":"clefs.G","pos":-2,"oct":0}
+{"t":"KeySignature","s":0,"c":222,"l":2,"k":2,"m":"15/2","g":"0","alts":"()"}
+{"t":"measure","s":0,"m":"33/4","pos":"0","len":"3/4","bar":12,"sig":"(3 . 4)","timing":true}
+{"t":"BarLine","s":0,"c":239,"l":2,"k":2,"m":"33/4","g":"0","glyph":"|."}
+{"t":"Clef","s":0,"c":240,"l":2,"k":2,"m":"33/4","g":"0","glyph":"clefs.G","pos":-2,"oct":0}
+{"t":"KeySignature","s":0,"c":241,"l":2,"k":2,"m":"33/4","g":"0","alts":"()"}
+{"t":"span","s":0,"c":155,"end":"6"}
+{"t":"span","s":0,"c":112,"end":"9/2"}
+{"t":"span","s":0,"c":94,"end":"15/4"}
+{"t":"span","s":0,"c":72,"end":"3"}
+{"t":"span","s":0,"c":3,"end":"3/4"}
+{"t":"end","s":0,"m":"33/4"}
+{"t":"ctx","s":1,"k":5,"n":"Global","id":"","p":-1}
+{"t":"ctx","s":1,"k":4,"n":"Score","id":"\\new","p":5}
+{"t":"segno","s":1,"m":"0","label":null}
+{"t":"measure","s":1,"m":"0","pos":"0","len":"3/4","bar":1,"sig":"(3 . 4)","timing":true}
+{"t":"ctx","s":1,"k":6,"n":"Staff","id":"","p":4}
+{"t":"ctx","s":1,"k":7,"n":"Voice","id":"","p":6}
+{"t":"NoteHead","s":1,"c":252,"l":6,"k":7,"m":"0","g":"0","cn":"Voice","st":6,"p":[0,0,"0"],"d":"3/4","tr":[0,0,"0"],"drum":"","sp":0,"dl":1,"dd":1,"ds":"1"}
+{"t":"Clef","s":1,"c":253,"l":6,"k":6,"m":"0","g":"0","glyph":"clefs.C","pos":0,"oct":0}
+{"t":"TimeSignature","s":1,"c":254,"l":6,"k":6,"m":"0","g":"0","sig":"(3 . 4)","style":"C"}
+{"t":"StaffSymbol","s":1,"c":256,"l":6,"k":6,"m":"0","g":"0","lines":"(4.0 2.0 0.0 -2.0 -4.0)"}
+{"t":"InstrumentName","s":1,"c":257,"l":6,"k":6,"m":"0","g":"0","long":"Viola","short":""}
+{"t":"VerticalAxisGroup","s":1,"c":258,"l":6,"k":6,"m":"0","g":"0","aff":"()"}
+{"t":"measure","s":1,"m":"3/4","pos":"0","len":"3/4","bar":2,"sig":"(3 . 4)","timing":true}
+{"t":"NoteHead","s":1,"c":276,"l":6,"k":7,"m":"3/4","g":"0","cn":"Voice","st":6,"p":[0,1,"0"],"d":"3/4","tr":[0,0,"0"],"drum":"","sp":1,"dl":1,"dd":1,"ds":"1"}
+{"t":"BarLine","s":1,"c":277,"l":6,"k":6,"m":"3/4","g":"0","glyph":"|"}
+{"t":"Clef","s":1,"c":278,"l":6,"k":6,"m":"3/4","g":"0","glyph":"clefs.C","pos":0,"oct":0}
+{"t":"KeySignature","s":1,"c":279,"l":6,"k":6,"m":"3/4","g":"0","alts":"()"}
+{"t":"coda","s":1,"m":"3/2","label":null}
+{"t":"measure","s":1,"m":"3/2","pos":"0","len":"3/4","bar":3,"sig":"(3 . 4)","timing":true}
+{"t":"NoteHead","s":1,"c":296,"l":6,"k":7,"m":"3/2","g":"0","cn":"Voice","st":6,"p":[0,2,"0"],"d":"3/4","tr":[0,0,"0"],"drum":"","sp":2,"dl":1,"dd":1,"ds":"1"}
+{"t":"BarLine","s":1,"c":297,"l":6,"k":6,"m":"3/2","g":"0","glyph":"|"}
+{"t":"Clef","s":1,"c":298,"l":6,"k":6,"m":"3/2","g":"0","glyph":"clefs.C","pos":0,"oct":0}
+{"t":"KeySignature","s":1,"c":299,"l":6,"k":6,"m":"3/2","g":"0","alts":"()"}
+{"t":"measure","s":1,"m":"9/4","pos":"0","len":"3/4","bar":4,"sig":"(3 . 4)","timing":true}
+{"t":"NoteHead","s":1,"c":317,"l":6,"k":7,"m":"9/4","g":"0","cn":"Voice","st":6,"p":[0,3,"0"],"d":"3/4","tr":[0,0,"0"],"drum":"","sp":3,"dl":1,"dd":1,"ds":"1"}
+{"t":"BarLine","s":1,"c":318,"l":6,"k":6,"m":"9/4","g":"0","glyph":"|"}
+{"t":"Clef","s":1,"c":319,"l":6,"k":6,"m":"9/4","g":"0","glyph":"clefs.C","pos":0,"oct":0}
+{"t":"KeySignature","s":1,"c":320,"l":6,"k":6,"m":"9/4","g":"0","alts":"()"}
+{"t":"ds","s":1,"m":"3","from":"0","ret":1,"alt":1}
+{"t":"fine","s":1,"m":"3","folded":true}
+{"t":"measure","s":1,"m":"3","pos":"0","len":"3/4","bar":5,"sig":"(3 . 4)","timing":true}
+{"t":"BarLine","s":1,"c":337,"l":6,"k":6,"m":"3","g":"0","glyph":"|."}
+{"t":"Clef","s":1,"c":338,"l":6,"k":6,"m":"3","g":"0","glyph":"clefs.C","pos":0,"oct":0}
+{"t":"KeySignature","s":1,"c":339,"l":6,"k":6,"m":"3","g":"0","alts":"()"}
+{"t":"end","s":1,"m":"3"}
+{"t":"titles","s":0,"title":"Suite","composer":"J. S. Bach","piece":"Menuet"}
+{"t":"titles","s":1,"title":"Suite","composer":"J. S. Bach","piece":"Trio"}

@@ -2,9 +2,11 @@
 %% The whole piece is set on one endless line, and every graphical object is tagged in the
 %% SVG with what made it (data-c: its number, data-g: its kind, data-l: the line, a staff or
 %% lyrics, it belongs to). What the score is (its contexts, bars, notes, clefs, keys and
-%% times, tempo and rehearsal marks) is written beside it, one JSON object a line, to the file
-%% CURATOR_LILYPOND_DATA names. Nothing here may stop a score from engraving: a failure is
-%% written as an error line and the score goes on.
+%% times, tempo and rehearsal marks, dynamics and hairpins, its form: where a repeat starts and
+%% how many times it is played, its segni and codas, D.S., D.C. and Fine, and the order it is
+%% played in, as LilyPond unfolds it; and its titles) is written beside it, one JSON object a
+%% line, to the file CURATOR_LILYPOND_DATA names. Nothing here may stop a score from engraving: a
+%% failure is written as an error line and the score goes on.
 
 %% Text is set in the font Curator draws it in, so that it is spaced as it is drawn (LilyPond's
 %% own, with the SVG backend, is the system's serif: Times on a Mac, narrower): the family
@@ -114,6 +116,176 @@
                (ly:duration-log d) (ly:duration-dot-count d) (curator:str (ly:duration-scale d)))
        ""))
 
+#(define (curator:count n) (if (integer? n) n "null"))
+
+%% One of the events that give the score its form, where it is: a repeat's end (where the
+%% repeat starts, how many times it is played, how many times it goes back, which alternative
+%% it ends: each of a repeat's that goes back has one, the last too where it does; and where it
+%% is written, curator:span), a segno or
+%% coda mark (its number), a D.S. or D.C. (where it goes back to, how many times, which
+%% alternative it ends: a \repeat segno of none has no coda of its own), a Fine
+%% (whether a repeat's last alternative is it) and a jump written as words.
+#(define (curator:form context kind fields)
+   (curator:safely
+    (curator:emit (format #f "{\"t\":\"~a\",\"s\":~a,\"m\":~a~a}" kind curator:score
+                          (curator:moment (ly:context-current-moment context)) fields))))
+
+%% Where an event's music is written: its file, and the line and column it starts and ends at,
+%% or null. A repeat's end is heard once for each context that has it (a staff's, a voice's, a
+%% stanza's that follows the voice), and two parallel copies of a repeat (a \global of its own
+%% in a voice, \partCombine's parts) are each heard: one repeat in another as long as it is
+%% told from them by being written inside it.
+#(define (curator:span ev)
+   (let ((origin (ly:event-property ev 'origin #f)))
+     (if (ly:input-location? origin)
+         (let ((loc (ly:input-both-locations origin)))
+           (if (and (>= (length loc) 5) (string? (car loc)) (and-map integer? (list-head (cdr loc) 4)))
+               (format #f "[~a,~a,~a,~a,~a]" (curator:str (car loc))
+                       (list-ref loc 1) (list-ref loc 2) (list-ref loc 3) (list-ref loc 4))
+               "null"))
+         "null")))
+
+%% Where each percent repeat's copy starts (\repeat percent: a sign in place of its notes), by its
+%% event: its sign is drawn elsewhere (two bars', between them).
+#(define curator:percents (make-hash-table))
+
+%% What each copy plays: its repeat's music numbered, where it starts said once the score is engraved
+%% (its voice, "percent" with the number "id" and how long it is "len"; its contexts' numbers
+%% given in the order they would be without it), and the notes and rests written in it with the numbers
+%% of those it is in ("pc"), each tied on in it ("tie": a tie a copy, or what follows the last,
+%% may end; the music drawn has nothing there to end it; none in music part-combined, which
+%% LilyPond, unfolding it, ties as its parts' voices then fall, some and not others).
+#(define curator:percent-count 0)
+#(define curator:engraving #f)
+#(define curator:percent-starts '())
+
+#(define (curator:percent-start id len)
+   (make-music
+    'ContextSpeccedMusic 'context-type 'Bottom
+    'element (make-music
+              'ApplyContext
+              'procedure (lambda (ctx)
+                           (if (eq? (ly:context-find ctx 'Score) curator:engraving)
+                               (set! curator:percent-starts
+                                     (cons (list ctx (curator:moment (ly:context-current-moment ctx)) len id) curator:percent-starts)))))))
+
+#(define (curator:mark-percents music)
+   (let walk ((m music) (in '()) (tied #f) (combined #f))
+     (if (ly:music? m)
+         (let ((name (ly:music-property m 'name)))
+           (cond
+            ((eq? name 'PercentRepeatedMusic)
+             ;; (music shared, #m twice, numbered once)
+             (if (not (integer? (ly:music-property m 'curator-percent #f)))
+                 (let ((id curator:percent-count) (body (ly:music-property m 'element)))
+                   (set! curator:percent-count (1+ id))
+                   (ly:music-set-property! m 'curator-percent id)
+                   (walk body (cons id in) #f combined)
+                   (ly:music-set-property! m 'element
+                                           (make-sequential-music (list (curator:percent-start id (curator:moment (ly:music-length body))) body))))))
+            (else
+             (if (and (pair? in) (memq name '(NoteEvent RestEvent MultiMeasureRestMusic)))
+                 (begin
+                   (ly:music-set-property! m 'curator-in-percent in)
+                   (if (and (eq? name 'NoteEvent) (not combined)
+                            (or tied (any (lambda (a) (eq? (ly:music-property a 'name) 'TieEvent)) (ly:music-property m 'articulations))))
+                       (ly:music-set-property! m 'curator-tied #t))))
+             (let ((chord-tied (and (eq? name 'EventChord)
+                                    (any (lambda (e) (eq? (ly:music-property e 'name) 'TieEvent)) (ly:music-property m 'elements)))))
+               (walk (ly:music-property m 'element) in #f (or combined (eq? name 'PartCombineMusic)))
+               (for-each (lambda (e) (walk e in chord-tied (or combined (eq? name 'PartCombineMusic)))) (ly:music-property m 'elements)))))))))
+
+#(define (curator:in-percent ev)
+   (let ((in (and ev (ly:event-property ev 'curator-in-percent #f))))
+     (if (pair? in)
+         (format #f ",\"pc\":[~a]~a" (string-join (map number->string in) ",") (if (ly:event-property ev 'curator-tied #f) ",\"tie\":1" ""))
+         "")))
+
+%% The order a score with repeats (\repeat volta, \repeat segno) is played in, as LilyPond unfolds
+%% it (\unfoldRepeats): each of its notes and rests is numbered (curator-id, said with its note or
+%% rest: "i"), and it is played unfolded before it is engraved, unseen and unheard (what it and
+%% the music say, the engraving's again, left unwritten): each moment of that with the numbers of
+%% those heard at it, in turn, then where it ends ("unfolded", of its run "r").
+#(define curator:numbered 0)
+#(define curator:runs 0)
+#(define curator:heard '())
+
+#(define (curator:number ev)
+   (let ((id (and ev (ly:event-property ev 'curator-id #f))))
+     (if (integer? id) (format #f ",\"i\":~a" id) "")))
+
+#(define (Curator_unfolded context)
+   (make-translator
+    ((initialize translator)
+     (ly:add-listener
+      (lambda (ev)
+        (let ((id (ly:event-property ev 'curator-id #f)))
+          (if (integer? id)
+              (set! curator:heard (cons (cons (ly:moment-main (ly:context-current-moment context)) id) curator:heard)))))
+      (ly:context-events-below context) 'rhythmic-event))))
+
+#(define curator:unfolding #{ \midi { \context { \Score \consists #Curator_unfolded } } #})
+
+%% [thunk] with what LilyPond and the music say (to stdout, to stderr) thrown away (where it can be).
+#(define (curator:unsaid thunk)
+   (let ((null (false-if-exception (open-fdes (if (string-contains %host-type "mingw") "NUL" "/dev/null") O_WRONLY)))
+         (quiet (lambda () (with-output-to-port (%make-void-port "w") (lambda () (with-error-to-port (%make-void-port "w") thunk))))))
+     (if (not null)
+         (quiet)
+         (let ((saved (dup->fdes 1)) (saved-err (dup->fdes 2)))
+           (dynamic-wind
+            (lambda () (force-output (current-output-port)) (force-output (current-error-port)) (dup2 null 1) (dup2 null 2))
+            quiet
+            (lambda ()
+              (force-output (current-output-port)) (force-output (current-error-port))
+              (dup2 saved 1) (dup2 saved-err 2) (close-fdes saved) (close-fdes saved-err) (close-fdes null)))))))
+
+#(define (curator:unfold score)
+   (curator:safely
+    (let ((music (ly:score-music score)) (repeats #f))
+      (if (ly:music? music)
+          (for-some-music
+           (lambda (m)
+             (if (memq (ly:music-property m 'name) '(VoltaRepeatedMusic SegnoRepeatedMusic)) (set! repeats #t))
+             repeats)
+           music))
+      (if repeats
+          (let ((run curator:runs) (copy #f))
+            (set! curator:runs (1+ run))
+            ;; (music shared with a score numbered before, #m in both, keeps its numbers: it is
+            ;; drawn with them)
+            (for-some-music
+             (lambda (m)
+               (if (and (memq (ly:music-property m 'name) '(NoteEvent RestEvent MultiMeasureRestMusic))
+                        (not (integer? (ly:music-property m 'curator-id #f))))
+                   (begin (ly:music-set-property! m 'curator-id curator:numbered)
+                          (set! curator:numbered (1+ curator:numbered))))
+               #f)
+             music)
+            ;; a copy, unfolded (the lengths it keeps are the folded music's), its \applyContext
+            ;; left undone: written for the engraving's contexts, it may fail in these (where a
+            ;; failure stops LilyPond, the score unengraved)
+            (set! copy (ly:music-deep-copy music))
+            (for-some-music
+             (lambda (m)
+               (ly:music-set-property! m 'length '())
+               (if (eq? (ly:music-property m 'name) 'ApplyContext) (ly:music-set-property! m 'procedure (lambda (c) #f)))
+               #f)
+             copy)
+            (set! copy (unfold-repeats '(volta segno) copy))
+            (set! curator:heard '())
+            (curator:unsaid (lambda () (ly:run-translator copy curator:unfolding)))
+            (let loop ((heard (reverse curator:heard)) (at #f) (ids '()))
+              (if (and at (or (null? heard) (not (equal? (caar heard) at))))
+                  (curator:emit (format #f "{\"t\":\"unfolded\",\"r\":~a,\"m\":~a,\"i\":[~a]}" run (curator:str at)
+                                        (string-join (map number->string (reverse ids)) ","))))
+              (if (pair? heard)
+                  (let ((same (equal? (caar heard) at)))
+                    (loop (cdr heard) (caar heard) (cons (cdar heard) (if same ids '()))))))
+            (set! curator:heard '())
+            (curator:emit (format #f "{\"t\":\"unfolded\",\"r\":~a,\"end\":~a}" run
+                                  (curator:moment (ly:music-length copy)))))))))
+
 #(define (curator:text t)
    (curator:str (cond ((string? t) t) ((markup? t) (markup->string t)) (else ""))))
 
@@ -124,7 +296,7 @@
 #(define (curator:describe name grob ctx ev)
    (case name
      ((NoteHead TabNoteHead)
-      (format #f ",\"cn\":~a,\"st\":~a,\"p\":~a,\"d\":~a,\"tr\":~a,\"drum\":~a,\"sp\":~a~a"
+      (format #f ",\"cn\":~a,\"st\":~a,\"p\":~a,\"d\":~a,\"tr\":~a,\"drum\":~a,\"sp\":~a~a~a~a"
               (curator:str (ly:context-name ctx))
               (curator:key (ly:context-parent ctx))
               (if ev (curator:pitch (ly:event-property ev 'pitch #f)) "null")
@@ -132,12 +304,16 @@
               (curator:pitch (ly:context-property ctx 'instrumentTransposition))
               (curator:str (if ev (ly:event-property ev 'drum-type "") ""))
               (let ((sp (ly:grob-property grob 'staff-position 0))) (if (number? sp) sp 0))
-              (if ev (curator:shape (ly:event-property ev 'duration #f)) "")))
+              (if ev (curator:shape (ly:event-property ev 'duration #f)) "")
+              (curator:number ev)
+              (curator:in-percent ev)))
      ((Rest MultiMeasureRest)
-      (format #f ",\"st\":~a,\"d\":~a~a"
+      (format #f ",\"st\":~a,\"d\":~a~a~a~a"
               (curator:key (ly:context-parent ctx))
               (if ev (curator:length (ly:event-property ev 'duration #f)) "null")
-              (if ev (curator:shape (ly:event-property ev 'duration #f)) "")))
+              (if ev (curator:shape (ly:event-property ev 'duration #f)) "")
+              (curator:number ev)
+              (curator:in-percent ev)))
      ((Clef)
       (format #f ",\"glyph\":~a,\"pos\":~a,\"oct\":~a"
               (curator:str (ly:context-property ctx 'clefGlyph ""))
@@ -156,8 +332,16 @@
               (if ev (curator:markup (ly:event-property ev 'text #f)) "\"\"")
               (if ev (curator:length (ly:event-property ev 'tempo-unit #f)) "null")
               (if ev (curator:str (ly:event-property ev 'metronome-count #f)) "null")))
+     ((PercentRepeat DoublePercentRepeat RepeatSlash DoubleRepeatSlash)
+      (let ((at (and ev (hashq-ref curator:percents ev))) (len (and ev (ly:event-property ev 'length #f))))
+        (format #f ",\"from\":~a,\"len\":~a" (if (ly:moment? at) (curator:moment at) "null") (if (ly:moment? len) (curator:moment len) "null"))))
      ((DynamicText)
       (format #f ",\"text\":~a" (curator:text (if ev (ly:event-property ev 'text "") ""))))
+     ;; A hairpin, or cresc. and dim. in words: louder (1) or softer (-1), to where it ends (a
+     ;; span line).
+     ((Hairpin DynamicTextSpanner)
+      (format #f ",\"grow\":~a"
+              (if (and ev (memq 'decrescendo-event (ly:event-property ev 'class '()))) -1 1)))
      ((RehearsalMark TextMark SectionLabel VoltaBracket TextScript)
       (format #f ",\"text\":~a" (curator:markup (ly:grob-property grob 'text #f))))
      ((InstrumentName)
@@ -171,28 +355,63 @@
      (else #f)))
 
 #(define (Curator_engraver context)
-   (let ((pending '()) (spanners '()) (ties '()) (first #t))
+   (let ((pending '()) (spanners '()) (ties '()) (first #t) (measured #f))
+     ;; A bar starting now: where in the bar it is, the bar's length, number and time.
+     (define (measure now pos)
+       (set! first #f)
+       (set! measured (ly:moment-main now))
+       (curator:emit
+        (format #f "{\"t\":\"measure\",\"s\":~a,\"m\":~a,\"pos\":~a,\"len\":~a,\"bar\":~a,\"sig\":~a,\"timing\":~a}"
+                curator:score (curator:moment now) (curator:moment pos)
+                (curator:str (ly:context-property context 'measureLength))
+                (ly:context-property context 'currentBarNumber 0)
+                (curator:str (ly:context-property context 'timeSignature))
+                (if (ly:context-property context 'timing #t) "true" "false"))))
      (make-engraver
       ((initialize engraver)
        (set! curator:score (1+ curator:score))
+       (set! curator:engraving context)
+       (set! curator:percent-starts '())
        (curator:safely (curator:key context)))
       ((process-music engraver)
        (curator:safely
         (let ((pos (ly:context-property context 'measurePosition))
               (now (ly:context-current-moment context)))
           ;; A bar starts where the position in the bar is 0 again (in a cadenza, timing off, it
-          ;; stays where it was: one bar).
+          ;; stays where it was: there where a barline is drawn, stop-translation-timestep).
           (if (and (ly:moment? pos) (= 0 (ly:moment-grace now))
                    (or first (and (ly:context-property context 'timing #t) (equal? 0 (ly:moment-main pos)))))
-              (begin
-                (set! first #f)
-                (curator:emit
-                 (format #f "{\"t\":\"measure\",\"s\":~a,\"m\":~a,\"pos\":~a,\"len\":~a,\"bar\":~a,\"sig\":~a,\"timing\":~a}"
-                         curator:score (curator:moment now) (curator:moment pos)
-                         (curator:str (ly:context-property context 'measureLength))
-                         (ly:context-property context 'currentBarNumber 0)
-                         (curator:str (ly:context-property context 'timeSignature))
-                         (if (ly:context-property context 'timing #t) "true" "false"))))))))
+              (measure now pos)))))
+      (listeners
+       ;; where the repeat starts (LilyPond draws no sign at the start of the piece, nor of a
+       ;; repeat another starts with), so one in another is known by it
+       ((volta-repeat-end-event engraver ev)
+        (curator:form context "repeat"
+                      (let ((from (ly:event-property ev 'repeat-body-start-moment #f)))
+                        (format #f ",\"from\":~a,\"rc\":~a,\"ret\":~a,\"alt\":~a,\"span\":~a"
+                                (if (ly:moment? from) (curator:moment from) "null")
+                                (curator:count (ly:event-property ev 'repeat-count #f))
+                                (curator:count (ly:event-property ev 'return-count #f))
+                                (curator:count (ly:event-property ev 'alternative-number #f))
+                                (curator:span ev)))))
+       ((percent-event engraver ev) (hashq-set! curator:percents ev (ly:context-current-moment context)))
+       ((double-percent-event engraver ev) (hashq-set! curator:percents ev (ly:context-current-moment context)))
+       ((repeat-slash-event engraver ev) (hashq-set! curator:percents ev (ly:context-current-moment context)))
+       ((segno-mark-event engraver ev)
+        (curator:form context "segno" (format #f ",\"label\":~a" (curator:count (ly:event-property ev 'label #f)))))
+       ((coda-mark-event engraver ev)
+        (curator:form context "coda" (format #f ",\"label\":~a" (curator:count (ly:event-property ev 'label #f)))))
+       ((dal-segno-event engraver ev)
+        (curator:form context "ds"
+                      (let ((from (ly:event-property ev 'repeat-body-start-moment #f)))
+                        (format #f ",\"from\":~a,\"ret\":~a,\"alt\":~a"
+                                (if (ly:moment? from) (curator:moment from) "null")
+                                (curator:count (ly:event-property ev 'return-count #f))
+                                (curator:count (ly:event-property ev 'alternative-number #f))))))
+       ((fine-event engraver ev)
+        (curator:form context "fine" (format #f ",\"folded\":~a" (if (ly:event-property ev 'fine-folded #f) "true" "false"))))
+       ((ad-hoc-jump-event engraver ev)
+        (curator:form context "jump" (format #f ",\"text\":~a" (curator:markup (ly:event-property ev 'text #f))))))
       (acknowledgers
        ((grob-interface engraver grob source-engraver)
         (curator:safely
@@ -216,19 +435,34 @@
                (ly:grob-set-property! grob 'output-attributes
                  (append (list (cons 'data-c id) (cons 'data-g name) (cons 'data-l line))
                          (ly:grob-property grob 'output-attributes '())))
-               (if (eq? name 'VoltaBracket) (set! spanners (cons (cons id grob) spanners)))
+               (if (memq name '(VoltaBracket Hairpin DynamicTextSpanner)) (set! spanners (cons (cons id grob) spanners)))
                (if (eq? name 'Tie) (set! ties (cons grob ties)))
                (let ((extra (curator:describe name grob ctx ev)))
                  (if extra
                      (curator:emit (format #f "{\"t\":~a,\"s\":~a,\"c\":~a,\"l\":~a,\"k\":~a,\"m\":~a,\"g\":~a~a}"
                                            (curator:str name) curator:score id line (curator:key ctx)
                                            (curator:moment now) (curator:str (ly:moment-grace now)) extra)))))))
-          grobs)))
+          grobs)
+         ;; in a cadenza, a bar starts where a barline is drawn (not one drawn as nothing, \bar "")
+         (curator:safely
+          (if (and (not (ly:context-property context 'timing #t))
+                   (not (equal? measured (ly:moment-main now)))
+                   (any (lambda (entry)
+                          (and (eq? (grob::name (car entry)) 'BarLine)
+                               (not (equal? "" (ly:grob-property (car entry) 'glyph "")))))
+                        grobs))
+              (measure now (ly:context-property context 'measurePosition))))))
       ((finalize engraver)
        (curator:safely
         (for-each
+         (lambda (start)
+           (curator:emit (format #f "{\"t\":\"percent\",\"s\":~a,\"k\":~a,\"m\":~a,\"len\":~a,\"id\":~a}" curator:score
+                                 (curator:key (car start)) (list-ref start 1) (list-ref start 2) (list-ref start 3))))
+         (reverse curator:percent-starts))
+        (set! curator:percent-starts '())
+        (for-each
          (lambda (entry)
-           ;; Where the bracket ends: the moment of the column its right end is in.
+           ;; Where a bracket or hairpin ends: the moment of the column its right end is in.
            (let* ((grob (cdr entry))
                   (right (ly:spanner-bound grob RIGHT))
                   (column (and (ly:item? right) (ly:item-get-column right)))
@@ -253,3 +487,43 @@
     \consists #Curator_engraver
   }
 }
+
+%% Each score's titles (its \header's, and the file's), written as LilyPond sets a score's titles
+%% (its paper's score-title, which it calls for every score it engraves, whatever a \bookpart
+%% makes scoreTitleMarkup), one line a score in turn, and none drawn. Numbered in turn, not by the
+%% score's own number: a score set in a markup (\markup \score) has one, but no titles.
+#(define curator:titled -1)
+\paper {
+  #(define (score-title layout scopes)
+     (set! curator:titled (1+ curator:titled))
+     (curator:safely
+      (let ((props (headers-property-alist-chain scopes)))
+        (curator:emit
+         (format #f "{\"t\":\"titles\",\"s\":~a~a}" curator:titled
+                 (apply string-append
+                        (map (lambda (field)
+                               (let ((v (chain-assoc-get (string->symbol (string-append "header:" field)) props #f)))
+                                 (if (markup? v) (format #f ",~a:~a" (curator:str field) (curator:markup v)) "")))
+                             '("title" "subtitle" "composer" "arranger" "poet" "lyricist" "piece" "opus")))))))
+     empty-stencil)
+}
+
+%% Each \book drawn to pages of a name of its own, whatever name or suffix the file gives it: the
+%% first as LilyPond names them (<out>.svg, or <out>-1.svg… of several pages), each after it
+%% <out>-curator-book<k> (LilyPond's own, <out>-1 for the second, drew its only page over the
+%% first's first, <out>-1.svg). Its scores' percent repeats are numbered first, and those with
+%% repeats played unfolded (curator:unfold).
+#(define (curator:prepare score)
+   (curator:safely (curator:mark-percents (ly:score-music score)))
+   (curator:unfold score))
+
+#(define toplevel-book-handler
+   (let ((books 0))
+     (lambda (book)
+       (let ((name (if (= books 0)
+                       (ly:parser-output-name)
+                       (format #f "~a-curator-book~a" (ly:parser-output-name) books))))
+         (set! books (1+ books))
+         (for-each curator:prepare (ly:book-scores book))
+         (for-each (lambda (part) (for-each curator:prepare (ly:book-scores part))) (ly:book-book-parts book))
+         (ly:book-process book (ly:parser-lookup '$defaultpaper) (ly:parser-lookup '$defaultlayout) name)))))

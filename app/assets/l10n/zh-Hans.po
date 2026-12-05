@@ -1953,7 +1953,7 @@ msgstr "保存…"
 msgid "Saving…"
 msgstr "正在保存…"
 
-#: lib/editor_toolbar.dart lib/video_panel.dart lib/web_export_dialog.dart lib/web_player/player.dart
+#: lib/editor_toolbar.dart lib/lilypond_editor.dart lib/video_panel.dart lib/web_export_dialog.dart lib/web_player/player.dart
 msgid "Score"
 msgstr "乐谱"
 
@@ -6961,3 +6961,51 @@ msgstr "编辑命令"
 #: lib/settings_dialog.dart
 msgid "Couldn’t Keep the Note"
 msgstr "无法保留笔记"
+
+#: lib/lilypond_dialog.dart
+msgid "Score {n}"
+msgstr "乐谱 {n}"
+
+#: lib/lilypond_dialog.dart
+msgid "1 bar"
+msgstr "1 小节"
+
+#: lib/lilypond_dialog.dart
+msgid "{n} bars"
+msgstr "{n} 小节"
+
+#: lib/lilypond_dialog.dart
+msgid "{parts} · 1 bar"
+msgstr "{parts} · 1 小节"
+
+#: lib/lilypond_dialog.dart
+msgid "{parts} · {n} bars"
+msgstr "{parts} · {n} 小节"
+
+#: lib/lilypond_dialog.dart
+msgid "Which Score?"
+msgstr "选择哪份乐谱？"
+
+#: lib/settings_dialog.dart
+msgid "Engraved by an older Curator"
+msgstr "由旧版 Curator 刻谱"
+
+#: lib/settings_dialog.dart
+msgid "Engrave Again"
+msgstr "重新刻谱"
+
+#: lib/lilypond_editor.dart
+msgid "Written for LilyPond {version}"
+msgstr "为 LilyPond {version} 编写"
+
+#: lib/lilypond_editor.dart
+msgid "Update Syntax"
+msgstr "更新语法"
+
+#: lib/main.dart
+msgid "“{name}” updated from LilyPond {version}."
+msgstr "已将“{name}”从 LilyPond {version} 更新。"
+
+#: lib/lilypond_editor.dart
+msgid "Choose the score to keep."
+msgstr "选择要保留的乐谱。"
