@@ -39,7 +39,7 @@ changing how a score is engraved, what a project stores, or how edits are made.
 | `pdf_ai.dart` | A PDF score's pages read by an AI model (see *Read with AI*): what it is asked (`PdfAi.prompt`, about a picture of the page with each staff found numbered, `PdfAi.labels`, `PdfAiView`), its answer (`PdfAiPage.parse`: each staff's region, staves it says were missed), put on the page's ink (`PdfAi.refine`, through `PdfPages.refine`) and into the layout (`PdfAi.apply`) |
 | `pdf_ai_exam.dart` | The exam a model takes before Read with AI asks it (see *A model is examined*): two pages' key and the marking (`PdfAiExam.score`, `PdfAiExamResult`) |
 | `pdf_layout.dart`, `pdf_score.dart` | What an import decided (`PdfScoreLayout`: instruments with their divisi, systems with their staves, each staff's region, the system's barlines, and masks), the skeleton MusicXML written from it, and the main view's PDF: each system as PDFium draws it (`PdfScoreArt`, `PdfPartSource`), each staff's bar a rectangle of it (`PdfEngraving`) |
-| `lilypond_svg.dart`, `lilypond_score.dart` | A score LilyPond engraved (see *A LilyPond score is LilyPond's engraving*): its SVG read into shapes (`LilyPath`, `LilyText`) grouped by what made them (`LilyGroup`, by the tags Curator's settings put on them), and with the data file beside it made Curator's engraving of one endless system (`LilyPondScore.read`: its `engraving`, a `musicXML` of what the score is, and point-and-click `links` from the drawing to the source, `linkAt`); drawn as it is in the LilyPond editor's preview (`LilyPondDrawing`) |
+| `lilypond_svg.dart`, `lilypond_score.dart` | A score LilyPond engraved (see *A LilyPond score is LilyPond's engraving*): its SVG read into shapes (`LilyPath`, `LilyText`) grouped by what made them (`LilyGroup`, by the tags Curator's settings put on them), and with the data file beside it made Curator's engraving of one endless system (`LilyPondScore.read`: its `engraving`, a `musicXML` of what the score is, and point-and-click `links` from the drawing to the source, `linkAt`); a file's several scores told apart, and the one a project keeps picked (`LilyPondBook`); drawn as it is in the LilyPond editor's preview (`LilyPondDrawing`) |
 | `curated_scene.dart` | `LoadedScore` (engraved, ready; what it was engraved with is an `EngraveRequest`) and `CuratedScene`: one frame is `paint(time)`; what it shows besides the score, time, curation and sync is a `SceneSettings` |
 | `score_fonts.dart`, `font_files.dart`, `src/font_metrics.cpp` | The music and text fonts (`ScoreFonts`): bundled SMuFL fonts, added ones, installed text fonts; the fonts installed (read from the font folders, `FontFiles`); Verovio's metrics for them, measured with stb_truetype (`FontResources`) |
 | `score_patch.dart` | Images on the score (`ScenePatch`, drawn by a `PatchArt` the app supplies) and `ScoreAxis`: score quarters ↔ engraving x |
@@ -121,9 +121,9 @@ changing how a score is engraved, what a project stores, or how edits are made.
 | `score_editor.dart` | Project Settings ▸ Project Info ▸ Score ▸ Edit…: the score editor (`showScoreEditor`), laid out and keyed as Dorico's Write mode in galley view, and its MusicXML view (the toolbar's MusicXML toggle: the score as text in a `CodeView`) |
 | `musicxml_language.dart`, `musicxml_schema.dart` | MusicXML as the MusicXML view reads it: each line coloured as it is drawn (`musicXmlCode`, `musicXmlTokens`), its elements folded (`MusicXmlFolds`), what is offered as it is typed (`MusicXmlPrompts`, from the MusicXML 4.0 schema's names, which Tools/make_musicxml_schema.py writes into musicxml_schema.dart), where a part's bar is in the text (`MusicXmlLines`) |
 | `pdf_import.dart`, `pdf_ocr.dart` | Opening a PDF, Project Settings ▸ Project Info ▸ Score ▸ Edit… for one and Replace… with one: the import (`showPdfImport`) in five steps, each one's actions on the toolbar (see *The import goes in steps*), a page at a time with what was found drawn over it, each staff's region (a box edited as an image on a canvas: clicked, it is selected; its corners and sides dragged, it is resized; dragged inside, it is moved; Draw Region drags out a new one), every system's music start and end and barlines (the start's and the barlines' by handles above the system, the end's below it; a double click adds a barline), masks and staves' instruments dragged, drawn or picked, the instruments listed (each dragged by its handle to its place, a double click renaming it; blank lanes among them) and edited (renamed or made from a staff's chip, a double click renaming); a bar's changes inserted (right click, or the panel's Insert), each a tag on the page; `pdf_import_changes.dart` holds their dialogs; `pdf_import_ai.dart` reads the pages with AI (`PdfAiReader`) and gives a model the exam (`PdfAiExamRun`); `pdf_ai_model_dialog.dart` chooses the model, by its exam |
-| `lilypond.dart`, `lilypond_dialog.dart` | LilyPond (see *A LilyPond score is LilyPond's engraving*): this computer's official build (`LilyPond.package`), downloaded from Settings ▸ Download Hub (`LilyPondInstaller`), a score's files (`LilySource`: its main file and those it includes, `LilySource.read`), engraving it with Curator's settings in the score's text font (`LilyPond.engrave`, giving a `LilyPondRun`: the SVG, the data file and LilyPond's problems where they are, `LilyProblem`); the dialog that engraves, asking for LilyPond from the Download Hub where it isn't here (`engraveWithLilyPond`; `ensureLilyPond` asks only), and LilyPond's errors (`showLilyPondErrors`) |
+| `lilypond.dart`, `lilypond_dialog.dart` | LilyPond (see *A LilyPond score is LilyPond's engraving*): this computer's official build (`LilyPond.package`), downloaded from Settings ▸ Download Hub (`LilyPondInstaller`), a score's files (`LilySource`: its main file and those it includes, `LilySource.read`), engraving it with Curator's settings in the score's text font (`LilyPond.engrave`, giving a `LilyPondRun`: the SVG, a page a score, the data file and LilyPond's problems where they are, `LilyProblem`; its scores, `LilyPondRun.book`); a score written for an older LilyPond updated by convert-ly (`LilyPond.olderIn`, `LilyPond.convert`); the dialog that engraves, asking for LilyPond from the Download Hub where it isn't here (`engraveWithLilyPond`; `ensureLilyPond` asks only), Which Score? (`chooseLilyPondScore`), and LilyPond's errors (`showLilyPondErrors`) |
 | `code_view.dart` | What the code editors share (the LilyPond editor's, the score editor's MusicXML): the code in re_editor (`CodeView`), each line coloured by its controller as it is drawn (`lilyPondCode`, `musicXmlCode`; not re_highlight, see *The MusicXML view*), folded as its language says, what can be typed offered as it is (`CodePromptList`), Find and Replace (`CodeFindBar`), and what is wrong with it listed under it (`CodeProblemList`) |
-| `lilypond_editor.dart`, `lilypond_language.dart`, `lilypond_cura.dart` | The LilyPond editor (`showLilyPondEditor`: Project Info ▸ Score ▸ Edit… of a LilyPond project, File ▸ New LilyPond Score…, Edit… where LilyPond's errors stop an import): the code in a `CodeView` with the score's files beside it, Find and Replace, Engrave (⌘R) and what LilyPond made drawn under the code (a click on a note goes to where it is written; the caret's line marks its notes), LilyPond's problems listed under it; LilyPond coloured a line at a time as it is drawn, its Scheme too, each line from where the one above left off (`lilyPondCode`, `lilyPondTokens`, kept for each line by `LineStates`; `lilyPondTheme`) and what is offered as it is typed (`LilyPondPrompts`); Cura's panel at its right, what it adds guarded (`curaLilyPondGuard`), its docs (`curaLilyPondDocs`) |
+| `lilypond_editor.dart`, `lilypond_language.dart`, `lilypond_cura.dart` | The LilyPond editor (`showLilyPondEditor`: Project Info ▸ Score ▸ Edit… of a LilyPond project, File ▸ New LilyPond Score…, Edit… where LilyPond's errors stop an import): the code in a `CodeView` with the score's files beside it, Find and Replace, Engrave (⌘R), Update Syntax, the file's scores above the code, and what LilyPond made drawn under the code (a click on a note goes to where it is written; the caret's line marks its notes), LilyPond's problems listed under it; LilyPond coloured a line at a time as it is drawn, its Scheme too, each line from where the one above left off (`lilyPondCode`, `lilyPondTokens`, kept for each line by `LineStates`; `lilyPondTheme`), what is offered as it is typed (`LilyPondPrompts`) and ⌘/'s comments (`lilyPondComments`); Cura's panel at its right, what it adds guarded (`curaLilyPondGuard`), its docs (`curaLilyPondDocs`) |
 | `project_state.dart`, `edit_history.dart` | What a project stores: its edits (`EditState`, also Undo's snapshots), image files, view, modules it can't read (`ForeignModule`) and its file's text as it was read or applied (`ProjectState.text`); Undo and Redo |
 | `project_modules.dart`, `project_archive.dart`, `legacy_project.dart` | How it is saved (see docs/project-format.md): one module per part of it (`ProjectModules`, each typed, validated and versioned), the zip layout projects and settings files share (`ProjectArchive`: `write`, the file in CuraScript, written over the text it was read as; `text`, the file as a save would write it now; `load`, every layout a Curator has written, 1 to 3), and dealing out a file saved before modules (formats 1–26) to the modules |
 | `project_file.dart`, `project_document.dart`, `project_watch.dart` | The `.ccs` format; the document around it (path, dirty state, autosave, read again when it changes on disk: see *A project changed on disk is read again in place*); its file watched (`ProjectWatch`) and told apart (`FileMark`) |
@@ -545,9 +545,12 @@ takes the score's own (`EditorController.scoreWarps`); the Audio tab's Warps fro
 them in place of the map's at any time. They come from `ScoreForm` (`ScoreMetadata.form`): the
 first part's repeats and endings and every part's `<sound>` jumps and markers (a segno or coda
 symbol counts as a marker), unrolled by `playedOrder` as a player would: a repeat goes back to the
-last forward repeat or where the stretch began, endings play on their times through, D.C. / D.S.
-are taken once and after one repeats are left out (unless `after-jump`) and the last ending plays,
-To Coda jumps on and Fine stops. A warp is wherever the next bar played isn't the next in the
+last forward repeat or where the stretch began, as many times as it says; endings play on their
+times through (an ending's repeat goes back while a time through is to come); a repeat that starts
+inside another (its forward repeat written) is played whole each time through that one; D.C. / D.S.
+are taken once, or the times `time-only` says, and after one, until playing goes past the bar that
+went back, repeats are left out (unless `after-jump`) and the last ending plays; To Coda jumps on
+(the time after a D.S.'s last, where `time-only` says) and Fine stops. A warp is wherever the next bar played isn't the next in the
 score. A Fine ends the file but not the score: the bars after it follow the last tempo. The lane works in the file's quarters and
 asks `MidiInScore` (the engine's) where they are in the score for beats and snapping, and when each
 warp it follows jumps (`warpSeconds`, by its place among the map's warps).
@@ -2411,6 +2414,57 @@ written is what curation, sync, Align and Find Phrase read. Its point-and-click 
 (`textedit://file:line:column:column`) name each file by its path in the score's folder
 (`LilyPond.relativeLinks`; LilyPond writes the folder it ran in as it is, or with every byte but
 letters, digits and `-._/` escaped `%xx` in lowercase), so no path of this computer is kept.
+
+The settings write what the score does too (`LilyPond.settingsVersion`, a revision of them: 4 its
+form, 5 its hairpins, 6 its titles): where each `\repeat volta` starts, and where it ends with how
+many times it is played and which alternative; segno and coda marks; a `\repeat segno`'s D.S. with
+what it goes back to, how many times and which alternative it ends (none, a repeat of none, played
+whole each time); D.C., Fine and jumps in words; each Hairpin and DynamicTextSpanner (cresc. and dim.
+in words) with where it ends; and each score's titles (its `\header`'s and the file's), from
+LilyPond's `score-title`, which it calls for every score it engraves whatever a `\bookpart` sets,
+one a score in turn. The MusicXML written plays as LilyPond unfolds the piece: repeat times, endings
+as their brackets number them (`1.–3.` all three), forward repeats where a repeat starts though
+nothing is drawn there, `<sound>` segno, coda, tocoda, dalsegno, dacapo and fine (with `time-only`
+for a D.S. taken more than once), wedges numbered so that none two run at once on a part, a stop
+before a start at one moment, one never stopped ending where its voice does; a direction on a line
+that isn't a staff (`\new Dynamics` between a piano's staves) is the part's of the staff it is
+drawn with. In the engine's `test/lilypond/`, `form.ly` and `cases.ly` (a score for each thing its
+reading once got wrong) are engraved with the settings beside them, as their headers say how, and
+`lilypond_score_test.dart` reads them.
+
+**A file of several scores** (`\score` blocks, `\book`s, `\bookpart`s) is any one of them. Each
+score has a page of its own, the piece on one line; each `\book` after the first is drawn to pages
+of a name of its own (`<out>-curator-book<k>`: LilyPond's, `<out>-1`, drew over the first's first
+page). `LilyPondBook` (`LilyPondRun.book`) tells which score a page is, the first-numbered drawn on
+it that has a data line (a score set in a markup is numbered, but has no page or titles), and names
+each by its `\header`'s piece, else its title (`lilyPondScoreName`). Opening one, or Replace…,
+asks Which Score? (`chooseLilyPondScore`); the LilyPond editor offers them above the code, the one
+chosen followed by its name where an edit moves it, and Done showing the one in its place first
+where the file has none of that name now. A project keeps the score chosen alone
+(`LilyPondBook.pick`: its page, its data lines and titles made the first score's) with a line
+saying its place in the file (`{"t":"picked","s":-1,"index":k}`, `LilyPondBook.pickedIn`), so it is
+engraved again as the same score; such a project is saved as `lilypond` module 2, which a Curator
+before refuses (it would engrave it again as the file's first), one of the first score as 1
+(`ProjectModule.versionOf`).
+
+**A score written for an older LilyPond** (its `\version`; an included file with none, the main
+file's; one convert-ly can't read, `"2.19"` or `"2"`, left as it is: `LilyPond.olderIn`) is updated
+to this one's syntax by LilyPond's convert-ly (`LilyPond.convert`: `bin/convert-ly`, on Windows
+`bin/python.exe bin/convert-ly.py`; each file through stdin from the version Curator read, a few at
+a time). The editor's Update Syntax (shown for such a score) puts each file's update in as a step
+of its Undo, then engraves it, what convert-ly said it couldn't convert listed with LilyPond's
+problems (`LilyPond.conversionProblems`; a click goes to where the term is first written). One
+imported, or put in place by Replace…, that engraves nothing is updated and kept so where that
+engraves, which is said; where convert-ly said anything of it, it is shown in the editor first,
+with that (`changed`: its Done gives it back unchanged too). In the editor ⌘/ comments lines with
+`%` (a line starting `%{` or `%}` is commented with the others, never has its `%` taken off:
+`lilyPondComments`), ⇧⌘/ the selection with `%{ %}`.
+
+A project engraved by an older LilyPond, or with older settings (`LilyPondKept.outdated`; a newer
+one's is left as it is), offers Project Info ▸ Score ▸ Engrave Again: its source engraved again as
+it is, the same score of the file, put in place as the editor's Done does; where LilyPond says of
+errors, they are shown in the editor with what it engraved, which Done keeps. The editor's Done
+engraves such a project again even unchanged.
 
 A LilyPond project is a kind of its own (`ProjectKind.lilypond`). Its main file is the project's
 score; its `lilypond` module keeps the files it includes (`lilypond/files/<path>`, each checked
