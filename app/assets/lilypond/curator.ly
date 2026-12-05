@@ -149,6 +149,50 @@
 %% event: its sign is drawn elsewhere (two bars', between them).
 #(define curator:percents (make-hash-table))
 
+%% What each copy plays: its repeat's music numbered, where it starts said once the score is engraved
+%% (its voice, "percent" with the number "id" and how long it is "len"; its contexts' numbers
+%% given in the order they would be without it), and the notes and rests written in it with the numbers
+%% of those it is in ("pc").
+#(define curator:percent-count 0)
+#(define curator:engraving #f)
+#(define curator:percent-starts '())
+
+#(define (curator:percent-start id len)
+   (make-music
+    'ContextSpeccedMusic 'context-type 'Bottom
+    'element (make-music
+              'ApplyContext
+              'procedure (lambda (ctx)
+                           (if (eq? (ly:context-find ctx 'Score) curator:engraving)
+                               (set! curator:percent-starts
+                                     (cons (list ctx (curator:moment (ly:context-current-moment ctx)) len id) curator:percent-starts)))))))
+
+#(define (curator:mark-percents music)
+   (let walk ((m music) (in '()))
+     (if (ly:music? m)
+         (let ((name (ly:music-property m 'name)))
+           (cond
+            ((eq? name 'PercentRepeatedMusic)
+             ;; (music shared, #m twice, numbered once)
+             (if (not (integer? (ly:music-property m 'curator-percent #f)))
+                 (let ((id curator:percent-count) (body (ly:music-property m 'element)))
+                   (set! curator:percent-count (1+ id))
+                   (ly:music-set-property! m 'curator-percent id)
+                   (walk body (cons id in))
+                   (ly:music-set-property! m 'element
+                                           (make-sequential-music (list (curator:percent-start id (curator:moment (ly:music-length body))) body))))))
+            (else
+             (if (and (pair? in) (memq name '(NoteEvent RestEvent MultiMeasureRestMusic)))
+                 (ly:music-set-property! m 'curator-in-percent in))
+             (walk (ly:music-property m 'element) in)
+             (for-each (lambda (e) (walk e in)) (ly:music-property m 'elements))))))))
+
+#(define (curator:in-percent ev)
+   (let ((in (and ev (ly:event-property ev 'curator-in-percent #f))))
+     (if (pair? in)
+         (format #f ",\"pc\":[~a]" (string-join (map number->string in) ","))
+         "")))
+
 %% The order a score with repeats (\repeat volta, \repeat segno) is played in, as LilyPond unfolds
 %% it (\unfoldRepeats): each of its notes and rests is numbered (curator-id, said with its note or
 %% rest: "i"), and it is played unfolded before it is engraved, unseen and unheard (what it and
@@ -244,7 +288,7 @@
 #(define (curator:describe name grob ctx ev)
    (case name
      ((NoteHead TabNoteHead)
-      (format #f ",\"cn\":~a,\"st\":~a,\"p\":~a,\"d\":~a,\"tr\":~a,\"drum\":~a,\"sp\":~a~a~a"
+      (format #f ",\"cn\":~a,\"st\":~a,\"p\":~a,\"d\":~a,\"tr\":~a,\"drum\":~a,\"sp\":~a~a~a~a"
               (curator:str (ly:context-name ctx))
               (curator:key (ly:context-parent ctx))
               (if ev (curator:pitch (ly:event-property ev 'pitch #f)) "null")
@@ -253,13 +297,15 @@
               (curator:str (if ev (ly:event-property ev 'drum-type "") ""))
               (let ((sp (ly:grob-property grob 'staff-position 0))) (if (number? sp) sp 0))
               (if ev (curator:shape (ly:event-property ev 'duration #f)) "")
-              (curator:number ev)))
+              (curator:number ev)
+              (curator:in-percent ev)))
      ((Rest MultiMeasureRest)
-      (format #f ",\"st\":~a,\"d\":~a~a~a"
+      (format #f ",\"st\":~a,\"d\":~a~a~a~a"
               (curator:key (ly:context-parent ctx))
               (if ev (curator:length (ly:event-property ev 'duration #f)) "null")
               (if ev (curator:shape (ly:event-property ev 'duration #f)) "")
-              (curator:number ev)))
+              (curator:number ev)
+              (curator:in-percent ev)))
      ((Clef)
       (format #f ",\"glyph\":~a,\"pos\":~a,\"oct\":~a"
               (curator:str (ly:context-property ctx 'clefGlyph ""))
@@ -316,6 +362,8 @@
      (make-engraver
       ((initialize engraver)
        (set! curator:score (1+ curator:score))
+       (set! curator:engraving context)
+       (set! curator:percent-starts '())
        (curator:safely (curator:key context)))
       ((process-music engraver)
        (curator:safely
@@ -399,6 +447,12 @@
       ((finalize engraver)
        (curator:safely
         (for-each
+         (lambda (start)
+           (curator:emit (format #f "{\"t\":\"percent\",\"s\":~a,\"k\":~a,\"m\":~a,\"len\":~a,\"id\":~a}" curator:score
+                                 (curator:key (car start)) (list-ref start 1) (list-ref start 2) (list-ref start 3))))
+         (reverse curator:percent-starts))
+        (set! curator:percent-starts '())
+        (for-each
          (lambda (entry)
            ;; Where a bracket or hairpin ends: the moment of the column its right end is in.
            (let* ((grob (cdr entry))
@@ -449,7 +503,12 @@
 %% Each \book drawn to pages of a name of its own, whatever name or suffix the file gives it: the
 %% first as LilyPond names them (<out>.svg, or <out>-1.svg… of several pages), each after it
 %% <out>-curator-book<k> (LilyPond's own, <out>-1 for the second, drew its only page over the
-%% first's first, <out>-1.svg). Its scores with repeats are played unfolded first (curator:unfold).
+%% first's first, <out>-1.svg). Its scores' percent repeats are numbered first, and those with
+%% repeats played unfolded (curator:unfold).
+#(define (curator:prepare score)
+   (curator:safely (curator:mark-percents (ly:score-music score)))
+   (curator:unfold score))
+
 #(define toplevel-book-handler
    (let ((books 0))
      (lambda (book)
@@ -457,6 +516,6 @@
                        (ly:parser-output-name)
                        (format #f "~a-curator-book~a" (ly:parser-output-name) books))))
          (set! books (1+ books))
-         (for-each curator:unfold (ly:book-scores book))
-         (for-each (lambda (part) (for-each curator:unfold (ly:book-scores part))) (ly:book-book-parts book))
+         (for-each curator:prepare (ly:book-scores book))
+         (for-each (lambda (part) (for-each curator:prepare (ly:book-scores part))) (ly:book-book-parts book))
          (ly:book-process book (ly:parser-lookup '$defaultpaper) (ly:parser-lookup '$defaultlayout) name)))))

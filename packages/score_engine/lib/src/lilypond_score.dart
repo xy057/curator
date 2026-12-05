@@ -284,6 +284,8 @@ class _Reader {
         case 'tie':
           tiedTo[_int(decoded['from'])] = _int(decoded['to']);
           tiedFrom[_int(decoded['to'])] = _int(decoded['from']);
+        case 'percent':
+          if (_whole(decoded['m']) case final at?) percentStarts.add((voice: _int(decoded['k']), at: at, len: _whole(decoded['len']), id: _int(decoded['id'])));
         case 'repeat' when decoded.containsKey('span'):
           final key = jsonEncode({...decoded}..remove('span')), spans = repeatSpans[key] ??= [], span = _Span.of(decoded['span']);
           if (spans.contains(span)) continue;
@@ -342,6 +344,9 @@ class _Reader {
   /// repeats): each moment of it with the numbers of the notes and rests heard at it, in turn,
   /// and where it ends.
   final unfolded = <int, List<(Frac, List<int>)>>{};
+  /// Where each percent repeat's music starts (curator.ly's number of it, said with the notes
+  /// and rests written in it): in which voice, when, and how long it is.
+  final percentStarts = <({int voice, Frac at, Frac? len, int id})>[];
   final unfoldedEnds = <int, Frac>{};
   Frac? end;
   var scores = 1;
@@ -1137,10 +1142,12 @@ class _MusicXmlWriter {
       voices.putIfAbsent(_Reader._int(rec['k']), () => (part: part, events: [])).events.add(rec);
     }
     // A percent repeat's copy (`\repeat percent`: a sign drawn in place of its notes) played as
-    // what it repeats, the time before it: those of the voice that has it, the earliest first (or,
-    // its notes in voices of their own, << \\ >> or \partCombine's, of those on its staff that
-    // play in the time it repeats and not in the copy's);
-    // its notes tied as theirs are to and from notes copied with them (not a tie into the time
+    // what it repeats, the time before it, the earliest first: the notes and rests written in its
+    // repeat, whichever voice has them (curator.ly's number of the repeat with them, its sign's
+    // by where in its voice the repeat starts, or where none starts there, \partCombine's parts
+    // playing in a voice of their own, of those as long starting as far before it whose notes are
+    // on its staff, one another sign there hasn't; else those of the voice that has the sign); its
+    // notes tied as theirs are to and from notes copied with them (not a tie into the time
     // copied, from before it). Where each note's ties are: its own, or as a copy's were copied.
     final at = <int, Frac>{
       for (final rec in r.records)
@@ -1152,23 +1159,31 @@ class _MusicXmlWriter {
         if (const {'PercentRepeat', 'DoublePercentRepeat', 'RepeatSlash', 'DoubleRepeatSlash'}.contains(rec['t']))
           if ((_whole(rec['from']), _whole(rec['len'])) case (final from?, final len?) when len > Frac.zero) (rec: rec, from: from, len: len),
     ]..sort((a, b) => a.from.compareTo(b.from));
-    for (final p in percents) {
-      final from = p.from - p.len, line = _Reader._int(p.rec['l']);
-      bool within(_Rec e, Frac start) => _Reader._moment(e) >= start && _Reader._moment(e) < start + p.len;
-      var copying = [
-        if (voices[_Reader._int(p.rec['k'])]?.events case final events? when events.any((e) => within(e, from))) events,
-      ];
-      if (copying.isEmpty) {
-        copying = [
-          for (final v in voices.values)
-            if (v.events.any((e) => _Reader._int(e['l']) == line && within(e, from)) && !v.events.any((e) => within(e, p.from))) v.events,
-        ];
+    final percentLines = <int, Set<int>>{}, taken = <(int, Frac)>{};
+    for (final rec in r.records) {
+      if (rec['pc'] case final List<Object?> ids) {
+        for (final id in ids) {
+          if (id is int) (percentLines[id] ??= {}).add(_Reader._int(rec['l']));
+        }
       }
+    }
+    for (final p in percents) {
+      final from = p.from - p.len, voice = _Reader._int(p.rec['k']), line = _Reader._int(p.rec['l']);
+      bool within(_Rec e, Frac start) => _Reader._moment(e) >= start && _Reader._moment(e) < start + p.len;
+      // (its repeat's: the last started where it repeats, or a copy before)
+      bool repeats(({int voice, Frac at, Frac? len, int id}) s) => s.len == p.len && s.at <= from && ((from - s.at) / p.len).d == 1;
+      final id = (r.percentStarts.where((s) => s.voice == voice && repeats(s)).lastOrNull ??
+              r.percentStarts.where((s) => repeats(s) && !taken.contains((s.id, p.from)) && (percentLines[s.id]?.contains(line) ?? false)).lastOrNull)
+          ?.id;
+      if (id != null) taken.add((id, p.from));
+      final copying = [
+        if (id == null) ?voices[voice]?.events else for (final v in voices.values) v.events,
+      ];
       String? copied(Frac? m) => m != null && m >= from && m < p.from ? '${m + p.len}' : null;
       for (final events in copying) {
         events.addAll([
           for (final e in [...events])
-            if (within(e, from))
+            if (within(e, from) && (id == null || (e['pc'] is List && (e['pc'] as List).contains(id))))
               {...e, 'm': '${_Reader._moment(e) + p.len}', 'tf': copied(tied(e, 'tf', r.tiedFrom)), 'tt': copied(tied(e, 'tt', r.tiedTo))},
         ]);
       }
