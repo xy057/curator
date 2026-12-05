@@ -513,13 +513,22 @@ abstract final class LilyPond {
 
   /// Which of a score's files ([texts], by path; the main one at [main]) are written for an older
   /// LilyPond than this one, each with the version it is from: its own `\version`, or (an included
-  /// file with none) the main file's.
+  /// file with none) the main file's; none convert-ly can't read ([_convertible]).
   static Map<String, String> olderIn(Map<String, String> texts, String main) {
-    final mainVersion = versionOf(texts[main] ?? '');
+    final mainText = texts[main] ?? '', mainVersion = _convertible(mainText) ? versionOf(mainText) : null;
     return {
       for (final MapEntry(key: path, value: text) in texts.entries)
-        if (versionOf(text) ?? (path == main ? null : mainVersion) case final v? when _older(v)) path: v.join('.'),
+        if (versionOf(text) ?? (path == main ? null : mainVersion) case final v? when _older(v) && _convertible(text)) path: v.join('.'),
     };
+  }
+
+  /// Whether convert-ly reads [text]'s version, as it does whatever version it is told to convert
+  /// from: the first `\version` in it, a comment's too, of three numbers, or of two with an even
+  /// second (a stable LilyPond); it stops at any other. A text with none it reads.
+  static bool _convertible(String text) {
+    final strict = RegExp(r'\\version *"([0-9]+(?:[.]([0-9]+))([.][0-9]+)?)"').firstMatch(text);
+    if (strict != null && (strict[3] != null || (int.tryParse(strict[2]!)?.isEven ?? false))) return true;
+    return !RegExp(r'\\version *"[0-9.]+"').hasMatch(text);
   }
 
   /// Its convert-ly, which updates a score written for an older LilyPond to this one's syntax, as

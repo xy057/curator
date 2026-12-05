@@ -1626,6 +1626,14 @@ convert-ly.py: warning: There was 1 error.
       ('a.ly', false, r'Not smart enough to convert \bar ".". \bar "." now produces a thick barline. Please refer to the manual for details, and update manually.'),
       ('a.ly', true, "Invalid version string `2.19' Valid version strings consist of three numbers, separated by dots, e.g. `2.8.12'"),
     ]);
+    // Which files it is offered for: none of a version it can't read, the first in the text, a comment's too.
+    expect([
+      LilyPond.olderIn({
+        'a.ly': r'\version "2.18.2"', 'b.ly': r'\version "2.19"', 'c.ly': r'\version "2"', 'd.ly': '% \\version "2.19"\n\\version "2.18.2"',
+        'e.ly': 'x', 'f.ly': r'\version "2.24"', 'g.ly': r'\version "2.26.0"',
+      }, 'a.ly'),
+      LilyPond.olderIn({'a.ly': r'\version "2.19"', 'e.ly': 'x'}, 'a.ly'),
+    ], [{'a.ly': '2.18.2', 'e.ly': '2.18.2', 'f.ly': '2.24'}, isEmpty]);
   });
 }
 
