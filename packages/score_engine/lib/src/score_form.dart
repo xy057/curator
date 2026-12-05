@@ -363,10 +363,12 @@ class ScoreForm {
       // that repeat is done (an ending's at its group's end).
       var back = false;
       for (final (k, times) in bar.repeatEnds.indexed) {
-        // The last ending (of several), played one time through, sends none back: its repeat is
-        // done, and what there is the one's it is in. (A 1. alone sends back.)
+        // The last ending (of several), played one time through, the last time, sends none back:
+        // its repeat is done, and what there is the one's it is in. (A 1. alone sends back, as
+        // does a 2. after a 1., 3.)
         if (bar.endings case final e?
-            when e.length < 2 && endingEnd[i] == i && lastEnding[i] && endingEnd[groupStart[i]] != i && identical(open.last, owners[groupStart[i]])) {
+            when e.length < 2 && e.first >= groupMost[i] && endingEnd[i] == i && lastEnding[i] && endingEnd[groupStart[i]] != i &&
+                identical(open.last, owners[groupStart[i]])) {
           done(open.last);
         }
         final r = open.last, ending = bar.endings != null && identical(r, owners[groupStart[i]]);

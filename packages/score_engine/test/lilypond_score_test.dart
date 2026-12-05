@@ -251,6 +251,25 @@ void main() {
         'Once': [0, 1, 2, 3, 3, 4, 5, 6, 4, 5, 6, 7],
         'Copies': [0, 1, 0, 1, 2],
       });
+      // A MusicXML's repeats, its bars apart by spaces, each one's marks by '/' (F a forward repeat, B a backward, E1,3 an
+      // ending starting and its numbers, e one going on, '.' none): endings out of order.
+      List<int> played(String bars) {
+        Set<int>? numbers;
+        return ScoreForm([
+          for (final marks in [for (final bar in bars.split(' ')) bar.split('/')])
+            if (marks.where((m) => m.startsWith('E')).firstOrNull case final e)
+              BarForm(
+                forward: marks.contains('F'),
+                backward: marks.contains('B') ? 2 : null,
+                endings: e != null ? numbers = {for (final n in e.substring(1).split(',')) int.parse(n)} : (marks.contains('e') ? numbers : null),
+                endingStart: e != null,
+              ),
+        ]).playedOrder();
+      }
+      const forms = {
+        '. F E1,3/B E2/B .': [0, 1, 2, 1, 3, 1, 2, 4],
+      };
+      expect({for (final bars in forms.keys) bars: played(bars)}, forms);
       // A piano's dynamics on a line between its staves are its own.
       {
         final d = _dynamics(read('Piano Dynamics'));
