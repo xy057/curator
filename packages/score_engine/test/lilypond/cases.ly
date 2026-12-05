@@ -82,3 +82,14 @@ global = { s1 | \segnoMark \default s1 | s1 | \codaMark \default s1 | s1 \jump "
     \new Staff \relative c { \clef bass c1 | d | e | f }
   >>
 }
+
+% 10. A score set in a markup, numbered as a score but given no page or titles; the score after
+% it named as its own header says.
+\score {
+  \header { piece = "Inner Score" }
+  \new Staff { e'1^\markup \score { { g'4 a' } \layout { } } }
+}
+\score {
+  \header { piece = "After" }
+  \new Staff \relative c'' { a1 | b1 | c1 }
+}

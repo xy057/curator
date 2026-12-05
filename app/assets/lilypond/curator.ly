@@ -294,21 +294,22 @@
   }
 }
 
-%% Each score's titles (its \header's, and the file's), written as a score's titles are set, one
-%% line a score in turn, and none drawn: the header and footer stay off.
+%% Each score's titles (its \header's, and the file's), written as LilyPond sets a score's titles
+%% (its paper's score-title, which it calls for every score it engraves, whatever a \bookpart
+%% makes scoreTitleMarkup), one line a score in turn, and none drawn. Numbered in turn, not by the
+%% score's own number: a score set in a markup (\markup \score) has one, but no titles.
 #(define curator:titled -1)
-#(define-markup-command (curator-titles layout props) ()
-   (set! curator:titled (1+ curator:titled))
-   (curator:safely
-    (curator:emit
-     (format #f "{\"t\":\"titles\",\"s\":~a~a}" curator:titled
-             (apply string-append
-                    (map (lambda (field)
-                           (let ((v (chain-assoc-get (string->symbol (string-append "header:" field)) props #f)))
-                             (if (markup? v) (format #f ",~a:~a" (curator:str field) (curator:markup v)) "")))
-                         '("title" "subtitle" "composer" "arranger" "poet" "lyricist" "piece" "opus"))))))
-   empty-stencil)
-
 \paper {
-  scoreTitleMarkup = \markup \curator-titles
+  #(define (score-title layout scopes)
+     (set! curator:titled (1+ curator:titled))
+     (curator:safely
+      (let ((props (headers-property-alist-chain scopes)))
+        (curator:emit
+         (format #f "{\"t\":\"titles\",\"s\":~a~a}" curator:titled
+                 (apply string-append
+                        (map (lambda (field)
+                               (let ((v (chain-assoc-get (string->symbol (string-append "header:" field)) props #f)))
+                                 (if (markup? v) (format #f ",~a:~a" (curator:str field) (curator:markup v)) "")))
+                             '("title" "subtitle" "composer" "arranger" "poet" "lyricist" "piece" "opus")))))))
+     empty-stencil)
 }

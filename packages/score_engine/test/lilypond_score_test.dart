@@ -236,6 +236,10 @@ void main() {
         final d = _dynamics(read('Piano Dynamics'));
         expect([d.at('P1', 4) > d.at('P1', 0), d.at('P1', 10) < d.at('P1', 8)], [true, true]);
       }
+      // Each named as its own header says, after a score set in a markup (numbered, no titles).
+      expect([for (final e in cases.scores) e.piece], everyElement(isNotEmpty));
+      expect(read('After').engraving.measures, hasLength(3));
+      expect(read('After').musicXML, contains('<movement-title>After</movement-title>'));
       // A hairpin LilyPond threw away (never ended) swells nothing.
       {
         final d = _dynamics(read('Unterminated'));

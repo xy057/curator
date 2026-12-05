@@ -1417,8 +1417,8 @@ class _MusicXmlWriter {
 }
 
 /// One of the scores a file of several (`\score`s, a `\book`'s movements) engraved: its place
-/// in the file ([index], from 0), what its `\header` calls it ([title], [piece]), its parts' names
-/// and how many bars it has.
+/// in the file ([index], from 0), what its `\header` calls it ([title], [piece]: its own, else the
+/// file's), its parts' names and how many bars it has.
 typedef LilyPondEntry = ({int index, String title, String piece, List<String> parts, int bars});
 
 /// What LilyPond engraved of a file with Curator's settings: each score in it, a page of the
@@ -1426,13 +1426,14 @@ typedef LilyPondEntry = ({int index, String title, String piece, List<String> pa
 /// keeps one of them ([pick]), as the file's first score, which is what [LilyPondScore.read] reads
 /// (a Curator before reads it so too), with which it was beside it.
 class LilyPondBook {
-  LilyPondBook._(this.scores, this._pages, this._lines, this._picked);
+  LilyPondBook._(this.scores, this._pages, this._lines, this._titles, this._picked);
 
   /// The scores, in the file's order.
   final List<LilyPondEntry> scores;
 
   final Map<int, String> _pages; // a score's place → its page
-  final List<(int?, String)> _lines; // each line of the data file, with the score it is of (null: none)
+  final List<(int?, String)> _lines; // each line of the data file but titles, with the score it is of (null: none)
+  final Map<int, String> _titles; // a score (its lines' number) → its titles' line
   final int? _picked; // the place of a kept score's (its lines' 0)
 
   /// The data file's line saying which score a kept one was in its file.
@@ -1445,7 +1446,7 @@ class LilyPondBook {
   /// Reads [pages] (each SVG page of LilyPond's, as it drew them) and [data], the lines Curator's
   /// settings wrote beside them; a score with no page of its own isn't one of [scores].
   factory LilyPondBook.read(List<String> pages, String data) {
-    final lines = <(int?, String)>[];
+    final lines = <(int?, String)>[], titleLines = <(int, String)>[];
     int? picked;
     final grobs = <int, int>{}; // a grob's number → its score
     for (final line in const LineSplitter().convert(data)) {
@@ -1455,23 +1456,44 @@ class LilyPondBook {
       }
       final m = _scoreOf.firstMatch(line);
       final score = m == null ? null : int.parse(m[2]!);
+      if (m != null && m[1] == 'titles') {
+        titleLines.add((score!, line));
+        continue;
+      }
       lines.add((score, line));
-      if (score != null && score >= 0 && m![1] != 'titles') {
+      if (score != null && score >= 0) {
         if (_grob.firstMatch(line) case final g?) grobs.putIfAbsent(int.parse(g[1]!), () => score);
       }
     }
     int place(int score) => picked != null && score == 0 ? picked : score;
-    // A page is the score of the first thing drawn on it that has a line (not all have: a ledger
-    // line's spanner, often drawn first, has none).
+    // A page is the score of what is drawn on it that has a line in the data file (not all has:
+    // a ledger line's spanner, often drawn first, hasn't), the first of them: a score set in a
+    // markup on it (`\markup \score`) is numbered after the one it is in.
     final byPlace = <int, String>{};
     for (final page in pages) {
-      final score = _drawn.allMatches(page).map((d) => grobs[int.parse(d[1]!)]).nonNulls.firstOrNull;
+      int? score;
+      for (final d in _drawn.allMatches(page)) {
+        if (grobs[int.parse(d[1]!)] case final s? when score == null || s < score) score = s;
+      }
       if (score != null) byPlace.putIfAbsent(place(score), () => page);
     }
+    final paged = [for (final s in {for (final (s, _) in lines) if (s != null && s >= 0) s}.toList()..sort()) if (byPlace.containsKey(place(s))) s];
+    // The titles are written in turn, one a score LilyPond engraved: each of those with a page. Not
+    // as many (titles of LilyPond's own), none.
+    titleLines.sort((a, b) => a.$1.compareTo(b.$1));
+    final titles = <int, String>{
+      if (titleLines.length == paged.length)
+        for (final (k, s) in paged.indexed) s: titleLines[k].$2,
+    };
     final entries = <LilyPondEntry>[];
-    for (final score in {for (final (s, _) in lines) if (s != null && s >= 0) s}.toList()..sort()) {
-      if (!byPlace.containsKey(place(score))) continue;
+    for (final score in paged) {
       var title = '', piece = '';
+      if (titles[score] case final line?) {
+        if (_decoded(line) case final record?) {
+          title = '${record['title'] ?? ''}'.trim();
+          piece = '${record['piece'] ?? ''}'.trim();
+        }
+      }
       final parts = <String>[], bars = <String>{};
       String? end;
       for (final (s, line) in lines) {
@@ -1479,26 +1501,22 @@ class LilyPondBook {
         if (line.startsWith('{"t":"measure"') || line.startsWith('{"t":"end"')) {
           final m = _moment.firstMatch(line)?[1] ?? '';
           line.startsWith('{"t":"end"') ? end = m : bars.add(m);
-        } else if (line.startsWith('{"t":"titles"') || line.startsWith('{"t":"InstrumentName"')) {
-          final Object? record;
-          try {
-            record = jsonDecode(line);
-          } on FormatException {
-            continue;
-          }
-          if (record is! Map) continue;
-          if (record['t'] == 'titles') {
-            title = '${record['title'] ?? ''}'.trim();
-            piece = '${record['piece'] ?? record['subtitle'] ?? ''}'.trim();
-          } else if ('${record['long'] ?? ''}'.trim() case final name when name.isNotEmpty && !parts.contains(name)) {
-            parts.add(name);
-          }
+        } else if (line.startsWith('{"t":"InstrumentName"')) {
+          if ('${_decoded(line)?['long'] ?? ''}'.trim() case final name when name.isNotEmpty && !parts.contains(name)) parts.add(name);
         }
       }
       // (A bar is said to start where the piece ends, too.)
       entries.add((index: place(score), title: title, piece: piece, parts: parts, bars: bars.length - (bars.contains(end) ? 1 : 0)));
     }
-    return LilyPondBook._(entries, byPlace, lines, picked);
+    return LilyPondBook._(entries, byPlace, lines, titles, picked);
+  }
+
+  static Map<Object?, Object?>? _decoded(String line) {
+    try {
+      return switch (jsonDecode(line)) { final Map<Object?, Object?> m => m, _ => null };
+    } on FormatException {
+      return null;
+    }
   }
 
   /// Which score of its file a kept engraving's [data] is (0: the first, or the only one).
@@ -1519,6 +1537,7 @@ class LilyPondBook {
     final own = _picked != null && chosen == _picked ? 0 : chosen; // its lines' score
     final out = StringBuffer();
     if (chosen != 0) out.writeln('{"t":"picked","s":-1,"index":$chosen}');
+    if (_titles[own] case final line?) out.writeln(line.replaceFirst(_scoreOf, '{"t":"titles","s":0'));
     for (final (score, line) in _lines) {
       if (score == null || score < 0) {
         out.writeln(line);
