@@ -1629,7 +1629,7 @@ convert-ly.py: warning: There was 1 error.
       ('a.ly', true, "Invalid version string `2.19' Valid version strings consist of three numbers, separated by dots, e.g. `2.8.12'"),
     ]);
     // Which files it is offered for: none of a version it can't read (after any space), the first in the text, a comment's too;
-    // where it is run, those too, for what it says of them.
+    // where it is run, those too, for what it says of them, and an included file with none, from the main file's.
     expect([
       LilyPond.olderIn({
         'a.ly': r'\version "2.18.2"', 'b.ly': r'\version "2.19"', 'c.ly': r'\version "2"', 'd.ly': '% \\version "2.19"\n\\version "2.18.2"',
@@ -1637,7 +1637,11 @@ convert-ly.py: warning: There was 1 error.
       }, 'a.ly'),
       LilyPond.olderIn({'a.ly': r'\version "2.19"', 'e.ly': 'x'}, 'a.ly'),
       LilyPond.olderIn({'a.ly': r'\version "2.18.2"', 'b.ly': r'\version "2.19"'}, 'a.ly', unread: true),
-    ], [{'a.ly': '2.18.2', 'e.ly': '2.18.2', 'f.ly': '2.24', 'i.ly': '2.18.2'}, isEmpty, {'a.ly': '2.18.2', 'b.ly': '2.19'}]);
+      LilyPond.olderIn({'a.ly': r'\version "2.19"', 'e.ly': 'x'}, 'a.ly', unread: true),
+    ], [
+      {'a.ly': '2.18.2', 'e.ly': '2.18.2', 'f.ly': '2.24', 'i.ly': '2.18.2'}, isEmpty, {'a.ly': '2.18.2', 'b.ly': '2.19'},
+      {'a.ly': '2.19', 'e.ly': '2.19'},
+    ]);
     // The score chosen of a file's several, its file engraved again: by its name where that is its alone, else by its place
     // where the file has as many scores, else (of several) asked for; a project's, as kept, by its name, else its place.
     LilyPondEntry s(int index, String piece, [String title = '']) => (index: index, title: title, piece: piece, parts: const [], bars: 1);

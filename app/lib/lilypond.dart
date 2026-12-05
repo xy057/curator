@@ -526,9 +526,10 @@ abstract final class LilyPond {
   /// Which of a score's files ([texts], by path; the main one at [main]) are written for an older
   /// LilyPond than this one, each with the version it is from: its own `\version`, or (an included
   /// file with none) the main file's; none convert-ly can't read ([_convertible]) but where
-  /// [unread] (to be given to it, which says why).
+  /// [unread] (to be given to it, which says why: an included file with none of its own is
+  /// converted from the main file's then).
   static Map<String, String> olderIn(Map<String, String> texts, String main, {bool unread = false}) {
-    final mainText = texts[main] ?? '', mainVersion = _convertible(mainText) ? versionOf(mainText) : null;
+    final mainText = texts[main] ?? '', mainVersion = unread || _convertible(mainText) ? versionOf(mainText) : null;
     return {
       for (final MapEntry(key: path, value: text) in texts.entries)
         if (versionOf(text) ?? (path == main ? null : mainVersion) case final v? when _older(v) && (unread || _convertible(text))) path: v.join('.'),
