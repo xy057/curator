@@ -225,6 +225,8 @@ class _Reader {
         case 'tie':
           tieStarts.add(_int(decoded['from']));
           tieStops.add(_int(decoded['to']));
+        case 'repeat' || 'segno' || 'coda' || 'ds' || 'fine' || 'jump':
+          form.add(decoded);
         case 'error':
           break;
         case 'VerticalAxisGroup':
@@ -254,6 +256,10 @@ class _Reader {
 
   /// The notes ties start at and end at (their grob numbers).
   final tieStarts = <int>{}, tieStops = <int>{};
+
+  /// What gives the score its form, in time order: repeats' ends, segno and coda marks, D.S.
+  /// and D.C., Fine, jumps in words.
+  final form = <_Rec>[];
   Frac? end;
   var scores = 1;
 
@@ -775,7 +781,8 @@ class _Reader {
 
 /// The score as MusicXML: its parts and staves, bars, notes (voices, chords, ties, graces and
 /// tuplets), clefs, keys, times and transpositions, tempo and rehearsal marks, texts and dynamics,
-/// repeats and endings.
+/// repeats (and how many times each is played) and endings, and the jumps of its form: segni,
+/// codas, To Coda, D.S., D.C. and Fine, as `<sound>`s in its first part ([ScoreForm] reads them).
 class _MusicXmlWriter {
   _MusicXmlWriter(this.r, this.starts, this.finish, this.sigs);
   final _Reader r;
@@ -799,6 +806,102 @@ class _MusicXmlWriter {
   }
 
   Frac _next(int bar) => bar + 1 < starts.length ? starts[bar + 1] : finish;
+
+  /// The bar that ends at [m] (the one [m] is inside, when it is no bar's start).
+  int _endingAt(Frac m) {
+    if (m >= finish) return starts.length - 1;
+    final bar = _bar(m);
+    return starts[bar] == m ? math.max(0, bar - 1) : bar;
+  }
+
+  /// The bars a repeat ends at, as the repeat says (whatever its barline is drawn as), with how
+  /// many times each is played: 2 unless more.
+  late final _repeats = () {
+    final times = <int, int>{};
+    for (final rec in r.form) {
+      final back = rec['ret'];
+      if (rec['t'] != 'repeat' || back is! int || back < 1) continue;
+      final bar = _endingAt(_Reader._moment(rec));
+      times[bar] = math.max(times[bar] ?? 2, back + 1);
+    }
+    return times;
+  }();
+
+  /// The jumps of the score's form, by bar: the segni and codas a bar starts with (by name), the
+  /// To Coda, D.S. (the segno's name) and D.C. at a bar's end, and the Fine a jump ends at.
+  ///
+  /// A `\repeat segno` says where it goes back to, and a coda mark inside it is where its last
+  /// time leaves for what follows its alternatives (the coda), or, when its last alternative is
+  /// `\fine`, where it stops. A coda mark of no such repeat is a coda; of two with one number, the
+  /// first is the To Coda. A jump written as words (`\jump "D.S."`) goes back to the start, or to
+  /// the segno before it.
+  late final _form = () {
+    final segnos = <int, Set<String>>{}, codas = <int, Set<String>>{};
+    final toCoda = <int, String>{}, dalSegno = <int, String>{};
+    final daCapo = <int>{}, fine = <int>{};
+    List<_Rec> of(String kind) =>
+        [for (final rec in r.form) if (rec['t'] == kind) rec]..sort((a, b) => _Reader._moment(a).compareTo(_Reader._moment(b)));
+    final segnoMarks = of('segno'), codaMarks = of('coda'), fines = of('fine');
+    // Each segno by its place in time (two `\repeat segno`s' are both 1, and a D.S. goes back to
+    // the first segno of its name); a coda by its number, a To Coda going on to the next one.
+    final segnoNames = {for (final (k, s) in segnoMarks.indexed) s: 'segno${k + 1}'};
+    for (final s in segnoMarks) {
+      segnos.putIfAbsent(_bar(_Reader._moment(s)), () => {}).add(segnoNames[s]!);
+    }
+    final used = <_Rec>{};
+    for (final (i, back) in of('ds').indexed) {
+      final at = _Reader._moment(back), from = _whole(back['from']);
+      if (at <= Frac.zero) continue;
+      final end = _endingAt(at);
+      final segno = from != null
+          ? segnoMarks.where((s) => _Reader._moment(s) == from).firstOrNull
+          : segnoMarks.where((s) => _Reader._moment(s) < at).lastOrNull;
+      if (segno != null) {
+        dalSegno[end] = segnoNames[segno]!;
+      } else if (from == null || from <= Frac.zero) {
+        daCapo.add(end);
+      } else {
+        // Its segno not drawn: one where it goes back to.
+        final n = 'segno-ds${i + 1}';
+        segnos.putIfAbsent(_bar(from), () => {}).add(n);
+        dalSegno[end] = n;
+      }
+      final leave = codaMarks.where((c) => !used.contains(c) && _Reader._moment(c) > (from ?? Frac.zero) && _Reader._moment(c) < at).firstOrNull;
+      if (leave == null) continue;
+      used.add(leave);
+      if (fines.any((f) => f['folded'] == true && _Reader._moment(f) == at)) {
+        fine.add(_endingAt(_Reader._moment(leave)));
+      } else if (at < finish) {
+        final n = 'coda-ds${i + 1}';
+        toCoda[_endingAt(_Reader._moment(leave))] = n;
+        codas.putIfAbsent(_bar(at), () => {}).add(n);
+      }
+    }
+    for (final f in fines) {
+      if (f['folded'] != true && _Reader._moment(f) > Frac.zero) fine.add(_endingAt(_Reader._moment(f)));
+    }
+    final byName = <String, List<_Rec>>{};
+    for (final c in codaMarks) {
+      if (!used.contains(c)) byName.putIfAbsent('coda${c['label'] is int ? c['label'] : 1}', () => []).add(c);
+    }
+    for (final MapEntry(key: n, value: marks) in byName.entries) {
+      final first = _Reader._moment(marks.first);
+      if (marks.length > 1 && first > Frac.zero) toCoda[_endingAt(first)] = n;
+      for (final c in marks.length > 1 ? marks.skip(1) : marks) {
+        codas.putIfAbsent(_bar(_Reader._moment(c)), () => {}).add(n);
+      }
+    }
+    for (final jump in of('jump')) {
+      final at = _Reader._moment(jump), words = '${jump['text'] ?? ''}'.toLowerCase();
+      if (at <= Frac.zero) continue;
+      if (RegExp(r'd\.\s*c\.|da\s+capo').hasMatch(words)) {
+        daCapo.add(_endingAt(at));
+      } else if (RegExp(r'd\.\s*s\.|dal\s+segno').hasMatch(words)) {
+        if (segnoMarks.where((s) => _Reader._moment(s) < at).lastOrNull case final segno?) dalSegno[_endingAt(at)] = segnoNames[segno]!;
+      }
+    }
+    return (segnos: segnos, codas: codas, toCoda: toCoda, dalSegno: dalSegno, daCapo: daCapo, fine: fine);
+  }();
 
   /// What the data file says of the bar that starts at a moment (the first, of several): looked
   /// up for every bar of every part.
@@ -953,6 +1056,7 @@ class _MusicXmlWriter {
         if (style != null) styles[m == finish ? starts.length - 1 : math.max(0, (bar < 0 ? _bar(m) + 1 : bar) - 1)] = style;
       }
     }
+    backward.addAll(_repeats.keys);
     String endingNumbers(_Rec rec) {
       final numbers = [for (final m in RegExp(r'\d+').allMatches('${rec['text'] ?? ''}')) m.group(0)!];
       return numbers.isEmpty ? '1' : numbers.join(', ');
@@ -982,6 +1086,14 @@ class _MusicXmlWriter {
         }
         if (forward.contains(bar)) out.write('<repeat direction="forward"/>');
         out.write('</barline>\n');
+      }
+      if (first) {
+        for (final n in _form.segnos[bar] ?? const <String>{}) {
+          out.write('<sound segno="${xmlEscaped(n)}"/>\n');
+        }
+        for (final n in _form.codas[bar] ?? const <String>{}) {
+          out.write('<sound coda="${xmlEscaped(n)}"/>\n');
+        }
       }
       final here = changes[bar] ?? const <_Sig>[];
       if (bar == 0 || here.isNotEmpty) {
@@ -1034,6 +1146,12 @@ class _MusicXmlWriter {
         }
         cursor = _voice(events, start, length, voiceNumber[v.key]!, staffIndex, many);
       }
+      if (first) {
+        if (_form.toCoda[bar] case final n?) out.write('<sound tocoda="${xmlEscaped(n)}"/>\n');
+        if (_form.fine.contains(bar)) out.write('<sound fine="yes"/>\n');
+        if (_form.dalSegno[bar] case final n?) out.write('<sound dalsegno="${xmlEscaped(n)}"/>\n');
+        if (_form.daCapo.contains(bar)) out.write('<sound dacapo="yes"/>\n');
+      }
       final stops = voltaStops[bar] ?? const <_Rec>[];
       if (backward.contains(bar) || stops.isNotEmpty || styles.containsKey(bar)) {
         out.write('<barline location="right">');
@@ -1041,7 +1159,10 @@ class _MusicXmlWriter {
         for (final v in stops) {
           out.write('<ending number="${endingNumbers(v)}" type="${backward.contains(bar) ? 'stop' : 'discontinue'}"/>');
         }
-        if (backward.contains(bar)) out.write('<repeat direction="backward"/>');
+        if (backward.contains(bar)) {
+          final times = _repeats[bar] ?? 2;
+          out.write('<repeat direction="backward"${times > 2 ? ' times="$times"' : ''}/>');
+        }
         out.write('</barline>\n');
       }
       out.write('</measure>\n');

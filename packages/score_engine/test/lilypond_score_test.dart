@@ -145,5 +145,13 @@ void main() {
       expect(again.engraving.staves.length, 7);
       expect(again.lilypond, same(loaded));
     }
+
+    // Played as LilyPond's repeats say (test/lilypond/form.ly): three times through, an ending each
+    // time, a D.S. that leaves for the coda on its way back.
+    {
+      final form = LilyPondScore.read(File('test/lilypond/form-1.svg').readAsStringSync(), File('test/lilypond/form.jsonl').readAsStringSync());
+      final order = ScoreMetadata.read(form.musicXML).form.playedOrder();
+      expect([for (final b in order) b + 1], [1, 2, 1, 2, 1, 2, 3, 4, 3, 5, 6, 7, 8, 9, 6, 7, 10, 11]);
+    }
   });
 }

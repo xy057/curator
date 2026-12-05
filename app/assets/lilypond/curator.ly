@@ -2,8 +2,9 @@
 %% The whole piece is set on one endless line, and every graphical object is tagged in the
 %% SVG with what made it (data-c: its number, data-g: its kind, data-l: the line, a staff or
 %% lyrics, it belongs to). What the score is (its contexts, bars, notes, clefs, keys and
-%% times, tempo and rehearsal marks) is written beside it, one JSON object a line, to the file
-%% CURATOR_LILYPOND_DATA names. Nothing here may stop a score from engraving: a failure is
+%% times, tempo and rehearsal marks, and its form: how many times a repeat is played, its
+%% segni and codas, D.S., D.C. and Fine) is written beside it, one JSON object a line, to the
+%% file CURATOR_LILYPOND_DATA names. Nothing here may stop a score from engraving: a failure is
 %% written as an error line and the score goes on.
 
 %% Text is set in the font Curator draws it in, so that it is spaced as it is drawn (LilyPond's
@@ -114,6 +115,17 @@
                (ly:duration-log d) (ly:duration-dot-count d) (curator:str (ly:duration-scale d)))
        ""))
 
+#(define (curator:count n) (if (integer? n) n "null"))
+
+%% One of the events that give the score its form, where it is: a repeat's end (how many
+%% times it is played, how many times it goes back, which alternative it ends), a segno or
+%% coda mark (its number), a D.S. or D.C. (where it goes back to, how many times), a Fine
+%% (whether a repeat's last alternative is it) and a jump written as words.
+#(define (curator:form context kind fields)
+   (curator:safely
+    (curator:emit (format #f "{\"t\":\"~a\",\"s\":~a,\"m\":~a~a}" kind curator:score
+                          (curator:moment (ly:context-current-moment context)) fields))))
+
 #(define (curator:text t)
    (curator:str (cond ((string? t) t) ((markup? t) (markup->string t)) (else ""))))
 
@@ -193,6 +205,27 @@
                          (ly:context-property context 'currentBarNumber 0)
                          (curator:str (ly:context-property context 'timeSignature))
                          (if (ly:context-property context 'timing #t) "true" "false"))))))))
+      (listeners
+       ((volta-repeat-end-event engraver ev)
+        (curator:form context "repeat"
+                      (format #f ",\"rc\":~a,\"ret\":~a,\"alt\":~a"
+                              (curator:count (ly:event-property ev 'repeat-count #f))
+                              (curator:count (ly:event-property ev 'return-count #f))
+                              (curator:count (ly:event-property ev 'alternative-number #f)))))
+       ((segno-mark-event engraver ev)
+        (curator:form context "segno" (format #f ",\"label\":~a" (curator:count (ly:event-property ev 'label #f)))))
+       ((coda-mark-event engraver ev)
+        (curator:form context "coda" (format #f ",\"label\":~a" (curator:count (ly:event-property ev 'label #f)))))
+       ((dal-segno-event engraver ev)
+        (curator:form context "ds"
+                      (let ((from (ly:event-property ev 'repeat-body-start-moment #f)))
+                        (format #f ",\"from\":~a,\"ret\":~a"
+                                (if (ly:moment? from) (curator:moment from) "null")
+                                (curator:count (ly:event-property ev 'return-count #f))))))
+       ((fine-event engraver ev)
+        (curator:form context "fine" (format #f ",\"folded\":~a" (if (ly:event-property ev 'fine-folded #f) "true" "false"))))
+       ((ad-hoc-jump-event engraver ev)
+        (curator:form context "jump" (format #f ",\"text\":~a" (curator:markup (ly:event-property ev 'text #f))))))
       (acknowledgers
        ((grob-interface engraver grob source-engraver)
         (curator:safely
