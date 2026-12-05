@@ -242,7 +242,7 @@ class ScoreForm {
     // but one numbered as the one just before, which sent none back, goes on with it (a bracket
     // in two).
     final groupStart = List<int>.filled(n, -1), endingEnd = List<int>.filled(n, -1), groupMost = List<int>.filled(n, 0);
-    final lastEnding = List.filled(n, false);
+    final lastEnding = List.filled(n, false), groupBack = List.filled(n, false); // (one of its endings sends back)
     for (var i = 0; i < n;) {
       if (bars[i].endings == null) {
         i++;
@@ -262,12 +262,14 @@ class ScoreForm {
         i++;
         if (i < n && bars[i].endings != null && bars[i].endings!.any(numbers.contains)) break;
       }
+      final back = [for (var b = group.first.$1; b <= group.last.$2; b++) bars[b].repeatEnds.isNotEmpty].contains(true);
       for (final (gi, (start, end)) in group.indexed) {
         for (var b = start; b <= end; b++) {
           groupStart[b] = group.first.$1;
           endingEnd[b] = end;
           groupMost[b] = most;
           lastEnding[b] = gi == group.length - 1;
+          groupBack[b] = back;
         }
       }
     }
@@ -341,7 +343,14 @@ class ScoreForm {
         }
         final plays = jumped && !bar.afterJump ? lastEnding[i] : bar.endings!.contains(owners[first]!.pass);
         if (!plays) {
-          i = endingEnd[i] + 1;
+          // Past its last ending on a time through after the group's highest number (a 1. alone,
+          // the second; 1., 2. of three times, the third), the repeat it ends is done.
+          final past = endingEnd[i];
+          if (lastEnding[i] && groupBack[i] && owners[first]!.pass >= groupMost[i]) {
+            i = past;
+            done(owners[first]!);
+          }
+          i = past + 1;
           continue;
         }
       }
