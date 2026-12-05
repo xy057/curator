@@ -270,10 +270,9 @@ class _LilyPondEditorState extends State<LilyPondEditor> with DiscardGuard<LilyP
       _runTexts = texts;
       _unreadable = null;
       _notes = const [];
-      _lost = false;
       if (scores.isNotEmpty) {
         final followed = followLilyPondScore(_drawn, scores, _score, whole: _drawnWhole);
-        _lost = followed == null;
+        _lost = scores.length > 1 && (_lost || followed == null);
         _score = followed ?? _score;
         _drawn = scores;
         _drawnWhole = true;
@@ -290,7 +289,8 @@ class _LilyPondEditorState extends State<LilyPondEditor> with DiscardGuard<LilyP
   /// opened it).
   bool _drawnWhole = true;
 
-  /// Whether which score was chosen can't be told since the engraving before ([_engrave]).
+  /// Whether which score was chosen couldn't be told at an engraving ([_engrave]), and none has
+  /// been chosen in the Score menu since (nor has the file but one now).
   bool _lost = false;
 
   /// [run]'s engraving read (on another isolate) and drawn, in place of the one before: the score
