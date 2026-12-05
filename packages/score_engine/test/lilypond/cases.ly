@@ -26,3 +26,11 @@
   \header { piece = "Unterminated" }
   \new Staff \relative c'' { << { c4\p\< d e f } \\ { c,1 } >> g'1 | a1 | b1\f | c1 }
 }
+
+% 4. Marks every staff plays, from a \global each includes: written once a staff.
+global = { s1 | \segnoMark \default s1 | s1 | \codaMark \default s1 | s1 \jump "D.S. al Coda" \section | \codaMark \default s1 | s1 \bar "|." }
+\score {
+  \header { piece = "Global" }
+  << \new Staff << \global \relative c'' { c1 | d | e | f | g | a | b } >>
+     \new Staff << \global \relative c' { c1 | d | e | f | g | a | b } >> >>
+}

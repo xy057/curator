@@ -197,6 +197,9 @@ class _Sig {
 
 class _Reader {
   _Reader(String data, this.groups) {
+    // The form's lines, each once: a mark every staff plays (from a `\global` each includes) is
+    // heard, and written, for each.
+    final formLines = <String>{};
     for (final line in const LineSplitter().convert(data)) {
       if (line.trim().isEmpty) continue;
       final Object? decoded;
@@ -231,7 +234,7 @@ class _Reader {
           tieStarts.add(_int(decoded['from']));
           tieStops.add(_int(decoded['to']));
         case 'repeat' || 'segno' || 'coda' || 'ds' || 'fine' || 'jump':
-          form.add(decoded);
+          if (formLines.add(line)) form.add(decoded);
         case 'error':
           break;
         case 'VerticalAxisGroup':

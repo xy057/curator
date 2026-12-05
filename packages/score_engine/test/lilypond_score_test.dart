@@ -215,6 +215,8 @@ void main() {
         // c4\< d\! e\> f\!: the diminuendo from where the crescendo left it.
         expect([at(13) > at(12), at(14.5) < at(14), at(14) > at(12)], everyElement(isTrue));
       }
+      // Marks every staff plays (a \global's) are each one mark: the To Coda goes past the D.S.
+      expect(ScoreMetadata.read(read('Global').musicXML).form.playedOrder(), [0, 1, 2, 3, 4, 1, 2, 5, 6]);
       // A hairpin LilyPond threw away (never ended) swells nothing.
       {
         final d = _dynamics(read('Unterminated'));
