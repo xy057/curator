@@ -820,6 +820,7 @@ class AppSettings extends ChangeNotifier {
     final notes = [..._curaMemory], at = notes.indexWhere((n) => n.id == id && (!byCura || n.on));
     if (id != null && at < 0) return 'there is no note m$id';
     if (text == null) {
+      if (id == null) return 'memory needs the id of the note to take out';
       notes.removeAt(at);
     } else {
       final line = CuraNotes.line(text);
