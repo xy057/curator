@@ -242,13 +242,14 @@ void main() {
       // alternatives of its own in an alternative, and more \repeat segno with repeats, played as LilyPond unfolds them
       // (the MusicXML says the order), alternatives in a body, repeats one in another written apart, pickup endings, and
       // going back to a bar that starts with no note drawn (a spacer's, a chord name's) or to a note split over a barline, and
-      // a repeat with an \applyContext written for the engraving's contexts (played unfolded unseen, it stopped LilyPond).
+      // a repeat with an \applyContext written for the engraving's contexts (played unfolded unseen, it stopped LilyPond), and
+      // music two scores share, not copied (#m), each in its own order.
       expect({
         for (final piece in ['Same Start', 'Same End', 'Same Bars', 'Same Start, Alternatives', 'Alternative Repeats', 'Nested Alternatives', 'Once', 'Copies', 'Volta In Segno', 'Segno In Volta',
             'Volta Ends Segno', 'Cadenza Repeat', 'Unmetered Repeat', 'In The Last Alternative', 'In The First Alternative', 'Segno Alternatives',
             'Segno Three Times In Volta', 'Segno Alternatives In Volta', 'Segno In First Alternative', 'Segno In Segno', 'Segno Ends Volta',
             'Alternatives In Body', 'Written Apart', 'Pickup Endings', 'Spacer At Repeat', 'Spacer At Segno', 'Chord Names At Repeat',
-            'Split Over Barline', 'Context Applied'])
+            'Split Over Barline', 'Context Applied', 'Shared Once', 'Shared Twice'])
           piece: ScoreMetadata.read(read(piece).musicXML).form.playedOrder(),
       }, {
         'Same Start': [0, 1, 0, 1, 2, 0, 1, 0, 1, 2, 3],
@@ -280,6 +281,8 @@ void main() {
         'Chord Names At Repeat': [0, 1, 0, 1, 2],
         'Split Over Barline': [0, 1, 0, 1, 2],
         'Context Applied': [0, 1, 2, 1, 2, 3],
+        'Shared Once': [0, 1, 2, 1, 3, 4],
+        'Shared Twice': [0, 1, 2, 1, 3, 4, 0, 1, 2, 1, 3, 4],
       });
       // A repeat's end written with each context that heard it (curator.ly's for a while, no order said): once.
       {

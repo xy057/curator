@@ -200,9 +200,12 @@
       (if repeats
           (let ((run curator:runs) (copy #f))
             (set! curator:runs (1+ run))
+            ;; (music shared with a score numbered before, #m in both, keeps its numbers: it is
+            ;; drawn with them)
             (for-some-music
              (lambda (m)
-               (if (memq (ly:music-property m 'name) '(NoteEvent RestEvent MultiMeasureRestMusic))
+               (if (and (memq (ly:music-property m 'name) '(NoteEvent RestEvent MultiMeasureRestMusic))
+                        (not (integer? (ly:music-property m 'curator-id #f))))
                    (begin (ly:music-set-property! m 'curator-id curator:numbered)
                           (set! curator:numbered (1+ curator:numbered))))
                #f)

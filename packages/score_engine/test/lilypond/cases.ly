@@ -310,3 +310,15 @@ forceBreak = \applyContext #(lambda (ctx) (ly:grob-set-property! (ly:context-pro
   \header { piece = "Context Applied" }
   \new Staff \relative c' { c1 \repeat volta 2 { d1 \forceBreak e1 } f1 }
 }
+
+% 24. Music two scores share, not copied (#sharedMusic): each played in its own order.
+sharedMusic = \relative c' { c1 \repeat volta 2 { d1 } \alternative { { e1 } { f1 } } g1 }
+\score {
+  \header { piece = "Shared Once" }
+  \new Staff { #sharedMusic }
+}
+
+\score {
+  \header { piece = "Shared Twice" }
+  \new Staff { \repeat volta 2 { #sharedMusic } }
+}
