@@ -2,8 +2,8 @@
 %% The whole piece is set on one endless line, and every graphical object is tagged in the
 %% SVG with what made it (data-c: its number, data-g: its kind, data-l: the line, a staff or
 %% lyrics, it belongs to). What the score is (its contexts, bars, notes, clefs, keys and
-%% times, tempo and rehearsal marks, and its form: how many times a repeat is played, its
-%% segni and codas, D.S., D.C. and Fine) is written beside it, one JSON object a line, to the
+%% times, tempo and rehearsal marks, dynamics and hairpins, and its form: how many times a
+%% repeat is played, its segni and codas, D.S., D.C. and Fine) is written beside it, one JSON object a line, to the
 %% file CURATOR_LILYPOND_DATA names. Nothing here may stop a score from engraving: a failure is
 %% written as an error line and the score goes on.
 
@@ -170,6 +170,11 @@
               (if ev (curator:str (ly:event-property ev 'metronome-count #f)) "null")))
      ((DynamicText)
       (format #f ",\"text\":~a" (curator:text (if ev (ly:event-property ev 'text "") ""))))
+     ;; A hairpin, or cresc. and dim. in words: louder (1) or softer (-1), to where it ends (a
+     ;; span line).
+     ((Hairpin DynamicTextSpanner)
+      (format #f ",\"grow\":~a"
+              (if (and ev (memq 'decrescendo-event (ly:event-property ev 'class '()))) -1 1)))
      ((RehearsalMark TextMark SectionLabel VoltaBracket TextScript)
       (format #f ",\"text\":~a" (curator:markup (ly:grob-property grob 'text #f))))
      ((InstrumentName)
@@ -249,7 +254,7 @@
                (ly:grob-set-property! grob 'output-attributes
                  (append (list (cons 'data-c id) (cons 'data-g name) (cons 'data-l line))
                          (ly:grob-property grob 'output-attributes '())))
-               (if (eq? name 'VoltaBracket) (set! spanners (cons (cons id grob) spanners)))
+               (if (memq name '(VoltaBracket Hairpin DynamicTextSpanner)) (set! spanners (cons (cons id grob) spanners)))
                (if (eq? name 'Tie) (set! ties (cons grob ties)))
                (let ((extra (curator:describe name grob ctx ev)))
                  (if extra
@@ -261,7 +266,7 @@
        (curator:safely
         (for-each
          (lambda (entry)
-           ;; Where the bracket ends: the moment of the column its right end is in.
+           ;; Where a bracket or hairpin ends: the moment of the column its right end is in.
            (let* ((grob (cdr entry))
                   (right (ly:spanner-bound grob RIGHT))
                   (column (and (ly:item? right) (ly:item-get-column right)))

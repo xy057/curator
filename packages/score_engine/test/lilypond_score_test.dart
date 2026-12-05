@@ -152,6 +152,15 @@ void main() {
       final form = LilyPondScore.read(File('test/lilypond/form-1.svg').readAsStringSync(), File('test/lilypond/form.jsonl').readAsStringSync());
       final order = ScoreMetadata.read(form.musicXML).form.playedOrder();
       expect([for (final b in order) b + 1], [1, 2, 1, 2, 1, 2, 3, 4, 3, 5, 6, 7, 8, 9, 6, 7, 10, 11]);
+      // Its hairpins, and cresc. in words, swell what the player map shows.
+      final starts = [0.0];
+      for (final m in form.engraving.measures) {
+        starts.add(starts.last + m.duration);
+      }
+      final dynamics = ScoreDynamics.read(form.musicXML, starts);
+      expect(dynamics.at('P1', 1.5), greaterThan(dynamics.at('P1', 0))); // c2.\< d2.\!
+      expect(dynamics.at('P1', 18), lessThan(dynamics.at('P1', 15))); // a2.\> b2.\!
+      expect(dynamics.at('P1', 24), greaterThan(dynamics.at('P1', 21))); // c2.\cresc d2.\!
     }
   });
 }

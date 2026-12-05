@@ -221,7 +221,7 @@ class _Reader {
         case 'end':
           end = _whole(decoded['m']);
         case 'span':
-          voltaEnds[_int(decoded['c'])] = _whole(decoded['end']);
+          spanEnds[_int(decoded['c'])] = _whole(decoded['end']);
         case 'tie':
           tieStarts.add(_int(decoded['from']));
           tieStops.add(_int(decoded['to']));
@@ -252,7 +252,9 @@ class _Reader {
   final records = <_Rec>[];
   final byGrob = <int, _Rec>{};
   final measureRecords = <_Rec>[];
-  final voltaEnds = <int, Frac?>{};
+
+  /// Where each volta bracket and hairpin ends, by its grob number.
+  final spanEnds = <int, Frac?>{};
 
   /// The notes ties start at and end at (their grob numbers).
   final tieStarts = <int>{}, tieStops = <int>{};
@@ -780,8 +782,8 @@ class _Reader {
 }
 
 /// The score as MusicXML: its parts and staves, bars, notes (voices, chords, ties, graces and
-/// tuplets), clefs, keys, times and transpositions, tempo and rehearsal marks, texts and dynamics,
-/// repeats (and how many times each is played) and endings, and the jumps of its form: segni,
+/// tuplets), clefs, keys, times and transpositions, tempo and rehearsal marks, texts, dynamics and
+/// hairpins (cresc. and dim. in words too), repeats (and how many times each is played) and endings, and the jumps of its form: segni,
 /// codas, To Coda, D.S., D.C. and Fine, as `<sound>`s in its first part ([ScoreForm] reads them).
 class _MusicXmlWriter {
   _MusicXmlWriter(this.r, this.starts, this.finish, this.sigs);
@@ -1030,10 +1032,26 @@ class _MusicXmlWriter {
       final line = _Reader._int(rec['l']);
       final ours = switch (kind) {
         'MetronomeMark' || 'RehearsalMark' || 'TextMark' || 'SectionLabel' => first,
-        'DynamicText' || 'TextScript' => staffIndex.containsKey(line),
+        'DynamicText' || 'TextScript' || 'Hairpin' || 'DynamicTextSpanner' => staffIndex.containsKey(line),
         _ => false,
       };
       if (ours) directions.putIfAbsent(_bar(_Reader._moment(rec)), () => []).add(rec);
+    }
+    // Each hairpin's number (none two at once) and where it stops (at the end, where it says
+    // none).
+    final wedges = <int, int>{}, wedgeStops = <int, List<(_Rec, Frac)>>{};
+    final open = <(Frac, int)>[];
+    for (final rec in [for (final list in directions.values) ...list]..sort((a, b) => _Reader._moment(a).compareTo(_Reader._moment(b)))) {
+      if (rec['t'] != 'Hairpin' && rec['t'] != 'DynamicTextSpanner') continue;
+      final start = _Reader._moment(rec), end = r.spanEnds[_Reader._int(rec['c'])] ?? finish;
+      open.removeWhere((w) => w.$1 <= start);
+      var n = 1;
+      while (open.any((w) => w.$2 == n)) {
+        n++;
+      }
+      open.add((end, n));
+      wedges[_Reader._int(rec['c'])] = n;
+      wedgeStops.putIfAbsent(_bar(end), () => []).add((rec, end));
     }
     final volta = <int, List<_Rec>>{};
     final voltaStops = <int, List<_Rec>>{};
@@ -1043,7 +1061,7 @@ class _MusicXmlWriter {
       if (rec['t'] == 'VoltaBracket') {
         final start = _bar(_Reader._moment(rec));
         volta.putIfAbsent(start, () => []).add(rec);
-        final end = r.voltaEnds[_Reader._int(rec['c'])];
+        final end = r.spanEnds[_Reader._int(rec['c'])];
         final stop = end == null ? starts.length - 1 : math.max(start, _bar(end - Frac(1, 1 << 20)));
         voltaStops.putIfAbsent(stop, () => []).add(rec);
       }
@@ -1133,7 +1151,12 @@ class _MusicXmlWriter {
         out.write('</attributes>\n');
       }
       for (final d in directions[bar] ?? const <_Rec>[]) {
-        _direction(d, start, staffIndex, many);
+        _direction(d, start, staffIndex, many, wedge: wedges[_Reader._int(d['c'])]);
+      }
+      for (final (d, end) in wedgeStops[bar] ?? const <(_Rec, Frac)>[]) {
+        final offset = _ticks(end - start);
+        out.write('<direction><direction-type><wedge type="stop" number="${wedges[_Reader._int(d['c'])]}"/></direction-type>'
+            '${offset > 0 ? '<offset>$offset</offset>' : ''}${_staff(d, staffIndex, many)}</direction>\n');
       }
       var cursor = 0;
       final played = byBar[bar] ?? const {};
@@ -1170,11 +1193,16 @@ class _MusicXmlWriter {
     out.write('</part>\n');
   }
 
-  void _direction(_Rec d, Frac start, Map<int, int> staffIndex, bool many) {
+  /// Which of a part's staves [d] is on, where it has several.
+  static String _staff(_Rec d, Map<int, int> staffIndex, bool many) =>
+      many && staffIndex[_Reader._int(d['l'])] != null ? '<staff>${staffIndex[_Reader._int(d['l'])]}</staff>' : '';
+
+  /// What [d] says where it is in the bar from [start]: a hairpin by its [wedge] number.
+  void _direction(_Rec d, Frac start, Map<int, int> staffIndex, bool many, {int? wedge}) {
     final c = _Reader._int(d['c']);
     final offset = _ticks(_Reader._moment(d) - start);
     final at = offset > 0 ? '<offset>$offset</offset>' : '';
-    final staff = many && staffIndex[_Reader._int(d['l'])] != null ? '<staff>${staffIndex[_Reader._int(d['l'])]}</staff>' : '';
+    final staff = _staff(d, staffIndex, many);
     final text = '${d['text'] ?? ''}'.trim();
     switch (d['t']) {
       case 'MetronomeMark':
@@ -1199,6 +1227,10 @@ class _MusicXmlWriter {
         if (text.isEmpty) return;
         out.write('<direction placement="above" id="ly-text-$c"><direction-type><words>${xmlEscaped(text)}</words></direction-type>'
             '$at$staff</direction>\n');
+      case 'Hairpin' || 'DynamicTextSpanner':
+        if (wedge == null) return;
+        out.write('<direction placement="below"><direction-type><wedge type="${d['grow'] == -1 ? 'diminuendo' : 'crescendo'}" '
+            'number="$wedge"/></direction-type>$at$staff</direction>\n');
       case 'DynamicText':
         if (text.isEmpty) return;
         final mark = _dynamics.contains(text) ? '<$text/>' : '<other-dynamics>${xmlEscaped(text)}</other-dynamics>';
