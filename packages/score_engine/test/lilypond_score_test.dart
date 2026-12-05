@@ -235,14 +235,16 @@ void main() {
       expect(ScoreMetadata.read(read('Last Ending Twice').musicXML).form.playedOrder(), [0, 1, 2, 1, 3, 1, 3, 4]);
       // A repeat in another: the outer one back to its own start (where nothing is drawn), the inner one whole each time.
       expect(ScoreMetadata.read(read('Nested').musicXML).form.playedOrder(), [0, 1, 2, 1, 2, 3, 0, 1, 2, 1, 2, 3, 4]);
-      // Repeats in one another starting or ending together (the MusicXML's <identification> says how many at a bar), one in
-      // each alternative, alternatives in another's, and one played once before a repeat starting inside a bar (with it).
+      // Repeats in one another starting or ending together (the MusicXML's <identification> says how many at a bar), or both
+      // (each staff's two, not four), one in each alternative, alternatives in another's, and one played once before a
+      // repeat starting inside a bar (with it).
       expect({
-        for (final piece in ['Same Start', 'Same End', 'Same Start, Alternatives', 'Alternative Repeats', 'Nested Alternatives', 'Once'])
+        for (final piece in ['Same Start', 'Same End', 'Same Bars', 'Same Start, Alternatives', 'Alternative Repeats', 'Nested Alternatives', 'Once'])
           piece: ScoreMetadata.read(read(piece).musicXML).form.playedOrder(),
       }, {
         'Same Start': [0, 1, 0, 1, 2, 0, 1, 0, 1, 2, 3],
         'Same End': [0, 1, 2, 1, 2, 0, 1, 2, 1, 2, 3],
+        'Same Bars': [0, 1, 0, 1, 0, 1, 0, 1, 2],
         'Same Start, Alternatives': [0, 0, 1, 2, 0, 0, 1, 3, 4],
         'Alternative Repeats': [0, 1, 1, 0, 2, 2, 3],
         'Nested Alternatives': [0, 1, 2, 1, 3, 1, 4, 5, 0, 1, 2, 1, 3, 1, 4, 6, 7],

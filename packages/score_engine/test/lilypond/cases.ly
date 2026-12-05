@@ -107,8 +107,9 @@ global = { s1 | \segnoMark \default s1 | s1 | \codaMark \default s1 | s1 \jump "
   \new Staff \relative c' { \repeat volta 2 { c1 | \repeat volta 2 { d1 | e1 } f1 } g1 }
 }
 
-% 13. Repeats in one another that start or end together, one in each alternative, alternatives in
-% one another's, and one played once before a repeat starting inside a bar: as LilyPond unfolds them.
+% 13. Repeats in one another that start or end together (or both: each staff's two), one in each
+% alternative, alternatives in one another's, and one played once before a repeat starting inside a
+% bar: as LilyPond unfolds them.
 \score {
   \header { piece = "Same Start" }
   \new Staff \relative c' { \repeat volta 2 { \repeat volta 2 { c1 | d1 } e1 } f1 }
@@ -139,4 +140,12 @@ global = { s1 | \segnoMark \default s1 | s1 | \codaMark \default s1 | s1 \jump "
 \score {
   \header { piece = "Once" }
   \new Staff \relative c' { \repeat volta 1 { c1 | d1 } e1 | \repeat volta 2 { f1 } g2. \repeat volta 2 { a4 | b1 | c2. } d4 | e1 }
+}
+
+\score {
+  \header { piece = "Same Bars" }
+  <<
+    \new Staff \relative c' { \repeat volta 2 { \repeat volta 2 { c1 | d1 } } e1 }
+    \new Staff \relative c { \clef bass \repeat volta 2 { \repeat volta 2 { c1 | d1 } } e1 }
+  >>
 }

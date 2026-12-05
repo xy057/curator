@@ -199,8 +199,9 @@ class _Sig {
 class _Reader {
   _Reader(String data, this.groups) {
     // The form's lines, each once: a mark every staff plays (from a `\global` each includes) is
-    // heard, and written, for each.
-    final formLines = <String>{};
+    // heard, and written, for each. A repeat's end as many times as the context it was sent to
+    // (a voice) has it most: one in another as long as it is another.
+    final formLines = <String>{}, repeatsBy = <String, Map<Object?, int>>{}, repeatCopies = <String, int>{};
     for (final line in const LineSplitter().convert(data)) {
       if (line.trim().isEmpty) continue;
       final Object? decoded;
@@ -234,6 +235,13 @@ class _Reader {
         case 'tie':
           tieStarts.add(_int(decoded['from']));
           tieStops.add(_int(decoded['to']));
+        case 'repeat' when decoded.containsKey('by'):
+          final key = line.replaceFirst(RegExp(r',"by":[^,}]*'), ''), by = repeatsBy[key] ??= {};
+          final had = by[decoded['by']] = (by[decoded['by']] ?? 0) + 1;
+          if (had > (repeatCopies[key] ?? 0)) {
+            repeatCopies[key] = had;
+            form.add(decoded);
+          }
         case 'repeat' || 'segno' || 'coda' || 'ds' || 'fine' || 'jump':
           if (formLines.add(line)) form.add(decoded);
         case 'error':
