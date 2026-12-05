@@ -439,7 +439,15 @@ void main() {
       expect(zip.files.where((f) => f.name.startsWith('modules/')), isEmpty);
       final document = cura(path);
       expect([document.fields['format'], document.fields['layout'], document.fields['writer']], [ProjectFile.mimeType, 3, ProjectArchive.writer]);
-      expect([for (final m in document.modules) (m.id, m.version, m.optional)], [for (final m in ProjectModules.all) (m.id, m.version, m.optional)]);
+      expect([for (final m in document.modules) (m.id, m.version, m.optional)], [for (final m in ProjectModules.all) (m.id, m.versionOf(contents().state), m.optional)]);
+      // A LilyPond score kept as another than its file's first: lilypond 2, which a Curator of 1 refuses (it would engrave it
+      // again as the first); the first is 1's still.
+      for (final (data, version) in [('{"t":"picked","s":-1,"index":2}\n{"t":"measure","s":0}\n', 2), ('{"t":"measure","s":0}\n', 1)]) {
+        final lilypond = '${dir.path}/lilypond.ccs';
+        await ProjectFile.write(lilypond, ProjectContents(scoreName: 'score.ly', scoreBytes: Uint8List(1),
+            state: ProjectState(kind: ProjectKind.lilypond, lilypond: LilyPondProject(svg: '<svg/>', data: data, version: '2.26.0'))));
+        expect([cura(lilypond).modules.firstWhere((m) => m.id == 'lilypond').version, (await open(lilypond)).state.lilypond?.data], [version, data]);
+      }
       // A field a line, what is in a field under it.
       final text = utf8.decode(zip.findFile('project.cura')!.content);
       expect(text, contains('\nmodule texts version 1\n  edits\n    d1 "hello"\n'));

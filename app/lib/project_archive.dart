@@ -147,7 +147,7 @@ abstract final class ProjectArchive {
       if (!_isModuleId(m.id)) throw StateError('${m.id} is not a module’s id.');
       if (state.foreign.containsKey(m.id)) continue; // a newer version's, kept (below)
       final data = m.write(state, (entry, bytes, {compress = true}) => files?.call(_own(m.id, entry), bytes, compress: compress));
-      written.add((id: m.id, version: m.version, optional: m.optional, data: data));
+      written.add((id: m.id, version: m.versionOf(state), optional: m.optional, data: data));
     }
     for (final MapEntry(key: id, value: f) in state.foreign.entries) {
       written.add((id: id, version: f.version, optional: true, data: f.json));
