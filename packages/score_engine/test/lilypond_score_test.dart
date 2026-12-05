@@ -273,6 +273,17 @@ void main() {
         'Written Apart': [0, 1, 0, 1, 0, 1, 0, 1, 2],
         'Pickup Endings': [0, 1, 2, 1, 2, 3],
       });
+      // A repeat's end written with each context that heard it (curator.ly's for a while, no order said): once.
+      {
+        final kept = cases.pick(cases.scores.singleWhere((e) => e.piece == 'Copies').index)!;
+        var by = 0;
+        final data = [
+          for (final line in kept.data.split('\n'))
+            if (!line.startsWith('{"t":"unfolded"') && !(line.startsWith('{"t":"repeat"') && by >= 2))
+              line.replaceAllMapped(RegExp(r'"span":(\[[^\]]*\]|null)'), (_) => '"by":${by++}'),
+        ].join('\n');
+        expect(ScoreMetadata.read(LilyPondScore.read(kept.svg, data).musicXML).form.playedOrder(), [0, 1, 0, 1, 2]);
+      }
       // Pickup endings (a 1. of a beat, the 2. finishing its bar) one after the other, not one in another's.
       {
         final xml = read('Pickup Endings').musicXML;

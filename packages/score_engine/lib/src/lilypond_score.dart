@@ -292,6 +292,9 @@ class _Reader {
             repeatCopies[key] = _Span.deepest(spans);
             form.add(decoded);
           }
+        // (written with the context that heard it, "by", as curator.ly did for a while: once)
+        case 'repeat' when decoded.containsKey('by'):
+          if (formLines.add(jsonEncode({...decoded}..remove('by')))) form.add(decoded);
         case 'repeat' || 'segno' || 'coda' || 'ds' || 'fine' || 'jump':
           if (formLines.add(line)) form.add(decoded);
         case 'error':
