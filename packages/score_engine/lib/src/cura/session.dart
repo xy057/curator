@@ -529,9 +529,19 @@ class _Agent {
       // What it was given of the project may have gone with it: all of it again with the next prompt.
       briefed = false;
     }
-    // The oldest lines go too, whole, past the budget's characters (a quarter of it in tokens).
-    while (earlier.length > s.budget && earlier.contains('\n[earlier: ')) {
-      earlier = earlier.substring(earlier.indexOf('\n[earlier: ') + 1);
+    // The oldest lines go too, whole, past the budget's characters (a quarter of it in tokens): the
+    // last one stays; after what compact summed up (all that came before them, cut to the budget's
+    // characters already), every one may go, but never the summary.
+    const line = '\n[earlier: ';
+    while (earlier.length > s.budget) {
+      final at = earlier.indexOf(line);
+      if (at < 0) break;
+      if (earlier.startsWith('[earlier: ')) {
+        earlier = earlier.substring(at + 1);
+      } else {
+        final end = earlier.indexOf(line, at + 1);
+        earlier = '${earlier.substring(0, at)}${end < 0 ? '' : earlier.substring(end)}';
+      }
     }
   }
 }
