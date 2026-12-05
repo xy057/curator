@@ -220,6 +220,15 @@ void main() {
       // Past a D.S. al Coda's coda, played as written: another D.S. al Coda, a repeat.
       expect(ScoreMetadata.read(read('Codas').musicXML).form.playedOrder(), [0, 1, 2, 3, 1, 2, 4, 5, 6, 7, 5, 6, 8]);
       expect(ScoreMetadata.read(read('Coda Repeat').musicXML).form.playedOrder(), [0, 1, 2, 1, 3, 4, 3, 4, 5]);
+      // Segno repeats taken more than once, as LilyPond unfolds them.
+      expect([
+        for (final piece in ['Three Times', 'Three Times, Alternatives', 'Three Times, Coda Mark'])
+          ScoreMetadata.read(read(piece).musicXML).form.playedOrder(),
+      ], [
+        [0, 1, 2, 1, 2, 1, 2, 3],
+        [0, 1, 2, 1, 2, 1, 3, 4],
+        [0, 1, 2, 1, 2, 1, 2, 3],
+      ]);
       // A hairpin LilyPond threw away (never ended) swells nothing.
       {
         final d = _dynamics(read('Unterminated'));

@@ -842,17 +842,21 @@ class _MusicXmlWriter {
   }();
 
   /// The jumps of the score's form, by bar: the segni and codas a bar starts with (by name), the
-  /// To Coda, D.S. (the segno's name) and D.C. at a bar's end, and the Fine a jump ends at.
+  /// To Coda, D.S. (the segno's name) and D.C. at a bar's end, and the Fine a jump ends at; of a
+  /// D.S. or D.C. taken more than once (`\repeat segno 3`, "D.S. 2 V."), how many times, its
+  /// To Coda's taken the time after.
   ///
-  /// A `\repeat segno` says where it goes back to, and a coda mark inside it is where its last
-  /// time leaves for what follows its alternatives (the coda), or, when its last alternative is
-  /// `\fine`, where it stops. A coda mark of no such repeat is a coda; of two with one number, the
+  /// A `\repeat segno` says where it goes back to, and, of one with alternatives, a coda mark
+  /// inside it is where its last time leaves for what follows them (the coda), or, when its last
+  /// alternative is `\fine`, where it stops (one with none is played whole each time, a coda mark
+  /// written in it a mark). A coda mark of no such repeat is a coda; of two with one number, the
   /// first is the To Coda. A jump written as words (`\jump "D.S."`) goes back to the start, or to
   /// the segno before it.
   late final _form = () {
     final segnos = <int, Set<String>>{}, codas = <int, Set<String>>{};
     final toCoda = <int, String>{}, dalSegno = <int, String>{};
     final daCapo = <int>{}, fine = <int>{};
+    final times = <int, int>{}, codaTime = <int, int>{};
     List<_Rec> of(String kind) =>
         [for (final rec in r.form) if (rec['t'] == kind) rec]..sort((a, b) => _Reader._moment(a).compareTo(_Reader._moment(b)));
     final segnoMarks = of('segno'), codaMarks = of('coda'), fines = of('fine');
@@ -863,10 +867,12 @@ class _MusicXmlWriter {
       segnos.putIfAbsent(_bar(_Reader._moment(s)), () => {}).add(segnoNames[s]!);
     }
     final used = <_Rec>{};
-    for (final (i, back) in of('ds').indexed) {
-      final at = _Reader._moment(back), from = _whole(back['from']);
+    for (final (i, back0) in of('ds').indexed) {
+      final at = _Reader._moment(back0), from = _whole(back0['from']);
       if (at <= Frac.zero) continue;
       final end = _endingAt(at);
+      final back = switch (back0['ret']) { final int n when n > 1 => n, _ => 1 };
+      if (back > 1) times[end] = back;
       final segno = from != null
           ? segnoMarks.where((s) => _Reader._moment(s) == from).firstOrNull
           : segnoMarks.where((s) => _Reader._moment(s) < at).lastOrNull;
@@ -880,6 +886,7 @@ class _MusicXmlWriter {
         segnos.putIfAbsent(_bar(from), () => {}).add(n);
         dalSegno[end] = n;
       }
+      if (back0.containsKey('alt') && back0['alt'] == null) continue; // (said since settings 6, unreleased before)
       final leave = codaMarks.where((c) => !used.contains(c) && _Reader._moment(c) > (from ?? Frac.zero) && _Reader._moment(c) < at).firstOrNull;
       if (leave == null) continue;
       used.add(leave);
@@ -888,6 +895,7 @@ class _MusicXmlWriter {
       } else if (at < finish) {
         final n = 'coda-ds${i + 1}';
         toCoda[_endingAt(_Reader._moment(leave))] = n;
+        if (back > 1) codaTime[_endingAt(_Reader._moment(leave))] = back + 1;
         codas.putIfAbsent(_bar(at), () => {}).add(n);
       }
     }
@@ -914,7 +922,7 @@ class _MusicXmlWriter {
         if (segnoMarks.where((s) => _Reader._moment(s) < at).lastOrNull case final segno?) dalSegno[_endingAt(at)] = segnoNames[segno]!;
       }
     }
-    return (segnos: segnos, codas: codas, toCoda: toCoda, dalSegno: dalSegno, daCapo: daCapo, fine: fine);
+    return (segnos: segnos, codas: codas, toCoda: toCoda, dalSegno: dalSegno, daCapo: daCapo, fine: fine, times: times, codaTime: codaTime);
   }();
 
   /// What the data file says of the bar that starts at a moment (the first, of several): looked
@@ -1216,10 +1224,13 @@ class _MusicXmlWriter {
         cursor = _voice(events, start, length, voiceNumber[v.key]!, staffIndex, many);
       }
       if (first) {
-        if (_form.toCoda[bar] case final n?) out.write('<sound tocoda="${xmlEscaped(n)}"/>\n');
+        final times = switch (_form.times[bar]) { final n? => ' time-only="${[for (var k = 1; k <= n; k++) k].join(', ')}"', null => '' };
+        if (_form.toCoda[bar] case final n?) {
+          out.write('<sound tocoda="${xmlEscaped(n)}"${switch (_form.codaTime[bar]) { final t? => ' time-only="$t"', null => '' }}/>\n');
+        }
         if (_form.fine.contains(bar)) out.write('<sound fine="yes"/>\n');
-        if (_form.dalSegno[bar] case final n?) out.write('<sound dalsegno="${xmlEscaped(n)}"/>\n');
-        if (_form.daCapo.contains(bar)) out.write('<sound dacapo="yes"/>\n');
+        if (_form.dalSegno[bar] case final n?) out.write('<sound dalsegno="${xmlEscaped(n)}"$times/>\n');
+        if (_form.daCapo.contains(bar)) out.write('<sound dacapo="yes"$times/>\n');
       }
       final stops = voltaStops[bar] ?? const <_Rec>[];
       if (backward.contains(bar) || stops.isNotEmpty || styles.containsKey(bar)) {

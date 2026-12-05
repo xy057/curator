@@ -119,7 +119,8 @@
 
 %% One of the events that give the score its form, where it is: a repeat's end (how many
 %% times it is played, how many times it goes back, which alternative it ends), a segno or
-%% coda mark (its number), a D.S. or D.C. (where it goes back to, how many times), a Fine
+%% coda mark (its number), a D.S. or D.C. (where it goes back to, how many times, which
+%% alternative it ends: a \repeat segno of none has no coda of its own), a Fine
 %% (whether a repeat's last alternative is it) and a jump written as words.
 #(define (curator:form context kind fields)
    (curator:safely
@@ -224,9 +225,10 @@
        ((dal-segno-event engraver ev)
         (curator:form context "ds"
                       (let ((from (ly:event-property ev 'repeat-body-start-moment #f)))
-                        (format #f ",\"from\":~a,\"ret\":~a"
+                        (format #f ",\"from\":~a,\"ret\":~a,\"alt\":~a"
                                 (if (ly:moment? from) (curator:moment from) "null")
-                                (curator:count (ly:event-property ev 'return-count #f))))))
+                                (curator:count (ly:event-property ev 'return-count #f))
+                                (curator:count (ly:event-property ev 'alternative-number #f))))))
        ((fine-event engraver ev)
         (curator:form context "fine" (format #f ",\"folded\":~a" (if (ly:event-property ev 'fine-folded #f) "true" "false"))))
        ((ad-hoc-jump-event engraver ev)

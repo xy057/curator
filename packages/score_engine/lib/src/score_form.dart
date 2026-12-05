@@ -20,6 +20,8 @@ class BarForm {
     this.daCapo = false,
     this.dalSegno,
     this.toCoda,
+    this.jumpTimes,
+    this.codaTimes,
     this.fine = false,
   });
 
@@ -46,6 +48,11 @@ class BarForm {
   final bool daCapo;
   final String? dalSegno, toCoda;
   final bool fine;
+
+  /// The times it is reached on which its D.C. or D.S. ([jumpTimes]) and its To Coda
+  /// ([codaTimes]) are taken (`time-only`: a D.S. taken twice, "D.S. 2 V."); null: a D.C. or D.S.
+  /// the first time, a To Coda the first time after one.
+  final Set<int>? jumpTimes, codaTimes;
 
   bool get jumps => forward || backward != null || endings != null || daCapo || dalSegno != null;
 }
@@ -74,15 +81,26 @@ class ScoreForm {
     final segnos = [for (final _ in measures) <String>{}], codas = [for (final _ in measures) <String>{}];
     final daCapo = List.filled(measures.length, false), fine = List.filled(measures.length, false);
     final dalSegno = List<String?>.filled(measures.length, null), toCoda = List<String?>.filled(measures.length, null);
+    final jumpTimes = List<Set<int>?>.filled(measures.length, null), codaTimes = List<Set<int>?>.filled(measures.length, null);
     for (final part in parts) {
       for (final (i, measure) in part.findElements('measure').take(measures.length).indexed) {
         for (final sound in measure.findAllElements('sound')) {
           String? value(String name) => sound.getAttribute(name)?.trim();
           if (value('segno') case final name?) segnos[i].add(name);
           if (value('coda') case final name?) codas[i].add(name);
-          if (value('dacapo') == 'yes') daCapo[i] = true;
-          if (value('dalsegno') case final name?) dalSegno[i] = name;
-          if (value('tocoda') case final name?) toCoda[i] = name;
+          final times = switch (value('time-only')) { final t? when _endingNumbers(t).isNotEmpty => _endingNumbers(t), _ => null };
+          if (value('dacapo') == 'yes') {
+            daCapo[i] = true;
+            jumpTimes[i] = times;
+          }
+          if (value('dalsegno') case final name?) {
+            dalSegno[i] = name;
+            jumpTimes[i] = times;
+          }
+          if (value('tocoda') case final name?) {
+            toCoda[i] = name;
+            codaTimes[i] = times;
+          }
           if (value('fine') != null) fine[i] = true;
         }
         for (final type in measure.findAllElements('direction-type')) {
@@ -141,6 +159,8 @@ class ScoreForm {
           daCapo: daCapo[i],
           dalSegno: dalSegno[i],
           toCoda: toCoda[i],
+          jumpTimes: jumpTimes[i],
+          codaTimes: codaTimes[i],
           fine: fine[i],
         ),
     ]));
@@ -162,8 +182,9 @@ class ScoreForm {
 
   /// The bars (indices) in the order they are played: a repeat goes back to the last forward
   /// repeat (or where the stretch began) as many times as it says, an ending is played on its
-  /// times through, D.C. and D.S. are taken once, and after one repeats are left out (unless
-  /// `after-jump`), the last ending is played, To Coda jumps on and Fine stops.
+  /// times through, D.C. and D.S. are taken once (or the times they say), and after one repeats
+  /// are left out (unless `after-jump`), the last ending is played, To Coda jumps on and Fine
+  /// stops.
   List<int> playedOrder() {
     final n = bars.length;
     // The last bar of the ending each bar is in, and the highest number of its group of
@@ -207,6 +228,7 @@ class ScoreForm {
     final out = <int>[];
     final sent = <int, int>{}; // a backward repeat → times it has sent back
     final taken = <int>{}; // the D.C. / D.S. / To Coda taken
+    final reached = <int, int>{}; // a bar → times it has been played
     // Whether a D.C. or D.S. was taken, and from which bar: until playing goes past it (or takes a
     // To Coda, to new music), what is played again is played as its last time.
     var i = 0, pass = 1, sectionStart = 0, jumped = false, origin = -1;
@@ -232,9 +254,10 @@ class ScoreForm {
         }
       }
       out.add(i);
+      final time = reached[i] = (reached[i] ?? 0) + 1;
 
       if (jumped && bar.fine) break;
-      if (jumped && bar.toCoda != null && taken.add(-i - 1)) {
+      if (bar.toCoda != null && (bar.codaTimes?.contains(time) ?? (jumped && taken.add(-i - 1)))) {
         final coda = marker((b) => b.codas, bar.toCoda!, (j) => j > i);
         if (coda != null) {
           jump(coda);
@@ -255,12 +278,12 @@ class ScoreForm {
         }
         sent.remove(i);
       }
-      if (bar.daCapo && taken.add(i)) {
+      if (bar.daCapo && (bar.jumpTimes?.contains(time) ?? taken.add(i))) {
         (jumped, origin) = (true, i);
         jump(0);
         continue;
       }
-      if (bar.dalSegno != null && taken.add(i)) {
+      if (bar.dalSegno != null && (bar.jumpTimes?.contains(time) ?? taken.add(i))) {
         final segno = marker((b) => b.segnos, bar.dalSegno!, (j) => j <= i);
         if (segno != null) {
           (jumped, origin) = (true, i);

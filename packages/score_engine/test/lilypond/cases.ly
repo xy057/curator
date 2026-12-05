@@ -51,3 +51,18 @@ global = { s1 | \segnoMark \default s1 | s1 | \codaMark \default s1 | s1 \jump "
     c1 | \repeat segno 2 { d1 \alternative { \volta 1 { e1 } \volta 2 \volta #'() { \section } } } \repeat volta 2 { f1 | g1 } a1
   }
 }
+
+% 7. Segno repeats taken more than once ("D.S. 2 V."), played as \unfoldRepeats plays them: with
+% alternatives the last time leaves for what follows them; with none, a coda mark in one is a mark.
+\score {
+  \header { piece = "Three Times" }
+  \new Staff \relative c' { c1 | \repeat segno 3 { d1 | e1 } f1 }
+}
+\score {
+  \header { piece = "Three Times, Alternatives" }
+  \new Staff \relative c' { c1 | \repeat segno 3 { d1 } \alternative { \volta 1,2 { e1 } \volta 3 { f1 } } g1 }
+}
+\score {
+  \header { piece = "Three Times, Coda Mark" }
+  \new Staff \relative c' { c1 | \repeat segno 3 { d1 \codaMark \default e1 } f1 }
+}
