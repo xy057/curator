@@ -24,6 +24,7 @@ import 'package:curated_score/l10n/l10n.dart';
 import 'package:curated_score/curascript_language.dart' show curaScriptCode;
 import 'package:curated_score/lilypond.dart' show LilyPond;
 import 'package:curated_score/lilypond_cura.dart';
+import 'package:curated_score/lilypond_language.dart' show lilyPondComments;
 import 'package:curated_score/lua_language.dart' show luaCode;
 import 'package:curated_score/macros.dart' show macroRanText;
 import 'package:curated_score/media_converter.dart';
@@ -36,7 +37,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/painting.dart' show Size;
 import 'package:flutter/services.dart' show KeyDownEvent, KeyRepeatEvent, LogicalKeyboardKey, PhysicalKeyboardKey, TextEditingValue, TextSelection;
 import 'package:flutter/widgets.dart' show BuildContext, FocusNode, KeyEventResult;
-import 'package:re_editor/re_editor.dart' show CodeLineEditingController, CodeLineSelection;
+import 'package:re_editor/re_editor.dart' show CodeLineEditingController, CodeLineEditingValue, CodeLines, CodeLineSelection, TextLineBreak;
 import 'package:score_engine/score_engine.dart';
 
 import '../../packages/score_engine/test/demo_score.dart' show flutePianoScore;
@@ -1634,6 +1635,26 @@ convert-ly.py: warning: There was 1 error.
       }, 'a.ly'),
       LilyPond.olderIn({'a.ly': r'\version "2.19"', 'e.ly': 'x'}, 'a.ly'),
     ], [{'a.ly': '2.18.2', 'e.ly': '2.18.2', 'f.ly': '2.24'}, isEmpty]);
+    // ⌘/ in the LilyPond editor: a line starting a block comment, or ending one, is commented, never has its % taken off;
+    // ⌘/ again gives it back as it was.
+    (String, int, int) comment(String text, CodeLineSelection selection) {
+      final out = lilyPondComments.format(CodeLineEditingValue(codeLines: CodeLines.fromText(text), selection: selection), '  ', true);
+      return (out.codeLines.asString(TextLineBreak.lf), out.selection.baseOffset, out.selection.extentOffset);
+    }
+    final block = '  %{\n  c4 d\n\n  %}', all = const CodeLineSelection(baseIndex: 0, baseOffset: 2, extentIndex: 3, extentOffset: 4);
+    expect([
+      comment('%{ note %} c4', const CodeLineSelection.collapsed(index: 0, offset: 3)),
+      comment('% %{ note %} c4', const CodeLineSelection.collapsed(index: 0, offset: 5)),
+      comment(block, all),
+      comment('  % %{\n  % c4 d\n\n  % %}', const CodeLineSelection(baseIndex: 0, baseOffset: 4, extentIndex: 3, extentOffset: 6)),
+      comment('% c4', const CodeLineSelection.collapsed(index: 0, offset: 0)),
+    ], [
+      ('% %{ note %} c4', 5, 5),
+      ('%{ note %} c4', 3, 3),
+      ('  % %{\n  % c4 d\n\n  % %}', 4, 6),
+      (block, 2, 4),
+      ('c4', 0, 0),
+    ]);
   });
 }
 

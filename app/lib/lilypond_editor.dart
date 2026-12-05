@@ -623,13 +623,10 @@ class _LilyPondEditorState extends State<LilyPondEditor> with DiscardGuard<LilyP
         focusNode: _editorFocus,
         prompts: _prompts,
         kindOf: _kind,
-        comments: _comments,
+        comments: lilyPondComments,
       ),
     );
   }
-
-  /// LilyPond's comments: `%` a line's, `%{ … %}` a selection's.
-  static final _comments = DefaultCodeCommentFormatter(singleLinePrefix: '%', multiLinePrefix: '%{', multiLineSuffix: '%}');
 
   /// What a word offered is, as shown beside it: LilyPond's own terms.
   static String? _kind(CodePrompt prompt) => prompt is! LilyPondPrompt
