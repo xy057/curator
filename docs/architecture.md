@@ -544,12 +544,17 @@ played with its repeats than straight through (`MidiTempoMap.lengthOf`, to its l
 takes the score's own (`EditorController.scoreWarps`); the Audio tab's Warps from score button puts
 them in place of the map's at any time. They come from `ScoreForm` (`ScoreMetadata.form`): the
 first part's repeats and endings and every part's `<sound>` jumps and markers (a segno or coda
-symbol counts as a marker), unrolled by `playedOrder` as a player would, from a stack of the
+symbol counts as a marker), unrolled by `playedOrder` as a player would (or, where the score says
+the order its bars are played in, `curator-order` in `<identification>`: a LilyPond score's, as
+LilyPond unfolds it, `ScoreForm.order`, as it says), from a stack of the
 repeats being played (the innermost last; under them, where no forward repeat started one, the
 stretch since the last repeat ended): a repeat goes back to its own start as many times as it says;
 endings play on their times through (an ending's repeat goes back while a time through is to come;
-the last, played once, ends its repeat, and a 1. alone sends back), a group of endings numbered
-again being another repeat's, and endings in another's (a repeat with endings of its own in one,
+the last, played once, ends its repeat, and a 1. alone sends back; a group that sends none back,
+endings in a repeat's body, doesn't end it), a group of endings numbered again being another
+repeat's (one starting with the group owns it only where its first ending sends back at its last
+bar alone; a bracket goes on into the next numbered as it is where a repeat ending in it started in
+it, a 2. drawn in two around a repeat in it), and endings in another's (a repeat with endings of its own in one,
 `BarForm.innerEndings`, from `curator-endings`) a level of their own, grouped by the ending they
 are in; the stretch whose endings no forward starts is their repeat once they are reached; a repeat
 that starts inside another is played whole each time through that one (one starting in a last
@@ -2424,20 +2429,35 @@ written is what curation, sync, Align and Find Phrase read. Its point-and-click 
 letters, digits and `-._/` escaped `%xx` in lowercase), so no path of this computer is kept.
 
 The settings write what the score does too (`LilyPond.settingsVersion`, a revision of them: 4 its
-form, 5 its hairpins, 6 its titles): where each `\repeat volta` ends (each alternative of it that
+form, 5 its hairpins, 6 its titles, 7 the order it is played in): where each `\repeat volta` ends (each alternative of it that
 goes back, the last too where it does), with where it starts, how many times it is played, which
 alternative and where it is written (its file, and the line and column it starts and ends at: the
 reader takes an end as many times as there are repeats written one inside another of those that
 have it, so the same repeat heard again, a stanza's or a parallel copy's, counts once, and two in
-one another over the same bars are two); a bar where a cadenza's barline is drawn (LilyPond's
+one another over the same bars are two; one written with the context that heard it, `by`, as builds
+1047–1048 wrote it, once); a bar where a cadenza's barline is drawn (LilyPond's
 number for it the bar's again); each percent repeat's sign with where its copy starts and how
-long it is (the copy written with its voice's notes of the time before it); segno and coda marks; a `\repeat segno`'s D.S. with
+long it is (the copy written with its voice's notes of the time before it, tied as they are to and
+from notes copied with them; where its voice has none then, those of the voices on its staff that
+have and have none in the copy's time, `<< \\ >>`'s and `\partCombine`'s); segno and coda marks; a `\repeat segno`'s D.S. with
 what it goes back to, how many times and which alternative it ends (none, a repeat of none, played
 whole each time); D.C., Fine and jumps in words; each Hairpin and DynamicTextSpanner (cresc. and dim.
 in words) with where it ends; and each score's titles (its `\header`'s and the file's), from
 LilyPond's `score-title`, which it calls for every score it engraves whatever a `\bookpart` sets,
-one a score in turn. The MusicXML written plays as LilyPond unfolds the piece: repeat times, endings
-as their brackets number them (`1.–3.` all three), forward repeats where a repeat starts though
+one a score in turn; and, of a score with volta or segno repeats, the order LilyPond plays it in:
+its notes and rests numbered (`curator-id`, a record's `i`), it is played unfolded (a copy,
+`\unfoldRepeats` of those repeats, run through `ly:run-translator` with a `Curator_unfolded`
+translator before it is engraved, unseen and unheard) and each moment's notes heard written
+(`{"t":"unfolded","r":run,"m":moment,"i":[ids]}`, then the run's end). The MusicXML written plays
+as LilyPond unfolds the piece: the order its bars are played in, where that run says it (each note
+followed from where it is heard to where it is written), in `<identification>`'s
+`<miscellaneous-field name="curator-order">` (`ScoreForm.orderField`), which `ScoreForm` plays as it
+says; where it can't (no such run; a jump in words, which LilyPond doesn't take; voices that don't
+keep together, a repeat in one and the music written once in another; a run not starting or ending
+where the piece does), as its barlines say: repeat times, endings
+as their brackets number them (`1.–3.` all three; a bracket drawn on more than one staff, a
+`Volta_engraver` in each, once; two starting in one bar, a pickup's 1. and the 2. after it, one
+after the other, as the time they are played over says), forward repeats where a repeat starts though
 nothing is drawn there (one starting inside a bar with it, or with the next where another ends in it
 before), and how many start and end at a bar where its barlines can't say (one in another starting
 or ending with it) in `<identification>`'s `<miscellaneous-field name="curator-repeats">`
@@ -2478,7 +2498,9 @@ file's; one convert-ly can't read, `"2.19"` or `"2"`, left as it is: `LilyPond.o
 to this one's syntax by LilyPond's convert-ly (`LilyPond.convert`: `bin/convert-ly`, on Windows
 `bin/python.exe bin/convert-ly.py`; each file through stdin from the version Curator read, a few at
 a time). The editor's Update Syntax (shown for such a score; one convert-ly can't read given to it
-too, which says why, an included file with none converted from the main file's) puts each file's
+too, which says why, an included file with none converted from the main file's, and given its own
+`\version` where the main file is left as it was, as convert-ly writes one, so it isn't converted
+again: `LilyPond.convertedTexts`) puts each file's
 update in as a step of its Undo, then engraves it, what convert-ly said it couldn't convert listed with LilyPond's
 problems (`LilyPond.conversionProblems`; a click goes to where the term is first written). One
 imported, or put in place by Replace…, that engraves nothing is updated and kept so where that
