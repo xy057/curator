@@ -325,7 +325,7 @@ sharedMusic = \relative c' { c1 \repeat volta 2 { d1 } \alternative { { e1 } { f
 
 % 25. Percent repeats' copies of what is written in them alone: of voices of their own beside a
 % voice with a percent repeat of its own, beside a voice ending at the sign and one silent in
-% the copy, and a voice's rest and voices of their own after it.
+% the copy, a voice's rest and voices of their own after it, and a note tied on at its end.
 \score {
   \header { piece = "Percent Beside Percent" }
   \new Staff <<
@@ -342,4 +342,9 @@ sharedMusic = \relative c' { c1 \repeat volta 2 { d1 } \alternative { { e1 } { f
 \score {
   \header { piece = "Percent Of A Rest" }
   \new Staff \relative c'' { \repeat percent 2 { r4 << { c4 d e } \\ { e,2. } >> } f1 }
+}
+
+\score {
+  \header { piece = "Percent Tied On" }
+  \new Staff \relative c' { \repeat percent 2 { c2 d ~ } d1 }
 }

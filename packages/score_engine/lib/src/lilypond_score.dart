@@ -1148,7 +1148,9 @@ class _MusicXmlWriter {
     // playing in a voice of their own, of those as long starting as far before it whose notes are
     // on its staff, one another sign there hasn't; else those of the voice that has the sign); its
     // notes tied as theirs are to and from notes copied with them (not a tie into the time
-    // copied, from before it). Where each note's ties are: its own, or as a copy's were copied.
+    // copied, from before it), and one written tied at its end to the note after it, the same
+    // pitch in its voice (none drawn: the music engraved has no note there to end it). Where
+    // each note's ties are: its own, or as a copy's were copied.
     final at = <int, Frac>{
       for (final rec in r.records)
         if (const {'NoteHead', 'TabNoteHead'}.contains(rec['t'])) _Reader._int(rec['c']): _Reader._moment(rec),
@@ -1186,6 +1188,17 @@ class _MusicXmlWriter {
             if (within(e, from) && (id == null || (e['pc'] is List && (e['pc'] as List).contains(id))))
               {...e, 'm': '${_Reader._moment(e) + p.len}', 'tf': copied(tied(e, 'tf', r.tiedFrom)), 'tt': copied(tied(e, 'tt', r.tiedTo))},
         ]);
+      }
+    }
+    for (final v in voices.values) {
+      final events = v.events;
+      for (final (k, e) in events.indexed) {
+        if (e['tie'] != 1 || _Reader._grace(e) || tied(e, 'tt', r.tiedTo) != null) continue;
+        final end = _Reader._moment(e) + (_whole(e['d']) ?? Frac.zero), pitch = jsonEncode(e['p']);
+        final next = events.indexed.where((n) => n.$2['t'] == e['t'] && _Reader._moment(n.$2) == end && jsonEncode(n.$2['p']) == pitch).firstOrNull;
+        if (next == null || tied(next.$2, 'tf', r.tiedFrom) != null) continue;
+        events[k] = {...e, 'tf': tied(e, 'tf', r.tiedFrom)?.toString(), 'tt': '$end'};
+        events[next.$1] = {...next.$2, 'tf': '${_Reader._moment(e)}', 'tt': tied(next.$2, 'tt', r.tiedTo)?.toString()};
       }
     }
 

@@ -384,7 +384,8 @@ void main() {
           [40, 40, 40, 40, 48, 48, 48, 48, 64, 72, 74], [40, 40, 40, 40, 48, 48, 48, 48, 64, 72, 74], [41, 50, 65], //
         ]);
         // What is written in it alone (curator.ly's number of the repeat with it): beside a voice with a percent repeat of
-        // its own, a voice ending at the sign and one silent in the copy; a voice's rest with voices of their own after it.
+        // its own, a voice ending at the sign and one silent in the copy; a voice's rest with voices of their own after it;
+        // and a note tied on at its end to the note after it.
         List<List<int>> bars(String piece, int count) {
           final notes = soundingNotes(read(piece).musicXML, [for (var b = 0; b <= count; b++) 4.0 * b]).toList();
           return [for (var b = 0; b < count; b++) [for (final n in notes) if (n.start >= 4 * b && n.start < 4 * b + 4) n.midi]..sort()];
@@ -393,6 +394,9 @@ void main() {
           [[55, 64, 72, 72], [55, 64, 72, 72], [55, 64, 72, 72], [65, 74]],
           [[60, 64, 67, 72], [64, 72], [60, 74]],
           [[64, 72, 74, 76], [64, 72, 74, 76], [65]],
+        ]);
+        expect([for (final n in soundingNotes(read('Percent Tied On').musicXML, [0, 4, 8, 12])) (n.midi, n.tied)], [
+          (60, false), (62, false), (60, false), (62, false), (62, true), //
         ]);
       }
     }

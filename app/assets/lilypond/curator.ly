@@ -152,7 +152,9 @@
 %% What each copy plays: its repeat's music numbered, where it starts said once the score is engraved
 %% (its voice, "percent" with the number "id" and how long it is "len"; its contexts' numbers
 %% given in the order they would be without it), and the notes and rests written in it with the numbers
-%% of those it is in ("pc").
+%% of those it is in ("pc"), each tied on in it ("tie": a tie a copy, or what follows the last,
+%% may end; the music drawn has nothing there to end it; none in music part-combined, which
+%% LilyPond, unfolding it, ties as its parts' voices then fall, some and not others).
 #(define curator:percent-count 0)
 #(define curator:engraving #f)
 #(define curator:percent-starts '())
@@ -168,7 +170,7 @@
                                      (cons (list ctx (curator:moment (ly:context-current-moment ctx)) len id) curator:percent-starts)))))))
 
 #(define (curator:mark-percents music)
-   (let walk ((m music) (in '()))
+   (let walk ((m music) (in '()) (tied #f) (combined #f))
      (if (ly:music? m)
          (let ((name (ly:music-property m 'name)))
            (cond
@@ -178,19 +180,25 @@
                  (let ((id curator:percent-count) (body (ly:music-property m 'element)))
                    (set! curator:percent-count (1+ id))
                    (ly:music-set-property! m 'curator-percent id)
-                   (walk body (cons id in))
+                   (walk body (cons id in) #f combined)
                    (ly:music-set-property! m 'element
                                            (make-sequential-music (list (curator:percent-start id (curator:moment (ly:music-length body))) body))))))
             (else
              (if (and (pair? in) (memq name '(NoteEvent RestEvent MultiMeasureRestMusic)))
-                 (ly:music-set-property! m 'curator-in-percent in))
-             (walk (ly:music-property m 'element) in)
-             (for-each (lambda (e) (walk e in)) (ly:music-property m 'elements))))))))
+                 (begin
+                   (ly:music-set-property! m 'curator-in-percent in)
+                   (if (and (eq? name 'NoteEvent) (not combined)
+                            (or tied (any (lambda (a) (eq? (ly:music-property a 'name) 'TieEvent)) (ly:music-property m 'articulations))))
+                       (ly:music-set-property! m 'curator-tied #t))))
+             (let ((chord-tied (and (eq? name 'EventChord)
+                                    (any (lambda (e) (eq? (ly:music-property e 'name) 'TieEvent)) (ly:music-property m 'elements)))))
+               (walk (ly:music-property m 'element) in #f (or combined (eq? name 'PartCombineMusic)))
+               (for-each (lambda (e) (walk e in chord-tied (or combined (eq? name 'PartCombineMusic)))) (ly:music-property m 'elements)))))))))
 
 #(define (curator:in-percent ev)
    (let ((in (and ev (ly:event-property ev 'curator-in-percent #f))))
      (if (pair? in)
-         (format #f ",\"pc\":[~a]" (string-join (map number->string in) ","))
+         (format #f ",\"pc\":[~a]~a" (string-join (map number->string in) ",") (if (ly:event-property ev 'curator-tied #f) ",\"tie\":1" ""))
          "")))
 
 %% The order a score with repeats (\repeat volta, \repeat segno) is played in, as LilyPond unfolds
