@@ -17,6 +17,7 @@ class BarForm {
     this.afterJump = false,
     this.endings,
     this.endingStart = false,
+    this.innerEndings,
     this.segnos = const {},
     this.codas = const {},
     this.daCapo = false,
@@ -56,6 +57,11 @@ class BarForm {
   /// Whether an ending starts with it (the bars after it in [endings] are in the same one).
   final bool endingStart;
 
+  /// The endings it is in inside its [endings] (a repeat with endings of its own in one, which
+  /// MusicXML's can't say: [ScoreForm.endingsField]), the outermost first: each its numbers and
+  /// whether it starts with the bar.
+  final List<({Set<int> numbers, bool start})>? innerEndings;
+
   /// Names of the segnos and codas at its start (a symbol without a name: '').
   final Set<String> segnos, codas;
 
@@ -92,6 +98,17 @@ class ScoreForm {
   /// or end (one in the other) what their barlines can't: `bar:starting:times,times` (bars counted
   /// from 0, those ending the innermost first), one such for each bar, apart by spaces.
   static const repeatsField = 'curator-repeats';
+
+  /// The `<miscellaneous-field>` that says of endings in another's (a repeat with endings of its
+  /// own in an ending) what `<ending>`s, which don't nest, can't: `first-last:numbers` (bars
+  /// counted from 0, the numbers apart by commas), one for each, apart by spaces; each in one of
+  /// the `<ending>`s, or in another of the field's (the bars it holds say which).
+  static const endingsField = 'curator-endings';
+
+  /// [endingsField]'s text for [endings]; null when none.
+  static String? endingsText(List<({int first, int last, Set<int> numbers})> endings) => endings.isEmpty
+      ? null
+      : [for (final e in endings) '${e.first}-${e.last}:${(e.numbers.toList()..sort()).join(',')}'].join(' ');
 
   /// [repeatsField]'s text for [bars] ([BarForm.starting], [BarForm.ending]); null when none.
   static String? repeatsText(Map<int, ({int starting, List<int> ending})> bars) {
@@ -141,9 +158,10 @@ class ScoreForm {
     }
 
     // where two repeats start or end at one bar ([repeatsField])
+    final fields = doc.rootElement.findElements('identification').expand((e) => e.findElements('miscellaneous'))
+        .expand((e) => e.findElements('miscellaneous-field'));
     final told = <int, ({int starting, List<int> ending})>{};
-    for (final field in doc.rootElement.findElements('identification').expand((e) => e.findElements('miscellaneous'))
-        .expand((e) => e.findElements('miscellaneous-field'))) {
+    for (final field in fields) {
       if (field.getAttribute('name') != repeatsField) continue;
       for (final entry in field.innerText.trim().split(RegExp(r'\s+'))) {
         final [bar, starting, ending] = entry.split(':').followedBy(const ['', '']).take(3).toList();
@@ -191,6 +209,27 @@ class ScoreForm {
       if (stopped != null) open = null;
     }
 
+    // endings in another's ([endingsField]): each in the <ending>s, the outer before the inner (one
+    // crossing another, or of the same bars, left out)
+    final inner = <({int first, int last, Set<int> numbers})>[];
+    for (final field in fields) {
+      if (field.getAttribute('name') != endingsField) continue;
+      for (final entry in field.innerText.trim().split(RegExp(r'\s+'))) {
+        final m = RegExp(r'^(\d+)-(\d+):([\d,]+)$').firstMatch(entry);
+        final (first, last) = (int.tryParse(m?[1] ?? ''), int.tryParse(m?[2] ?? ''));
+        if (first == null || last == null || first > last || last >= measures.length) continue;
+        final numbers = _endingNumbers(m![3]!);
+        if (numbers.isEmpty || [for (var b = first; b <= last; b++) endings[b]].contains(null)) continue;
+        inner.add((first: first, last: last, numbers: numbers));
+      }
+    }
+    inner.sort((a, b) => a.first != b.first ? a.first.compareTo(b.first) : b.last.compareTo(a.last));
+    final nested = <({int first, int last, Set<int> numbers})>[];
+    for (final e in inner) {
+      if (nested.any((k) => (k.first < e.first && e.first <= k.last && k.last < e.last) || (k.first == e.first && k.last == e.last))) continue;
+      nested.add(e);
+    }
+
     return ScoreForm(List.unmodifiable([
       for (var i = 0; i < measures.length; i++)
         BarForm(
@@ -201,6 +240,10 @@ class ScoreForm {
           afterJump: afterJump[i],
           endings: endings[i],
           endingStart: endingStart[i],
+          innerEndings: switch ([for (final e in nested) if (e.first <= i && i <= e.last) (numbers: e.numbers, start: e.first == i)]) {
+            final List<({Set<int> numbers, bool start})> within when within.isNotEmpty => List.unmodifiable(within),
+            _ => null,
+          },
           segnos: segnos[i],
           codas: codas[i],
           daCapo: daCapo[i],
@@ -235,43 +278,16 @@ class ScoreForm {
   /// one, as are two that start or end at one bar ([BarForm.repeatStarts], [BarForm.repeatEnds]).
   List<int> playedOrder() {
     final n = bars.length;
-    // The first and last bar of the group of endings (those following one another) each bar is
-    // in, the last bar of its ending, whether that is the group's last, and the highest number of
-    // the group. An ending numbered again (one of its numbers the group's already) starts a group
-    // of its own: that of the repeat it ends next (a repeat's endings in one's just before its);
-    // but one numbered as the one just before, which sent none back, goes on with it (a bracket
-    // in two).
-    final groupStart = List<int>.filled(n, -1), endingEnd = List<int>.filled(n, -1), groupMost = List<int>.filled(n, 0);
-    final lastEnding = List.filled(n, false), groupBack = List.filled(n, false); // (one of its endings sends back)
-    for (var i = 0; i < n;) {
-      if (bars[i].endings == null) {
-        i++;
-        continue;
-      }
-      final group = <(int, int)>[], numbers = <int>{};
-      var most = 0;
-      while (i < n && bars[i].endings != null) {
-        final start = i;
-        bool goesOn(Set<int> next) => next.length == bars[start].endings!.length && next.containsAll(bars[start].endings!) && bars[i].repeatEnds.isEmpty;
-        while (i + 1 < n && bars[i + 1].endings != null && (!bars[i + 1].endingStart || goesOn(bars[i + 1].endings!))) {
-          i++;
-        }
-        group.add((start, i));
-        most = math.max(most, bars[start].endings!.reduce(math.max));
-        numbers.addAll(bars[start].endings!);
-        i++;
-        if (i < n && bars[i].endings != null && bars[i].endings!.any(numbers.contains)) break;
-      }
-      final back = [for (var b = group.first.$1; b <= group.last.$2; b++) bars[b].repeatEnds.isNotEmpty].contains(true);
-      for (final (gi, (start, end)) in group.indexed) {
-        for (var b = start; b <= end; b++) {
-          groupStart[b] = group.first.$1;
-          endingEnd[b] = end;
-          groupMost[b] = most;
-          lastEnding[b] = gi == group.length - 1;
-          groupBack[b] = back;
-        }
-      }
+    // Its endings, level by level: those of its <ending>s, then those in them, one in another's
+    // ([BarForm.innerEndings]), each level's in groups.
+    final levels = <_Endings>[];
+    for (var l = 0; l <= 8; l++) {
+      final ends = [
+        for (final b in bars) l == 0 ? (b.endings == null ? null : (numbers: b.endings!, start: b.endingStart)) : b.innerEndings?.elementAtOrNull(l - 1),
+      ];
+      if (ends.every((e) => e == null)) break;
+      levels.add(_Endings(bars, [for (final e in ends) e?.numbers], [for (final e in ends) e?.start ?? false],
+          [for (var b = 0; b < n; b++) l == 0 ? -1 : levels[l - 1].endingFirst[b]]));
     }
     int? marker(Set<String> Function(BarForm) of, String name, bool Function(int) where) {
       int? any;
@@ -293,10 +309,10 @@ class ScoreForm {
     var i = 0, jumped = false, origin = -1;
     // The repeats being played, the innermost last, each where it starts and its time through:
     // under them all, where no forward repeat started one, the stretch since the last repeat ended
-    // (a backward repeat alone goes back to its start). Of each group of endings (by its first
-    // bar), the repeat it ends: the one played as it is reached.
+    // (a backward repeat alone goes back to its start). Of each group of endings (by its level and
+    // first bar), the repeat it ends: the one played as it is reached.
     final open = <_Playing>[_Playing(0, stretch: true)];
-    final owners = <int, _Playing>{};
+    final owners = <(int, int), _Playing>{};
     // A backward repeat (its bar, and which of the bar's) → the times it has sent back, until it
     // is done (whichever repeat is being played).
     final sent = <(int, int), int>{};
@@ -314,11 +330,15 @@ class ScoreForm {
       return kept;
     }
 
-    // [r] and those in it are done: on past it, in the one it is in, else a new stretch.
-    void done(_Playing r) {
+    // [r] and those in it are done (but those started at [keepFrom] or after, on): on past it, in
+    // the one it is in, else a new stretch.
+    void done(_Playing r, {int? keepFrom}) {
       final at = open.indexOf(r);
       if (at < 0) return;
-      open.removeRange(at, open.length);
+      final kept = [if (keepFrom != null) for (final p in open.skip(at + 1)) if (p.start >= keepFrom) p];
+      open
+        ..removeRange(at, open.length)
+        ..addAll(kept);
       if (open.isEmpty) open.add(_Playing(i + 1, stretch: true));
     }
 
@@ -340,34 +360,44 @@ class ScoreForm {
         starting--;
       }
 
-      if (bar.endings != null) {
-        // The repeat its group ends: one starting with the group, or the one being played. (One
-        // starting with it in another's ends it where its first ending sends back at its last bar
-        // alone, and no more times than repeats start with it, |: [1. :|] [2.]; not where it does
-        // before, |: [1. |: :| :|] [2.], nor where the other's ends there too.)
-        final first = groupStart[i];
-        if (owners[first] == null || !open.contains(owners[first])) {
+      // Its endings, the outermost first: of each, the repeat its group ends, one starting with
+      // the group, or the one being played (then a repeat: one starting in an ending of it is in
+      // it). (One starting with it in another's ends it where its first ending sends back at its
+      // last bar alone, and no more times than repeats start with it, |: [1. :|] [2.]; not where
+      // it does before, |: [1. |: :| :|] [2.], nor where the other's ends there too.) Gone back
+      // into a group played past (to a repeat started in its last ending), a bar as any other.
+      final playing = <int>[]; // (the levels of those it is played in)
+      var past = false;
+      for (final (l, e) in levels.indexed) {
+        final numbers = e.numbers[i];
+        if (numbers == null) break;
+        final first = e.groupStart[i], key = (l, first);
+        if (owners[key] case final had when had == null || !open.contains(had)) {
+          if (had != null && i != first && !jumped) continue;
           bool ownEnd() {
-            final ends = bars[endingEnd[first]].repeatEnds.length;
-            return ends > 0 && ends <= starting && [for (var b = first; b < endingEnd[first]; b++) bars[b]].every((b) => b.repeatEnds.isEmpty);
+            final ends = bars[e.endingEnd[first]].repeatEnds.length;
+            return ends > 0 && ends <= starting && [for (var b = first; b < e.endingEnd[first]; b++) bars[b]].every((b) => b.repeatEnds.isEmpty);
           }
 
           if (starting > 0 && (open.last.stretch || (i == first && ownEnd()))) start();
-          owners[first] = open.last;
+          owners[key] = open.last..stretch = false;
         }
-        final plays = jumped && !bar.afterJump ? lastEnding[i] : bar.endings!.contains(owners[first]!.pass);
-        if (!plays) {
+        playing.add(l);
+        final owner = owners[key]!;
+        if (!(jumped && !bar.afterJump ? e.lastEnding[i] : numbers.contains(owner.pass))) {
           // Past its last ending on a time through after the group's highest number (a 1. alone,
           // the second; 1., 2. of three times, the third), the repeat it ends is done.
-          final past = endingEnd[i];
-          if (lastEnding[i] && groupBack[i] && owners[first]!.pass >= groupMost[i]) {
-            i = past;
-            done(owners[first]!);
+          final end = e.endingEnd[i];
+          if (e.lastEnding[i] && e.groupBack[i] && owner.pass >= e.groupMost[i]) {
+            i = end;
+            done(owner);
           }
-          i = past + 1;
-          continue;
+          i = end + 1;
+          past = true;
+          break;
         }
       }
+      if (past) continue;
       while (starting > 0) {
         start();
       }
@@ -390,17 +420,21 @@ class ScoreForm {
       var back = false;
       for (final (k, times) in bar.repeatEnds.indexed) {
         // The last ending (of several), played one time through, the last time, sends none back:
-        // its repeat is done, and what there is the one's it is in. (A 1. alone sends back, as
-        // does a 2. after a 1., 3.)
-        if (bar.endings case final e?
-            when e.length < 2 && e.first >= groupMost[i] && endingEnd[i] == i && lastEnding[i] && endingEnd[groupStart[i]] != i &&
-                identical(open.last, owners[groupStart[i]])) {
-          done(open.last);
+        // its repeat is done, and what there is the one's it is in (the innermost's first). (A 1.
+        // alone sends back, as does a 2. after a 1., 3.)
+        for (final l in playing.reversed) {
+          final e = levels[l], numbers = e.numbers[i]!;
+          if (numbers.length < 2 && numbers.first >= e.groupMost[i] && e.endingEnd[i] == i && e.lastEnding[i] &&
+              e.endingEnd[e.groupStart[i]] != i && identical(open.last, owners[(l, e.groupStart[i])])) {
+            done(open.last);
+          }
         }
-        final r = open.last, ending = bar.endings != null && identical(r, owners[groupStart[i]]);
+        final r = open.last;
+        // (the endings whose repeat it is)
+        final ending = [for (final l in playing.reversed) if (identical(r, owners[(l, levels[l].groupStart[i])])) levels[l]].firstOrNull;
         final count = sent[(i, k)] ?? 0;
         if (r.start > i) break; // none to go back to (ended at this bar already)
-        if ((!jumped || bar.afterJump) && (ending ? r.pass < math.max(times, groupMost[i]) : count + 1 < times)) {
+        if ((!jumped || bar.afterJump) && (ending != null ? r.pass < math.max(times, ending.groupMost[i]) : count + 1 < times)) {
           sent[(i, k)] = count + 1;
           r.pass++;
           // a D.C. or D.S. in it taken again, each time through it (one taken in it, played on)
@@ -410,13 +444,15 @@ class ScoreForm {
           break;
         }
         sent.remove((i, k));
-        if (!ending || (endingEnd[i] == i && lastEnding[i])) done(r);
+        if (ending == null || (ending.endingEnd[i] == i && ending.lastEnding[i])) done(r);
       }
       if (back) continue;
       // A D.C. or D.S. from a repeat's last ending: that repeat is done.
       void leave() {
-        if (bar.endings != null && lastEnding[i]) {
-          if (owners[groupStart[i]] case final r?) done(r);
+        for (final l in playing.reversed) {
+          if (levels[l].lastEnding[i]) {
+            if (owners[(l, levels[l].groupStart[i])] case final r?) done(r);
+          }
         }
       }
 
@@ -435,9 +471,13 @@ class ScoreForm {
           continue;
         }
       }
-      // Out of a group of endings: the repeat it ends is done.
-      if (bar.endings != null && endingEnd[i] == i && lastEnding[i]) {
-        if (owners[groupStart[i]] case final r?) done(r);
+      // Out of a group of endings: the repeat it ends is done (one started in its last ending, in
+      // it, goes on).
+      for (final l in playing.reversed) {
+        final e = levels[l];
+        if (e.endingEnd[i] == i && e.lastEnding[i]) {
+          if (owners[(l, e.groupStart[i])] case final r?) done(r, keepFrom: e.endingFirst[i]);
+        }
       }
       i++;
     }
@@ -488,6 +528,55 @@ class ScoreForm {
 
 /// A repeat being played ([ScoreForm.playedOrder]): where it starts, its time through, and
 /// whether it is only the stretch since the last repeat ended (none started it).
+/// One level of a score's endings (those of its `<ending>`s, or those in them), by bar: the
+/// numbers of the one it is in; the first bar of the group of endings (those following one another
+/// in one ending around) it is in, the first and last bar of its ending, whether that is the
+/// group's last, the highest number of the group, and whether one of its endings sends back. An
+/// ending numbered again (one of its numbers the group's already) starts a group of its own: that
+/// of the repeat it ends next (a repeat's endings in one's just before its); but one numbered as
+/// the one just before, which sent none back, goes on with it (a bracket in two).
+class _Endings {
+  _Endings(List<BarForm> bars, this.numbers, List<bool> starts, List<int> around) {
+    final n = bars.length;
+    for (var i = 0; i < n;) {
+      if (numbers[i] == null) {
+        i++;
+        continue;
+      }
+      final group = <(int, int)>[], seen = <int>{}, within = around[i];
+      var most = 0;
+      while (i < n && numbers[i] != null && around[i] == within) {
+        final start = i;
+        bool goesOn(Set<int> next) => next.length == numbers[start]!.length && next.containsAll(numbers[start]!) && bars[i].repeatEnds.isEmpty;
+        while (i + 1 < n && numbers[i + 1] != null && around[i + 1] == within && (!starts[i + 1] || goesOn(numbers[i + 1]!))) {
+          i++;
+        }
+        group.add((start, i));
+        most = math.max(most, numbers[start]!.reduce(math.max));
+        seen.addAll(numbers[start]!);
+        i++;
+        if (i < n && numbers[i] != null && numbers[i]!.any(seen.contains)) break;
+      }
+      final back = [for (var b = group.first.$1; b <= group.last.$2; b++) bars[b].repeatEnds.isNotEmpty].contains(true);
+      for (final (gi, (start, end)) in group.indexed) {
+        for (var b = start; b <= end; b++) {
+          groupStart[b] = group.first.$1;
+          endingFirst[b] = start;
+          endingEnd[b] = end;
+          groupMost[b] = most;
+          lastEnding[b] = gi == group.length - 1;
+          groupBack[b] = back;
+        }
+      }
+    }
+  }
+
+  final List<Set<int>?> numbers;
+  late final groupStart = List<int>.filled(numbers.length, -1), endingFirst = List<int>.filled(numbers.length, -1);
+  late final endingEnd = List<int>.filled(numbers.length, -1), groupMost = List<int>.filled(numbers.length, 0);
+  late final lastEnding = List.filled(numbers.length, false), groupBack = List.filled(numbers.length, false);
+}
+
 class _Playing {
   _Playing(this.start, {this.stretch = false});
   final int start;

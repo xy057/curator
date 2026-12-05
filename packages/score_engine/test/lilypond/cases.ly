@@ -198,3 +198,15 @@ global = { s1 | \segnoMark \default s1 | s1 | \codaMark \default s1 | s1 \jump "
   \header { piece = "Percent" }
   \new Staff \relative c' { \repeat volta 2 { c1 \repeat percent 2 { d1 } } \repeat percent 2 { e1 f1 } g1 }
 }
+
+% 18. A repeat with alternatives of its own in an alternative: the last, and the first (MusicXML's
+% endings don't nest: the inner ones are said in <identification>).
+\score {
+  \header { piece = "In The Last Alternative" }
+  \new Staff \relative c' { \repeat volta 2 { c1 } \alternative { { d1 } { \repeat volta 2 { e1 } \alternative { { f1 } { g1 } } } } a1 }
+}
+
+\score {
+  \header { piece = "In The First Alternative" }
+  \new Staff \relative c' { \repeat volta 2 { c1 } \alternative { { \repeat volta 2 { d1 } \alternative { { e1 } { f1 } } } { g1 } } a1 }
+}

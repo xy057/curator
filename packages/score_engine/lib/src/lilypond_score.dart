@@ -948,6 +948,34 @@ class _MusicXmlWriter {
     );
   }();
 
+  /// The volta brackets, each its first and last bar and its numbers ("1.", "2. 3.", "1.–3."):
+  /// those in another's (a repeat with alternatives of its own in an alternative) apart, as
+  /// MusicXML's endings don't nest ([ScoreForm.endingsField] says them).
+  late final _voltas = () {
+    final all = <({_Rec rec, int first, int last, Set<int> numbers})>[];
+    for (final rec in r.records) {
+      if (rec['t'] != 'VoltaBracket') continue;
+      final first = _bar(_Reader._moment(rec)), end = r.spanEnds[_Reader._int(rec['c'])];
+      final numbers = <int>{};
+      for (final m in RegExp(r'(\d+)(?:\.?\s*[-–]\s*(\d+))?').allMatches('${rec['text'] ?? ''}')) {
+        final from = int.tryParse(m[1]!);
+        if (from == null) continue;
+        for (var n = from; n <= math.min(int.tryParse(m[2] ?? '') ?? from, from + 32); n++) {
+          numbers.add(n);
+        }
+      }
+      all.add((
+        rec: rec,
+        first: first,
+        last: end == null ? starts.length - 1 : math.max(first, _bar(end - Frac(1, 1 << 20))),
+        numbers: numbers.isEmpty ? {1} : numbers,
+      ));
+    }
+    bool inOther(({_Rec rec, int first, int last, Set<int> numbers}) v) =>
+        all.any((o) => o.first <= v.first && v.last <= o.last && (o.first < v.first || v.last < o.last));
+    return (outer: [for (final v in all) if (!inOther(v)) v], inner: [for (final v in all) if (inOther(v)) v]);
+  }();
+
   /// The jumps of the score's form, by bar: the segni and codas a bar starts with (by name), the
   /// To Coda, D.S. (the segno's name) and D.C. at a bar's end, and the Fine a jump ends at; of a
   /// D.S. or D.C. taken more than once (`\repeat segno 3`, "D.S. 2 V."), how many times, its
@@ -1156,9 +1184,13 @@ class _MusicXmlWriter {
       for (final bar in {..._repeatBars.starting.keys, ..._repeatBars.ending.keys})
         bar: (starting: _repeatBars.starting[bar] ?? 0, ending: _repeatBars.ending[bar] ?? const []),
     });
-    final misc = repeats == null
-        ? ''
-        : '<miscellaneous><miscellaneous-field name="${ScoreForm.repeatsField}">$repeats</miscellaneous-field></miscellaneous>';
+    // and endings in another's
+    final endings = ScoreForm.endingsText([for (final v in _voltas.inner) (first: v.first, last: v.last, numbers: v.numbers)]);
+    final fields = [
+      if (repeats != null) '<miscellaneous-field name="${ScoreForm.repeatsField}">$repeats</miscellaneous-field>',
+      if (endings != null) '<miscellaneous-field name="${ScoreForm.endingsField}">$endings</miscellaneous-field>',
+    ];
+    final misc = fields.isEmpty ? '' : '<miscellaneous>${fields.join()}</miscellaneous>';
     if (creators.isNotEmpty || misc.isNotEmpty) out.write('<identification>${creators.join()}$misc</identification>\n');
   }
 
@@ -1241,14 +1273,11 @@ class _MusicXmlWriter {
     final voltaStops = <int, List<_Rec>>{};
     final forward = _repeatBars.starting.keys.toSet(), backward = _repeatBars.ending;
     final styles = <int, String>{};
+    for (final v in _voltas.outer) {
+      volta.putIfAbsent(v.first, () => []).add(v.rec);
+      voltaStops.putIfAbsent(v.last, () => []).add(v.rec);
+    }
     for (final rec in r.records) {
-      if (rec['t'] == 'VoltaBracket') {
-        final start = _bar(_Reader._moment(rec));
-        volta.putIfAbsent(start, () => []).add(rec);
-        final end = r.spanEnds[_Reader._int(rec['c'])];
-        final stop = end == null ? starts.length - 1 : math.max(start, _bar(end - Frac(1, 1 << 20)));
-        voltaStops.putIfAbsent(stop, () => []).add(rec);
-      }
       if (rec['t'] == 'BarLine') {
         final glyph = '${rec['glyph'] ?? ''}', m = _Reader._moment(rec);
         final bar = starts.indexOf(m);
@@ -1256,18 +1285,8 @@ class _MusicXmlWriter {
         if (style != null) styles[m == finish ? starts.length - 1 : math.max(0, (bar < 0 ? _bar(m) + 1 : bar) - 1)] = style;
       }
     }
-    // An ending's numbers as its bracket says them: "1.", "2. 3.", "1.–3." (each from 1 to 3).
-    String endingNumbers(_Rec rec) {
-      final numbers = <int>{};
-      for (final m in RegExp(r'(\d+)(?:\.?\s*[-–]\s*(\d+))?').allMatches('${rec['text'] ?? ''}')) {
-        final from = int.tryParse(m[1]!);
-        if (from == null) continue;
-        for (var n = from; n <= math.min(int.tryParse(m[2] ?? '') ?? from, from + 32); n++) {
-          numbers.add(n);
-        }
-      }
-      return numbers.isEmpty ? '1' : numbers.join(', ');
-    }
+    // An ending's numbers as its bracket says them
+    String endingNumbers(_Rec rec) => _voltas.outer.firstWhere((v) => identical(v.rec, rec)).numbers.join(', ');
 
     // Each voice's events, by bar.
     final byBar = <int, Map<int, List<_Rec>>>{};

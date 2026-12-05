@@ -238,10 +238,11 @@ void main() {
       // Repeats in one another starting or ending together (the MusicXML's <identification> says how many at a bar), or both
       // (each staff's two, not four), one in each alternative, alternatives in another's, one played once before a
       // repeat starting inside a bar (with it), one heard several times (by stanzas, as a voice's parallel copies), and
-      // repeats in a \repeat segno, or one around it, and a cadenza's (its bars where barlines are drawn).
+      // repeats in a \repeat segno, or one around it, a cadenza's (its bars where barlines are drawn), and a repeat with
+      // alternatives of its own in an alternative.
       expect({
         for (final piece in ['Same Start', 'Same End', 'Same Bars', 'Same Start, Alternatives', 'Alternative Repeats', 'Nested Alternatives', 'Once', 'Copies', 'Volta In Segno', 'Segno In Volta',
-            'Volta Ends Segno', 'Cadenza Repeat', 'Unmetered Repeat'])
+            'Volta Ends Segno', 'Cadenza Repeat', 'Unmetered Repeat', 'In The Last Alternative', 'In The First Alternative'])
           piece: ScoreMetadata.read(read(piece).musicXML).form.playedOrder(),
       }, {
         'Same Start': [0, 1, 0, 1, 2, 0, 1, 0, 1, 2, 3],
@@ -257,10 +258,13 @@ void main() {
         'Volta Ends Segno': [0, 1, 2, 1, 2, 1, 2, 1, 2, 3],
         'Cadenza Repeat': [0, 1, 1, 2],
         'Unmetered Repeat': [0, 1, 1, 2],
+        'In The Last Alternative': [0, 1, 0, 2, 3, 2, 4, 5],
+        'In The First Alternative': [0, 1, 2, 1, 3, 0, 4, 5],
       });
       // A MusicXML's repeats, its bars apart by spaces, each one's marks by '/' (F a forward repeat, B a backward, E1,3 an
       // ending starting and its numbers, e one going on, '.' none): endings out of order, a bracket in two, a 1.
-      // alone (a backward alone after it going back to where it ends), a repeat on its own 1. in another, one in a 1.
+      // alone (a backward alone after it going back to where it ends), a repeat on its own 1. in another, one in a 1. (of a
+      // repeat no forward starts too), and one starting in a last ending, going on past it.
       List<int> played(String bars) {
         Set<int>? numbers;
         return ScoreForm([
@@ -282,6 +286,8 @@ void main() {
         'F E1/B . F B . E1/B E2 .': [0, 1, 0, 2, 3, 4, 3, 4, 5, 6, 5, 7, 8],
         'F . F/E1/B E2 ./B .': [0, 1, 2, 3, 4, 0, 1, 2, 3, 4, 5],
         'F F/E1/B e/B E2': [0, 1, 1, 2, 0, 3],
+        '. . E1 e/F/B e/B': [0, 1, 2, 3, 3, 4, 0, 1],
+        'F E1/B E2/F . B .': [0, 1, 0, 2, 3, 4, 2, 3, 4, 5],
       };
       expect({for (final bars in forms.keys) bars: played(bars)}, forms);
       // A piano's dynamics on a line between its staves are its own.
