@@ -282,8 +282,8 @@ class _Reader {
         case 'span':
           spanEnds[_int(decoded['c'])] = _whole(decoded['end']);
         case 'tie':
-          tieStarts.add(_int(decoded['from']));
-          tieStops.add(_int(decoded['to']));
+          tiedTo[_int(decoded['from'])] = _int(decoded['to']);
+          tiedFrom[_int(decoded['to'])] = _int(decoded['from']);
         case 'repeat' when decoded.containsKey('span'):
           final key = jsonEncode({...decoded}..remove('span')), spans = repeatSpans[key] ??= [], span = _Span.of(decoded['span']);
           if (spans.contains(span)) continue;
@@ -326,8 +326,9 @@ class _Reader {
   /// Where each volta bracket and hairpin ends, by its grob number.
   final spanEnds = <int, Frac?>{};
 
-  /// The notes ties start at and end at (their grob numbers).
-  final tieStarts = <int>{}, tieStops = <int>{};
+  /// The notes ties start at and end at (their grob numbers): of each, the note it is tied to,
+  /// and from.
+  final tiedTo = <int, int>{}, tiedFrom = <int, int>{};
 
   /// The score's titles, its `\header`'s and the file's: title, subtitle, composer, arranger,
   /// poet, lyricist, piece and opus, those it has.
@@ -1134,7 +1135,14 @@ class _MusicXmlWriter {
       voices.putIfAbsent(_Reader._int(rec['k']), () => (part: part, events: [])).events.add(rec);
     }
     // A percent repeat's copy (`\repeat percent`: a sign drawn in place of its notes) played as
-    // what it repeats, the time before it: those of the voice that has it, the earliest first.
+    // what it repeats, the time before it: those of the voice that has it, the earliest first;
+    // its notes tied as theirs are to and from notes copied with them (not a tie into the time
+    // copied, from before it). Where each note's ties are: its own, or as a copy's were copied.
+    final at = <int, Frac>{
+      for (final rec in r.records)
+        if (const {'NoteHead', 'TabNoteHead'}.contains(rec['t'])) _Reader._int(rec['c']): _Reader._moment(rec),
+    };
+    Frac? tied(_Rec e, String field, Map<int, int> ties) => e.containsKey(field) ? _whole(e[field]) : at[ties[_Reader._int(e['c'])]];
     final percents = [
       for (final rec in r.records)
         if (const {'PercentRepeat', 'DoublePercentRepeat', 'RepeatSlash', 'DoubleRepeatSlash'}.contains(rec['t']))
@@ -1143,9 +1151,12 @@ class _MusicXmlWriter {
     for (final p in percents) {
       final events = voices[_Reader._int(p.rec['k'])]?.events;
       if (events == null) continue;
+      final from = p.from - p.len;
+      String? copied(Frac? m) => m != null && m >= from && m < p.from ? '${m + p.len}' : null;
       events.addAll([
         for (final e in [...events])
-          if (_Reader._moment(e) case final m when m >= p.from - p.len && m < p.from) {...e, 'm': '${m + p.len}'},
+          if (_Reader._moment(e) case final m when m >= from && m < p.from)
+            {...e, 'm': '${m + p.len}', 'tf': copied(tied(e, 'tf', r.tiedFrom)), 'tt': copied(tied(e, 'tt', r.tiedTo))},
       ]);
     }
 
@@ -1650,7 +1661,8 @@ class _MusicXmlWriter {
         }
         if (!grace) out.write('<duration>$ticks</duration>');
         final c = _Reader._int(e['c']);
-        final stop = r.tieStops.contains(c), startTie = r.tieStarts.contains(c);
+        final stop = e.containsKey('tf') ? e['tf'] != null : r.tiedFrom.containsKey(c);
+        final startTie = e.containsKey('tt') ? e['tt'] != null : r.tiedTo.containsKey(c);
         if (stop) out.write('<tie type="stop"/>');
         if (startTie) out.write('<tie type="start"/>');
         out.write('<voice>$voice</voice>');

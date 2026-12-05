@@ -337,15 +337,19 @@ void main() {
         final d = _dynamics(read('Unterminated'));
         expect([d.at('P1', 5), d.at('P1', 13)], [d.at('P1', 1), greaterThan(d.at('P1', 9))]);
       }
-      // A percent repeat's copies play what they repeat: a bar's, in a repeat, and two bars'.
+      // A percent repeat's copies play what they repeat: a bar's, in a repeat, and two bars', tied as it is (a tie into it,
+      // from before it, not).
       {
         final percent = read('Percent');
         final starts = [0.0];
         for (final m in percent.engraving.measures) {
           starts.add(starts.last + m.duration);
         }
-        expect([for (final n in soundingNotes(percent.musicXML, starts)) n.midi], [60, 62, 62, 64, 65, 64, 65, 67]);
-        expect(ScoreMetadata.read(percent.musicXML).form.playedOrder(), [0, 1, 2, 0, 1, 2, 3, 4, 5, 6, 7]);
+        expect([for (final n in soundingNotes(percent.musicXML, starts)) (n.midi, n.tied)], [
+          (60, false), (62, false), (62, false), (64, false), (64, true), (65, false), (64, false), (64, true), (65, false), //
+          (67, false), (67, true), (67, false),
+        ]);
+        expect(ScoreMetadata.read(percent.musicXML).form.playedOrder(), [0, 1, 2, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
       }
     }
   });

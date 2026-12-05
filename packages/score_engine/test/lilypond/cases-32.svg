@@ -4,12 +4,12 @@
 tspan { white-space: pre; }
 ]]>
 </style>
-<g data-c="3803" data-g="BarLine" data-l="149">
+<g data-c="3846" data-g="BarLine" data-l="149">
 <g transform="translate(23.1809, 11.9006)">
 <rect x="0.0000" y="-2.0000" width="0.1900" height="4.0000" ry="0.0000" fill="currentColor"/>
 </g>
 </g>
-<g data-c="3785" data-g="StaffSymbol" data-l="149">
+<g data-c="3828" data-g="StaffSymbol" data-l="149">
 <g transform="translate(8.5358, 13.9006)">
 <line stroke-linejoin="round" stroke-linecap="round" stroke-width="0.1000" stroke="currentColor" x1="0.0500" y1="0" x2="49.0352" y2="0"/>
 </g>
@@ -26,17 +26,17 @@ tspan { white-space: pre; }
 <line stroke-linejoin="round" stroke-linecap="round" stroke-width="0.1000" stroke="currentColor" x1="0.0500" y1="0" x2="49.0352" y2="0"/>
 </g>
 </g>
-<g data-c="3878" data-g="BarLine" data-l="149">
+<g data-c="3921" data-g="BarLine" data-l="149">
 <g transform="translate(57.4311, 11.9006)">
 <rect x="0.0000" y="-2.0000" width="0.1900" height="4.0000" ry="0.0000" fill="currentColor"/>
 </g>
 </g>
-<g data-c="3860" data-g="BarLine" data-l="149">
+<g data-c="3903" data-g="BarLine" data-l="149">
 <g transform="translate(49.2810, 11.9006)">
 <rect x="0.0000" y="-2.0000" width="0.1900" height="4.0000" ry="0.0000" fill="currentColor"/>
 </g>
 </g>
-<g data-c="3841" data-g="BarLine" data-l="149">
+<g data-c="3884" data-g="BarLine" data-l="149">
 <g transform="translate(39.4810, 11.4006)">
 <path transform="scale(0.0040, -0.0040)" d="M0 0c0 31 25 56 56 56s56 -25 56 -56s-25 -56 -56 -56s-56 25 -56 56z" fill="currentColor"/>
 </g>
@@ -50,17 +50,17 @@ tspan { white-space: pre; }
 <rect x="0.0000" y="-2.0000" width="0.1900" height="4.0000" ry="0.0000" fill="currentColor"/>
 </g>
 </g>
-<g data-c="3784" data-g="LedgerLineSpanner" data-l="149">
+<g data-c="3827" data-g="LedgerLineSpanner" data-l="149">
 <g transform="translate(8.5358, 14.9006)">
 <rect x="8.0945" y="-0.1000" width="2.9430" height="0.2000" ry="0.1000" fill="currentColor"/>
 </g>
 </g>
-<g data-c="3823" data-g="BarLine" data-l="149">
+<g data-c="3866" data-g="BarLine" data-l="149">
 <g transform="translate(31.3309, 11.9006)">
 <rect x="0.0000" y="-2.0000" width="0.1900" height="4.0000" ry="0.0000" fill="currentColor"/>
 </g>
 </g>
-<g data-c="3782" data-g="Clef" data-l="149">
+<g data-c="3825" data-g="Clef" data-l="149">
 <g transform="translate(9.3358, 12.9006)">
 <path transform="scale(0.0040, -0.0040)" d="M266 -635h-6c-108 0 -195 88 -195 197c0 58 53 103 112 103c54 0 95 -47 95 -103c0 -52 -43 -95 -95 -95c-11 0 -21 2 -31 6c26 -39 68 -65 117 -65h4zM401 151c19 -89 48 -242 60 -354c76 27 112 94 112 163c0 89 -60 179 -172 191zM74 28c0 -112 98 -247 278 -247
 c21 0 44 2 68 6c-7 64 -29 203 -63 364c-79 -8 -124 -61 -124 -119c0 -44 25 -91 81 -123c5 -5 7 -10 7 -15c0 -11 -10 -22 -22 -22c-15 0 -126 62 -126 187c0 88 58 174 160 197c-14 58 -29 117 -46 175c-107 -121 -213 -243 -213 -403zM357 1194c28 0 143 -206 143 -361
@@ -68,13 +68,13 @@ c0 -143 -86 -255 -180 -364c21 -68 39 -138 56 -207c5 0 10 1 14 1c155 0 255 -129 2
 c-28 -5 -55 -8 -80 -8c-239 0 -342 217 -342 374c0 177 131 306 248 441c-29 96 -52 170 -52 346c0 189 144 295 159 295zM247 782c0 -55 12 -115 35 -190c82 100 147 202 147 326c0 40 -6 82 -21 127c-49 -24 -161 -97 -161 -263z" fill="currentColor"/>
 </g>
 </g>
-<g data-c="3783" data-g="TimeSignature" data-l="149">
+<g data-c="3826" data-g="TimeSignature" data-l="149">
 <g transform="translate(13.4208, 11.9006)">
 <path transform="scale(0.0040, -0.0040)" d="M433 -89c0 -22 -50 -174 -183 -174c-59 0 -250 19 -250 263c0 62 18 262 250 262c116 0 176 -106 176 -163c0 -40 -30 -72 -67 -72c-31 0 -75 25 -75 75c0 38 27 77 72 77c4 0 9 0 14 -1c-28 37 -72 59 -120 59c-106 0 -113 -73 -113 -186v-51v-51
 c0 -113 7 -187 113 -187c80 0 139 70 158 151c2 7 7 10 12 10c6 0 13 -4 13 -12z" fill="currentColor"/>
 </g>
 </g>
-<g data-c="3806" data-g="VoltaBracket" data-l="-1">
+<g data-c="3849" data-g="VoltaBracket" data-l="-1">
 <a style="color:inherit;" xlink:href="textedit:///score/cases.ly:221:84:85">
 <g transform="translate(24.2109, 8.5455)">
 <g>
@@ -95,42 +95,42 @@ c-5 -10 -14 -14 -23 -14c-14 0 -27 10 -27 25c0 4 1 9 3 13l127 250c2 4 6 6 10 6c15
 </g>
 </a>
 </g>
-<g data-c="3802" data-g="NoteHead" data-l="149">
+<g data-c="3845" data-g="NoteHead" data-l="149">
 <a style="color:inherit;" xlink:href="textedit:///score/cases.ly:221:86:87">
 <g transform="translate(25.2709, 14.4006)">
 <path transform="scale(0.0040, -0.0040)" d="M347 -26c0 102 -89 139 -133 139c-23 0 -70 -10 -70 -89c0 -91 76 -136 132 -136c22 0 71 8 71 86zM245 136c144 0 246 -65 246 -136s-102 -136 -246 -136s-245 65 -245 136s101 136 245 136z" fill="currentColor"/>
 </g>
 </a>
 </g>
-<g data-c="3822" data-g="NoteHead" data-l="149">
+<g data-c="3865" data-g="NoteHead" data-l="149">
 <a style="color:inherit;" xlink:href="textedit:///score/cases.ly:221:89:90">
 <g transform="translate(33.4209, 13.9006)">
 <path transform="scale(0.0040, -0.0040)" d="M347 -26c0 102 -89 139 -133 139c-23 0 -70 -10 -70 -89c0 -91 76 -136 132 -136c22 0 71 8 71 86zM245 136c144 0 246 -65 246 -136s-102 -136 -246 -136s-245 65 -245 136s101 136 245 136z" fill="currentColor"/>
 </g>
 </a>
 </g>
-<g data-c="3781" data-g="NoteHead" data-l="149">
+<g data-c="3824" data-g="NoteHead" data-l="149">
 <a style="color:inherit;" xlink:href="textedit:///score/cases.ly:221:64:65">
 <g transform="translate(17.1208, 14.9006)">
 <path transform="scale(0.0040, -0.0040)" d="M347 -26c0 102 -89 139 -133 139c-23 0 -70 -10 -70 -89c0 -91 76 -136 132 -136c22 0 71 8 71 86zM245 136c144 0 246 -65 246 -136s-102 -136 -246 -136s-245 65 -245 136s101 136 245 136z" fill="currentColor"/>
 </g>
 </a>
 </g>
-<g data-c="3840" data-g="NoteHead" data-l="149">
+<g data-c="3883" data-g="NoteHead" data-l="149">
 <a style="color:inherit;" xlink:href="textedit:///score/cases.ly:221:96:97">
 <g transform="translate(43.2210, 13.4006)">
 <path transform="scale(0.0040, -0.0040)" d="M347 -26c0 102 -89 139 -133 139c-23 0 -70 -10 -70 -89c0 -91 76 -136 132 -136c22 0 71 8 71 86zM245 136c144 0 246 -65 246 -136s-102 -136 -246 -136s-245 65 -245 136s101 136 245 136z" fill="currentColor"/>
 </g>
 </a>
 </g>
-<g data-c="3859" data-g="NoteHead" data-l="149">
+<g data-c="3902" data-g="NoteHead" data-l="149">
 <a style="color:inherit;" xlink:href="textedit:///score/cases.ly:221:105:106">
 <g transform="translate(51.3710, 12.9006)">
 <path transform="scale(0.0040, -0.0040)" d="M347 -26c0 102 -89 139 -133 139c-23 0 -70 -10 -70 -89c0 -91 76 -136 132 -136c22 0 71 8 71 86zM245 136c144 0 246 -65 246 -136s-102 -136 -246 -136s-245 65 -245 136s101 136 245 136z" fill="currentColor"/>
 </g>
 </a>
 </g>
-<g data-c="3863" data-g="JumpScript" data-l="-1">
+<g data-c="3906" data-g="JumpScript" data-l="-1">
 <a style="color:inherit;" xlink:href="textedit:///score/cases.ly:221:28:29">
 <g transform="translate(45.2105, 16.2406)">
 <text font-family="serif" font-style="italic" font-size="2.2000" text-anchor="start" fill="currentColor">
@@ -139,7 +139,7 @@ c-5 -10 -14 -14 -23 -14c-14 0 -27 10 -27 25c0 4 1 9 3 13l127 250c2 4 6 6 10 6c15
 </g>
 </a>
 </g>
-<g data-c="3844" data-g="VoltaBracket" data-l="-1">
+<g data-c="3887" data-g="VoltaBracket" data-l="-1">
 <a style="color:inherit;" xlink:href="textedit:///score/cases.ly:221:94:95">
 <g transform="translate(42.1610, 8.5304)">
 <g>
