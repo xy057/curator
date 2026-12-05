@@ -6987,3 +6987,7 @@ msgstr ""
 #: lib/main.dart
 msgid "“{name}” updated from LilyPond {version}."
 msgstr ""
+
+#: lib/lilypond_editor.dart
+msgid "Choose the score to keep."
+msgstr ""

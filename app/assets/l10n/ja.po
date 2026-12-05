@@ -7005,3 +7005,7 @@ msgstr "構文を更新"
 #: lib/main.dart
 msgid "“{name}” updated from LilyPond {version}."
 msgstr "「{name}」を LilyPond {version} から更新しました。"
+
+#: lib/lilypond_editor.dart
+msgid "Choose the score to keep."
+msgstr "残す楽譜を選んでください。"

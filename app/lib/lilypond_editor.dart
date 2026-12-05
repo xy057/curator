@@ -355,8 +355,12 @@ class _LilyPondEditorState extends State<LilyPondEditor> with DiscardGuard<LilyP
 
   /// Shows the score at [index] of the file's, which Done keeps.
   void _choose(int index) {
-    if (index == _score || _run == null) return;
-    setState(() => _score = index);
+    if (_run == null) return;
+    if (index == _score) return setState(() => _lost = false);
+    setState(() {
+      _score = index;
+      _lost = false;
+    });
     unawaited(_read(_run!));
   }
 
@@ -520,7 +524,7 @@ class _LilyPondEditorState extends State<LilyPondEditor> with DiscardGuard<LilyP
                         Expanded(child: _editor(context)),
                         _divider(context, constraints.maxHeight),
                         SizedBox(height: preview, child: _preview(context)),
-                        if (_problems.isNotEmpty) ...[Divider(height: 1, color: colors.line), _problemList(context)],
+                        if (_problems.isNotEmpty || _lost) ...[Divider(height: 1, color: colors.line), _problemList(context)],
                       ]);
                     },
                   ),
@@ -744,6 +748,8 @@ class _LilyPondEditorState extends State<LilyPondEditor> with DiscardGuard<LilyP
       ];
 
   Widget _problemList(BuildContext context) => CodeProblemList(problems: [
+        // which score Done keeps, where it can't be told ([_lost]): the one shown, or one chosen
+        if (_lost) (text: 'Choose the score to keep.'.tr, error: true, onTap: null),
         for (final p in _problems)
           (
             text: describeLilyProblem(p),
