@@ -6,7 +6,7 @@ import 'dart:isolate';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart' show rootBundle;
-import 'package:score_engine/score_engine.dart' show FontFace, LilyPondScore, TextFonts;
+import 'package:score_engine/score_engine.dart' show FontFace, LilyPondBook, LilyPondScore, TextFonts;
 
 import 'app_folders.dart';
 import 'downloader.dart';
@@ -199,21 +199,44 @@ melody = \\relative c'' {
       text.replaceAll(RegExp(r'%\{[\s\S]*?%\}'), '').replaceAll(RegExp(r'%[^\n]*'), '');
 }
 
-/// What a run of LilyPond gave: its SVG and the data file Curator's settings wrote (both null
-/// when it engraved nothing), and what it reported.
+/// What a run of LilyPond gave: its SVG, a page for each score of the file, and the data file
+/// Curator's settings wrote (none when it engraved nothing), and what it reported.
 class LilyPondRun {
-  const LilyPondRun({this.svg, this.data, this.problems = const [], this.log = ''});
-  final String? svg, data;
+  LilyPondRun({this.pages = const [], this.data, this.problems = const [], this.log = ''});
+
+  /// A project's engraving, as it keeps it: one score.
+  LilyPondRun.of(LilyPondProject project) : this(pages: [project.svg], data: project.data);
+
+  final List<String> pages;
+  final String? data;
   final List<LilyProblem> problems;
 
   /// Everything it said, as it said it.
   final String log;
 
-  bool get engraved => svg != null && data != null;
+  bool get engraved => pages.isNotEmpty && data != null;
 
-  /// What a project keeps of [source] as this run engraved it ([engraved]).
-  LilyPondProject keep(LilySource source) => LilyPondProject(
-      folder: source.folder, files: source.files, svg: svg!, data: data!, version: LilyPond.version, settings: LilyPond.settingsVersion);
+  /// The scores it engraved: more than one where the file has several (`\score`s, a `\book`'s).
+  late final LilyPondBook book = LilyPondBook.read(engraved ? pages : const [], data ?? '');
+
+  /// The score at [index] in its file (the first, where it has none there), as a project keeps it
+  /// ([LilyPondBook.pick]); null when it engraved nothing.
+  ({String svg, String data, int index})? score(int index) => book.pick(index);
+
+  /// What a project keeps of [source] as this run engraved it ([engraved]): the score at [score]
+  /// in its file.
+  LilyPondProject keep(LilySource source, {int score = 0}) {
+    final kept = this.score(score)!;
+    return LilyPondProject(
+        folder: source.folder, files: source.files, svg: kept.svg, data: kept.data, version: LilyPond.version, settings: LilyPond.settingsVersion);
+  }
+}
+
+/// What a LilyPond project keeps, as this Curator has it.
+extension LilyPondKept on LilyPondProject {
+  /// Whether it was engraved by another LilyPond, or with older settings than this Curator's:
+  /// engraved again, it reads what they didn't (a form, hairpins, titles).
+  bool get outdated => version != LilyPond.version || settings < LilyPond.settingsVersion;
 }
 
 /// LilyPond, which engraves a LilyPond project's score: the official build of [version],
@@ -350,14 +373,15 @@ abstract final class LilyPond {
       if (cancel?.cancelled ?? false) throw const DownloadException(DownloadProblem.cancelled);
       final text = log.toString();
       final problems = parseProblems(text, workPath: work.path);
-      final svg = _page(output);
+      final pages = _pages(output);
       final data = dataFile.existsSync() ? dataFile.readAsStringSync() : null;
       if (code != 0 && problems.every((p) => !p.error)) {
         problems.add(LilyProblem(text.trim().split('\n').lastOrNull ?? 'LilyPond stopped.', error: true));
       }
+      final engraved = pages.isNotEmpty && data != null;
       return LilyPondRun(
-        svg: svg == null || data == null ? null : relativeLinks(svg, work.path),
-        data: svg == null ? null : data,
+        pages: engraved ? [for (final page in pages) relativeLinks(page, work.path)] : const [],
+        data: engraved ? data : null,
         problems: problems,
         log: text.replaceAll('${work.path}${Platform.pathSeparator}', ''),
       );
@@ -366,18 +390,19 @@ abstract final class LilyPond {
     }
   }
 
-  /// The page LilyPond drew the score on: `<output>.svg`, or of several pages (a book with a
-  /// title page) the first with anything Curator's settings tagged.
-  static String? _page(String output) {
+  /// The pages LilyPond drew the scores on, one a score: `<output>.svg`, or of several pages
+  /// (several scores, a page of words) those with anything Curator's settings tagged.
+  static List<String> _pages(String output) {
     final single = File('$output.svg');
-    if (single.existsSync()) return single.readAsStringSync();
-    for (var n = 1; n < 1000; n++) {
+    if (single.existsSync()) return [single.readAsStringSync()];
+    final out = <String>[];
+    for (var n = 1; n < 10000; n++) {
       final page = File('$output-$n.svg');
-      if (!page.existsSync()) return null;
+      if (!page.existsSync()) break;
       final svg = page.readAsStringSync();
-      if (svg.contains('data-c=')) return svg;
+      if (svg.contains('data-c=')) out.add(svg);
     }
-    return null;
+    return out;
   }
 
   /// [svg] with its point-and-click links naming each file by its path in the score's folder

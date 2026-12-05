@@ -1504,11 +1504,11 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
   /// doesn't open, it has said why, and the tab goes.
   Future<void> _load() async {
     final path = widget.path;
-    if (widget.lilypond case (:final source, :final run)) {
+    if (widget.lilypond case (:final source, :final run, :final score)) {
       await _guard(() async {
         // The editor's work: let go meanwhile, the tab goes, asking nothing.
         await _onItsWay((way) async {
-          await document.newLilyPond(source.name, utf8.encode(source.text), run.keep(source));
+          await document.newLilyPond(source.name, utf8.encode(source.text), run.keep(source, score: score));
           _letGo |= await way.discarded();
         }, made: true);
         if (_letGo) return;
@@ -1733,15 +1733,20 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
   }
 
   /// [source] engraved by LilyPond (asked for from Settings ▸ Download Hub when it isn't here),
-  /// its text in the project's text font, [fonts]' ([LilyPond.textFontFor]). Where it engraves
-  /// nothing, its errors are said, and Edit… opens the LilyPond editor to put them right: what is
-  /// done there is what it gives. Null when cancelled, or nothing engraved.
+  /// its text in the project's text font, [fonts]' ([LilyPond.textFontFor]); of a file of several
+  /// scores, the one chosen ([chooseLilyPondScore]). Where it engraves nothing, its errors are
+  /// said, and Edit… opens the LilyPond editor to put them right: what is done there is what it
+  /// gives. Null when cancelled, or nothing engraved.
   Future<LilyPondEdit?> _engraveLilyPond(LilySource source, ScoreFonts fonts) async {
     final textFont = await LilyPond.textFontFor(fonts.text);
     if (!mounted) return null;
     final run = await engraveWithLilyPond(context, source, textFont: textFont, downloadHub: widget.onDownloadHub);
     if (run == null || !mounted) return null;
-    if (run.engraved) return (source: source, run: run);
+    if (run.engraved) {
+      if (run.book.scores.length < 2) return (source: source, run: run, score: run.book.scores.firstOrNull?.index ?? 0);
+      final score = await chooseLilyPondScore(context, source.name, run.book);
+      return score == null || !mounted ? null : (source: source, run: run, score: score);
+    }
     if (!await showLilyPondErrors(context, source.name, run, canEdit: true) || !mounted) return null;
     // Cura's conversation over it ends with the editor: the score isn't the project's yet.
     final owner = Object();
@@ -1759,11 +1764,11 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
     if (!mounted) return;
     final engraved = await _engraveLilyPond(read, fonts);
     if (engraved == null || !mounted) return;
-    final (:source, :run) = engraved;
+    final (:source, :run, :score) = engraved;
     // Put right in the LilyPond editor (changed there), it is in no file: unsaved, and its work on
     // its way while it is read.
     final edited = !source.sameAs(read);
-    Future<void> import() => document.importLilyPond(path, utf8.encode(source.text), run.keep(source), edited: edited);
+    Future<void> import() => document.importLilyPond(path, utf8.encode(source.text), run.keep(source, score: score), edited: edited);
     if (!edited) {
       await import();
     } else {
@@ -2122,7 +2127,7 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
 
   void _projectSettings() =>
       showProjectSettingsDialog(context, settings, controller,
-          editScore: _editScore, replaceScore: _replaceScore, downloadHub: widget.onDownloadHub);
+          editScore: _editScore, engraveAgain: _engraveAgain, replaceScore: _replaceScore, downloadHub: widget.onDownloadHub);
 
   /// Project Settings ▸ Project Info ▸ Score ▸ Replace…: another score file under this project's
   /// edits and recording, read over the settings window ([leave] unused); or another PDF, set
@@ -2184,9 +2189,10 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
     if (!mounted) return;
     final engraved = await _engraveLilyPond(read, controller.fonts);
     if (engraved == null || !mounted) return;
-    final (:source, :run) = engraved;
-    Future<void> put([_OnItsWay? way]) async =>
-        _putInPlace(await document.prepareReplacementWith(source.name, utf8.encode(source.text), lilypond: run.keep(source)), way: way);
+    final (:source, :run, :score) = engraved;
+    Future<void> put([_OnItsWay? way]) async => _putInPlace(
+        await document.prepareReplacementWith(source.name, utf8.encode(source.text), lilypond: run.keep(source, score: score)),
+        way: way);
     // Put right in the LilyPond editor: its work on its way.
     source.sameAs(read) ? await put() : await _onItsWay(put);
   }
@@ -2365,15 +2371,44 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
     final textFont = await LilyPond.textFontFor(controller.fonts.text);
     if (!mounted) return;
     final edit = await showLilyPondEditor(context, source,
-        run: LilyPondRun(svg: lilypond.svg, data: lilypond.data),
+        run: LilyPondRun.of(lilypond),
+        score: LilyPondBook.pickedIn(lilypond.data),
+        outdated: lilypond.outdated,
         textFont: textFont,
         downloadHub: widget.onDownloadHub,
         cura: CuraCodeRuns.of(controller, 'lilypond', CuraCodeKinds.lilyPond, controller: controller));
     if (edit == null || !mounted) return;
     await _guard(
         () => _onItsWay((way) async => _putInPlace(
-            await document.prepareReplacementWith(name, utf8.encode(edit.source.text), lilypond: edit.run.keep(edit.source)),
+            await document.prepareReplacementWith(name, utf8.encode(edit.source.text), lilypond: edit.run.keep(edit.source, score: edit.score)),
             way: way)),
+        title: 'Couldn’t Edit Score'.tr);
+  }
+
+  /// Project Info ▸ Score ▸ Engrave Again, for a LilyPond score engraved by an older Curator (or
+  /// another LilyPond): its source engraved again as it is, the same of a file's several scores,
+  /// and put in place of the score as the editor's Done does. Where LilyPond engraves nothing, its
+  /// errors are said, and Edit… opens the editor.
+  Future<void> _engraveAgain() async {
+    final lilypond = controller.lilypond, bytes = controller.source?.bytes;
+    if (lilypond == null || bytes == null) return;
+    final name = controller.fileName ?? 'score.ly';
+    final source = LilySource.of(name, utf8.decode(bytes, allowMalformed: true), lilypond);
+    final textFont = await LilyPond.textFontFor(controller.fonts.text);
+    if (!mounted) return;
+    LilyPondRun? run;
+    await _guard(() async => run = await engraveWithLilyPond(context, source, textFont: textFont, downloadHub: widget.onDownloadHub),
+        title: 'Couldn’t Edit Score'.tr);
+    // Another score put in meanwhile: this one's engraving isn't its.
+    if (run == null || !mounted || !identical(controller.lilypond, lilypond)) return;
+    if (!run!.engraved) {
+      if (await showLilyPondErrors(context, name, run!, canEdit: true) && mounted && identical(controller.lilypond, lilypond)) {
+        await _editLilyPond(lilypond);
+      }
+      return;
+    }
+    final kept = run!.keep(source, score: LilyPondBook.pickedIn(lilypond.data));
+    await _guard(() => _onItsWay((way) async => _putInPlace(await document.prepareReplacementWith(name, bytes, lilypond: kept), way: way)),
         title: 'Couldn’t Edit Score'.tr);
   }
 

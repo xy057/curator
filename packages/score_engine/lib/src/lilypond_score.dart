@@ -1371,6 +1371,119 @@ class _MusicXmlWriter {
   }
 }
 
+/// One of the scores a file of several (`\score`s, a `\book`'s movements) engraved: its place
+/// in the file ([index], from 0), what its `\header` calls it ([title], [piece]), its parts' names
+/// and how many bars it has.
+typedef LilyPondEntry = ({int index, String title, String piece, List<String> parts, int bars});
+
+/// What LilyPond engraved of a file with Curator's settings: each score in it, a page of the
+/// drawing ([pages], one a score: the piece on one line) and its lines of the data file. A project
+/// keeps one of them ([pick]), as the file's first score, which is what [LilyPondScore.read] reads
+/// (a Curator before reads it so too), with which it was beside it.
+class LilyPondBook {
+  LilyPondBook._(this.scores, this._pages, this._lines, this._picked);
+
+  /// The scores, in the file's order.
+  final List<LilyPondEntry> scores;
+
+  final Map<int, String> _pages; // a score's place → its page
+  final List<(int?, String)> _lines; // each line of the data file, with the score it is of (null: none)
+  final int? _picked; // the place of a kept score's (its lines' 0)
+
+  /// The data file's line saying which score a kept one was in its file.
+  static final _pickedLine = RegExp(r'^\{"t":"picked","s":-1,"index":(\d+)\}$');
+  static final _scoreOf = RegExp(r'^\{"t":"([^"]*)","s":(-?\d+)');
+  static final _grob = RegExp(r'"c":(\d+)');
+  static final _moment = RegExp(r'"m":"([^"]*)"');
+  static final _drawn = RegExp(r'data-c="(\d+)"');
+
+  /// Reads [pages] (each SVG page of LilyPond's, as it drew them) and [data], the lines Curator's
+  /// settings wrote beside them; a score with no page of its own isn't one of [scores].
+  factory LilyPondBook.read(List<String> pages, String data) {
+    final lines = <(int?, String)>[];
+    int? picked;
+    final grobs = <int, int>{}; // a grob's number → its score
+    for (final line in const LineSplitter().convert(data)) {
+      if (_pickedLine.firstMatch(line) case final m?) {
+        picked = int.parse(m[1]!);
+        continue;
+      }
+      final m = _scoreOf.firstMatch(line);
+      final score = m == null ? null : int.parse(m[2]!);
+      lines.add((score, line));
+      if (score != null && score >= 0 && m![1] != 'titles') {
+        if (_grob.firstMatch(line) case final g?) grobs.putIfAbsent(int.parse(g[1]!), () => score);
+      }
+    }
+    int place(int score) => picked != null && score == 0 ? picked : score;
+    final byPlace = <int, String>{};
+    for (final page in pages) {
+      final first = _drawn.firstMatch(page);
+      final score = first == null ? null : grobs[int.parse(first[1]!)];
+      if (score != null) byPlace.putIfAbsent(place(score), () => page);
+    }
+    final entries = <LilyPondEntry>[];
+    for (final score in {for (final (s, _) in lines) if (s != null && s >= 0) s}.toList()..sort()) {
+      if (!byPlace.containsKey(place(score))) continue;
+      var title = '', piece = '';
+      final parts = <String>[], bars = <String>{};
+      String? end;
+      for (final (s, line) in lines) {
+        if (s != score) continue;
+        if (line.startsWith('{"t":"measure"') || line.startsWith('{"t":"end"')) {
+          final m = _moment.firstMatch(line)?[1] ?? '';
+          line.startsWith('{"t":"end"') ? end = m : bars.add(m);
+        } else if (line.startsWith('{"t":"titles"') || line.startsWith('{"t":"InstrumentName"')) {
+          final Object? record;
+          try {
+            record = jsonDecode(line);
+          } on FormatException {
+            continue;
+          }
+          if (record is! Map) continue;
+          if (record['t'] == 'titles') {
+            title = '${record['title'] ?? ''}'.trim();
+            piece = '${record['piece'] ?? record['subtitle'] ?? ''}'.trim();
+          } else if ('${record['long'] ?? ''}'.trim() case final name when name.isNotEmpty && !parts.contains(name)) {
+            parts.add(name);
+          }
+        }
+      }
+      // (A bar is said to start where the piece ends, too.)
+      entries.add((index: place(score), title: title, piece: piece, parts: parts, bars: bars.length - (bars.contains(end) ? 1 : 0)));
+    }
+    return LilyPondBook._(entries, byPlace, lines, picked);
+  }
+
+  /// Which score of its file a kept engraving's [data] is (0: the first, or the only one).
+  static int pickedIn(String data) {
+    for (final line in const LineSplitter().convert(data)) {
+      if (_pickedLine.firstMatch(line) case final m?) return int.parse(m[1]!);
+      if (line.startsWith('{"t":"') && !line.startsWith('{"t":"error"')) return 0; // (said first)
+    }
+    return 0;
+  }
+
+  /// The score at [index] in the file (the first, where there is none there), as a project keeps
+  /// it: its page, and the data file with its lines alone, made the first score's, the place it
+  /// had said first. Null when nothing was engraved.
+  ({String svg, String data, int index})? pick(int index) {
+    if (scores.isEmpty) return null;
+    final chosen = scores.firstWhere((e) => e.index == index, orElse: () => scores.first).index;
+    final own = _picked != null && chosen == _picked ? 0 : chosen; // its lines' score
+    final out = StringBuffer();
+    if (chosen != 0) out.writeln('{"t":"picked","s":-1,"index":$chosen}');
+    for (final (score, line) in _lines) {
+      if (score == null || score < 0) {
+        out.writeln(line);
+      } else if (score == own) {
+        out.writeln(own == 0 ? line : line.replaceFirst(_scoreOf, '{"t":"${_scoreOf.firstMatch(line)![1]}","s":0'));
+      }
+    }
+    return (svg: _pages[chosen]!, data: out.toString(), index: chosen);
+  }
+}
+
 /// A LilyPond score drawn whole as LilyPond engraved it, on its one line and nothing set apart:
 /// the LilyPond editor's preview. In the engraving's units ([LilyPondScore.unit] a staff space).
 class LilyPondDrawing {

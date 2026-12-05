@@ -165,5 +165,27 @@ void main() {
       expect(ScoreMetadata.read(form.musicXML).title, 'Suite');
       expect(form.musicXML, allOf(contains('<movement-title>Menuet</movement-title>'), contains('<creator type="composer">J. S. Bach</creator>')));
     }
+
+    // A file of two scores: either kept, as the first, saying which it was.
+    {
+      final pages = [for (final n in [1, 2]) File('test/lilypond/form-$n.svg').readAsStringSync()];
+      final book = LilyPondBook.read(pages, File('test/lilypond/form.jsonl').readAsStringSync());
+      expect([for (final e in book.scores) (e.index, e.title, e.piece, e.parts.join(', '), e.bars)], [
+        (0, 'Suite', 'Menuet', 'Violin', 11),
+        (1, 'Suite', 'Trio', 'Viola', 4),
+      ]);
+      final trio = book.pick(1)!;
+      final read = LilyPondScore.read(trio.svg, trio.data);
+      final metadata = ScoreMetadata.read(read.musicXML);
+      expect([for (final p in metadata.parts) p.name], ['Viola']);
+      expect(read.engraving.warnings, isEmpty);
+      expect(metadata.form.playedOrder(), [0, 1, 2, 3, 0, 1]); // D.C. al Fine
+      // Kept, it is still the second.
+      expect(LilyPondBook.pickedIn(trio.data), 1);
+      final kept = LilyPondBook.read([trio.svg], trio.data);
+      expect([for (final e in kept.scores) e.index], [1]);
+      expect(kept.pick(1)!.data, trio.data);
+      expect(LilyPondBook.pickedIn(book.pick(0)!.data), 0);
+    }
   });
 }

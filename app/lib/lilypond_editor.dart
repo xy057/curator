@@ -22,10 +22,12 @@ import 'lilypond.dart';
 import 'lilypond_cura.dart';
 import 'lilypond_dialog.dart';
 import 'lilypond_language.dart';
+import 'menu_kit.dart';
 import 'ui_kit.dart';
 
-/// What the LilyPond editor gives back: the score as edited, and LilyPond's engraving of it.
-typedef LilyPondEdit = ({LilySource source, LilyPondRun run});
+/// What the LilyPond editor gives back: the score as edited, LilyPond's engraving of it, and
+/// which of the file's scores is the one (its place in the file: 0 the first, or the only one).
+typedef LilyPondEdit = ({LilySource source, LilyPondRun run, int score});
 
 /// A LilyPond score's source in an editor of its own, over the window: its files (the main one
 /// and those it includes) as code, highlighted, what can be typed offered as it is; under them the
@@ -33,26 +35,43 @@ typedef LilyPondEdit = ({LilySource source, LilyPondRun run});
 /// what the caret's line wrote is marked), and what LilyPond said was wrong (a click goes there).
 /// Engrave (⌘R) engraves it again. Done gives back the source with its engraving, engraving it
 /// first when it changed since (and staying, its errors shown, when LilyPond found any); null when
-/// nothing changed. [run]: an engraving of [source] made already, shown as it opens. Its text
-/// is set and drawn in [textFont] (see [LilyPond.textFontFor]). Without LilyPond, Engrave asks
-/// for it, [downloadHub] opening Settings ▸ Download Hub over the editor. With [cura], Cura works
-/// on the source beside it, never engraving it.
+/// nothing changed. [run]: an engraving of [source] made already, shown as it opens ([outdated]:
+/// made by an older Curator, so Done engraves it again). Of a file of several scores, the one at
+/// [score] is shown, another chosen above the code. Its text is set and drawn in [textFont] (see
+/// [LilyPond.textFontFor]). Without LilyPond, Engrave asks for it, [downloadHub] opening Settings ▸
+/// Download Hub over the editor. With [cura], Cura works on the source beside it, never engraving
+/// it.
 Future<LilyPondEdit?> showLilyPondEditor(BuildContext context, LilySource source,
-        {LilyPondRun? run, String textFont = TextFonts.academico, required VoidCallback downloadHub, CuraCodeRun? cura}) =>
+        {LilyPondRun? run,
+        int score = 0,
+        bool outdated = false,
+        String textFont = TextFonts.academico,
+        required VoidCallback downloadHub,
+        CuraCodeRun? cura}) =>
     Navigator.of(context, rootNavigator: true).push<LilyPondEdit>(PageRouteBuilder(
       opaque: true,
       transitionDuration: motion(context, 200),
       reverseTransitionDuration: motion(context, 160),
-      pageBuilder: (_, _, _) => LilyPondEditor(source: source, run: run, textFont: textFont, downloadHub: downloadHub, cura: cura),
+      pageBuilder: (_, _, _) =>
+          LilyPondEditor(source: source, run: run, score: score, outdated: outdated, textFont: textFont, downloadHub: downloadHub, cura: cura),
       transitionsBuilder: (_, animation, _, child) =>
           FadeTransition(opacity: CurvedAnimation(parent: animation, curve: Curves.easeOutCubic), child: child),
     ));
 
 class LilyPondEditor extends StatefulWidget {
   const LilyPondEditor(
-      {super.key, required this.source, this.run, this.textFont = TextFonts.academico, required this.downloadHub, this.cura});
+      {super.key,
+      required this.source,
+      this.run,
+      this.score = 0,
+      this.outdated = false,
+      this.textFont = TextFonts.academico,
+      required this.downloadHub,
+      this.cura});
   final LilySource source;
   final LilyPondRun? run;
+  final int score;
+  final bool outdated;
   final String textFont;
   final VoidCallback downloadHub;
 
@@ -76,8 +95,10 @@ class _LilyPondEditorState extends State<LilyPondEditor> with DiscardGuard<LilyP
   late final Map<String, String> _opened = _texts();
   late String _shown = _paths.first;
 
-  /// The latest engraving, what it engraved, and its drawing (once read).
+  /// The latest engraving, what it engraved, and its drawing (once read): of a file of several
+  /// scores, the one at [_score].
   LilyPondRun? _run;
+  late int _score = widget.score;
   Map<String, String>? _runTexts;
   LilyPondDrawing? _drawing;
 
@@ -110,7 +131,7 @@ class _LilyPondEditorState extends State<LilyPondEditor> with DiscardGuard<LilyP
     }
     if (widget.run case final run?) {
       _run = run;
-      _runTexts = _opened;
+      if (!widget.outdated) _runTexts = _opened; // (else stale: Done engraves it again)
       if (run.engraved) _read(run);
     }
   }
@@ -139,8 +160,11 @@ class _LilyPondEditorState extends State<LilyPondEditor> with DiscardGuard<LilyP
 
   bool get _edited => !mapEquals(_texts(), _opened);
 
+  /// Whether another score of the file is chosen than the one it opened on.
+  bool get _rechosen => _score != widget.score;
+
   @override
-  bool get losesWork => _edited;
+  bool get losesWork => _edited || _rechosen;
 
   @override
   String get discardContent => 'The score stays as it was.'.tr;
@@ -215,11 +239,14 @@ class _LilyPondEditorState extends State<LilyPondEditor> with DiscardGuard<LilyP
     if (run.engraved) await _read(run);
   }
 
-  /// [run]'s engraving read (on another isolate) and drawn, in place of the one before.
+  /// [run]'s engraving read (on another isolate) and drawn, in place of the one before: the score
+  /// chosen, or the first where the file no longer has it.
   Future<void> _read(LilyPondRun run) async {
-    final (svg, data) = (run.svg!, run.data!);
+    final picked = run.score(_score);
+    if (picked == null) return;
+    _score = picked.index;
     try {
-      final score = await LilyPond.readScore(svg, data);
+      final score = await LilyPond.readScore(picked.svg, picked.data);
       if (!mounted || run != _run) return;
       setState(() {
         _drawing?.dispose();
@@ -229,6 +256,13 @@ class _LilyPondEditorState extends State<LilyPondEditor> with DiscardGuard<LilyP
     } on Object catch (e) {
       if (mounted && run == _run) setState(() => _unreadable = describeError(e));
     }
+  }
+
+  /// Shows the score at [index] of the file's, which Done keeps.
+  void _choose(int index) {
+    if (index == _score || _run == null) return;
+    setState(() => _score = index);
+    unawaited(_read(_run!));
   }
 
   // MARK: Going to the source
@@ -273,7 +307,7 @@ class _LilyPondEditorState extends State<LilyPondEditor> with DiscardGuard<LilyP
 
   Future<void> _done() async {
     if (left || !await _curaMayClose()) return;
-    if (!_edited && (widget.run?.engraved ?? false)) return leave();
+    if (!_edited && !_rechosen && !widget.outdated && (widget.run?.engraved ?? false)) return leave();
     if (_stale) {
       final asked = questionsAsked;
       await _engrave();
@@ -285,7 +319,7 @@ class _LilyPondEditorState extends State<LilyPondEditor> with DiscardGuard<LilyP
     }
     final run = _run;
     if (run == null || !run.engraved) return; // LilyPond's errors say why
-    leave((source: _current(), run: run));
+    leave((source: _current(), run: run, score: _score));
   }
 
   @override
@@ -296,7 +330,7 @@ class _LilyPondEditorState extends State<LilyPondEditor> with DiscardGuard<LilyP
 
   Future<void> _cancel() async {
     if (left || !await _curaMayClose()) return;
-    if (!_edited) return discard();
+    if (!losesWork) return discard();
     if (await askToDiscard() && mounted) {
       discard();
     } else if (mounted && !left) {
@@ -426,6 +460,18 @@ class _LilyPondEditorState extends State<LilyPondEditor> with DiscardGuard<LilyP
             if (_engraving != null) PulsingDot(color: colors.accent, size: 8),
           ]),
         ),
+        if (_run?.engraved ?? false)
+          if (_run!.book.scores case final scores when scores.length > 1) ...[
+            ToolbarValueMenu<int>(
+              tooltip: 'Score'.tr,
+              label: lilyPondScoreName(scores.firstWhere((e) => e.index == _score, orElse: () => scores.first)),
+              items: (context) => [
+                for (final e in scores) checkedMenuItem(context, value: e.index, checked: e.index == _score, child: Text(lilyPondScoreName(e))),
+              ],
+              onSelected: _choose,
+            ),
+            const ToolbarDivider(),
+          ],
         ...undoRedoButtons(context, undo: c.canUndo ? c.undo : null, redo: c.canRedo ? c.redo : null),
         ToolbarButton(icon: AppIcon.search.of(context), tooltip: 'Find ({key})'.fill({'key': shortcut('⌘F')}), onPressed: _find),
         if (widget.cura != null)

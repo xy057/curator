@@ -1953,7 +1953,7 @@ msgstr "保存…"
 msgid "Saving…"
 msgstr "保存中…"
 
-#: lib/editor_toolbar.dart lib/video_panel.dart lib/web_export_dialog.dart lib/web_player/player.dart
+#: lib/editor_toolbar.dart lib/lilypond_editor.dart lib/video_panel.dart lib/web_export_dialog.dart lib/web_player/player.dart
 msgid "Score"
 msgstr "楽譜"
 
@@ -6961,3 +6961,35 @@ msgstr "コマンドを編集"
 #: lib/settings_dialog.dart
 msgid "Couldn’t Keep the Note"
 msgstr "メモを保存できませんでした"
+
+#: lib/lilypond_dialog.dart
+msgid "Score {n}"
+msgstr "楽譜 {n}"
+
+#: lib/lilypond_dialog.dart
+msgid "1 bar"
+msgstr "1 小節"
+
+#: lib/lilypond_dialog.dart
+msgid "{n} bars"
+msgstr "{n} 小節"
+
+#: lib/lilypond_dialog.dart
+msgid "{parts} · 1 bar"
+msgstr "{parts} · 1 小節"
+
+#: lib/lilypond_dialog.dart
+msgid "{parts} · {n} bars"
+msgstr "{parts} · {n} 小節"
+
+#: lib/lilypond_dialog.dart
+msgid "Which Score?"
+msgstr "どの楽譜にしますか？"
+
+#: lib/settings_dialog.dart
+msgid "Engraved by an older Curator"
+msgstr "古い Curator で浄書済み"
+
+#: lib/settings_dialog.dart
+msgid "Engrave Again"
+msgstr "もう一度浄書"

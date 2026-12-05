@@ -1,5 +1,5 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:score_engine/score_engine.dart' show TextFonts;
+import 'package:score_engine/score_engine.dart' show LilyPondBook, LilyPondEntry, TextFonts;
 
 import 'app_colors.dart';
 import 'dialog_kit.dart';
@@ -157,6 +157,60 @@ class _LilyPondDialogState extends State<LilyPondDialog> {
     );
   }
 }
+
+/// What a score of a file of several is called: its `\header`'s piece, else its title, else its
+/// place ("Score 2"). Names, never translated.
+String lilyPondScoreName(LilyPondEntry score) => switch ((score.piece, score.title)) {
+      (final piece, _) when piece.isNotEmpty => piece,
+      (_, final title) when title.isNotEmpty => title,
+      _ => 'Score {n}'.fill({'n': score.index + 1}),
+    };
+
+/// What a score of a file of several has: its parts, how many bars.
+String lilyPondScoreDetail(LilyPondEntry score) {
+  final parts = score.parts.join(', ');
+  return switch ((parts.isEmpty, score.bars == 1)) {
+    (true, true) => '1 bar'.tr,
+    (true, false) => '{n} bars'.fill({'n': score.bars}),
+    (false, true) => '{parts} · 1 bar'.fill({'parts': parts}),
+    (false, false) => '{parts} · {n} bars'.fill({'parts': parts, 'n': score.bars}),
+  };
+}
+
+/// Which of the scores LilyPond engraved of [name] ([book], several) the project is: their place
+/// in the file; null when cancelled. [current]: the one marked first.
+Future<int?> chooseLilyPondScore(BuildContext context, String name, LilyPondBook book, {int? current}) => showAppDialog<int>(
+      context: context,
+      builder: (context) {
+        final colors = context.colors;
+        return AppDialog(
+          title: Text('Which Score?'.tr),
+          content: SizedBox(
+            width: dialogWidth(context, 420),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 360),
+              child: ListView(shrinkWrap: true, children: [
+                for (final score in book.scores)
+                  InkWell(
+                    key: ValueKey('LilyPond score ${score.index}'),
+                    autofocus: score.index == (current ?? book.scores.first.index),
+                    borderRadius: AppStyle.of(context).radius(6),
+                    onTap: () => Navigator.pop(context, score.index),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 2, children: [
+                        Text(lilyPondScoreName(score), style: TextStyle(color: colors.text)),
+                        Text(lilyPondScoreDetail(score), style: TextStyle(fontSize: 12.5, color: colors.textMuted)),
+                      ]),
+                    ),
+                  ),
+              ]),
+            ),
+          ),
+          actions: [OutlinedButton(onPressed: () => Navigator.pop(context), child: Text('Cancel'.tr))],
+        );
+      },
+    );
 
 /// The system's monospace font, as the app shows code: LilyPond's source, what it said.
 const monospace = TextStyle(fontFamily: 'Menlo', fontFamilyFallback: ['Consolas', 'monospace']);
