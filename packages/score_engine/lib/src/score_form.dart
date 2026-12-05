@@ -383,10 +383,11 @@ class ScoreForm {
 
       // Its endings, the outermost first: of each, the repeat its group ends, one starting with
       // the group, or the one being played (then a repeat: one starting in an ending of it is in
-      // it). (One starting with it in another's ends it where its first ending sends back at its
-      // last bar alone, and no more times than repeats start with it, |: [1. :|] [2.]; not where
-      // it does before, |: [1. |: :| :|] [2.], nor where the other's ends there too.) Gone back
-      // into a group played past (to a repeat started in its last ending), a bar as any other.
+      // it). (One starting with it, in another's or where none started one, ends it where its
+      // first ending sends back at its last bar alone, and no more times than repeats start with
+      // it, |: [1. :|] [2.]; not where it does before, |: [1. |: :| :|] [2.], nor where the
+      // other's ends there too.) Gone back into a group played past (to a repeat started in its
+      // last ending), a bar as any other.
       final playing = <int>[]; // (the levels of those it is played in)
       var past = false;
       for (final (l, e) in levels.indexed) {
@@ -400,7 +401,7 @@ class ScoreForm {
             return ends > 0 && ends <= starting && [for (var b = first; b < e.endingEnd[first]; b++) bars[b]].every((b) => b.repeatEnds.isEmpty);
           }
 
-          if (starting > 0 && (open.last.stretch || (i == first && ownEnd()))) start();
+          if (starting > 0 && (i == first ? ownEnd() : open.last.stretch)) start();
           owners[key] = open.last..stretch = false;
         }
         playing.add(l);
