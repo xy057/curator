@@ -1782,7 +1782,7 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
     final edit = await showLilyPondEditor(context, source,
         run: run,
         score: score,
-        updated: notes.isNotEmpty,
+        changed: notes.isNotEmpty,
         notes: notes,
         textFont: textFont,
         downloadHub: widget.onDownloadHub,
@@ -2406,17 +2406,18 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
   }
 
   /// Project Info ▸ Score ▸ Edit… for a LilyPond score: its source in the LilyPond editor, as
-  /// LilyPond last engraved it; what is engraved there replaces the score, as the score editor's
-  /// does.
-  Future<void> _editLilyPond(LilyPondProject lilypond) async {
+  /// LilyPond last engraved it (or as it engraved it again just now, [run]: Done keeps that
+  /// unchanged too); what is engraved there replaces the score, as the score editor's does.
+  Future<void> _editLilyPond(LilyPondProject lilypond, {LilyPondRun? run}) async {
     final name = controller.fileName ?? 'score.ly';
     final source = LilySource.of(name, utf8.decode(controller.source!.bytes, allowMalformed: true), lilypond);
     final textFont = await LilyPond.textFontFor(controller.fonts.text);
     if (!mounted) return;
     final edit = await showLilyPondEditor(context, source,
-        run: LilyPondRun.of(lilypond),
+        run: run ?? LilyPondRun.of(lilypond),
         score: LilyPondBook.pickedIn(lilypond.data),
-        outdated: lilypond.outdated,
+        outdated: run == null && lilypond.outdated,
+        changed: run != null,
         textFont: textFont,
         downloadHub: widget.onDownloadHub,
         cura: CuraCodeRuns.of(controller, 'lilypond', CuraCodeKinds.lilyPond, controller: controller));
@@ -2429,9 +2430,10 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
   }
 
   /// Project Info ▸ Score ▸ Engrave Again, for a LilyPond score engraved by an older Curator (or
-  /// another LilyPond): its source engraved again as it is, the same of a file's several scores,
+  /// an older LilyPond): its source engraved again as it is, the same of a file's several scores,
   /// and put in place of the score as the editor's Done does. Where LilyPond engraves nothing, its
-  /// errors are said, and Edit… opens the editor.
+  /// errors are said, and Edit… opens the editor; where it says of errors, the editor shows them
+  /// with what it engraved, which its Done keeps.
   Future<void> _engraveAgain() async {
     final lilypond = controller.lilypond, bytes = controller.source?.bytes;
     if (lilypond == null || bytes == null) return;
@@ -2450,6 +2452,7 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
       }
       return;
     }
+    if (run!.problems.any((p) => p.error)) return _editLilyPond(lilypond, run: run);
     final kept = run!.keep(source, score: LilyPondBook.pickedIn(lilypond.data));
     await _guard(() => _onItsWay((way) async => _putInPlace(await document.prepareReplacementWith(name, bytes, lilypond: kept), way: way)),
         title: 'Couldn’t Edit Score'.tr);

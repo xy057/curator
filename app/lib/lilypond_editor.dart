@@ -38,8 +38,9 @@ typedef LilyPondEdit = ({LilySource source, LilyPondRun run, int score});
 /// nothing changed. [run]: an engraving of [source] made already, shown as it opens ([outdated]:
 /// made by an older Curator, so Done engraves it again). Of a file of several scores, the one at
 /// [score] is shown, another chosen above the code. Written for an older LilyPond, Update Syntax
-/// updates it with LilyPond's convert-ly; [updated]: it was updated so already (not as its file
-/// is), what convert-ly said of it [notes], and Done gives it back unchanged too. Its text is set
+/// updates it with LilyPond's convert-ly. [changed]: the source or its engraving isn't the
+/// project's (updated so already, [notes] what convert-ly said of it; or engraved again), so Done
+/// gives it back unchanged too. Its text is set
 /// and drawn in [textFont] (see [LilyPond.textFontFor]). Without LilyPond, Engrave asks for it,
 /// [downloadHub] opening Settings ▸ Download Hub over the editor. With [cura], Cura works on the
 /// source beside it, never engraving it.
@@ -47,7 +48,7 @@ Future<LilyPondEdit?> showLilyPondEditor(BuildContext context, LilySource source
         {LilyPondRun? run,
         int score = 0,
         bool outdated = false,
-        bool updated = false,
+        bool changed = false,
         List<LilyProblem> notes = const [],
         String textFont = TextFonts.academico,
         required VoidCallback downloadHub,
@@ -62,7 +63,7 @@ Future<LilyPondEdit?> showLilyPondEditor(BuildContext context, LilySource source
               run: run,
               score: score,
               outdated: outdated,
-              updated: updated,
+              changed: changed,
               notes: notes,
               textFont: textFont,
               downloadHub: downloadHub,
@@ -78,7 +79,7 @@ class LilyPondEditor extends StatefulWidget {
       this.run,
       this.score = 0,
       this.outdated = false,
-      this.updated = false,
+      this.changed = false,
       this.notes = const [],
       this.textFont = TextFonts.academico,
       required this.downloadHub,
@@ -86,7 +87,7 @@ class LilyPondEditor extends StatefulWidget {
   final LilySource source;
   final LilyPondRun? run;
   final int score;
-  final bool outdated, updated;
+  final bool outdated, changed;
   final List<LilyProblem> notes;
   final String textFont;
   final VoidCallback downloadHub;
@@ -407,7 +408,7 @@ class _LilyPondEditorState extends State<LilyPondEditor> with DiscardGuard<LilyP
 
   Future<void> _done() async {
     if (left || !await _curaMayClose()) return;
-    if (!_edited && !_rechosen && !widget.outdated && !widget.updated && (widget.run?.engraved ?? false)) return leave();
+    if (!_edited && !_rechosen && !widget.outdated && !widget.changed && (widget.run?.engraved ?? false)) return leave();
     if (_stale) {
       final asked = questionsAsked;
       await _engrave();
