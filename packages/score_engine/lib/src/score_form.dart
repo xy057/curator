@@ -335,10 +335,18 @@ class ScoreForm {
       }
 
       if (bar.endings != null) {
-        // The repeat its group ends: one starting with the group, or the one being played.
+        // The repeat its group ends: one starting with the group, or the one being played. (One
+        // starting with it in another's ends it where its first ending sends back at its last bar
+        // alone, and no more times than repeats start with it, |: [1. :|] [2.]; not where it does
+        // before, |: [1. |: :| :|] [2.], nor where the other's ends there too.)
         final first = groupStart[i];
         if (owners[first] == null || !open.contains(owners[first])) {
-          if (starting > 0 && open.last.stretch) start();
+          bool ownEnd() {
+            final ends = bars[endingEnd[first]].repeatEnds.length;
+            return ends > 0 && ends <= starting && [for (var b = first; b < endingEnd[first]; b++) bars[b]].every((b) => b.repeatEnds.isEmpty);
+          }
+
+          if (starting > 0 && (open.last.stretch || (i == first && ownEnd()))) start();
           owners[first] = open.last;
         }
         final plays = jumped && !bar.afterJump ? lastEnding[i] : bar.endings!.contains(owners[first]!.pass);
