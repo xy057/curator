@@ -883,7 +883,7 @@ it), and a warning by its name lists those bars. Only in the Instruments tab, an
 shows (`overflowingShown`): the MIDI view's rows while the toolbar has them, nothing while the player map
 shows.
 Export says so too, for the bars it writes (`overflowBars(within:)`: a warning under the Picture
-rows, Carbon's inline error notification there), and Export… waits until Export anyway is ticked;
+rows, in Sky framed in crimson with a bar of it down its left), and Export… waits until Export anyway is ticked;
 ticked for those bars only, so bars that change (another ratio, score size or range) ask again.
 `CuratedScene.overflowing` plans that size apart from the frames painted, so the preview at
 another size never plans again for it. It plans every segment (about 20 ms for 350 bars), so
@@ -2704,24 +2704,26 @@ The two themes are built once per accent, style, density and motion (`_CuratedSc
 that reads it. A project's page, likewise, rebuilds only for the settings it shows (`_ProjectPageState._shown`).
 
 **Two styles, one look on every platform: a style is a set of tokens and a theme builder.**
-Settings ▸ Appearance ▸ Style (`AppSettings.uiStyle`): Refined, the default, or Carbon (which
-replaced Classic, Material's theme as it was; a saved `classic` opens as Refined, `UiStyle.named`,
-and `AppSettings` saves it so).
+Settings ▸ Appearance ▸ Style (`AppSettings.uiStyle`): Refined, the default, or Sky (which
+replaced Carbon, IBM's design system, as Carbon had replaced Classic, Material's theme as it was:
+a saved `classic` opens as Refined and a saved `carbon` as Sky, `UiStyle.named`, and `AppSettings`
+saves it so; a plugin setting `style` to "carbon" gets Sky too). Sky is a name, not translated:
+the accent of that name is (天蓝).
 Each style is three things in app_colors.dart: a palette (`AppColors.of`), a theme builder laid
-over one Material base (`AppColors._refined`, `AppColors._carbon`), and an `AppStyle`, the tokens
+over one Material base (`AppColors._refined`, `AppColors._sky`), and an `AppStyle`, the tokens
 every widget reads instead of asking which style it is: `rounded` (`corner(r)` / `radius(r)`
-give a Refined radius, 0 in Carbon), `control` (toolbar buttons, 28 / 32), `toolbar` and
-`panelBar`, a dialog's `field` (36 / 40) and `fieldInset` (10 / 16), `row` (34 / 32), `menuRow`
-(22 / 24) and `menuInset`, `menuOpen` / `menuClose` (190 / 110 ms), and the curves. `motion(context, ms)`
-takes Material's milliseconds to the style's: about three quarters in Refined, snapped to Carbon's
-duration steps (70, 110, 150, 240, 400, 700) in Carbon. `AppStyle.of` of a theme without one (a
+give a Refined radius, 0 in Sky), `control` (toolbar buttons, 28 / 32), `toolbar` and
+`panelBar` (40 in Sky), a dialog's `field` (36 in both) and `fieldInset` (10 / 12), `row` (34 / 32), `menuRow`
+(22 / 24) and `menuInset`, `menuOpen` / `menuClose` (190 / 120 ms, 150 / 100), and the curves. `motion(context, ms)`
+takes Material's milliseconds to the style's: about three quarters as long in both
+(`AppStyle.duration`). `AppStyle.of` of a theme without one (a
 bare `MaterialApp` in a test) is Refined; there are no Material fallbacks left.
 Three more settings under Appearance shape every style: **Text size** (`TextSize`, 0.9 / 1 / 1.15)
 is a `TextScaler` over the system's, set in `MaterialApp.builder`, so it reaches every `Text` but
 not text painted on a canvas (bar numbers, region and anchor labels, which keep to their lanes) nor
 the score. **Density** (`UiDensity`) is the `AppStyle` at a density (`AppStyle.at`): `control`,
-`toolbar` and `panelBar` 4 px smaller or bigger, `row` and `menuRow` 2 (a whole Carbon step, xs
-24 px, crowded the toolbars' icons); a dialog's `field` stays, and the theme builders take their
+`toolbar` and `panelBar` 4 px smaller or bigger, `row` and `menuRow` 2 (a bigger step crowded
+the toolbars' icons; Sky's menu rows no shorter than 24 px, text in a hairline frame); a dialog's `field` stays, and the theme builders take their
 button and menu-row heights from it, so a size written as a number elsewhere doesn't follow.
 **Reduce motion** is `AppStyle.still`: `duration` (so `motion`) gives none, menus open and close at
 once, a fixed duration goes through `AppStyle.moving`, the appearance cross-fade is skipped and
@@ -2741,43 +2743,60 @@ corners on a 13 px type scale. Segmented controls are a clear track whose chosen
 tint of the accent, slides to the one clicked, each label taking the accent as the tint passes
 under it, and the hover and press shades (drawn by the segment, so they fade rather than switch)
 gone while it slides.
-Carbon follows IBM's Carbon Design System (v11) as specified: the White theme or Gray 100 a step darker (a black background, every layer one Gray grade down: OLED-dark), its
-named tokens in a `CarbonColors` extension (only in a Carbon theme: `CarbonColors.maybeOf`), IBM
-Plex Sans on the productive type set (12 / 14 / 16 / 20 px, Carbon's tracking), square corners,
-sm (32 px) buttons at the condensed density (label at the left, 7 / 39 px), primary / tertiary
-(outlined) / ghost (text) buttons in their state colours, an icon at the right (a filled or outlined
-button's at its right end, 8 px in, with `withIconStyle`, so it is as wide as without one; a ghost
-one's after its label), fields filled with `$field` and a line
-under them (`CarbonFieldBorder`), a 2 px `$focus` ring (`CarbonFocusBorder` on a button; a symbol chip's edge),
-checkboxes in `$icon-primary`, monochrome 2 px sliders (the thumb grows from 14 to 20 px, ringed in
-`$interactive`, under the pointer, dragged or focused), the small toggle in `$support-success`
-with its check, the content switcher (edged in `$border-inverse`, the chosen segment inverse),
-24 px menus on `$layer-01`, the side nav (a 3 px bar of the accent) in Settings, the project tabs
-as contained tabs (the one showing topped with 2 px of `$border-interactive`), and the modal
-(`$layer-01` on `$overlay`, heading-03, footer buttons edge to edge at the right, slimmed to 40 px from the spec's 64; the
-Settings windows on `$overlay` too, drawn in their transition from the theme as it is now, since
-Settings ▸ Appearance changes it under them).
+Sky follows the 晴空 (Qingkong) design system where a desktop app can keep its rules, with
+Refined's restraint in colour: one accent, the rest ink on paper. Its colours are 晴空's
+(`Qingkong`): paper (#F8FAFF) under everything, the work area and the panels alike, lines dividing
+them; ink (#1A1F5C) for text and for structure lines (a button's frame, a field's, a menu's and a
+dialog's edge, the line over a Settings group, the sidebars' edges); mute for secondary text; a
+rule (#C9CDE6) between rows; crimson for an error and a link under the pointer; coral for what to
+watch (`AppColors.playhead`, the recording mark); lemon for the default button's label under the
+pointer. 晴空 has no dark theme: Sky's night is an OLED-black work area under #080A1E panels, its
+text the paper's colour and its lines blue-greys of the same family. Text on a colour is always ink.
+The tokens beyond `AppColors` are in a `SkyColors` extension (only in a Sky theme:
+`SkyColors.maybeOf`), named by what each is for (`layer01`, `field`, `borderSubtle` the rule,
+`borderStrong` the ink line, `selectedInverse`, `primary` and `onPrimaryHover`, `focus`, `link`,
+`error`, `overlay`). Jost on every text (bundled: Regular, Medium, Bold; Helvetica Neue and Arial
+for what it lacks), set a size up from the system font's since it sets small; small labels (a
+field's, a menu's heading, a Settings group's heading) in JetBrains Mono, upper case and spaced
+(`SkyColors.label`, `skyLabel`). Square corners, a circle only where something is a disc (a radio,
+the switch's knob, a slider's); no shadows (`floatingShape` / `floatingElevation` give the
+Refined ones or none); lines rather than cards. A `Text` takes Jost from the theme, but a
+`TextStyle` that stands in for the theme's would fall back to the platform's typeface: a painter's
+(a ruler's numbers, a lane's labels) and a button's `textStyle` go through `AppColors.typeface`
+(`AppColors.font`, none in Refined), and a `DefaultTextStyle` is `.merge`d.
+Buttons: the default ink with a white label that turns lemon under the pointer (the play button
+too); an outlined one a hairline frame of ink; a text one its label alone; a hover the accent's soft
+tint, a press a stronger one; the label medium and spaced 0.08 em, an icon after it, as 晴空's
+buttons carry an arrow. Fields white in a hairline frame of ink, 2 px of it focused
+(`SkyFieldBorder`); focus elsewhere a 2 px ink ring with 1 px of white inside it
+(`SkyFocusBorder`, so it shows on an ink button). What is chosen is ink with white on it: a toolbar
+button, a segment, a sidebar row in Settings and Export (the AI providers' list frames its chosen
+row in ink on the tint instead, so its On / Off chips keep their colours). The switch is a 32 × 16 frame, empty off
+and the accent on, its disc ink (`_SkySwitchPainter`); a segmented control is framed and divided in
+ink; a slider is a line of ink for what is set and a rule for the rest, its disc ink (the accent while
+held); checkboxes
+16 px. The project tabs: the one showing topped with 3 px of ink, its label medium. Settings'
+groups follow 晴空's property list: no card, a line of ink over the group, rules between its rows.
+Menus and dialogs are paper edged in ink, square (a dialog on an overlay), its buttons a pair
+12 px apart at the right; a notice is ink, its action lemon (at night the other way round, the
+action crimson). An accent is a 晴空 flat colour (`SkyHue`, a field of the `AccentColor`:
+its fill, a deep shade and a soft tint): Sky is 晴空's 空, the others its periwinkle, cyan, 薄荷,
+green, 藤, 桜, amber, sand and its own greys; a custom accent's are worked out from it in HSL (the
+fill 60–78 % light, so ink reads on it). Sky moves where 晴空 keeps still: as long as Refined, a
+change in place smoothstepped, nothing overshooting.
 A button lays its `side` over the shape it is given (`shape.copyWith(side:)`), so a style sets a
 button's edge as its `side` (an outlined button's own is the theme's outline, which would win over
-the shape's), and `CarbonFocusBorder.copyWith` returns itself, or the ring would be a plain square.
-Carbon's layering: what is on a layer takes the one above it. `CarbonColors` are the first layer's
-(a toolbar, a dialog, a menu: fields `$field-02`); Settings' groups are `$layer-02`, and
-`CarbonLayer` puts their content on `CarbonColors.raised` (`$field-03`, that layer's hover,
-selection and `$border-subtle`), so a field stands out from its group. An accent is an IBM hue
-(`CarbonHue`, a field of the `AccentColor`): Sky is Carbon's own Blue 60, the others Purple, Cyan,
-Teal, Green, Magenta, Orange, Warm Gray (Sand) and Cool Gray at their 60 (light) or 50 / 40
-(Gray 100) grades; `$button-primary` stays the 60 in both. An `AccentColor` is a swatch
-(`AccentColor.values`, saved by name) or the user's own (`AccentColor.custom`, after the swatches,
-chosen in `color_dialog.dart`; saved as "custom" plus `AppSettings.customAccent`), whose Refined
-strong shade and Carbon grades are worked out from it in HSL (the fill at most 42 % light, so white
-reads on it).
-State shows as fills (`$background-hover`, `$background-active`), never ripples.
+the shape's), and `SkyFocusBorder.copyWith` returns itself, or the ring would be a plain square.
+An `AccentColor` is a swatch (`AccentColor.values`, saved by name) or the user's own
+(`AccentColor.custom`, after the swatches, chosen in `color_dialog.dart`; saved as "custom" plus
+`AppSettings.customAccent`), whose Refined strong shade and Sky hue are worked out from it in HSL.
+State shows as fills (a hover's tint, a press's), never ripples.
 A click on a segment chooses at once; an appearance change it makes (Theme, Style) fades
 from a still of the window, which would hold the tint where it started, so the tint is
 `LeftOutOfStills` (its own layer, hidden while `_RenderStillBoundary` takes the still) while it
 moves or a click is about to move it; at rest it stays in the still, so a change of accent
 cross-fades it as the rest of the window; there are no ripples or 48 px touch targets. Custom
-widgets read `AppStyle` and, for Carbon's own colours, `CarbonColors` (ToolbarButton, the play
+widgets read `AppStyle` and, for Sky's own colours, `SkyColors` (ToolbarButton, the play
 button, the bottom panel's tab switch, the Settings sidebar, lane labels). The score's paper and
 ink are the same in every style (`ScorePaper`), and video export draws on them. Neither style
 follows the platform (no `.adaptive` or Cupertino widgets), so macOS and Windows match.
@@ -2785,11 +2804,11 @@ follows the platform (no `.adaptive` or Cupertino widgets), so macOS and Windows
 `Switch` or `SegmentedButton`.
 Icons are named by meaning, `AppIcon` (app_icons.dart), and each style draws its own set: Refined
 Material Symbols Rounded (outlined, weight 300, optical size 20; filled only for play, pause, go to
-start, the pin and the done / failed marks), Carbon IBM's Carbon icons (the 16 px designs where
-there are, the 32 px masters otherwise). Both are bundled as small fonts holding only these icons,
+start, the pin and the done / failed marks), Sky Material Symbols Sharp (the same symbols, square
+cornered, as 晴空's line icons are). Both are bundled as small fonts holding only these icons,
 one code point per icon in both; `AppIcon.x.of(context)` picks the style's, never `Icons`. A table
 that has no context holds the `AppIcon` and resolves it where it is drawn. Tools/make_icon_fonts.py
-builds both fonts and app_icons.dart from its table, from the pinned releases: add an icon there.
+builds both fonts and app_icons.dart from its table, from the pinned commit: add an icon there.
 The metronome, which neither set has, is painted in the style's stroke.
 The app icon shows in the app as `AppLogo` (Home, Settings ▸ About): the icon, or the mascot on the
 same tile while `AppSettings.mascotIcon` is on, which a click on About's icon toggles (saved);
@@ -2816,14 +2835,12 @@ in a short window, a footer with `leading` buttons, a `status` and the `actions`
 (its label over it, its borders from `fieldBorders`), `AppCheckRow` and `AppChip`.
 A dialog has measures of its own, roomier than the toolbars' since it is read and filled in: in
 Refined an 18 px title, 14 px text, 36 px fields, 34 px rows and buttons, 24 px padding, a 14 px
-corner; in Carbon a 20 px heading, 14 px body, 40 px fields, 32 px rows, 16 px padding, 48 px
-over the footer, square, and the footer's buttons sharing its width (half each for one or two,
-a quarter with leading buttons or a status, which take the rest; the label at the top left,
-Cancel a secondary button). A body is a fifth wider than its content's base (`dialogWidth`).
+corner; in Sky the same 36 px fields and buttons (84 px at the least, their labels spaced),
+square, edged in ink, the footer's buttons 12 px apart. A body is a fifth wider than its content's base (`dialogWidth`).
 In Refined everything in a dialog starts and ends on that 24 px edge: the title, the content, a
 check row's box (no inset), and the footer's buttons, whose secondary ones (Cancel, an extra
-action) are outlined by `DialogButtons` so their edge, not their label, is on it (in Carbon
-`DialogButtons` makes them secondary buttons); groups of fields are `dialogGap` apart. Export's
+action) are outlined by `DialogButtons` so their edge, not their label, is on it (in Sky framed
+in ink, the other of 晴空's pair); groups of fields are `dialogGap` apart. Export's
 footer uses `DialogButtons` too. Inside a field, typed and chosen text both start
 `AppStyle.fieldInset` in from the border, so an `AppTextField`'s outline has no label gap and an
 `AppDropdown` draws its border over itself; a menu's heading is a `menuHeader`, on its items'
