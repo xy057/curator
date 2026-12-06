@@ -417,6 +417,11 @@ void main() {
       request.write(jsonEncode(rpc('tools/call', 6, {'name': 'write', 'arguments': {'at': 'display', 'data': 'firstBar 2', 'project': 'Held'}})));
       final chunks = StreamIterator((await request.close()).transform(utf8.decoder));
       expect([await chunks.moveNext().timeout(const Duration(seconds: 10)), chunks.current, held.written], [true, ':\n\n', null]);
+      // As many sessions begun meanwhile as are held: the one pushed out is never this one, its call under way (below,
+      // it is still known).
+      for (var i = 0; i < CuraMcpServer.mostSessions; i++) {
+        await send('POST', path, body: rpc('initialize', 1, {'protocolVersion': '2025-06-18'}));
+      }
       await Future<void>.delayed(const Duration(milliseconds: 700));
       expect(CuraMcpServer.state.value.agents, ['claude-code']);
       held.release.complete();

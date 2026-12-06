@@ -58,7 +58,7 @@ class CuraMcpServer {
   ({int port, String token})? _serving;
 
   /// The sessions held, by Mcp-Session-Id, and when each was last used: past [mostSessions], the
-  /// least lately used go.
+  /// least lately used go, one with a call waiting or under way last.
   final _sessions = <String, CuraMcpSession>{};
   static const mostSessions = 32;
 
@@ -246,8 +246,11 @@ class CuraMcpServer {
       if (messages.length != 1) return _refuse(out, HttpStatus.badRequest, 'initialize alone', code: -32600);
       session = mcp.session(_newId());
       _sessions[session.id] = session;
+      // Past the most held, the least lately used goes: not one whose call waits or is under way, which is in use
+      // however long ago its request came (all of them so, the first all the same). Only forgotten, its call answered
+      // still.
       while (_sessions.length > mostSessions) {
-        _sessions.remove(_sessions.keys.first);
+        _sessions.remove(_sessions.entries.where((e) => !e.value.busy && e.value != session).firstOrNull?.key ?? _sessions.keys.first);
       }
       out.headers.set('Mcp-Session-Id', session.id);
     } else {
