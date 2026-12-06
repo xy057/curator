@@ -2422,7 +2422,8 @@ a request answered as JSON, a tool call as a stream of its own where the client 
 `_stream`: its first bytes at once, then every 20 s a comment, or a progress notification where
 the client gave a token, so that a client giving up on a call by its first byte or by silence,
 Claude Code in a minute or in five, waits for a long one, a macro aligning a long recording;
-a client gone isn't a cancellation), no stream of the server's own (it asks the client
+the response unbuffered, since a buffered one's flush keeps what was written until 8 KB or its
+end; a client gone isn't a cancellation), no stream of the server's own (it asks the client
 nothing: GET is 405), a POST of only
 notifications 202, a session begun by initialize alone (`Mcp-Session-Id`, 32 kept, the least
 lately used dropped; DELETE ends one; one unknown 404, so the client begins again), a batch of 100

@@ -9,6 +9,7 @@
 // Hide AI features leaves out what asks a remote model, and the user's own agent Cura's harness,
 // Cura's tools served to it over MCP as the protocol says.
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -32,7 +33,8 @@ import 'package:curated_score/web_player/player.dart' show pageIcons;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/services.dart' show TextEditingValue, TextSelection;
 
-import 'package:score_engine/score_engine.dart' show CuraMemory, CuraTools, CuraWire, ExtensionApi, PluginApi;
+import 'package:score_engine/score_engine.dart'
+    show BeatGrid, CuraArea, CuraHost, CuraMcpProject, CuraMemory, CuraTools, CuraWire, ExtensionApi, LoadedScore, PluginApi, ScoreTimeline;
 
 import '../tool/extension_docs.dart';
 import '../tool/plugin_docs.dart';
@@ -320,7 +322,7 @@ void main() {
       RemoteAi.hidden = false;
     }
 
-    // Bring your withAgent agent: Cura's harness left out (Edit ▸ Cura… and its key, the code editors' key and panels, the toolbar's
+    // Bring your own agent: Cura's harness left out (Edit ▸ Cura… and its key, the code editors' key and panels, the toolbar's
     // button), nothing else; Cura's tools served over MCP's Streamable HTTP, from this computer only, to a client giving the token.
     var port = 23731;
     while (true) {
@@ -332,7 +334,8 @@ void main() {
       }
     }
     final withAgent = AppSettings.memory()..curaMcpPort = port;
-    final served = CuraMcpServer(withAgent)..attach(() => const []);
+    final projects = <CuraMcpProject>[];
+    final served = CuraMcpServer(withAgent)..attach(() => projects);
     final http = HttpClient();
     Future<void> settle(bool Function(CuraMcpState s) done) async {
       for (var i = 0; i < 200 && !done(CuraMcpServer.state.value); i++) {
@@ -399,6 +402,25 @@ void main() {
         'isError': true,
       });
       expect(CuraMcpServer.state.value.agents, ['claude-code']);
+      // Those first bytes sent before the call is done, not kept with the answer: a project whose change waits.
+      final held = _Held();
+      projects.add((name: 'Held', host: held, showing: true, selected: () => null, stop: null));
+      final request = await http.openUrl('POST', Uri.parse('http://127.0.0.1:$port$path'));
+      request.headers.contentType = ContentType.json;
+      ({...headers, 'accept': 'application/json, text/event-stream'}).forEach(request.headers.set);
+      request.write(jsonEncode(rpc('tools/call', 6, {'name': 'write', 'arguments': {'at': 'display', 'data': 'firstBar 2'}})));
+      final chunks = StreamIterator((await request.close()).transform(utf8.decoder));
+      expect([await chunks.moveNext().timeout(const Duration(seconds: 10)), chunks.current, held.written], [true, ':\n\n', null]);
+      held.release.complete();
+      final rest = StringBuffer();
+      while (await chunks.moveNext()) {
+        rest.write(chunks.current);
+      }
+      expect([rest.toString(), held.written], [
+        'event: message\ndata: ${jsonEncode({'jsonrpc': '2.0', 'id': 6, 'result': {'content': [{'type': 'text', 'text': 'ok'}], 'isError': false}})}\n\n',
+        {'firstBar': 2},
+      ]);
+      projects.clear();
       // The token as a bearer's too; what isn't MCP's refused, saying why.
       final bearer = await send('POST', '/mcp', body: init, headers: {'authorization': 'Bearer ${withAgent.curaMcpToken}'});
       expect([bearer.status, bearer.session, bearer.session == session], [200, isNotNull, false]);
@@ -434,4 +456,32 @@ void main() {
       http.close(force: true);
     }
   });
+}
+
+/// A project whose changes wait until the test lets them go: what was written, once it was.
+class _Held extends CuraHost {
+  final release = Completer<void>();
+  Map<String, Object?>? written;
+
+  @override
+  List<CuraArea> get areas => const [(name: 'display', about: 'bar numbers', writes: true, core: true)];
+  @override
+  String get status => 'Held';
+  @override
+  LoadedScore? get score => null;
+  @override
+  ScoreTimeline? get timeline => null;
+  @override
+  BeatGrid? get beats => null;
+  @override
+  Object? read(String area) => area == 'display' ? written ?? const {'firstBar': 1} : null;
+  @override
+  Future<String?> write(String area, Map<String, Object?> data) async {
+    await release.future;
+    written = data;
+    return null;
+  }
+
+  @override
+  Future<String?> ask(String question, List<String> choices) async => null;
 }

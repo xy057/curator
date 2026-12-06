@@ -243,8 +243,11 @@ class CuraMcpServer {
   /// minute, in five) then waits for a long one (a macro aligning a long recording), which goes
   /// on all the same. One that has gone (it isn't a cancellation) is written to no more.
   Future<void> _stream(HttpResponse out, CuraMcpSession session, Map<Object?, Object?> call) async {
+    // Unbuffered: a buffered response's flush keeps what was written until 8 KB or the end, the
+    // beats with it.
     out
       ..statusCode = HttpStatus.ok
+      ..bufferOutput = false
       ..headers.contentType = ContentType('text', 'event-stream', charset: 'utf-8')
       ..headers.set('x-accel-buffering', 'no');
     var writing = Future<void>.value();
