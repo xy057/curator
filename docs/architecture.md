@@ -2419,7 +2419,9 @@ shows, over the host its own Cura has, `AppCuraHost`, so the agent's changes are
 while a dialog is over the project and undone as Cura's are). It listens while the switch is on
 and AI shown, on 127.0.0.1 only, on `curaMcpPort` (7731; 1024–49151, Settings ▸ Cura ▸ Port), at
 `/mcp/<token>`, or `/mcp` with the token as a bearer's (`curaMcpToken`: 24 random bytes, made once,
-New Address a new one, the old one's sessions going with it). A request whose Host isn't this
+New Address a new one, the old one's sessions going with it). Settings gives Claude Code's command
+adding it for every folder, the entry an earlier address made removed first (`claude mcp add`
+refuses a name it has, and can't replace one). A request whose Host isn't this
 computer's or whose Origin is a page's not of this computer (DNS rebinding, another site's page)
 is refused (403), and one without the token (401, 404), each with a JSON-RPC error of no id as its
 body. It speaks MCP's Streamable HTTP as 2025-11-25, 2025-06-18, 2025-03-26 and 2024-11-05 have it:

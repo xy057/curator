@@ -2424,8 +2424,11 @@ class _AgentAddress extends StatelessWidget {
   const _AgentAddress({required this.settings});
   final AppSettings settings;
 
-  /// Claude Code's command adding Curator, for every folder, at [address].
-  static String claudeCode(String address) => 'claude mcp add --transport http --scope user curator $address';
+  /// Claude Code's command adding Curator, for every folder, at [address]: an earlier address's
+  /// entry taken out first, as `claude mcp add` refuses a name it has and can't replace one (the
+  /// first time, the remove says there is none and the add goes on). `;` runs both in a POSIX
+  /// shell and in PowerShell.
+  static String claudeCode(String address) => 'claude mcp remove -s user curator; claude mcp add -s user --transport http curator $address';
 
   @override
   Widget build(BuildContext context) {
