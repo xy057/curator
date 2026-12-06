@@ -38,7 +38,8 @@ class CuraMcpSession {
 
   /// The project the session's last call naming none reached (the one showing), by its id
   /// ([CuraMcp._projectId]): the user having shown another since, the next such call is told so, a
-  /// change refused once. Its id, not its host, so that a project closed since isn't kept.
+  /// change refused once; so is the first such call (null). Its id, not its host, so that a
+  /// project closed since isn't kept.
   int? _shown;
   final _tools = Expando<CuraTools>();
 
@@ -222,16 +223,20 @@ class CuraMcp {
       try {
         final open = projects(), named = may<String>('project', 'text'), project = _pick(open, named), host = project.host;
         final tools = s._tools[host] ??= CuraTools(_AgentHost(host), most: most);
-        // A call naming no project reaching another than the last such call did, the user having shown it since: said
-        // first, and a change refused once, so that what was read of one isn't written into the other. One naming its
-        // project is made there and changes nothing of this: the agent naming another isn't the user showing it.
+        // A call naming no project reaching another than the last such call did, the user having shown it since, or the
+        // session's first (one a client began again after a 404 knows nothing of what its agent read, as Claude Code
+        // makes the call again in it unasked): said first (the brief and read now say it themselves), and a change
+        // refused once, so that what was read of one isn't written into the other. One naming its project is made
+        // there and changes nothing of this: the agent naming another isn't the user showing it.
         if (named == null) {
-          final shown = _projectId(host), moved = s._shown != null && s._shown != shown;
+          final shown = _projectId(host), first = s._shown == null, moved = s._shown != shown;
           s._shown = shown;
           if (moved) {
-            now = '[now] ${_line(host.status)}\n\n';
+            final says = name == 'read' && switch (a['at']) { final String at => at.trim() == 'brief' || at.trim() == 'now', _ => false };
+            if (!says) now = '[now] ${_line(host.status)}\n\n';
             final changes = switch (name) { 'write' || 'edit' => true, 'run' => a['check'] != true && a['lang'] != 'lua', _ => false };
-            if (changes) return (text: '${now}not done: the user shows another project now. read now, then call again', error: true);
+            final why = first ? 'the project showing may not be the one read before' : 'the user shows another project now';
+            if (changes) return (text: '${now}not done: $why. read now, then call again', error: true);
           }
         }
         onUse?.call(tools.useOf((id: '$id', name: name, args: a)) ?? (tool: name, area: null));

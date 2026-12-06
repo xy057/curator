@@ -2457,8 +2457,11 @@ the brief as a conversation's first prompt has it, `read now` what is showing an
 the projects open. A call is made over the project named, else the one showing, else the only one
 open (`_pick`); one naming none that reaches another project than the session's last such call
 did (`_shown`: by an id of the project's, `_projectId`, not its host, so that a project closed
-since isn't kept), the user having shown it since, starts with its status (`[now]`), and is refused
-once if it changes something, so that what was read of one isn't written into the other. A call
+since isn't kept), the user having shown it since, or that is the session's first (a session the
+client began again after a 404, Curator or the switch turned off and on, makes the call again in
+it unasked, as Claude Code does, knowing nothing of what its agent read), starts with its status
+(`[now]`; the brief and `read now` say it themselves), and is refused once if it changes
+something, so that what was read of one isn't written into the other. A call
 naming its project changes nothing of this: the agent naming another isn't the user showing it,
 and a project shown while the agent named another is still said. Calls are made one at a
 time, whatever session they are of (`_inTurn`), each its own Undo step (`CuraHost.beginCall`,

@@ -1467,10 +1467,10 @@ void main() {
       );
       final s = mcp.session('s1');
       var ids = 0;
-      Future<Map<String, Object?>?> ask(String method, [Map<String, Object?>? params]) =>
-          mcp.handle(s, {'jsonrpc': '2.0', 'id': ++ids, 'method': method, 'params': ?params});
-      Future<(String, bool)> call(String tool, Map<String, Object?> args) async {
-        final result = (await ask('tools/call', {'name': tool, 'arguments': args}))!['result'] as Map;
+      Future<Map<String, Object?>?> ask(String method, [Map<String, Object?>? params, CuraMcpSession? on]) =>
+          mcp.handle(on ?? s, {'jsonrpc': '2.0', 'id': ++ids, 'method': method, 'params': ?params});
+      Future<(String, bool)> call(String tool, Map<String, Object?> args, [CuraMcpSession? on]) async {
+        final result = (await ask('tools/call', {'name': tool, 'arguments': args}, on))!['result'] as Map;
         return ((result['content'] as List).single['text'] as String, result['isError'] as bool);
       }
 
@@ -1513,6 +1513,14 @@ void main() {
       expect((await call('read', {'at': 'display', 'project': 'B'})).$2, isFalse);
       expect([(await call('write', {'at': 'display', 'data': 'firstBar 6'})).$1, (a.store['display'] as Map)['firstBar'], (b.store['display'] as Map)['firstBar']],
           [allOf(startsWith('[now] '), contains('not done')), 5, 8]);
+      // A session begun again, as a client does after a 404 (Curator or the switch turned off and on, the 33rd begun), its
+      // call made again: its first naming no project says what is showing, a change refused once; read now says it alone.
+      final again = mcp.session('s1 again');
+      final (anew, anewFailed) = await call('write', {'at': 'display', 'data': 'firstBar 4'}, again);
+      expect([anew, anewFailed, (a.store['display'] as Map)['firstBar']],
+          [startsWith('[now] Test · 3 bars\n\nnot done: the project showing'), true, 5]);
+      expect([await call('write', {'at': 'display', 'data': 'firstBar 4'}, again), await call('read', {'at': 'now'}, mcp.session('s1 anew'))],
+          [('ok', false), ('Test · 3 bars\nselected: lanes: "Flute 1"\nopen: "A" (showing), "B"', false)]);
       expect((await call('read', {'at': 'now', 'project': 'C'})).$1, 'no project "C" is open: open: "A", "B"');
       showing = 'Home';
       expect(await call('read', {'at': 'now'}), ('no project is showing (Curator shows its Home): name one, open: "A", "B"', true));

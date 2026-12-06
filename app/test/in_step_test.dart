@@ -411,7 +411,7 @@ void main() {
       final request = await http.openUrl('POST', Uri.parse('http://127.0.0.1:$port$path'));
       request.headers.contentType = ContentType.json;
       ({...headers, 'accept': 'application/json, text/event-stream'}).forEach(request.headers.set);
-      request.write(jsonEncode(rpc('tools/call', 6, {'name': 'write', 'arguments': {'at': 'display', 'data': 'firstBar 2'}})));
+      request.write(jsonEncode(rpc('tools/call', 6, {'name': 'write', 'arguments': {'at': 'display', 'data': 'firstBar 2', 'project': 'Held'}})));
       final chunks = StreamIterator((await request.close()).transform(utf8.decoder));
       expect([await chunks.moveNext().timeout(const Duration(seconds: 10)), chunks.current, held.written], [true, ':\n\n', null]);
       held.release.complete();
