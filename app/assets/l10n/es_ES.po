@@ -15,7 +15,7 @@ msgstr ""
 "X-Crowdin-File-ID: 21\n"
 "Language-Team: Spanish\n"
 "Language: es_ES\n"
-"PO-Revision-Date: 2026-12-05 18:32\n"
+"PO-Revision-Date: 2026-12-06 18:13\n"
 
 #: lib/condensing_editor.dart lib/instrument_lanes/lane_header.dart
 msgid " and "
@@ -3736,6 +3736,15 @@ msgstr "Proveedores"
 msgid "Cura"
 msgstr ""
 
+msgid "Bring your own agent"
+msgstr ""
+
+msgid "Cura’s tools for your agent, over MCP."
+msgstr ""
+
+msgid "Port"
+msgstr ""
+
 msgid "Context"
 msgstr ""
 
@@ -6988,5 +6997,69 @@ msgstr ""
 
 #: lib/lilypond_editor.dart
 msgid "Choose the score to keep."
+msgstr ""
+
+#: lib/cura_bar.dart lib/cura_code.dart
+msgid "Your own agent is on."
+msgstr ""
+
+#: lib/settings_dialog.dart
+msgid "Cura’s bar ({key}), its panels in the code editors and its settings turn off. Your agent reaches Curator over MCP, from this computer only."
+msgstr ""
+
+#: lib/settings_dialog.dart
+msgid "Cura’s bar, its panels in the code editors and its settings turn off. Your agent reaches Curator over MCP, from this computer only."
+msgstr ""
+
+#: lib/settings_dialog.dart
+msgid "Bring Your Own Agent?"
+msgstr ""
+
+#: lib/settings_dialog.dart
+msgid "Not available to your agent:"
+msgstr ""
+
+#: lib/settings_dialog.dart
+msgid "Cura in the LilyPond, extension and plugin editors"
+msgstr ""
+
+#: lib/settings_dialog.dart
+msgid "Cura’s helpers, plans and questions"
+msgstr ""
+
+#: lib/settings_dialog.dart
+msgid "Cura’s memory, commands and preferences"
+msgstr ""
+
+#: lib/settings_dialog.dart
+msgid "One Undo step a prompt: each change is its own"
+msgstr ""
+
+#: lib/settings_dialog.dart
+msgid "Token statistics"
+msgstr ""
+
+#: lib/settings_dialog.dart
+msgid "Turn On"
+msgstr ""
+
+#: lib/settings_dialog.dart
+msgid "Listening"
+msgstr ""
+
+#: lib/settings_dialog.dart
+msgid "Listening · {agents}"
+msgstr ""
+
+#: lib/settings_dialog.dart
+msgid "Port {port} is in use."
+msgstr ""
+
+#: lib/settings_dialog.dart
+msgid "Couldn’t listen: {error}"
+msgstr ""
+
+#: lib/settings_dialog.dart
+msgid "New Address"
 msgstr ""
 
