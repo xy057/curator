@@ -394,6 +394,9 @@ void main() {
       final headers = {'mcp-session-id': session, 'mcp-protocol-version': '2025-06-18'};
       final told = await send('POST', path, body: rpc('notifications/initialized'), headers: headers);
       expect([told.status, told.body], [202, null]);
+      // A body past the most taken is answered so, not cut off unanswered.
+      final large = await send('POST', path, body: {'pad': 'x' * CuraMcpServer.mostBytes}, headers: headers);
+      expect([large.status, errorOf(large.body)], [413, -32000]);
       // A call answered as a stream where the client takes one, as MCP's do: its first bytes at once, then its answer.
       final called = await send('POST', path,
           body: rpc('tools/call', 2, {'name': 'read', 'arguments': {'at': 'now'}}), headers: {...headers, 'accept': 'application/json, text/event-stream'});

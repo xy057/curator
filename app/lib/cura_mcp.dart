@@ -333,14 +333,22 @@ class CuraMcpServer {
   /// Whether [r]'s client takes a stream (SSE) as an answer, as an MCP client says it does.
   static bool _streams(HttpRequest r) => r.headers[HttpHeaders.acceptHeader]?.any((v) => v.contains('text/event-stream')) ?? false;
 
-  /// [r]'s body, [mostBytes] at most; null past them.
+  /// [r]'s body, [mostBytes] at most; null past them, the rest read all the same and kept no more:
+  /// a request left unread there has its connection closed by dart:io, before the answer saying it
+  /// was too large is written.
   static Future<Uint8List?> _body(HttpRequest r) async {
     final bytes = BytesBuilder(copy: false);
+    var over = false;
     await for (final chunk in r) {
-      if (bytes.length + chunk.length > mostBytes) return null;
+      if (over) continue;
+      if (bytes.length + chunk.length > mostBytes) {
+        over = true;
+        bytes.clear();
+        continue;
+      }
       bytes.add(chunk);
     }
-    return bytes.takeBytes();
+    return over ? null : bytes.takeBytes();
   }
 
   static void _status(HttpResponse out, int status) => out.statusCode = status;
