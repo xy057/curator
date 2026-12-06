@@ -2,6 +2,8 @@
 /// the project showing; the engine's test gives one of its own.
 library;
 
+import 'dart:async';
+
 import '../beat_grid.dart';
 import '../curated_scene.dart';
 import '../lane_macro.dart';
@@ -194,4 +196,13 @@ abstract class CuraHost {
   /// a prompt is still under way, one turned on as the other goes off.
   void beginCall() => begin();
   void endCall() => end();
+
+  /// Whether what runs now is a call of the user's own agent's: [CuraMcp] makes each in a zone of
+  /// its own ([inCall]), so that a host counts the steps a call records apart from a prompt's,
+  /// the two under way at once (as the switch turns) each joining only its own.
+  static bool get calling => Zone.current[_callKey] == true;
+
+  /// [body] run as a call of the user's own agent's ([calling]), its awaits too.
+  static R inCall<R>(R Function() body) => runZoned(body, zoneValues: {_callKey: true});
+  static final _callKey = Object();
 }

@@ -246,26 +246,29 @@ class CuraMcp {
         s._running[id] = project;
         host.beginCall();
         try {
-          final at = name == 'read' ? need<String>('at', 'text').trim() : null;
-          if (at == 'brief') {
-            final brief = await tools.brief(briefChars, {}, first: true);
-            return (text: '$now[now] ${_line(host.status)}\n\n${brief ?? ''}', error: false);
-          }
-          final text = switch (name) {
-            'read' when at == 'now' => _now(project, open),
-            'read' => await tools.read(at!, from: may<num>('from', 'number')?.toInt()),
-            'write' => await tools.write(need<String>('at', 'text'), need<String>('data', 'text')),
-            'edit' => await tools.edit(need<String>('path', 'text'),
-                old: may<String>('old', 'text'), text: may<String>('new', 'text'), remove: may<bool>('remove', 'true or false') ?? false),
-            'find' => await tools.find(need<String>('text', 'text'), where: may<String>('in', 'code or docs') ?? 'code', path: may<String>('path', 'text')),
-            'run' => await () {
-                final lang = need<String>('lang', 'text');
-                return tools.run(lang, lang == 'code' ? may<String>('code', 'text') ?? '' : need<String>('code', 'text'),
-                    check: may<bool>('check', 'true or false') ?? false, owner: s);
-              }(),
-            _ => throw FormatException('there is no tool $name'),
-          };
-          return (text: _cut('$now$text', most), error: false);
+          // As a call of the agent's (CuraHost.calling): the steps it records counted apart from a prompt's.
+          return await CuraHost.inCall(() async {
+            final at = name == 'read' ? need<String>('at', 'text').trim() : null;
+            if (at == 'brief') {
+              final brief = await tools.brief(briefChars, {}, first: true);
+              return (text: '$now[now] ${_line(host.status)}\n\n${brief ?? ''}', error: false);
+            }
+            final text = switch (name) {
+              'read' when at == 'now' => _now(project, open),
+              'read' => await tools.read(at!, from: may<num>('from', 'number')?.toInt()),
+              'write' => await tools.write(need<String>('at', 'text'), need<String>('data', 'text')),
+              'edit' => await tools.edit(need<String>('path', 'text'),
+                  old: may<String>('old', 'text'), text: may<String>('new', 'text'), remove: may<bool>('remove', 'true or false') ?? false),
+              'find' => await tools.find(need<String>('text', 'text'), where: may<String>('in', 'code or docs') ?? 'code', path: may<String>('path', 'text')),
+              'run' => await () {
+                  final lang = need<String>('lang', 'text');
+                  return tools.run(lang, lang == 'code' ? may<String>('code', 'text') ?? '' : need<String>('code', 'text'),
+                      check: may<bool>('check', 'true or false') ?? false, owner: s);
+                }(),
+              _ => throw FormatException('there is no tool $name'),
+            };
+            return (text: _cut('$now$text', most), error: false);
+          });
         } finally {
           s._running.remove(id);
           host.endCall();

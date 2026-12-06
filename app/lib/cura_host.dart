@@ -261,13 +261,16 @@ class AppCuraHost extends CuraHost {
 
   HistoryMark? _from;
 
-  /// The Undo steps Cura's changes recorded, ever (its first); and as a prompt began.
+  /// The Undo steps Cura's prompts recorded, ever (its first); and as a prompt began. The user's
+  /// own agent's calls count theirs apart ([_callSteps]), so that neither joins the other's where
+  /// the two are under way at once (one turned on as the other goes off), as with the user's.
   final _steps = [0];
   var _stepsFrom = 0;
 
-  /// [change] made, the Undo steps it records (after its awaits too) counted as Cura's, not
-  /// the user's own meanwhile ([EditorController.countingSteps]).
-  T _counted<T>(T Function() change) => EditorController.countingSteps(_steps, change);
+  /// [change] made, the Undo steps it records (after its awaits too) counted as Cura's (a
+  /// prompt's, or a call's of the user's own agent's: [CuraHost.calling]), not the user's own
+  /// meanwhile ([EditorController.countingSteps]).
+  T _counted<T>(T Function() change) => EditorController.countingSteps(CuraHost.calling ? _callSteps : _steps, change);
 
   /// Stopped (Stop, the user's own agent's call cancelled): a lanes script or macro still hearing
   /// the recording then changes nothing, the Script panel's run by Cura too. Counted, not a flag
@@ -290,32 +293,33 @@ class AppCuraHost extends CuraHost {
 
   @override
   void end() {
-    _join(_from, _stepsFrom);
+    _join(_from, _stepsFrom, _steps);
     _from = null;
     onEnd?.call();
   }
 
   // The user's own agent's call: an Undo step of its own, as a prompt's, but never the prompt's
-  // mark, nor its end (its question let go).
+  // mark, nor its end (its question let go), nor its steps.
   HistoryMark? _callFrom;
+  final _callSteps = [0];
   var _callStepsFrom = 0;
 
   @override
   void beginCall() {
     _callFrom = c.historyMark;
-    _callStepsFrom = _steps[0];
+    _callStepsFrom = _callSteps[0];
   }
 
   @override
   void endCall() {
-    _join(_callFrom, _callStepsFrom);
+    _join(_callFrom, _callStepsFrom, _callSteps);
     _callFrom = null;
   }
 
-  /// The steps since [from] made one: only Cura's steps since it began, the user's own edits
-  /// meanwhile keeping theirs.
-  void _join(HistoryMark? from, int stepsFrom) {
-    if (from != null && c.historyMark.recorded - from.recorded == _steps[0] - stepsFrom) c.joinSteps(from);
+  /// The steps since [from] made one: only while every step since was its own ([steps] counted
+  /// from [stepsFrom]), the user's edits and the other's (a prompt's, a call's) keeping theirs.
+  void _join(HistoryMark? from, int stepsFrom, List<int> steps) {
+    if (from != null && c.historyMark.recorded - from.recorded == steps[0] - stepsFrom) c.joinSteps(from);
   }
 }
 

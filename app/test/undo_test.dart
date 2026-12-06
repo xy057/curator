@@ -1203,19 +1203,32 @@ void main() {
       c.undo();
       expect(c.curation!.transition, 3, reason: 'one step in a full history too');
       c.undoLimit = 200;
-      // A call of the user's own agent's while a prompt is under way (one turned on as the other goes off): a step of its own,
-      // the prompt's kept apart, and the prompt not ended by it (its question let go).
+      // A call of the user's own agent's while a prompt is under way (one turned on as the other goes off), made as CuraMcp
+      // makes it (CuraHost.inCall): a step of its own, the prompt's kept apart, and the prompt not ended by it (its question
+      // let go); one change each, neither joins the other's.
       final before = (c.curation!.transition, ended);
       host.begin();
       await tools.write('display', 'transition 5');
       host.beginCall();
-      await tools.write('display', 'transition 6');
-      await tools.write('display', 'scrollFollow 0.75');
+      await CuraHost.inCall(() async {
+        await tools.write('display', 'transition 6');
+        await tools.write('display', 'scrollFollow 0.75');
+      });
       host.endCall();
       expect(ended, before.$2, reason: 'the call ends no prompt');
       host.end();
       c.undo();
       expect([c.curation!.transition, ended - before.$2], [5, 1]);
+      c.undo();
+      expect(c.curation!.transition, before.$1);
+      host.begin();
+      await tools.write('display', 'transition 7');
+      host.beginCall();
+      await CuraHost.inCall(() => tools.write('display', 'transition 8'));
+      host.endCall();
+      host.end();
+      c.undo();
+      expect(c.curation!.transition, 7);
       c.undo();
       expect(c.curation!.transition, before.$1);
       // Each skill's examples made as Cura would, on the demo: a write read back as written (one step, undone), a lanes
