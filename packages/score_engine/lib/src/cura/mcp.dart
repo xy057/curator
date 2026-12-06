@@ -22,8 +22,8 @@ import 'tools.dart';
 typedef CuraMcpProject = ({String name, CuraHost host, bool showing, String? Function() selected, void Function()? stop});
 
 /// One client's session ([CuraMcp.session]): the protocol agreed, the client as it named itself,
-/// the project its last call naming none reached, and each project's tools (Lua's globals kept from one run to
-/// the next).
+/// the project its calls naming none reach and what its agent has heard of it, and each project's
+/// tools (Lua's globals kept from one run to the next).
 class CuraMcpSession {
   CuraMcpSession._(this.id);
 
@@ -36,18 +36,8 @@ class CuraMcpSession {
   /// The client as it named itself at initialize ("claude-code"); null where it didn't.
   String? client;
 
-  /// The project the session's last call naming none reached (the one showing), by its id
-  /// ([CuraMcp._projectId]): the user having shown another since, the next such call is told so, a
-  /// change refused once; so is the first such call (null). Its id, not its host, so that a
-  /// project closed since isn't kept.
-  int? _shown;
-
-  /// How many times the session was told the project showing is another ([_shown] changed, said
-  /// with a call), and whether the latest was its first call naming none. A call asked before the
-  /// latest was said (waiting its turn behind the one told, or in its batch) is told too, and a
-  /// change of its refused: its agent couldn't have heard yet.
-  var _moves = 0;
-  var _movedFirst = false;
+  /// The project the session's calls naming none reach (the one showing); null before its first.
+  _Reach? _shown;
   final _tools = Expando<CuraTools>();
 
   /// Calls waiting their turn, those cancelled meanwhile, and those under way (by JSON-RPC id).
@@ -56,6 +46,20 @@ class CuraMcpSession {
 
   /// Whether a call of its waits its turn or is under way.
   bool get busy => _waiting.isNotEmpty || _running.isNotEmpty;
+}
+
+/// The project a session's calls reach, by its id ([CuraMcp._projectId]; not its host, so that a
+/// project closed since isn't kept), and what the agent has heard of it. [unread] from when the
+/// calls come to reach another (the user showing it), and for a session's [first] (one a client
+/// began again knows nothing of what its agent read), until the agent asks what it is (read now,
+/// read brief): a change is refused meanwhile, however many and however they come (at once, one
+/// after another, in a batch), as a client may make all a turn's calls before its agent hears of
+/// the first's refusal. [said]: a call was told so already ([now]), the reads after it not again.
+class _Reach {
+  _Reach(this.project, {required this.unread, this.first = false});
+  int project;
+  bool unread, first;
+  var said = false;
 }
 
 /// Cura's tools as an MCP server answers with them, over the projects open ([projects]), every
@@ -145,18 +149,7 @@ class CuraMcp {
 
   /// What answers [message] of [session]'s: a JSON-RPC response, or null where none is owed (a
   /// notification, a response to the server, which asks nothing).
-  Future<Map<String, Object?>?> handle(CuraMcpSession session, Object? message) => _handle(session, message, session._moves);
-
-  /// What answers each of [messages], a batch of [session]'s, those owed none left out: asked at
-  /// once, so that what one is told (the user shows another project) the rest count as not having
-  /// heard.
-  Future<List<Map<String, Object?>>> handleAll(CuraMcpSession session, List<Object?> messages) async {
-    final asked = session._moves;
-    return [for (final m in messages) ?await _handle(session, m, asked)];
-  }
-
-  /// [handle], for a message asked when [session] had been told of [asked] moves.
-  Future<Map<String, Object?>?> _handle(CuraMcpSession session, Object? message, int asked) async {
+  Future<Map<String, Object?>?> handle(CuraMcpSession session, Object? message) async {
     if (message is! Map) return _error(null, -32600, 'not a JSON-RPC message');
     final method = message['method'], id = message['id'], p = message['params'];
     if (method is! String) return message.containsKey('result') || message.containsKey('error') ? null : _error(_idOf(id), -32600, 'not a JSON-RPC message');
@@ -188,7 +181,7 @@ class CuraMcp {
         final name = params['name'], args = params['arguments'] ?? const {};
         if (name is! String || !tools.any((t) => t['name'] == name)) return _error(id, -32602, 'there is no tool $name');
         if (args is! Map) return _error(id, -32602, 'arguments are an object');
-        final (:text, :error) = await _call(session, id, name, {for (final MapEntry(:key, :value) in args.entries) '$key': value}, asked);
+        final (:text, :error) = await _call(session, id, name, {for (final MapEntry(:key, :value) in args.entries) '$key': value});
         return _ok(id, {
           'content': [
             {'type': 'text', 'text': text},
@@ -198,6 +191,11 @@ class CuraMcp {
     }
     return _error(id, -32601, 'there is no method $method');
   }
+
+  /// What answers each of [messages], a batch of [session]'s, one after the other: those owed no
+  /// answer left out.
+  Future<List<Map<String, Object?>>> handleAll(CuraMcpSession session, List<Object?> messages) async =>
+      [for (final m in messages) ?await handle(session, m)];
 
   // MARK: Calls
 
@@ -231,10 +229,9 @@ class CuraMcp {
     }
   }
 
-  /// Tool [name] called with [a] by request [id] of [s], asked when [s] had been told of [asked]
-  /// moves: what it gives, and whether it failed or was refused (said for the agent, as Cura is
-  /// told).
-  Future<({String text, bool error})> _call(CuraMcpSession s, Object id, String name, Map<String, Object?> a, int asked) async {
+  /// Tool [name] called with [a] by request [id] of [s]: what it gives, and whether it failed or
+  /// was refused (said for the agent, as Cura is told).
+  Future<({String text, bool error})> _call(CuraMcpSession s, Object id, String name, Map<String, Object?> a) async {
     s._waiting.add(id);
     return _inTurn(() async {
       s._waiting.remove(id);
@@ -242,29 +239,41 @@ class CuraMcp {
       T need<T>(String key, String type) => a[key] is T ? a[key] as T : throw FormatException('$name needs $key ($type)');
       T? may<T>(String key, String type) => a[key] == null ? null : need<T>(key, type);
       var now = '';
+      // The agent told what its calls reach, once this one has answered (read now, read brief): changes go on.
+      void Function()? heard;
       try {
         final open = projects(), named = may<String>('project', 'text'), project = _pick(open, named), host = project.host;
         final tools = s._tools[host] ??= CuraTools(_AgentHost(host), most: most);
         // A call naming no project reaching another than the last such call did, the user having shown it since, or the
         // session's first (one a client began again after a 404 knows nothing of what its agent read, as Claude Code
         // makes the call again in it unasked): said first (the brief and read now say it themselves), and a change
-        // refused once, so that what was read of one isn't written into the other. One naming its project is made
-        // there and changes nothing of this: the agent naming another isn't the user showing it. So is every such call
-        // asked before that was said, the ones an agent made at once with the one told (waiting their turn behind it,
-        // or in its batch): refused once each, not the first of them alone.
+        // refused, so that what was read of one isn't written into the other, until the agent asks what is showing
+        // (read now, read brief). Not once only: the agent's other changes of that turn come after the refusal and
+        // before it hears of it (Claude Code makes them one after another). One naming its project is made there and
+        // changes nothing of this: the agent naming another isn't the user showing it.
         if (named == null) {
           final shown = _projectId(host);
-          if (s._shown != shown) {
-            s._movedFirst = s._shown == null;
-            s._moves++;
+          var r = s._shown;
+          if (r == null) {
+            r = s._shown = _Reach(shown, unread: true, first: true);
+          } else if (r.project != shown) {
+            r
+              ..project = shown
+              ..unread = true
+              ..first = false
+              ..said = false;
           }
-          s._shown = shown;
-          if (asked != s._moves) {
-            final says = name == 'read' && switch (a['at']) { final String at => at.trim() == 'brief' || at.trim() == 'now', _ => false };
-            if (!says) now = '[now] ${_line(host.status)}\n\n';
-            final changes = switch (name) { 'write' || 'edit' => true, 'run' => a['check'] != true && a['lang'] != 'lua', _ => false };
-            final why = s._movedFirst ? 'the project showing may not be the one read before' : 'the user shows another project now';
-            if (changes) return (text: '${now}not done: $why. read now, then call again', error: true);
+          if (r.unread) {
+            final reach = r;
+            if (name == 'read' && switch (a['at']) { final String at => at.trim() == 'brief' || at.trim() == 'now', _ => false }) {
+              heard = () => reach.unread = false;
+            } else {
+              final changes = switch (name) { 'write' || 'edit' => true, 'run' => a['check'] != true && a['lang'] != 'lua', _ => false };
+              if (changes || !r.said) now = '[now] ${_line(host.status)}\n\n';
+              r.said = true;
+              final why = r.first ? 'the project showing may not be the one read before' : 'the user shows another project now';
+              if (changes) return (text: '${now}not done: $why. read now, then call again', error: true);
+            }
           }
         }
         onUse?.call(tools.useOf((id: '$id', name: name, args: a)) ?? (tool: name, area: null));
@@ -276,6 +285,7 @@ class CuraMcp {
             final at = name == 'read' ? need<String>('at', 'text').trim() : null;
             if (at == 'brief') {
               final brief = await tools.brief(briefChars, {}, first: true);
+              heard?.call();
               return (text: '$now[now] ${_line(host.status)}\n\n${brief ?? ''}', error: false);
             }
             final text = switch (name) {
@@ -292,6 +302,7 @@ class CuraMcp {
                 }(),
               _ => throw FormatException('there is no tool $name'),
             };
+            heard?.call();
             return (text: _cut('$now$text', most), error: false);
           });
         } finally {

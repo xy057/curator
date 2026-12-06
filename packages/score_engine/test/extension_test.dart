@@ -1499,11 +1499,15 @@ void main() {
       expect(await call('run', {'lang': 'lua', 'code': 'x = 6 * 7'}), ('(nothing)', false));
       expect((await call('run', {'lang': 'lua', 'code': 'return x'})).$1, contains('42'));
       expect(used.where((u) => u.tool == 'write').first, (tool: 'write', area: 'display'));
-      // The user shows B: said with the next call; a change not naming its project refused once, then made there.
+      // The user shows B: said with the next call; a change not naming its project refused, and the next (a client makes
+      // a turn's changes one after another, before its agent hears of the first's refusal), until the agent reads what
+      // is showing, then made there. A read meanwhile is made, told once.
       showing = 'B';
       final (refused, error) = await call('write', {'at': 'display', 'data': 'firstBar 9'});
       expect([refused, error, b.store['display']], [allOf(startsWith('[now] Test · 3 bars\n\n'), contains('not done')), true, isNot(containsPair('firstBar', 9))]);
-      expect(await call('write', {'at': 'display', 'data': 'firstBar 9'}), ('ok', false));
+      expect([(await call('write', {'at': 'display', 'data': 'firstBar 9'})).$1, (await call('read', {'at': 'display'})).$1, b.store['display']],
+          [allOf(startsWith('[now] '), contains('not done')), isNot(startsWith('[now]')), isNot(containsPair('firstBar', 9))]);
+      expect([(await call('read', {'at': 'now'})).$1, await call('write', {'at': 'display', 'data': 'firstBar 9'})], [startsWith('Test · 3 bars\n'), ('ok', false)]);
       expect((b.store['display'] as Map)['firstBar'], 9);
       // A call naming its project made there; the next naming none where the user still shows, the agent naming another
       // not being the user showing it; and once the user shows another, refused once though a call named a project since.
@@ -1513,8 +1517,7 @@ void main() {
       expect((await call('read', {'at': 'display', 'project': 'B'})).$2, isFalse);
       expect([(await call('write', {'at': 'display', 'data': 'firstBar 6'})).$1, (a.store['display'] as Map)['firstBar'], (b.store['display'] as Map)['firstBar']],
           [allOf(startsWith('[now] '), contains('not done')), 5, 8]);
-      // Changes made at once as the user shows another: every one refused, not the first alone (the rest, waiting behind
-      // it, were asked before it was told); a batch's likewise.
+      // Changes made at once as the user shows another, and a batch's: every one refused, not the first alone.
       showing = 'B';
       final atOnce = await Future.wait([for (final bar in [1, 2]) call('write', {'at': 'display', 'data': 'firstBar $bar'})]);
       expect([for (final (text, failed) in atOnce) (text.contains('not done'), failed), (b.store['display'] as Map)['firstBar']], [(true, true), (true, true), 8]);
@@ -1529,6 +1532,7 @@ void main() {
       final (anew, anewFailed) = await call('write', {'at': 'display', 'data': 'firstBar 4'}, again);
       expect([anew, anewFailed, (a.store['display'] as Map)['firstBar']],
           [startsWith('[now] Test · 3 bars\n\nnot done: the project showing'), true, 5]);
+      expect((await call('read', {'at': 'brief'}, again)).$1, startsWith('[now] Test · 3 bars\n\n[the project'));
       expect([await call('write', {'at': 'display', 'data': 'firstBar 4'}, again), await call('read', {'at': 'now'}, mcp.session('s1 anew'))],
           [('ok', false), ('Test · 3 bars\nselected: lanes: "Flute 1"\nopen: "A" (showing), "B"', false)]);
       expect((await call('read', {'at': 'now', 'project': 'C'})).$1, 'no project "C" is open: open: "A", "B"');
