@@ -36,9 +36,10 @@ class CuraMcpSession {
   /// The client as it named itself at initialize ("claude-code"); null where it didn't.
   String? client;
 
-  /// The project the session's last call naming none reached (the one showing): the user having
-  /// shown another since, the next such call is told so, a change refused once.
-  CuraHost? _shown;
+  /// The project the session's last call naming none reached (the one showing), by its id
+  /// ([CuraMcp._projectId]): the user having shown another since, the next such call is told so, a
+  /// change refused once. Its id, not its host, so that a project closed since isn't kept.
+  int? _shown;
   final _tools = Expando<CuraTools>();
 
   /// Calls waiting their turn, those cancelled meanwhile, and those under way (by JSON-RPC id).
@@ -118,6 +119,12 @@ class CuraMcp {
 
   /// A new session, to be known by [id].
   CuraMcpSession session(String id) => CuraMcpSession._(id);
+
+  /// [host]'s id, made as it is first reached and never another's: what a session keeps of a
+  /// project without keeping it.
+  static int _projectId(CuraHost host) => _projectIds[host] ??= ++_lastProjectId;
+  static final _projectIds = Expando<int>();
+  static var _lastProjectId = 0;
 
   /// Whether [message] is an initialize request: the first of a session.
   static bool initializes(Object? message) => message is Map && message['method'] == 'initialize' && message.containsKey('id');
@@ -219,8 +226,8 @@ class CuraMcp {
         // first, and a change refused once, so that what was read of one isn't written into the other. One naming its
         // project is made there and changes nothing of this: the agent naming another isn't the user showing it.
         if (named == null) {
-          final moved = s._shown != null && s._shown != host;
-          s._shown = host;
+          final shown = _projectId(host), moved = s._shown != null && s._shown != shown;
+          s._shown = shown;
           if (moved) {
             now = '[now] ${_line(host.status)}\n\n';
             final changes = switch (name) { 'write' || 'edit' => true, 'run' => a['check'] != true && a['lang'] != 'lua', _ => false };

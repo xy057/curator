@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:developer' show reachabilityBarrier;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
@@ -1531,6 +1532,13 @@ void main() {
       mcp.stop(s);
       a.gate!.complete();
       expect([...await Future.wait(cutOff), stopped, (a.store['display'] as Map)['firstBar']], [('ok', false), ('cancelled', true), 2, 8]);
+      // A project the agent reached, then closed: the session keeps nothing of it, its host collected.
+      final open = <CuraMcpProject>[];
+      final keeping = CuraMcp(projects: () => open, areas: a.areas, sources: a.sources, skills: a.skills, version: '1.0'), keeper = keeping.session('s2');
+      await keeping.handle(keeper, {'jsonrpc': '2.0', 'id': 1, 'method': 'initialize', 'params': {'protocolVersion': '2025-06-18'}});
+      final closed = await _reachedThenClosed(keeping, keeper, open);
+      await _collected();
+      expect([closed.target, keeper.protocol], [isNull, '2025-06-18']);
       // JSON-RPC's own errors; a notification or a response answered with nothing.
       expect((await ask('tools/call', {'name': 'ask', 'arguments': {}}))!['error'], {'code': -32602, 'message': 'there is no tool ask'});
       expect(((await ask('resources/list'))!['error'] as Map)['code'], -32601);
@@ -1540,6 +1548,28 @@ void main() {
       expect(CuraMcp.initializes({'id': 1, 'method': 'initialize'}), isTrue);
     }
   });
+}
+
+/// A project [mcp]'s [session] reaches once, as an agent's call naming none does, then closed: a
+/// weak reference to its host, which nothing else holds.
+Future<WeakReference<CuraHost>> _reachedThenClosed(CuraMcp mcp, CuraMcpSession session, List<CuraMcpProject> open) async {
+  final host = CuraTestHost();
+  open.add((name: 'Closed', host: host, showing: true, selected: () => null, stop: null));
+  final answer = await mcp.handle(session, {'jsonrpc': '2.0', 'id': 2, 'method': 'tools/call', 'params': {'name': 'read', 'arguments': {'at': 'display'}}});
+  expect((answer!['result'] as Map)['isError'], isFalse);
+  open.clear();
+  return WeakReference(host);
+}
+
+/// Once the VM has made two full collections (what `reachabilityBarrier` counts), allocating till
+/// it does, as leak_tracker's forceGC: what nothing holds is gone.
+Future<void> _collected() async {
+  final barrier = reachabilityBarrier, storage = <List<int>>[];
+  while (reachabilityBarrier < barrier + 2) {
+    await Future<void>.delayed(Duration.zero);
+    storage.add(List.filled(30000, 0));
+    if (storage.length > 100) storage.removeAt(0);
+  }
 }
 
 /// Cura's test host with its source as files whose writes wait, while [gate] is open, for it to
