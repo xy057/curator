@@ -95,8 +95,10 @@ class CuraMcpServer {
   /// as the settings next change.
   Future<void> _follow() async {
     final wanted = settings.curaOwnAgent && !RemoteAi.hidden ? (port: settings.curaMcpPort, token: settings.curaMcpToken) : null;
-    if (wanted == _serving && (wanted == null || _server != null)) return;
-    if (wanted?.port != _serving?.port || wanted == null) await _stop();
+    if (wanted == _serving && (wanted == null ? _failed == null : _server != null)) return;
+    // Stopped to listen elsewhere or to try again, what was said (the port taken) is kept until the new try says:
+    // taken away first, it would blink out as any setting changes.
+    if (wanted?.port != _serving?.port || wanted == null) await _stop(quiet: wanted != null);
     if (wanted == null) return;
     // A new token: the sessions made with the old one go with it.
     if (wanted.token != _serving?.token) _endSessions();
@@ -106,6 +108,7 @@ class CuraMcpServer {
         final server = await HttpServer.bind(InternetAddress.loopbackIPv4, wanted.port);
         server.listen((r) => unawaited(_serve(r)), onError: (Object _) {});
         _server = server;
+        _failed = null;
       } on SocketException catch (e) {
         _serving = null;
         _failed = (taken: _inUse(e) ? wanted.port : null, error: _inUse(e) ? null : e.osError?.message ?? e.message);
@@ -123,13 +126,16 @@ class CuraMcpServer {
         null => false,
       };
 
-  Future<void> _stop() async {
+  /// No longer listening, its sessions ended; [quiet], with nothing said of it: [_follow] is about
+  /// to listen again, and says how that went.
+  Future<void> _stop({bool quiet = false}) async {
     final server = _server;
     _server = null;
     _serving = null;
-    _failed = null;
     _endSessions();
     if (server != null) await server.close(force: true);
+    if (quiet) return;
+    _failed = null;
     _tell();
   }
 

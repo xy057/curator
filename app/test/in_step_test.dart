@@ -476,6 +476,14 @@ void main() {
       final taken = await ServerSocket.bind(InternetAddress.loopbackIPv4, port + 1);
       withAgent.curaMcpPort = port + 1;
       await settle((s) => s.taken != null);
+      // Tried again as another setting changes: the port still said meanwhile, not taken away till the try fails anew.
+      final said = <int?>[];
+      void hear() => said.add(CuraMcpServer.state.value.taken);
+      CuraMcpServer.state.addListener(hear);
+      withAgent.curaHelpers = !withAgent.curaHelpers;
+      await Future<void>.delayed(const Duration(milliseconds: 60));
+      CuraMcpServer.state.removeListener(hear);
+      expect(said, everyElement(port + 1));
       slow.release.complete();
       for (var i = 0; i < 200 && slow.written == null; i++) {
         await Future<void>.delayed(const Duration(milliseconds: 5));
