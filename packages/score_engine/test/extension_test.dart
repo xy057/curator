@@ -1513,6 +1513,8 @@ void main() {
       expect([(await call('write', {'at': 'display', 'data': 'firstBar 6'})).$1, (a.store['display'] as Map)['firstBar'], (b.store['display'] as Map)['firstBar']],
           [allOf(startsWith('[now] '), contains('not done')), 5, 8]);
       expect((await call('read', {'at': 'now', 'project': 'C'})).$1, 'no project "C" is open: open: "A", "B"');
+      showing = 'Home';
+      expect(await call('read', {'at': 'now'}), ('no project is showing (Curator shows its Home): name one, open: "A", "B"', true));
       // One call at a time: one waiting is cancelled before its turn, one under way stopped.
       a.gate = Completer();
       final writing = call('write', {'at': 'display', 'data': 'firstBar 7', 'project': 'A'}), waitingId = ids + 1;

@@ -265,7 +265,7 @@ class CuraMcp {
     String names() => 'open: ${[for (final p in open) '"${p.name}"'].join(', ')}';
     if (name == null) {
       return open.where((p) => p.showing).firstOrNull ??
-          (open.length == 1 ? open.single : throw FormatException('no project is showing (Curator shows its Home): name one, $names()'));
+          (open.length == 1 ? open.single : throw FormatException('no project is showing (Curator shows its Home): name one, ${names()}'));
     }
     final wanted = name.trim();
     var named = [for (final p in open) if (p.name == wanted) p];
