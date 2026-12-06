@@ -1575,9 +1575,10 @@ void main() {
       // A name two tabs share reaches the one showing, and says no more than naming none: a change by it is refused
       // until the agent reads that one by the name, from the session's first by it (what it read naming none may be the
       // other) and again once the user shows the other.
+      var shut = false;
       final twins = CuraMcp(
           projects: () => [
-                (name: 'Same', host: a, showing: showing == 'A', selected: () => null, stop: null),
+                if (!shut) (name: 'Same', host: a, showing: showing == 'A', selected: () => null, stop: null),
                 (name: 'Same', host: b, showing: showing == 'B', selected: () => null, stop: null),
               ],
           areas: a.areas,
@@ -1585,8 +1586,8 @@ void main() {
           skills: a.skills,
           version: '1.0');
       final twin = twins.session('s3');
-      Future<(String, bool)> same(String tool, Map<String, Object?> args, {bool named = true}) async {
-        final answer = await twins.handle(twin, {'jsonrpc': '2.0', 'id': ++ids, 'method': 'tools/call', 'params': {'name': tool, 'arguments': {...args, if (named) 'project': 'Same'}}});
+      Future<(String, bool)> same(String tool, Map<String, Object?> args, {bool named = true, CuraMcpSession? of}) async {
+        final answer = await twins.handle(of ?? twin, {'jsonrpc': '2.0', 'id': ++ids, 'method': 'tools/call', 'params': {'name': tool, 'arguments': {...args, if (named) 'project': 'Same'}}});
         final result = answer!['result'] as Map;
         return ((result['content'] as List).single['text'] as String, result['isError'] as bool);
       }
@@ -1605,6 +1606,17 @@ void main() {
           [allOf(startsWith('[now] '), contains('not done: another project named "Same" is reached now')), isNot(13)]);
       expect([(await same('read', {'at': 'brief'})).$2, await same('write', {'at': 'display', 'data': 'firstBar 13'}), (a.store['display'] as Map)['firstBar']],
           [false, ('ok', false), 13]);
+      // The one read naming none closed, its name the other's alone now: the first change by the name is refused too
+      // (what the session's calls reached under that name was another).
+      final left = twins.session('s5');
+      expect((await same('read', {'at': 'brief'}, named: false, of: left)).$2, isFalse);
+      shut = true;
+      showing = 'B';
+      expect([(await same('write', {'at': 'display', 'data': 'firstBar 14'}, of: left)).$1, (b.store['display'] as Map)['firstBar']],
+          [allOf(startsWith('[now] '), contains('not done: another project named "Same" is reached now')), isNot(14)]);
+      expect([(await same('read', {'at': 'now'}, of: left)).$2, await same('write', {'at': 'display', 'data': 'firstBar 14'}, of: left), (b.store['display'] as Map)['firstBar']],
+          [false, ('ok', false), 14]);
+      showing = 'A';
       // What is showing said before a page as long as a result may be: the page's last line, where to read on, kept.
       final small = CuraMcp(
           projects: () => [(name: 'A', host: a, showing: true, selected: () => null, stop: null)], areas: a.areas, sources: a.sources, skills: a.skills, version: '1.0', most: 200);

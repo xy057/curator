@@ -42,6 +42,10 @@ class CuraMcpSession {
   /// The project its calls naming one reach, by the name as given: a name several tabs share
   /// reaches the one showing ([CuraMcp._pick]), and one closed may be another's since.
   final _named = <String, _Reach>{};
+
+  /// The project its calls last reached, heard, under each project's name (in lower case), however
+  /// they named it: a first call by a name finding another there doesn't say which it means.
+  final _met = <String, int>{};
   final _tools = Expando<CuraTools>();
 
   /// Calls waiting their turn, those cancelled meanwhile, and those under way (by JSON-RPC id).
@@ -57,8 +61,8 @@ class CuraMcpSession {
 /// agent has heard of it. [unread] from when the calls come to reach another (the user showing it),
 /// and for a session's [first] naming none or by a name several have (one a client began again
 /// knows nothing of what its agent read; one naming its project alone so named says which it
-/// means), until the agent asks what it is (read now,
-/// read brief): a change is refused meanwhile, however many and however they come (at once, one
+/// means, unless its calls reached another of that name before: [CuraMcpSession._met]), until the
+/// agent asks what it is (read now, read brief): a change is refused meanwhile, however many and however they come (at once, one
 /// after another, in a batch), as a client may make all a turn's calls before its agent hears of
 /// the first's refusal. [said]: a call was told so already ([now]), the reads after it not again.
 class _Reach {
@@ -277,12 +281,14 @@ class CuraMcp {
         // changes nothing of this (the agent naming another isn't the user showing it), unless the name doesn't say
         // which: it has come to reach another project than it did (one opened since the first was closed), or it is
         // several's (two tabs "Untitled"), reaching the one the user shows, from the session's first call by it (the
-        // agent may have read the other naming none, or in a session before this one). Then it is the same, until the
-        // agent reads that one by that name.
-        final shown = _projectId(host), key = named?.trim();
+        // agent may have read the other naming none, or in a session before this one), or it is one's now and the
+        // session's calls reached another so named before, however they named it (read naming none and closed since,
+        // its twin or a new "Untitled" left). Then it is the same, until the agent reads that one by that name.
+        final shown = _projectId(host), key = named?.trim(), title = project.name.toLowerCase();
         var r = key == null ? s._shown : s._named[key];
         if (r == null) {
-          r = _Reach(shown, unread: key == null || shared, first: true);
+          final met = s._met[title];
+          r = _Reach(shown, unread: key == null || shared || met != null && met != shown, first: key == null || shared);
           key == null ? s._shown = r : s._named[key] = r;
         } else if (r.project != shown) {
           r
@@ -291,10 +297,15 @@ class CuraMcp {
             ..first = false
             ..said = false;
         }
-        if (r.unread) {
+        if (!r.unread) {
+          s._met[title] = shown;
+        } else {
           final reach = r;
           if (name == 'read' && switch (a['at']) { final String at => at.trim() == 'brief' || at.trim() == 'now', _ => false }) {
-            heard = () => reach.unread = false;
+            heard = () {
+              reach.unread = false;
+              s._met[title] = shown;
+            };
           } else {
             final changes = switch (name) { 'write' || 'edit' => true, 'run' => a['check'] != true && a['lang'] != 'lua', _ => false };
             if (changes || !r.said) now = '[now] ${_line(host.status)}\n\n';
