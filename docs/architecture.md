@@ -2114,7 +2114,9 @@ are kept by model (`AppSettings.pdfAiExam`, with `PdfAiExam.version`: a new key 
 it, and every model is examined again).
 
 **Cura reaches Curator through its tools alone** (`cura/`, in the engine; in the app over a tab's
-project, `AppCuraHost`, asked from its bar, `CuraBar`; its settings are there, Settings ▸ Cura, gone while AI is hidden: the model it
+project, `AppCuraHost`, asked from its bar, `CuraBar`; its settings are there, Settings ▸ Cura, gone while AI is hidden:
+Bring your own agent first, its address and Port under it while it is on (`curaOwnAgent`, see *The user's own agent
+can take Cura's place*: then the rows below and the Commands and Memory tabs left out, `_harness`, Statistics kept), the model it
 asks (`AppSettings.curaModel`, `curaAi`), the context (`curaContext`: the window a request may
 fill, Auto or 64K to 600K, `curaWindow`: Auto the model's context, 64K where it isn't
 known, never past the model's; the budget a session is given, `curaBudget`, three quarters of what
@@ -2406,7 +2408,8 @@ panel too, an editor open as the switch turns following it (each editor's `_harn
 run tells it: `CuraCodeRuns.of` makes the run all the same, so one opened while the switch is on
 has it once it is off), ⌘\ left out of Settings ▸ Shortcuts (`KeyCommand.harness`), the keys
 still theirs (`KeyCommand.holdsKeys`: `\` given to another meanwhile would run both once the
-switch is off), `CuraBar.show` shows nothing, a conversation
+switch is off), the bar closed as the switch turns on (the window's `_settingsChanged`,
+`CuraBar.close`: one shows under a dialog, Settings too) and `CuraBar.show` showing nothing, a conversation
 can't be sent (`CuraChat.ready`) and one under way is stopped as the switch turns, its end not
 said in the tab (`_curaFinished`, whose Show would show nothing); Settings ▸ Cura
 keeps the switch, its address and port, and Statistics, the harness's rows, Commands and Memory
@@ -2442,9 +2445,10 @@ is 400 of -32000: that is how a client of 2026-07-28, which has no sessions and 
 `server/discover`, learns to begin with initialize, as Claude Code does. A port in use is said in
 Settings (`state.taken`; one this process holds, Attacca's, the VM refuses itself), as is any
 other failure (kept till it next tries, `_failed`, so that a call ending meanwhile doesn't take
-it away) and the agents at work lately, by the names they gave: a call of theirs under way
-(`CuraMcpSession.busy`), or a request in the last five minutes (`lately`, `_heard`), not every
-session held, as a client gone says nothing (Claude Code never ends its session).
+it away) and the agents at work lately, by the names they gave: a call of theirs waiting its turn
+or under way (`CuraMcpSession.busy`), or a request of theirs come or answered in the last five
+minutes (`lately`, `_heard`), not every session held, as a client gone says nothing (Claude Code
+never ends its session).
 
 What the agent is given is the engine's (`CuraMcp`, `cura/mcp.dart`). At initialize the version
 asked if it is one of those, else the latest, and instructions (`CuraTools.agent`: what Curator
@@ -2480,10 +2484,17 @@ says: Cura in the LilyPond, extension and plugin editors (only the project's own
 helpers, plans and questions in Curator, memory, commands and preferences, one Undo step a prompt,
 token statistics. Its check is a section of the extensions test (the protocol over two projects:
 instructions, tools, the brief, a change a step, the project shown changed under a session, a
-call cancelled waiting and one under way, JSON-RPC's errors) and of the in-step test (the harness
-left out and back, and the server over HTTP: refused from a page or without the token, a later
-client's first ask, a session, a call, a bearer's token, a batch, GET, DELETE, a new address, a
-port in use).
+call naming its project made there and not taken for the user showing it, a session begun again
+(its first call naming none said, a change refused once), a project named that isn't open and the
+Home showing, a call cancelled waiting and one under way, a session ended (the call waiting
+cancelled), a project closed kept by no session (its host collected), JSON-RPC's errors), of the
+in-step test (the harness left out, its `\` still Cura…'s, and back, and the server over HTTP:
+refused from a page or without the token, a later client's first ask, a session, a call streamed
+(its first bytes before it is done), the agent named through its call and not once quiet, a
+bearer's token, a batch, GET, DELETE (a call under way stopped), a new address, a port in use
+(still said once a call under way ends)) and of the Undo test (a call during a prompt its own
+step, neither joining the other's; Cura stopped while its script hears the recording changing
+nothing, though a call begins meanwhile).
 
 **A LilyPond score is LilyPond's engraving, read as Curator's own.** A `.ly` (or `.ily`) is
 imported as a PDF is (File ▸ Import… ⌘I or Open… ⌘O, a drop, the Finder, Open Recent; Project Info ▸ Score ▸
@@ -3087,9 +3098,10 @@ them from `KeyMapScope` (over everything, in `CuratedScoreApp`'s builder): the m
 (`AppMenus.keys`), the editor's bindings after its fixed ones (`_bindings`), and every tooltip that
 names such a key, through `keyed`, which says the command's name alone while it has none (so each
 has a "Name ({key})" text and a "Name" one). A key can't be given where another command has it,
-shown now or not (`KeyMap.takenBy`, `KeyCommand.holdsKeys`: Cura's while the user's own agent is
-on; the menus and the editor share their keys, and the editor's ⌃ on macOS beside
-⌘ is in `also`), and a menu's key holds ⌘ or ⌃ (Ctrl), or is a function key, so a letter typed
+though that one is left out for now (`KeyMap.takenBy`, `KeyCommand.holdsKeys`: Cura's while the
+user's own agent is on, not one gone for the whole run, as Hide AI leaves one, or a Mac's
+elsewhere; the menus and the editor share their keys, and the editor's ⌃ on macOS beside ⌘ is in
+`also`), and a menu's key holds ⌘ or ⌃ (Ctrl), or is a function key, so a letter typed
 in a field still types, and is one a menu shows (a letter, digit, sign or Tab:
 `KeyCommand.refuses`). The rest are listed only: the editor's contextual keys (Space, the arrows,
 Esc), Edit's, the system's on macOS, and those of the score editor, the PDF import, Find Phrase
@@ -3197,12 +3209,12 @@ The suite is kept to 15 tests at most, `make smoke`'s among them, and only what 
 project's file, Undo, what is kept in step and the updater (an update can't put right an updater that fails). One
 per area, on its main path, what else there is of the area folded into it as sections. The engine's: the engraving
 (parts, scroll map, phrase search, video frame), curation (regions, auto-curate, the script language, macros as
-scripts), tapping, takes and tempo maps, Align, the score editor, PDF import, LilyPond's engraving, Lua, extensions (and plugins, and Cura's harness).
+scripts), tapping, takes and tempo maps, Align, the score editor, PDF import, LilyPond's engraving, Lua, extensions (and plugins, Cura's harness, and its tools over MCP).
 The app's: save and open (safe save, recordings), older formats, Undo, what is kept in step (the translations,
 docs/extension-api.md, docs/plugin-api.md, docs/lane-script.md and docs/web-plugin-api.md, what is built from
-TypeScript, the commands plugins are told of, the licence, what Hide AI features leaves out, every request asking a model counted and kept), the updater's URLs, and `make smoke`. The app's
+TypeScript, the commands plugins are told of, the licence, what Hide AI features leaves out, what the user's own agent leaves out of Cura's harness and the server it reaches, every request asking a model counted and kept), the updater's URLs, and `make smoke`. The app's
 screens and dialogs, web export, the app's folders and downloads, remote AI's client (but its refusal while hidden), extensions in a project, a
-LilyPond project and the shortcuts' keys have none: a change there is checked by a throwaway test or by hand. A new
+LilyPond project and the shortcuts' keys (but Cura…'s `\` kept while the user's own agent is on) have none: a change there is checked by a throwaway test or by hand. A new
 check goes into its area's test; a new test only for an essential area none covers, within the 15. `Samples/` is for trying things by hand only. A test's tap that something
 else would catch fails (`flutter_test_config.dart`). `make smoke` runs the app as built
 (opening a window): what only a bundle has, its native library and resources, is checked there.
@@ -3419,7 +3431,8 @@ on Windows wherever the registry says that folder now is): it never replaces the
   sentences; no "e.g.". One word per thing: the playhead (never the pointer), the sample,
   open (a score), add (a recording, a MIDI tempo map), transition, Extensions, Plugins.
   It is written in English in the code and translated where it is shown (Settings ▸ General ▸
-  Language: System, English, Simplified or Traditional Chinese, switched live; `AppLanguage`):
+  Language: System, English and each language whose file has anything translated, found as the app
+  starts, switched live; `AppLanguage`):
   `'Open Sample'.tr`, `'Couldn’t align. {error}'.fill({'error': …})` with values (the translation
   places them), and
   `trIn` where one English word means two things (a `msgctxt`). What the engine says to people (a
@@ -3437,9 +3450,10 @@ on Windows wherever the registry says that folder now is): it never replaces the
   so switching stays instant. One without an entry shows the English (a debug run prints it).
   A new `.tr` / `.fill` text goes into every file with `make l10n` (`tool/l10n.dart`; text
   translated other than as a literal, an enum's label, is added to curator.pot by hand), and needs
-  its Simplified and Traditional Chinese, with the same placeholders (`test/in_step_test.dart`
-  checks); a language Crowdin adds may be partly translated. A new language is an `AppLanguage`
-  with its locale, and its file. Material's own strings come from `GlobalMaterialLocalizations` (material_ui's).
+  its Simplified and Traditional Chinese and its Japanese, with the same placeholders
+  (`test/in_step_test.dart` checks); another language Crowdin keeps may be partly translated
+  (Spanish), or not yet at all, and then isn't offered (Korean). A new language is its file alone
+  (`Strings.load` finds it; its name from `_autonyms` or its file's Language-Team). Material's own strings come from `GlobalMaterialLocalizations` (material_ui's).
 - **Something a project saves**: a field of `EditState` (with its `==` and `copyWith`),
   written and read by the module it belongs to (`project_modules.dart`), bumping that module's
   version with a migration when an older build would lose it; or a new module. If the controller keeps it itself it lives in `_doc`, and
