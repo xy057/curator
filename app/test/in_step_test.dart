@@ -31,7 +31,7 @@ import 'package:curated_score/settings_dialog.dart' show settingsPages;
 import 'package:curated_score/toolbar_layout.dart' show BarItem;
 import 'package:curated_score/web_player/player.dart' show pageIcons;
 import 'package:flutter_test/flutter_test.dart';
-import 'package:flutter/services.dart' show TextEditingValue, TextSelection;
+import 'package:flutter/services.dart' show LogicalKeyboardKey, TextEditingValue, TextSelection;
 
 import 'package:score_engine/score_engine.dart'
     show BeatGrid, CuraArea, CuraHost, CuraMcpProject, CuraMemory, CuraTools, CuraWire, ExtensionApi, LoadedScore, PluginApi, ScoreTimeline;
@@ -365,6 +365,9 @@ void main() {
       withAgent.curaOwnAgent = true;
       expect([RemoteAi.harness, RemoteAi.leaves('cura'), RemoteAi.leaves('open'), KeyCommand.cura.shown, KeyCommand.codeCura.shown, KeyCommand.open.shown],
           [false, true, false, false, false, true]);
+      // Its key still its own, so not another's too once the switch is off.
+      const backslash = KeyChord(LogicalKeyboardKey.backslash);
+      expect([KeyMap.standard.takenBy(KeyCommand.metronome, backslash), KeyMap.standard.holderOf(backslash)], [KeyCommand.cura, KeyCommand.cura]);
       expect([for (final b in BarItem.values) if (b.leftOut) b], [BarItem.cura]);
       await settle((s) => s.port != null);
       final listening = CuraMcpServer.state.value;

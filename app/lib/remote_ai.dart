@@ -27,5 +27,10 @@ abstract final class RemoteAi {
   /// Whether the app's command [id] is left out now: AI hidden, and one that asks a remote
   /// model ([ApiCommand.ai]); or the user's own agent on, and one of Cura's harness. Left out,
   /// not greyed out; a key or a place on a toolbar set for it is kept for when it is back.
-  static bool leaves(String id) => hidden && (PluginApi.command(id)?.ai ?? false) || ownAgent && _cura.contains(id);
+  static bool leaves(String id) => hides(id) || ownAgent && _cura.contains(id);
+
+  /// Whether the app's command [id] is left out for the whole run: AI hidden, and one that asks
+  /// a remote model. Not one of Cura's harness while the user's own agent is on, which may be
+  /// turned off any time ([KeyCommand.holdsKeys]).
+  static bool hides(String id) => hidden && (PluginApi.command(id)?.ai ?? false);
 }

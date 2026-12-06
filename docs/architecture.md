@@ -2404,8 +2404,9 @@ does that the agent can't over MCP (`_confirmOwnAgent`), off at once. While it i
 features leaves a command out (`RemoteAi.leaves('cura')`), the code editors' button, ⌘\ and
 panel too, an editor open as the switch turns following it (each editor's `_harness`, as its
 run tells it: `CuraCodeRuns.of` makes the run all the same, so one opened while the switch is on
-has it once it is off), ⌘\ left out of Settings ▸ Shortcuts (`KeyCommand.harness`),
-`CuraBar.show` shows nothing, a conversation
+has it once it is off), ⌘\ left out of Settings ▸ Shortcuts (`KeyCommand.harness`), the keys
+still theirs (`KeyCommand.holdsKeys`: `\` given to another meanwhile would run both once the
+switch is off), `CuraBar.show` shows nothing, a conversation
 can't be sent (`CuraChat.ready`) and one under way is stopped as the switch turns, its end not
 said in the tab (`_curaFinished`, whose Show would show nothing); Settings ▸ Cura
 keeps the switch, its address and port, and Statistics, the harness's rows, Commands and Memory
@@ -3076,8 +3077,9 @@ none (`KeyMap`, saved as `AppSettings.keys` by command name, only those changed)
 them from `KeyMapScope` (over everything, in `CuratedScoreApp`'s builder): the menus
 (`AppMenus.keys`), the editor's bindings after its fixed ones (`_bindings`), and every tooltip that
 names such a key, through `keyed`, which says the command's name alone while it has none (so each
-has a "Name ({key})" text and a "Name" one). A key can't be given where another command has it
-(`KeyMap.takenBy`: the menus and the editor share their keys, and the editor's ⌃ on macOS beside
+has a "Name ({key})" text and a "Name" one). A key can't be given where another command has it,
+shown now or not (`KeyMap.takenBy`, `KeyCommand.holdsKeys`: Cura's while the user's own agent is
+on; the menus and the editor share their keys, and the editor's ⌃ on macOS beside
 ⌘ is in `also`), and a menu's key holds ⌘ or ⌃ (Ctrl), or is a function key, so a letter typed
 in a field still types, and is one a menu shows (a letter, digit, sign or Tab:
 `KeyCommand.refuses`). The rest are listed only: the editor's contextual keys (Space, the arrows,
