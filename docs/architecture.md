@@ -20,6 +20,7 @@ changing how a score is engraved, what a project stores, or how edits are made.
 | `beat_grid.dart` | Where the beats fall in every bar (see *Beats*), and `bar.beat` positions |
 | `curation.dart`, `auto_curate.dart` | When each instrument is shown: one lane of regions per part |
 | `lane_script.dart`, `lane_script_api.dart` | The lanes written in CuraScript (see *The lanes can be written*): a script read (`LaneScript.parse`), run or only checked over a `LaneScriptHost` (the project's lanes by name, `ScriptLane`), what is wrong with it by line (`LaneScriptProblem`), and the lanes as they are written as one (`LaneScript.write`); the language as a list (`LaneScriptApi`: its statements and words, plain Dart) |
+| `cura/mcp.dart` | Cura's tools for the user's own agent over the Model Context Protocol (see *The user's own agent can take Cura's place*): a client's JSON-RPC messages answered over the projects open (`CuraMcp.handle`: initialize, ping, tools/list, tools/call, notifications/cancelled), a client's session (`CuraMcpSession`), a project as an agent reaches it (`CuraMcpProject`); no socket: the app carries the messages |
 | `cura/wire.dart`, `cura/host.dart`, `cura/tools.dart`, `cura/session.dart` | Cura, the assistant (see *Cura reaches Curator through its tools alone*): its turns as the three chat formats take them (`CuraWire`: a request's body, the model's turn read back, the tokens any answer says it took, `usageOf`, never a throw), what it stands on (`CuraHost`: the areas it reads and writes, lanes, commands, macros, questions to the user), its six tools and the system text (`CuraTools`, with Lua that changes nothing), and a conversation (`CuraSession`: the loop, a plan, helpers, a stop, room made); over an editor's code (`CuraCode`, see *Cura works on code beside its editor*) edit, find, what read gives of it and `run code`; over the project's source (`CuraHost.sources`, `note`, see *Cura reaches the project's source as files*) its files, `<area>.cura`, read, found in and edited as text. The app's host is `AppCuraHost` (`cura_host.dart`) |
 | `cura_data.dart` | CuraScript's data (see *A project is saved in CuraScript*): JSON's values written a field a line (`CuraData.write`: fields, `-` items, `\|` lines of text, a module under its `module <id> version <n>` heading) and read back the same (`CuraData.read`, what doesn't read said by its line); written over a file's text as it was read or written by hand (`CuraData.merge`, see *The project's file can be edited as text*), the user's text taking in what changed meanwhile (`rebase`), where a field or a module is (`lineOf`), values compared as it holds them (`same`) |
 | `lane_macro.dart` | Curating without writing (see *The lanes can be written*): a macro (`LaneMacro`) is steps put together from choices (`MacroStep`: a `MacroAction`, its `MacroLanes`, its `MacroRange`, a number, where its node is) wired into a graph (`MacroWire`, `LaneMacro.wires`: what is done after what; `order`, `stages`, `grid`), written as a script for the moment (`LaneMacro.script` over a `MacroContext`: the lanes selected, the playhead, bars asked for), what keeps a step from being written (`MacroProblem`, `MacroFault`), and the app's list of them as JSON |
@@ -109,12 +110,13 @@ changing how a score is engraved, what a project stores, or how edits are made.
 | `sections_editor.dart` | Project Settings ▸ Sections: the instruments as staves, their brackets dragged, drawn or set on a selection |
 | `motion_settings.dart` | Project Settings ▸ Animation: the motion's rows (`MotionSetting.all`), a slider or a curve each, and the Custom Curve dialog; `SettingSlider`, a setting's slider set when let go, its number typed over in a `SliderValueField` (also Scroll follow's and Export's Score size) |
 | `typography_settings.dart` | Project Settings ▸ Engraving ▸ Typography: a row per property of each kind of text (`TypographySetting.all`), a slider or a style each |
-| `cura_host.dart`, `cura_skills.dart` | Curator as Cura reaches it in the app (`AppCuraHost`, over a tab's `EditorController`): the project in short (`project`), the lanes as a script (`lanes`, changed by `run lanes`), the project's modules as they are saved (`ProjectModules.toJson`: instruments, display, engraving, `video` (the Video tab's views, `automation`), sync, the player map, captions, chapters, tonality, texts, spacers, the MIDI view's look and extensions written, what a write leaves out taken away; stems, takes, fonts and a PDF's layout only read), each of them its source file, `<area>.cura` (`sources`; `note`: instruments.cura the score's own names by part id, engraving.cura where its options' defaults are), a write put in place by `EditorController.applyModule` (read as a project's module is, fitted to the score as an opened one is, `_fitted`, a transition left out the default, captions, chapters or tonality with nothing in them none; once no gesture lasts, what the gesture changed meanwhile kept field by field, a field both changed refused; all or nothing; what the user selected kept), nothing of the project changed while a dialog is over it (`free`: the dialog's own copy would put it back), the app's settings as plugins have them (`Plugins.settingsOf`, `setSettings`, all or nothing) and its macros (run by name, as ⌃1–9 runs one); app commands as the tab does them now (`commandOf`: only while it shows, as plugins have them, hidden or wrapped); what a prompt changes one Undo step (`begin`, `end`: `EditHistory.mark` and `join`, a full history's forgotten steps counted apart, only while every step since was Cura's, counted where it is recorded, `EditorController.countingSteps` (a zone of Cura's, its awaits in it): the user's own edits meanwhile, a drag ending while a write waits for it, an Undo, keep theirs); and what the user selected, said in a few lines with a prompt (`curaSelection`: regions by lane and beats, lanes, anchors, a tempo change, a recording's region, a view, an image, a spacer); the project's file as code beside it (`ScriptCode`, `project.cura`: there, read, changed and applied only while the Script panel is open, `ScriptSite`, why it isn't said while the panel is closed, `missing`; find in no one file searches it alone, not the `<area>.cura` files it holds, `holdsSources`); Cura's skills, `CuraSkills` (a project's; each code kind's, `CuraSkills.of`) |
+| `cura_host.dart`, `cura_skills.dart` | Curator as Cura reaches it in the app (`AppCuraHost`, over a tab's `EditorController`): the project in short (`project`), the lanes as a script (`lanes`, changed by `run lanes`), the project's modules as they are saved (`ProjectModules.toJson`: instruments, display, engraving, `video` (the Video tab's views, `automation`), sync, the player map, captions, chapters, tonality, texts, spacers, the MIDI view's look and extensions written, what a write leaves out taken away; stems, takes, fonts and a PDF's layout only read), each of them its source file, `<area>.cura` (`sources`; `note`: instruments.cura the score's own names by part id, engraving.cura where its options' defaults are), a write put in place by `EditorController.applyModule` (read as a project's module is, fitted to the score as an opened one is, `_fitted`, a transition left out the default, captions, chapters or tonality with nothing in them none; once no gesture lasts, what the gesture changed meanwhile kept field by field, a field both changed refused; all or nothing; what the user selected kept), nothing of the project changed while a dialog is over it (`free`: the dialog's own copy would put it back), the app's settings as plugins have them (`Plugins.settingsOf`, `setSettings`, all or nothing) and its macros (run by name, as ⌃1–9 runs one); app commands as the tab does them now (`commandOf`: only while it shows, as plugins have them, hidden or wrapped); what a prompt changes one Undo step (`begin`, `end`: `EditHistory.mark` and `join`, a full history's forgotten steps counted apart, only while every step since was Cura's, counted where it is recorded, `EditorController.countingSteps` (a zone of Cura's, its awaits in it): the user's own edits meanwhile, a drag ending while a write waits for it, an Undo, keep theirs), a call of the user's own agent's its own step apart from a prompt's (`beginCall`, `endCall`: its own mark, never ending a prompt, whose question it would let go; its steps counted apart, `_callSteps`, as `CuraMcp` makes each call in a zone of its own, `CuraHost.inCall`, `calling`, so that neither joins the other's), since one may come while a prompt is still under way as the switch turns; Stop counted, not a flag put back as the next begins (`stop`, `_stoppedSince`: what a lanes script or macro hearing the recording asks as it ends is whether a stop came since it began, so that what begins after doesn't start again what was stopped); and what the user selected, said in a few lines with a prompt (`curaSelection`: regions by lane and beats, lanes, anchors, a tempo change, a recording's region, a view, an image, a spacer); the project's file as code beside it (`ScriptCode`, `project.cura`: there, read, changed and applied only while the Script panel is open, `ScriptSite`, why it isn't said while the panel is closed, `missing`; find in no one file searches it alone, not the `<area>.cura` files it holds, `holdsSources`); Cura's skills, `CuraSkills` (a project's; each code kind's, `CuraSkills.of`) |
 | `cura_bar.dart` | Cura in a tab (Edit ▸ Cura…, `\` (a key with no ⌘, as Delete's: greyed out while a field has the keyboard, which types it), the button at the right end of the timeline's bar in every tab, `BarItem.cura`, lit while the bar shows or Cura works; all of it gone while AI is hidden, `ApiCommand.ai`): a tab's conversation (`CuraRun`, a `CuraChat`, made with the page, `CuraRun.of`: the session made at the first prompt with Settings ▸ Cura as it is then, and again at the next after they change, said in a line; a client of its own a prompt, `AiClient.post`, closed as it ends or is stopped; what is selected (`curaSelection`) sent with the prompt as `[selected]`; Cura's calls counted, `AiUsage.called`), run in the background: the bar closes (Esc) and the run goes on, a question back (`ask`) opening it on the tab showing, a run ended with the bar closed said under the tab (Show opens it), quitting (`QuitGuards`) and closing the tab (`_close`) asking first while it runs (`confirmStopCura`: Stop and Quit, Stop and Close), the run stopped then. The bar (`CuraBar`, over the editor, one at a time, closed as its tab stops showing; drawn through the page's `CuraBarPortal`, an `OverlayPortal`, so a dialog opened over the tab draws over it: an `OverlayEntry` of its own would be put back over every route as the Navigator rearranges): slim (Cura's icon, the prompt, ↩ sending and ⇧↩ a new line but while a character is composed, Stop while it runs, the commands being typed under it, the latest line under it, "With the selection" while something is), or opened out to the conversation (the prompts, the model's words as Markdown, each call a line, the plan in place of the one before, a helper's report indented, how a run ended short, what went wrong; New Conversation), Cura's question above the prompt with its choices as buttons; no model chosen, a line saying where and Settings… |
 | `cura_chat.dart`, `cura_code.dart` | A conversation with Cura apart from what shows it (`CuraChat`: the draft, the lines, the question, send, stop, clear, the quit guard, the commands typed, `submit`, `typing`, `pick`; `CuraLines`, `curaLineView`, `CuraQuestionView`, `CuraPromptField`, `CuraCommandList`), and Cura beside a code editor (see *Cura works on code beside its editor*): `CuraCodeRun` over `AppCodeHost`, kept by `CuraCodeRuns`, what an editor attaches (`CodeSite`), each kind (`CuraCodeKinds`), the panel (`CuraPanel`), how a change lands (`putText`, `CuraCodeController`) |
 | `cura_prefs.dart` | What the user keeps for Cura across conversations and projects (see *Cura remembers what the user asks it to*, *The prompt takes commands*): memory's notes (`CuraNote`, `CuraNotes`: read tidy, a line each, ids unique) and their own commands (`CuraCommand`, `CuraCommands`: names that may be theirs, read tidy, a prompt's command, `of`, its prompt filled, `expand`, those a name being typed begins, `matching`) |
 | `ai_usage.dart` | What remote AI took, since the last Reset (`AiUsage.shared`, Settings ▸ Cura ▸ Statistics): every request asking a model, told by `AiClient.onUse` (`add`), by what asked (`AiFeature`) and by model (its provider's name as it was then), and Cura's calls by tool and what on (`called`, a `CuraUse`); 64 models and 128 of Cura's at most, the least used going; kept as JSON in the preferences (`aiUsage`), apart from `AppSettings`, whose listeners are the whole app's: saved two seconds after a change and as the app quits (`flush`); what of it doesn't read is left out |
-| `remote_ai.dart` | `RemoteAi.hidden`: Hide AI features as it was at launch, for the whole app (see `ai_providers.dart`'s row) |
+| `remote_ai.dart` | `RemoteAi.hidden`: Hide AI features as it was at launch, for the whole app (see `ai_providers.dart`'s row); `RemoteAi.ownAgent`, Settings ▸ Cura ▸ Bring your own agent as it is now, and `harness`, whether Cura's own is offered (see *The user's own agent can take Cura's place*) |
+| `cura_mcp.dart` | The MCP server the user's own agent reaches (`CuraMcpServer`: made by main(), attached to the window's tabs, listening as the settings say; MCP's Streamable HTTP on 127.0.0.1, the token in the address or as a bearer's, sessions, `state` for Settings) |
 | `ai_providers.dart`, `ai_settings.dart` | Settings ▸ Remote AI Provider: AI services reached over the internet and their credentials (`AiProvider`, kept as JSON in `AppSettings.aiProviders`; five built in: OpenAI, Anthropic, OpenRouter, Gemini, DeepSeek), `AiClient` (model lists and a one-word Test in the OpenAI, Anthropic and Gemini formats; redirects not followed, so a key stays with its server; what goes wrong is an `AiError` that never repeats the key, and says what of the settings it is about where it is about one (`AiError.setting`: the key, unsendable or refused (401, 403, Gemini's 400 API_KEY_INVALID), or the custom header, the model's or the provider's, that put another in its place; the base URL, no web address, a redirect, or no server at one typed (at a provider's own, a computer offline or a connection dropped is none of the settings); the base URL and path, a 404 not naming the model at an address typed; the model, a 404 naming it, or any asking it at a provider's own format, base URL and path (a trailing slash no matter); the provider's or the model's custom headers or body) and where that is (`whereFor`: "Check OpenAI’s API key in Settings ▸ Remote AI Provider."), which Read with AI and the exam say; a server is reached within half a minute and its answer ended past 32 MB), and the page: providers at the left (by name, each On or Off), the chosen one's key, base URL, path and models at the right. What is known of a model (`AiModelInfo`: whether it reads images, whether it reasons, its context size, each null while nothing says) is kept with it (`AiProvider.details`, only for models it has) and shown by its ID (icons, 128K); Fetch fills it in from what the provider's list says (`AiClient.infoIn`: Anthropic's capabilities and max_input_tokens, Gemini's inputTokenLimit and thinking, OpenRouter's architecture, reasoning and context_length, and the context fields of other servers of OpenAI's format; OpenAI's and DeepSeek's lists say nothing but IDs, Gemini's nothing of images), and Edit Model (the model's gear, or a click on it) sets it by hand (`byHand`, which a later Fetch leaves) or fetches it for that model alone. Nothing yet asks what a model can do: it is kept for what comes. Advanced (under the path, and in Edit Model) holds custom headers ("Name: value" lines, `AiClient.headersIn`) and a custom body (a JSON object, `AiClient.bodyIn`), kept as typed and each saying under it what of it isn't right: a provider's go with every request to it (the model list and Test too: a gateway's own key), a model's with the requests asking it, after the provider's; a header named again replaces the one before (a custom Authorization, the key's), and a body is merged into the one the app makes (an object in both merged, a null taking its name out, anything else in place of what was there), so `max_tokens`, `temperature` or a provider's routing can be set. A model of one turned on is asked about pictures (`AiClient.ask`, ended by `close`) by the PDF import's Read with AI, the one picked in Settings ▸ General ▸ AI for PDF import (`AppSettings.pdfAiModel`, `AiModels`). Settings ▸ General ▸ Hide AI features (`AppSettings.hideAi`) is read once, at launch (`aiHidden`): hidden, the import is opened with no model and no way to choose one (no Read with AI), General drops AI for PDF import, and Settings has no page of remote AI (`_Category.remoteAi`: not in the sidebar or the search); a change says Restart to apply (`aiRestartPending`). It is `RemoteAi.hidden` for the run (`remote_ai.dart`, set by main, no dart:io: the web player's code may read it), and `AiClient` refuses every request while it is, before a key is read or a socket opened, whatever asked. Every `AiClient` says what asks (`AiFeature`: Cura, the PDF import's Read with AI, its exam, Settings' Test), and each answer to a request asking a model is told to `AiClient.onUse` with the tokens it says it took (`CuraWire.usageOf`, the provider's format's): counted where requests leave, so nothing that asks can forget to; a cut-off answer counted (billed), a model list and a refusal not. It hides remote AI only: AI run on this computer (local AI: Align's Basic Pitch, bundled, and what Settings ▸ Download Hub downloads, local AI having no page of its own) is never hidden |
 | `condensing_editor.dart` | Project Settings ▸ Condensing ▸ Add a pair (the page itself, a switch per pair, is in `settings_dialog.dart`) |
 | `score_replacement.dart` | Project Settings ▸ Project Info ▸ Score ▸ Replace… (another score file or PDF), or Edit… done (the score editor's, a PDF's import again): a project carried over to the new score file (`ScoreSwap`), and what differs between them |
@@ -2112,7 +2114,9 @@ are kept by model (`AppSettings.pdfAiExam`, with `PdfAiExam.version`: a new key 
 it, and every model is examined again).
 
 **Cura reaches Curator through its tools alone** (`cura/`, in the engine; in the app over a tab's
-project, `AppCuraHost`, asked from its bar, `CuraBar`; its settings are there, Settings ▸ Cura, gone while AI is hidden: the model it
+project, `AppCuraHost`, asked from its bar, `CuraBar`; its settings are there, Settings ▸ Cura, gone while AI is hidden:
+Bring your own agent first, its address and Port under it while it is on (`curaOwnAgent`, see *The user's own agent
+can take Cura's place*: then the rows below and the Commands and Memory tabs left out, `_harness`, Statistics kept), the model it
 asks (`AppSettings.curaModel`, `curaAi`), the context (`curaContext`: the window a request may
 fill, Auto or 64K to 600K, `curaWindow`: Auto the model's context, 64K where it isn't
 known, never past the model's; the budget a session is given, `curaBudget`, three quarters of what
@@ -2392,6 +2396,105 @@ files listed and read, found in under the note, an edit kept, refused by its lin
 nothing changed, a whole file the whole area) and the Undo test's (a part's own name found, a
 rename and the transition in one prompt one step, a transition left out the default, the chapters
 emptied).
+
+**The user's own agent can take Cura's place.** Settings ▸ Cura ▸ Bring your own agent
+(`AppSettings.curaOwnAgent`, kept in `RemoteAi.ownAgent` for what reads it without the settings)
+turns Cura's own harness off and serves Cura's tools to an agent of the user's (Claude Code, any
+MCP client) instead. It is turned on only past a dialog that says what turns off and what Cura
+does that the agent can't over MCP (`_confirmOwnAgent`), off at once. While it is on
+(`RemoteAi.harness` false): Edit ▸ Cura…, its key and the toolbar's button are left out as Hide AI
+features leaves a command out (`RemoteAi.leaves('cura')`), the code editors' button, ⌘\ and
+panel too, an editor open as the switch turns following it (each editor's `_harness`, as its
+run tells it: `CuraCodeRuns.of` makes the run all the same, so one opened while the switch is on
+has it once it is off), ⌘\ left out of Settings ▸ Shortcuts (`KeyCommand.harness`), the keys
+still theirs (`KeyCommand.holdsKeys`: `\` given to another meanwhile would run both once the
+switch is off), the bar closed as the switch turns on (the window's `_settingsChanged`,
+`CuraBar.close`: one shows under a dialog, Settings too) and `CuraBar.show` showing nothing, a conversation
+can't be sent (`CuraChat.ready`) and one under way is stopped as the switch turns, its end not
+said in the tab (`_curaFinished`, whose Show would show nothing); Settings ▸ Cura
+keeps the switch, its address and port, and Statistics, the harness's rows, Commands and Memory
+left out (`_harness`), kept for when it is off. The menus and toolbars are built again as it turns
+(the window's `_menus`, each page's `_ownAgent` in its `_menuState`).
+
+The server (`CuraMcpServer`, `cura_mcp.dart`) is made by main() alone, so a test's window opens no
+port, and is attached to the window's tabs (`_agentProjects`: each tab's page, by the name its tab
+shows, over the host its own Cura has, `AppCuraHost`, so the agent's changes are made, refused
+while a dialog is over the project and undone as Cura's are). It listens while the switch is on
+and AI shown, on 127.0.0.1 only, on `curaMcpPort` (7731; 1024–49151, Settings ▸ Cura ▸ Port), at
+`/mcp/<token>`, or `/mcp` with the token as a bearer's (`curaMcpToken`: 24 random bytes, made once,
+New Address a new one, the old one's sessions going with it). Settings gives Claude Code's command
+adding it for every folder, the entry an earlier address made removed first (`claude mcp add`
+refuses a name it has, and can't replace one). A request whose Host isn't this
+computer's or whose Origin is a page's not of this computer (DNS rebinding, another site's page)
+is refused (403), and one without the token (401, 404), each with a JSON-RPC error of no id as its
+body. It speaks MCP's Streamable HTTP as 2025-11-25, 2025-06-18, 2025-03-26 and 2024-11-05 have it:
+a request answered as JSON, a tool call as a stream of its own where the client takes one (SSE,
+`_stream`: its first bytes at once, then every 20 s a comment, or a progress notification where
+the client gave a token, so that a client giving up on a call by its first byte or by silence,
+Claude Code in a minute or in five, waits for a long one, a macro aligning a long recording;
+the response unbuffered, since a buffered one's flush keeps what was written until 8 KB or its
+end; a client gone isn't a cancellation), no stream of the server's own (it asks the client
+nothing: GET is 405), a POST of only
+notifications 202, a session begun by initialize alone (`Mcp-Session-Id`, 32 kept, the least
+lately used dropped; DELETE ends one; one unknown 404, so the client begins again; one ended,
+by DELETE, New Address or the server stopping, its calls stopped and those waiting never made,
+`CuraMcp.stop`, so that nothing changes the project once the agent is cut off, while one
+dropped as the 33rd begins is only forgotten, a call of its answered still), a batch of 100
+at most, a body of 8 MiB, an `MCP-Protocol-Version` it doesn't speak 400. A POST with no session
+is 400 of -32000: that is how a client of 2026-07-28, which has no sessions and asks first with
+`server/discover`, learns to begin with initialize, as Claude Code does. A port in use is said in
+Settings (`state.taken`; one this process holds, Attacca's, the VM refuses itself), as is any
+other failure (kept till it next tries, `_failed`, so that a call ending meanwhile doesn't take
+it away) and the agents at work lately, by the names they gave: a call of theirs waiting its turn
+or under way (`CuraMcpSession.busy`), or a request of theirs come or answered in the last five
+minutes (`lately`, `_heard`), not every session held, as a client gone says nothing (Claude Code
+never ends its session).
+
+What the agent is given is the engine's (`CuraMcp`, `cura/mcp.dart`). At initialize the version
+asked if it is one of those, else the latest, and instructions (`CuraTools.agent`: what Curator
+is, to start with `read brief` and `read now`, how to work (a change a call and an Undo step, a
+change refused once after the user shows another project), then the paragraphs Cura's system text
+has, from the same `_parts`, so they never differ: what matters most first, since a client may
+keep only the start (Claude Code 4,096 characters; Codex the first 512 standing alone), the lanes
+scripts' statements and the code last, which `read help lanes` and `read files` give again).
+Its tools are Cura's but those that are Cura's own (plan, agent, ask, memory), each with a
+`project` (a tab's name; none, the one showing), annotated read-only or not; `read brief` gives
+the brief as a conversation's first prompt has it, `read now` what is showing and selected and
+the projects open. A call is made over the project named, else the one showing, else the only one
+open (`_pick`); one naming none that reaches another project than the session's last such call
+did (`_shown`: by an id of the project's, `_projectId`, not its host, so that a project closed
+since isn't kept), the user having shown it since, or that is the session's first (a session the
+client began again after a 404, Curator or the switch turned off and on, makes the call again in
+it unasked, as Claude Code does, knowing nothing of what its agent read), starts with its status
+(`[now]`; the brief and `read now` say it themselves), and is refused once if it changes
+something, so that what was read of one isn't written into the other. A call
+naming its project changes nothing of this: the agent naming another isn't the user showing it,
+and a project shown while the agent named another is still said. Calls are made one at a
+time, whatever session they are of (`_inTurn`), each its own Undo step (`CuraHost.beginCall`,
+`endCall`, the call made in a zone of its own, `CuraHost.inCall`: in the app its mark and its
+steps apart from a prompt's, which may still be under way as the switch turns, neither joining
+the other's);
+one cancelled while it waits is never made, one under way is stopped (`stop`: a lanes script or
+macro then changes nothing). What a tool refuses or throws is its result's error
+(`isError`), as Cura is told it; a tool or method there isn't, a JSON-RPC error. The host the
+agent reaches has no memory (the user's notes are Cura's) and asks no question (the agent asks in
+its own window). Each call is counted in Statistics as Cura's are (`onUse`); tokens aren't (the
+agent's model isn't Curator's to count). What the agent can't do that Cura does, as the dialog
+says: Cura in the LilyPond, extension and plugin editors (only the project's own code is served),
+helpers, plans and questions in Curator, memory, commands and preferences, one Undo step a prompt,
+token statistics. Its check is a section of the extensions test (the protocol over two projects:
+instructions, tools, the brief, a change a step, the project shown changed under a session, a
+call naming its project made there and not taken for the user showing it, a session begun again
+(its first call naming none said, a change refused once), a project named that isn't open and the
+Home showing, a call cancelled waiting and one under way, a session ended (the call waiting
+cancelled), a project closed kept by no session (its host collected), JSON-RPC's errors), of the
+in-step test (the harness left out, its `\` still Cura…'s, and back, and the server over HTTP:
+refused from a page or without the token, a later client's first ask, a session, a call streamed
+(its first bytes before it is done), the agent named through its call and not once quiet, a
+bearer's token, a batch, GET, DELETE (a call under way stopped), a new address, a port in use
+(still said once a call under way ends)) and of the Undo test (a call during a prompt its own
+step, neither joining the other's; Cura stopped while its script hears the recording changing
+nothing, though a call begins meanwhile).
 
 **A LilyPond score is LilyPond's engraving, read as Curator's own.** A `.ly` (or `.ily`) is
 imported as a PDF is (File ▸ Import… ⌘I or Open… ⌘O, a drop, the Finder, Open Recent; Project Info ▸ Score ▸
@@ -2994,9 +3097,11 @@ none (`KeyMap`, saved as `AppSettings.keys` by command name, only those changed)
 them from `KeyMapScope` (over everything, in `CuratedScoreApp`'s builder): the menus
 (`AppMenus.keys`), the editor's bindings after its fixed ones (`_bindings`), and every tooltip that
 names such a key, through `keyed`, which says the command's name alone while it has none (so each
-has a "Name ({key})" text and a "Name" one). A key can't be given where another command has it
-(`KeyMap.takenBy`: the menus and the editor share their keys, and the editor's ⌃ on macOS beside
-⌘ is in `also`), and a menu's key holds ⌘ or ⌃ (Ctrl), or is a function key, so a letter typed
+has a "Name ({key})" text and a "Name" one). A key can't be given where another command has it,
+though that one is left out for now (`KeyMap.takenBy`, `KeyCommand.holdsKeys`: Cura's while the
+user's own agent is on, not one gone for the whole run, as Hide AI leaves one, or a Mac's
+elsewhere; the menus and the editor share their keys, and the editor's ⌃ on macOS beside ⌘ is in
+`also`), and a menu's key holds ⌘ or ⌃ (Ctrl), or is a function key, so a letter typed
 in a field still types, and is one a menu shows (a letter, digit, sign or Tab:
 `KeyCommand.refuses`). The rest are listed only: the editor's contextual keys (Space, the arrows,
 Esc), Edit's, the system's on macOS, and those of the score editor, the PDF import, Find Phrase
@@ -3104,12 +3209,12 @@ The suite is kept to 15 tests at most, `make smoke`'s among them, and only what 
 project's file, Undo, what is kept in step and the updater (an update can't put right an updater that fails). One
 per area, on its main path, what else there is of the area folded into it as sections. The engine's: the engraving
 (parts, scroll map, phrase search, video frame), curation (regions, auto-curate, the script language, macros as
-scripts), tapping, takes and tempo maps, Align, the score editor, PDF import, LilyPond's engraving, Lua, extensions (and plugins, and Cura's harness).
+scripts), tapping, takes and tempo maps, Align, the score editor, PDF import, LilyPond's engraving, Lua, extensions (and plugins, Cura's harness, and its tools over MCP).
 The app's: save and open (safe save, recordings), older formats, Undo, what is kept in step (the translations,
 docs/extension-api.md, docs/plugin-api.md, docs/lane-script.md and docs/web-plugin-api.md, what is built from
-TypeScript, the commands plugins are told of, the licence, what Hide AI features leaves out, every request asking a model counted and kept), the updater's URLs, and `make smoke`. The app's
+TypeScript, the commands plugins are told of, the licence, what Hide AI features leaves out, what the user's own agent leaves out of Cura's harness and the server it reaches, every request asking a model counted and kept), the updater's URLs, and `make smoke`. The app's
 screens and dialogs, web export, the app's folders and downloads, remote AI's client (but its refusal while hidden), extensions in a project, a
-LilyPond project and the shortcuts' keys have none: a change there is checked by a throwaway test or by hand. A new
+LilyPond project and the shortcuts' keys (but Cura…'s `\` kept while the user's own agent is on) have none: a change there is checked by a throwaway test or by hand. A new
 check goes into its area's test; a new test only for an essential area none covers, within the 15. `Samples/` is for trying things by hand only. A test's tap that something
 else would catch fails (`flutter_test_config.dart`). `make smoke` runs the app as built
 (opening a window): what only a bundle has, its native library and resources, is checked there.
@@ -3326,7 +3431,8 @@ on Windows wherever the registry says that folder now is): it never replaces the
   sentences; no "e.g.". One word per thing: the playhead (never the pointer), the sample,
   open (a score), add (a recording, a MIDI tempo map), transition, Extensions, Plugins.
   It is written in English in the code and translated where it is shown (Settings ▸ General ▸
-  Language: System, English, Simplified or Traditional Chinese, switched live; `AppLanguage`):
+  Language: System, English and each language whose file has anything translated, found as the app
+  starts, switched live; `AppLanguage`):
   `'Open Sample'.tr`, `'Couldn’t align. {error}'.fill({'error': …})` with values (the translation
   places them), and
   `trIn` where one English word means two things (a `msgctxt`). What the engine says to people (a
@@ -3344,9 +3450,10 @@ on Windows wherever the registry says that folder now is): it never replaces the
   so switching stays instant. One without an entry shows the English (a debug run prints it).
   A new `.tr` / `.fill` text goes into every file with `make l10n` (`tool/l10n.dart`; text
   translated other than as a literal, an enum's label, is added to curator.pot by hand), and needs
-  its Simplified and Traditional Chinese, with the same placeholders (`test/in_step_test.dart`
-  checks); a language Crowdin adds may be partly translated. A new language is an `AppLanguage`
-  with its locale, and its file. Material's own strings come from `GlobalMaterialLocalizations` (material_ui's).
+  its Simplified and Traditional Chinese and its Japanese, with the same placeholders
+  (`test/in_step_test.dart` checks); another language Crowdin keeps may be partly translated
+  (Spanish), or not yet at all, and then isn't offered (Korean). A new language is its file alone
+  (`Strings.load` finds it; its name from `_autonyms` or its file's Language-Team). Material's own strings come from `GlobalMaterialLocalizations` (material_ui's).
 - **Something a project saves**: a field of `EditState` (with its `==` and `copyWith`),
   written and read by the module it belongs to (`project_modules.dart`), bumping that module's
   version with a migration when an older build would lose it; or a new module. If the controller keeps it itself it lives in `_doc`, and

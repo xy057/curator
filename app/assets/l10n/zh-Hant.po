@@ -3750,6 +3750,15 @@ msgstr "供應商"
 msgid "Cura"
 msgstr "Cura"
 
+msgid "Bring your own agent"
+msgstr "使用自己的代理程式"
+
+msgid "Cura’s tools for your agent, over MCP."
+msgstr "透過 MCP 將 Cura 的工具交給你的代理程式。"
+
+msgid "Port"
+msgstr "連接埠"
+
 msgid "Context"
 msgstr "上下文"
 
@@ -7009,3 +7018,67 @@ msgstr "已將「{name}」從 LilyPond {version} 更新。"
 #: lib/lilypond_editor.dart
 msgid "Choose the score to keep."
 msgstr "選擇要保留的樂譜。"
+
+#: lib/cura_bar.dart lib/cura_code.dart
+msgid "Your own agent is on."
+msgstr "你自己的代理程式已開啟。"
+
+#: lib/settings_dialog.dart
+msgid "Cura’s bar ({key}), its panels in the code editors and its settings turn off. Your agent reaches Curator over MCP, from this computer only."
+msgstr "Cura 列（{key}）、它在程式碼編輯器中的面板及其設定將關閉。你的代理程式透過 MCP 存取 Curator，僅限在這台電腦上。"
+
+#: lib/settings_dialog.dart
+msgid "Cura’s bar, its panels in the code editors and its settings turn off. Your agent reaches Curator over MCP, from this computer only."
+msgstr "Cura 列、它在程式碼編輯器中的面板及其設定將關閉。你的代理程式透過 MCP 存取 Curator，僅限在這台電腦上。"
+
+#: lib/settings_dialog.dart
+msgid "Bring Your Own Agent?"
+msgstr "使用自己的代理程式？"
+
+#: lib/settings_dialog.dart
+msgid "Not available to your agent:"
+msgstr "你的代理程式無法使用："
+
+#: lib/settings_dialog.dart
+msgid "Cura in the LilyPond, extension and plugin editors"
+msgstr "LilyPond、延伸功能和外掛模組編輯器中的 Cura"
+
+#: lib/settings_dialog.dart
+msgid "Cura’s helpers, plans and questions"
+msgstr "Cura 的助手、計畫和提問"
+
+#: lib/settings_dialog.dart
+msgid "Cura’s memory, commands and preferences"
+msgstr "Cura 的記憶、命令和偏好"
+
+#: lib/settings_dialog.dart
+msgid "One Undo step a prompt: each change is its own"
+msgstr "每則提示一步還原：每次變更各為一步"
+
+#: lib/settings_dialog.dart
+msgid "Token statistics"
+msgstr "詞元統計"
+
+#: lib/settings_dialog.dart
+msgid "Turn On"
+msgstr "開啟"
+
+#: lib/settings_dialog.dart
+msgid "Listening"
+msgstr "正在監聽"
+
+#: lib/settings_dialog.dart
+msgid "Listening · {agents}"
+msgstr "正在監聽 · {agents}"
+
+#: lib/settings_dialog.dart
+msgid "Port {port} is in use."
+msgstr "連接埠 {port} 已被占用。"
+
+#: lib/settings_dialog.dart
+msgid "Couldn’t listen: {error}"
+msgstr "無法監聽：{error}"
+
+#: lib/settings_dialog.dart
+msgid "New Address"
+msgstr "新位址"

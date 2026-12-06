@@ -9,6 +9,7 @@ export 'src/automation.dart';
 export 'src/beat_grid.dart';
 export 'src/condensing.dart';
 export 'src/cura/host.dart';
+export 'src/cura/mcp.dart';
 export 'src/cura/session.dart';
 export 'src/cura/tools.dart';
 export 'src/cura/wire.dart';

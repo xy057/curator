@@ -718,3 +718,26 @@ class SearchField extends StatelessWidget {
     );
   }
 }
+
+/// One line per item, selectable, scrolling past a few.
+class DialogBullets extends StatelessWidget {
+  const DialogBullets(this.lines, {super.key});
+  final List<String> lines;
+
+  @override
+  Widget build(BuildContext context) => ConstrainedBox(
+        constraints: const BoxConstraints(maxHeight: 320),
+        child: SelectionArea(
+          child: ListView(shrinkWrap: true, children: [
+            for (final line in lines)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 3),
+                child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text('•  ', style: TextStyle(color: context.colors.textMuted)),
+                  Expanded(child: Text(line, style: const TextStyle(fontSize: 13))),
+                ]),
+              ),
+          ]),
+        ),
+      );
+}

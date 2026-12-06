@@ -16,6 +16,7 @@ import 'app_colors.dart';
 import 'app_icons.dart';
 import 'app_logo.dart';
 import 'app_settings.dart';
+import 'cura_mcp.dart' show CuraMcpServer, CuraMcpState;
 import 'cura_prefs.dart' show CuraCommand, CuraCommands, CuraNote, CuraNotes;
 import 'attacca_version.dart';
 import 'color_dialog.dart';
@@ -162,6 +163,10 @@ enum _Window {
 @visibleForTesting
 List<String> settingsPages({required bool aiHidden}) => [for (final c in _Window.app.categoriesFor(aiHidden: aiHidden)) c.label];
 
+/// Whether Cura's own harness is on: no agent of the user's in its place (its settings, commands
+/// and memory are left out while one is: Settings ▸ Cura ▸ Bring your own agent).
+bool _harness(_Context c) => !c.settings.curaOwnAgent;
+
 /// One setting: a title and help on the left, its control on the right.
 class _Item {
   const _Item(this.title, this.help, this.control,
@@ -174,8 +179,8 @@ class _Item {
 
   String get translatedTitle => context == null ? title.tr : title.trIn(context!);
 
-  /// A strip under the row, across it (Language's invitation to translate).
-  final Widget Function(_Context)? below;
+  /// A strip under the row, across it (Language's invitation to translate); giving null, none.
+  final Widget? Function(_Context)? below;
 
   /// The heading it is under on its page; items in a row with the same one share a group.
   /// Translated as a `heading` where it has such an entry ("Import", not the button's), and
@@ -542,60 +547,83 @@ final _categories = <_Category>[
   // Cura, the assistant: the model it asks and how it works, and what remote AI took. Gone while
   // AI is hidden.
   _Category.tabbed('Cura', AppIcon.cura, remoteAi: true, [
+    // Cura's own harness, or the user's own agent in its place: then only its address and port.
     _Category('Settings', AppIcon.cura, [
+      _Item(
+        'Bring your own agent',
+        (_) => 'Cura’s tools for your agent, over MCP.',
+        (c) => _OwnAgentSwitch(settings: c.settings),
+        below: (c) => c.settings.curaOwnAgent ? _AgentAddress(settings: c.settings) : null,
+        keywords: 'cura own agent byoa mcp model context protocol server claude code codex cursor external tools connect address',
+      ),
+      _Item(
+        'Port',
+        null,
+        (c) => _AgentPort(settings: c.settings),
+        shown: (c) => c.settings.curaOwnAgent,
+        keywords: 'cura own agent mcp server port listen address',
+      ),
       _Item(
         'Model',
         (c) => c.settings.aiProviders.models.isEmpty ? 'Turn on a provider in Remote AI Provider.' : null,
         (c) => _CuraModel(settings: c.settings),
+        shown: _harness,
         keywords: 'cura assistant chat ai model llm provider',
       ),
       _Item(
         'Context',
         (_) => 'Tokens a request may hold.',
         (c) => _CuraContext(settings: c.settings),
+        shown: _harness,
         keywords: 'cura assistant context window tokens budget history',
       ),
       _Item(
         'Helpers',
         (_) => 'Parts of a task handed to helpers.',
         (c) => AppSwitch(value: c.settings.curaHelpers, onChanged: (v) => c.settings.curaHelpers = v),
+        shown: _harness,
         keywords: 'cura assistant helpers agents subagents orchestrate parallel',
       ),
       _Item(
         'Helpers can edit',
         null,
         (c) => AppSwitch(value: c.settings.curaHelpersWrite, onChanged: (v) => c.settings.curaHelpersWrite = v),
-        shown: (c) => c.settings.curaHelpers,
+        shown: (c) => c.settings.curaHelpers && _harness(c),
         keywords: 'cura assistant helpers agents write change edit read only',
       ),
       _Item(
         'Answer in',
         null,
         (c) => _CuraLanguage(settings: c.settings),
+        shown: _harness,
         keywords: 'cura assistant answer reply language preferences',
       ),
       _Item(
         'Detailed answers',
         null,
         (c) => AppSwitch(value: c.settings.curaDetailed, onChanged: (v) => c.settings.curaDetailed = v),
+        shown: _harness,
         keywords: 'cura assistant answers length long short brief verbose explain preferences',
       ),
       _Item(
         'Ask before changing',
         null,
         (c) => AppSwitch(value: c.settings.curaAskFirst, onChanged: (v) => c.settings.curaAskFirst = v),
+        shown: _harness,
         keywords: 'cura assistant ask confirm approve permission before changing edit preferences',
       ),
       _Item(
         'About you',
         null,
         (c) => _CuraText(text: c.settings.curaAbout, title: 'About You'.tr, onSaved: (v) => c.settings.curaAbout = v),
+        shown: _harness,
         keywords: 'cura assistant about you profile personal preferences who',
       ),
       _Item(
         'Instructions',
         null,
         (c) => _CuraText(text: c.settings.curaInstructions, title: 'Cura Instructions'.tr, onSaved: (v) => c.settings.curaInstructions = v),
+        shown: _harness,
         keywords: 'cura assistant instructions system prompt custom rules style',
       ),
     ]),
@@ -610,6 +638,7 @@ final _categories = <_Category>[
           'Commands',
           null,
           (c) => Builder(builder: (context) => OutlinedButton(style: _rowButtonStyle, onPressed: () => _editCommand(context, c.settings, null), child: Text('New Command…'.tr))),
+          shown: _harness,
           keywords: 'cura assistant commands slash custom prompts shortcuts clear remember',
         ),
       ],
@@ -625,6 +654,7 @@ final _categories = <_Category>[
           'Memory',
           (_) => 'Given to Cura in every conversation.',
           (c) => AppSwitch(value: c.settings.curaMemoryOn, onChanged: (v) => c.settings.curaMemoryOn = v),
+          shown: _harness,
           keywords: 'cura assistant memory remember notes forget preferences',
         ),
       ],
@@ -2330,6 +2360,168 @@ class _CuraContext extends StatelessWidget {
   }
 }
 
+/// Settings ▸ Cura ▸ Bring your own agent: on only once the user has read what turns off with it
+/// and what their agent can't do that Cura does ([_confirmOwnAgent]); off at once.
+class _OwnAgentSwitch extends StatelessWidget {
+  const _OwnAgentSwitch({required this.settings});
+  final AppSettings settings;
+
+  @override
+  Widget build(BuildContext context) => AppSwitch(
+        value: settings.curaOwnAgent,
+        onChanged: (on) async {
+          if (on && !await _confirmOwnAgent(context)) return;
+          settings.curaOwnAgent = on;
+        },
+      );
+}
+
+/// Before the user's own agent takes Cura's place: what turns off (Cura's bar and its key, its
+/// panels in the code editors, its settings), and what Cura does that the agent can't over MCP.
+/// True to turn it on.
+Future<bool> _confirmOwnAgent(BuildContext context) async {
+  final off = keyed(
+    context,
+    KeyCommand.cura,
+    (key) => 'Cura’s bar ({key}), its panels in the code editors and its settings turn off. Your agent reaches Curator over MCP, from this computer only.'
+        .fill({'key': key}),
+    'Cura’s bar, its panels in the code editors and its settings turn off. Your agent reaches Curator over MCP, from this computer only.'.tr,
+  );
+  return await showAppDialog<bool>(
+        context: context,
+        builder: (context) => AppDialog(
+          title: Text('Bring Your Own Agent?'.tr),
+          content: SizedBox(
+            width: dialogWidth(context, 460),
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(off),
+              const SizedBox(height: 12),
+              Text('Not available to your agent:'.tr),
+              const SizedBox(height: 6),
+              DialogBullets([
+                'Cura in the LilyPond, extension and plugin editors'.tr,
+                'Cura’s helpers, plans and questions'.tr,
+                'Cura’s memory, commands and preferences'.tr,
+                'One Undo step a prompt: each change is its own'.tr,
+                'Token statistics'.tr,
+              ]),
+            ]),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context), child: Text('Cancel'.tr)),
+            FilledButton(onPressed: () => Navigator.pop(context, true), child: Text('Turn On'.tr)),
+          ],
+          confirmsOnReturn: false,
+        ),
+      ) ==
+      true;
+}
+
+/// Under Bring your own agent while it is on: the address an agent is given and Claude Code's
+/// command adding it (the token in each shown as dots, copied whole), where the server stands
+/// ([CuraMcpServer.state]), and New Address, which leaves out every agent given the old one.
+class _AgentAddress extends StatelessWidget {
+  const _AgentAddress({required this.settings});
+  final AppSettings settings;
+
+  /// Claude Code's command adding Curator, for every folder, at [address]: an earlier address's
+  /// entry taken out first, as `claude mcp add` refuses a name it has and can't replace one (the
+  /// first time, the remove says there is none and the add goes on). `;` runs both in a POSIX
+  /// shell and in PowerShell.
+  static String claudeCode(String address) => 'claude mcp remove -s user curator; claude mcp add -s user --transport http curator $address';
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    String address() => CuraMcpServer.address(settings.curaMcpPort, settings.curaMcpToken);
+    final dots = CuraMcpServer.address(settings.curaMcpPort, '••••••••');
+    Widget line(String shown, String Function() copied) => Container(
+          padding: const EdgeInsets.fromLTRB(12, 2, 2, 2),
+          decoration: BoxDecoration(color: colors.line.withValues(alpha: 0.35), borderRadius: AppStyle.of(context).radius(7)),
+          child: Row(children: [
+            Expanded(child: Text(shown, maxLines: 1, overflow: TextOverflow.ellipsis, style: monospace.copyWith(fontSize: 12.5, color: colors.text))),
+            _CopyButton(text: copied),
+          ]),
+        );
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+      line(dots, address),
+      const SizedBox(height: 6),
+      line(claudeCode(dots), () => claudeCode(address())),
+      const SizedBox(height: 4),
+      Row(children: [
+        Expanded(
+          child: ValueListenableBuilder<CuraMcpState>(
+            valueListenable: CuraMcpServer.state,
+            builder: (context, state, _) {
+              final (text, bad) = switch (state) {
+                (port: _?, agents: final agents, taken: _, error: _) when agents.isEmpty => ('Listening'.tr, false),
+                (port: _?, agents: final agents, taken: _, error: _) => ('Listening · {agents}'.fill({'agents': agents.join(', ')}), false),
+                (taken: final port?, port: _, agents: _, error: _) => ('Port {port} is in use.'.fill({'port': '$port'}), true),
+                (error: final error?, port: _, agents: _, taken: _) => ('Couldn’t listen: {error}'.fill({'error': error}), true),
+                _ => ('', false),
+              };
+              return Text(text, style: TextStyle(fontSize: 12, height: 1.35, color: bad ? Theme.of(context).colorScheme.error : colors.textMuted));
+            },
+          ),
+        ),
+        TextButton(onPressed: settings.newCuraMcpToken, child: Text('New Address'.tr)),
+      ]),
+    ]);
+  }
+}
+
+/// Settings ▸ Cura ▸ Port: where the server listens, taken once typed (Return, or the field
+/// left); one out of range is marked, and not taken.
+class _AgentPort extends StatefulWidget {
+  const _AgentPort({required this.settings});
+  final AppSettings settings;
+
+  @override
+  State<_AgentPort> createState() => _AgentPortState();
+}
+
+class _AgentPortState extends State<_AgentPort> {
+  late final _text = TextEditingController(text: '${widget.settings.curaMcpPort}');
+  final _focus = FocusNode(debugLabel: 'MCP port');
+  bool _bad = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _focus.addListener(() {
+      if (!_focus.hasFocus) _take();
+    });
+  }
+
+  @override
+  void dispose() {
+    _text.dispose();
+    _focus.dispose();
+    super.dispose();
+  }
+
+  void _take() {
+    final port = int.tryParse(_text.text.trim()), ports = AppSettings.curaMcpPorts;
+    final ok = port != null && port >= ports.start && port <= ports.end;
+    setState(() => _bad = !ok);
+    if (ok) widget.settings.curaMcpPort = port;
+  }
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+        width: 96,
+        child: AppTextField(
+          controller: _text,
+          label: '',
+          focusNode: _focus,
+          bad: _bad,
+          keyboardType: TextInputType.number,
+          inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(5)],
+          onSubmitted: (_) => _take(),
+        ),
+      );
+}
+
 /// Settings ▸ Cura ▸ Answer in: the language the user writes in, Curator's, or one of the app's
 /// languages, each by its own name.
 class _CuraLanguage extends StatelessWidget {
@@ -3343,7 +3535,10 @@ class _Value extends StatelessWidget {
 
 /// Copies [aboutText]; a check for a moment after.
 class _CopyButton extends StatefulWidget {
-  const _CopyButton();
+  const _CopyButton({this.text});
+
+  /// What it copies, as it is now; null: About's version text.
+  final String Function()? text;
 
   /// How wide (and tall) it is.
   static const size = 32.0;
@@ -3364,7 +3559,7 @@ class _CopyButtonState extends State<_CopyButton> {
           constraints: const BoxConstraints.tightFor(width: _CopyButton.size, height: _CopyButton.size),
           color: context.colors.textMuted,
           onPressed: () async {
-            await Clipboard.setData(ClipboardData(text: aboutText));
+            await Clipboard.setData(ClipboardData(text: widget.text?.call() ?? aboutText));
             if (!mounted) return;
             setState(() => _copied = true);
             await Future<void>.delayed(const Duration(milliseconds: 1500));

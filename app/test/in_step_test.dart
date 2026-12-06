@@ -6,8 +6,11 @@
 // `make plugin-docs`, `make script-docs`, `make web-plugin-docs`), what is built from TypeScript is built from it
 // as it is (`make web-plugins`), docs/project-format.md names every module a project is saved in,
 // the commands plugins are told of are the app's, the licence the app carries is the repository's,
-// and Hide AI features leaves out what asks a remote model.
+// Hide AI features leaves out what asks a remote model, and the user's own agent Cura's harness,
+// Cura's tools served to it over MCP as the protocol says.
 
+import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:crypto/crypto.dart';
@@ -18,6 +21,7 @@ import 'package:curated_score/cura_prefs.dart';
 import 'package:curated_score/app_settings.dart';
 import 'package:curated_score/ai_usage.dart';
 import 'package:curated_score/cura_code.dart' show CuraCodeKinds, CuraCodeRuns;
+import 'package:curated_score/cura_mcp.dart';
 import 'package:curated_score/key_bindings.dart';
 import 'package:curated_score/l10n/l10n.dart';
 import 'package:curated_score/l10n/po.dart';
@@ -27,9 +31,10 @@ import 'package:curated_score/settings_dialog.dart' show settingsPages;
 import 'package:curated_score/toolbar_layout.dart' show BarItem;
 import 'package:curated_score/web_player/player.dart' show pageIcons;
 import 'package:flutter_test/flutter_test.dart';
-import 'package:flutter/services.dart' show TextEditingValue, TextSelection;
+import 'package:flutter/services.dart' show LogicalKeyboardKey, TextEditingValue, TextSelection;
 
-import 'package:score_engine/score_engine.dart' show CuraMemory, CuraTools, CuraWire, ExtensionApi, PluginApi;
+import 'package:score_engine/score_engine.dart'
+    show BeatGrid, CuraArea, CuraHost, CuraMcpProject, CuraMemory, CuraTools, CuraWire, ExtensionApi, LoadedScore, PluginApi, ScoreTimeline;
 
 import '../tool/extension_docs.dart';
 import '../tool/plugin_docs.dart';
@@ -37,7 +42,7 @@ import '../tool/script_docs.dart';
 import '../tool/web_plugin_docs.dart';
 
 void main() {
-  test('in step: the translations’ template and every language, the shortcuts’ names, the API docs, the file format’s modules, plugins’ commands, the licence, what Hide AI features leaves out', () async {
+  test('in step: the translations’ template and every language, the shortcuts’ names, the API docs, the file format’s modules, plugins’ commands, the licence, what Hide AI features leaves out, and the user’s own agent: Cura’s harness left out, its tools served over MCP', () async {
     PoFile read(String path) => PoFile.parse(File(path).readAsStringSync());
     final template = read('assets/l10n/curator.pot');
     final keys = {for (final e in template.entries) e.key};
@@ -316,5 +321,211 @@ void main() {
     } finally {
       RemoteAi.hidden = false;
     }
+
+    // Bring your own agent: Cura's harness left out (Edit ▸ Cura… and its key, the code editors' key and panels, the toolbar's
+    // button), nothing else; Cura's tools served over MCP's Streamable HTTP, from this computer only, to a client giving the token.
+    var port = 23731;
+    while (true) {
+      try {
+        await (await ServerSocket.bind(InternetAddress.loopbackIPv4, port)).close();
+        break;
+      } on SocketException {
+        port++;
+      }
+    }
+    final withAgent = AppSettings.memory()..curaMcpPort = port;
+    final projects = <CuraMcpProject>[];
+    final served = CuraMcpServer(withAgent)..attach(() => projects), lately = CuraMcpServer.lately;
+    final http = HttpClient();
+    Future<void> settle(bool Function(CuraMcpState s) done) async {
+      for (var i = 0; i < 200 && !done(CuraMcpServer.state.value); i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+    }
+
+    Future<({int status, String? session, Object? body, HttpHeaders headers})> send(String method, String path,
+        {Object? body, Map<String, String> headers = const {}, String? host}) async {
+      final request = await http.openUrl(method, Uri.parse('http://127.0.0.1:$port$path'));
+      if (host != null) request.headers.host = host;
+      if (body != null) request.headers.contentType = ContentType.json;
+      headers.forEach(request.headers.set);
+      if (body != null) request.write(jsonEncode(body));
+      final response = await request.close();
+      final text = await utf8.decodeStream(response);
+      // A stream (SSE): its last event's data, after the comment it begins with at once.
+      final events = response.headers.contentType?.mimeType == 'text/event-stream' ? text.split('\n\n') : null;
+      if (events != null) expect([events.first, events[events.length - 2]], [':', startsWith('event: message\ndata: ')]);
+      final json = events == null ? text : events[events.length - 2].split('\ndata: ').last;
+      return (status: response.statusCode, session: response.headers.value('mcp-session-id'), body: json.isEmpty ? null : jsonDecode(json), headers: response.headers);
+    }
+
+    Object? errorOf(Object? body) => ((body as Map)['error'] as Map)['code'];
+    Map<String, Object?> rpc(String method, [Object? id, Map<String, Object?>? params]) => {'jsonrpc': '2.0', 'id': ?id, 'method': method, 'params': ?params};
+    try {
+      withAgent.curaOwnAgent = true;
+      expect([RemoteAi.harness, RemoteAi.leaves('cura'), RemoteAi.leaves('open'), KeyCommand.cura.shown, KeyCommand.codeCura.shown, KeyCommand.open.shown],
+          [false, true, false, false, false, true]);
+      // Its key still its own, so not another's too once the switch is off.
+      const backslash = KeyChord(LogicalKeyboardKey.backslash);
+      expect([KeyMap.standard.takenBy(KeyCommand.metronome, backslash), KeyMap.standard.holderOf(backslash)], [KeyCommand.cura, KeyCommand.cura]);
+      expect([for (final b in BarItem.values) if (b.leftOut) b], [BarItem.cura]);
+      await settle((s) => s.port != null);
+      final listening = CuraMcpServer.state.value;
+      expect([listening.port, listening.taken, listening.error, listening.agents], [port, null, null, isEmpty]);
+      final path = Uri.parse(CuraMcpServer.address(port, withAgent.curaMcpToken)).path, init = rpc('initialize', 1, {
+        'protocolVersion': '2025-06-18',
+        'clientInfo': {'name': 'claude-code'},
+      });
+      // Never from a page in a browser (another site's, or one reaching this port by another name), nor without the token.
+      expect([
+        (await send('POST', path, body: init, headers: {'origin': 'https://example.com'})).status,
+        (await send('POST', path, body: init, host: 'rebound.example.com')).status,
+        (await send('POST', path, body: init, headers: {'origin': 'null'})).status,
+        (await send('POST', '/mcp/nope', body: init)).status,
+        (await send('POST', '/mcp', body: init)).status,
+        (await send('POST', '/mcp', body: init, headers: {'authorization': 'Bearer nope'})).status,
+      ], [403, 403, 403, 404, 401, 401]);
+      // A client of a later protocol asking first, with no session: a 400 telling it to initialize, which it then does.
+      final discover = await send('POST', path, body: rpc('server/discover', 0), headers: {'mcp-protocol-version': '2026-07-28'});
+      expect([discover.status, errorOf(discover.body)], [400, -32000]);
+      final begun = await send('POST', path, body: init, headers: {'origin': 'http://localhost:3000'});
+      final session = begun.session!;
+      expect([begun.status, ((begun.body as Map)['result'] as Map)['protocolVersion'], session.length], [200, '2025-06-18', 32]);
+      final headers = {'mcp-session-id': session, 'mcp-protocol-version': '2025-06-18'};
+      final told = await send('POST', path, body: rpc('notifications/initialized'), headers: headers);
+      expect([told.status, told.body], [202, null]);
+      // A call answered as a stream where the client takes one, as MCP's do: its first bytes at once, then its answer.
+      final called = await send('POST', path,
+          body: rpc('tools/call', 2, {'name': 'read', 'arguments': {'at': 'now'}}), headers: {...headers, 'accept': 'application/json, text/event-stream'});
+      expect([called.status, called.headers.contentType?.mimeType], [200, 'text/event-stream']);
+      expect((called.body as Map)['result'], {
+        'content': [
+          {'type': 'text', 'text': 'no project is open in Curator: ask the user to open one'},
+        ],
+        'isError': true,
+      });
+      expect(CuraMcpServer.state.value.agents, ['claude-code']);
+      // Those first bytes sent before the call is done, not kept with the answer: a project whose change waits. Its agent
+      // said to be there while the call is under way, however long, and lately after; not once quiet, as a client gone
+      // says nothing.
+      CuraMcpServer.lately = const Duration(milliseconds: 300);
+      final held = _Held();
+      projects.add((name: 'Held', host: held, showing: true, selected: () => null, stop: null));
+      final request = await http.openUrl('POST', Uri.parse('http://127.0.0.1:$port$path'));
+      request.headers.contentType = ContentType.json;
+      ({...headers, 'accept': 'application/json, text/event-stream'}).forEach(request.headers.set);
+      request.write(jsonEncode(rpc('tools/call', 6, {'name': 'write', 'arguments': {'at': 'display', 'data': 'firstBar 2', 'project': 'Held'}})));
+      final chunks = StreamIterator((await request.close()).transform(utf8.decoder));
+      expect([await chunks.moveNext().timeout(const Duration(seconds: 10)), chunks.current, held.written], [true, ':\n\n', null]);
+      await Future<void>.delayed(const Duration(milliseconds: 700));
+      expect(CuraMcpServer.state.value.agents, ['claude-code']);
+      held.release.complete();
+      final rest = StringBuffer();
+      while (await chunks.moveNext()) {
+        rest.write(chunks.current);
+      }
+      expect([rest.toString(), held.written], [
+        'event: message\ndata: ${jsonEncode({'jsonrpc': '2.0', 'id': 6, 'result': {'content': [{'type': 'text', 'text': 'ok'}], 'isError': false}})}\n\n',
+        {'firstBar': 2},
+      ]);
+      await settle((s) => s.agents.isEmpty);
+      expect(CuraMcpServer.state.value.agents, isEmpty);
+      CuraMcpServer.lately = lately;
+      projects.clear();
+      // A call still under way as its session ends (below) is stopped.
+      final cutOff = _Held();
+      projects.add((name: 'Cut Off', host: cutOff, showing: true, selected: () => null, stop: cutOff.stop));
+      final ending = send('POST', path,
+          body: rpc('tools/call', 7, {'name': 'write', 'arguments': {'at': 'display', 'data': 'firstBar 3', 'project': 'Cut Off'}}), headers: headers);
+      // The token as a bearer's too; what isn't MCP's refused, saying why.
+      final bearer = await send('POST', '/mcp', body: init, headers: {'authorization': 'Bearer ${withAgent.curaMcpToken}'});
+      expect([bearer.status, bearer.session, bearer.session == session], [200, isNotNull, false]);
+      final batch = await send('POST', path, body: [init, rpc('ping', 3)]);
+      final stream = await send('GET', path, headers: headers);
+      expect([
+        (batch.status, errorOf(batch.body)),
+        (stream.status, stream.headers.value('allow')),
+        ((await send('POST', path, body: rpc('ping', 4), headers: {'mcp-session-id': session, 'mcp-protocol-version': '2099-01-01'})).status, null),
+        ((await send('POST', path, body: rpc('ping', 5), headers: {'mcp-session-id': 'gone'})).status, null),
+      ], [(400, -32600), (405, 'POST, DELETE'), (400, null), (404, null)]);
+      // Its session ended by the client; a new address leaves out every agent given the old one.
+      expect([(await send('DELETE', path, headers: headers)).status, (await send('DELETE', path, headers: headers)).status], [200, 404]);
+      expect(cutOff.stopped, 1);
+      expect((await ending).status, 200);
+      projects.clear();
+      withAgent.newCuraMcpToken();
+      await settle((s) => s.agents.isEmpty);
+      final renewed = Uri.parse(CuraMcpServer.address(port, withAgent.curaMcpToken)).path, again = await send('POST', renewed, body: init);
+      expect([(await send('POST', path, body: init)).status, again.status], [404, 200]);
+      // A port in use said, still once a call under way as it was chosen ends, and listened on once another is chosen;
+      // off, nothing listens and Cura's harness is back.
+      final slow = _Held();
+      projects.add((name: 'Slow', host: slow, showing: true, selected: () => null, stop: null));
+      final cut = send('POST', renewed,
+              body: rpc('tools/call', 8, {'name': 'write', 'arguments': {'at': 'display', 'data': 'firstBar 4', 'project': 'Slow'}}),
+              headers: {'mcp-session-id': again.session!, 'mcp-protocol-version': '2025-06-18'})
+          .then<Object?>((r) => r, onError: (Object e) => e);
+      for (var i = 0; i < 200 && !slow.writing; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+      final taken = await ServerSocket.bind(InternetAddress.loopbackIPv4, port + 1);
+      withAgent.curaMcpPort = port + 1;
+      await settle((s) => s.taken != null);
+      slow.release.complete();
+      for (var i = 0; i < 200 && slow.written == null; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect([CuraMcpServer.state.value.taken, CuraMcpServer.state.value.port, slow.written, await cut], [port + 1, null, {'firstBar': 4}, isNot(isA<Map>())]);
+      projects.clear();
+      await taken.close();
+      withAgent.curaMcpPort = port;
+      await settle((s) => s.port != null);
+      withAgent.curaOwnAgent = false;
+      await settle((s) => s.port == null);
+      expect([CuraMcpServer.state.value.port, RemoteAi.harness, KeyCommand.cura.shown], [null, true, true]);
+      await expectLater(send('POST', path, body: init), throwsA(isA<SocketException>()));
+    } finally {
+      CuraMcpServer.lately = lately;
+      withAgent.curaOwnAgent = false;
+      served.detach();
+      http.close(force: true);
+    }
   });
+}
+
+/// A project whose changes wait until the test lets them go, or the call is stopped: what was
+/// written, once it was.
+class _Held extends CuraHost {
+  final release = Completer<void>();
+  Map<String, Object?>? written;
+  var stopped = 0, writing = false;
+
+  void stop() {
+    stopped++;
+    if (!release.isCompleted) release.complete();
+  }
+
+  @override
+  List<CuraArea> get areas => const [(name: 'display', about: 'bar numbers', writes: true, core: true)];
+  @override
+  String get status => 'Held';
+  @override
+  LoadedScore? get score => null;
+  @override
+  ScoreTimeline? get timeline => null;
+  @override
+  BeatGrid? get beats => null;
+  @override
+  Object? read(String area) => area == 'display' ? written ?? const {'firstBar': 1} : null;
+  @override
+  Future<String?> write(String area, Map<String, Object?> data) async {
+    writing = true;
+    await release.future;
+    written = data;
+    return null;
+  }
+
+  @override
+  Future<String?> ask(String question, List<String> choices) async => null;
 }

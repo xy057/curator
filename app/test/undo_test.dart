@@ -385,6 +385,21 @@ void main() {
           await waiting;
           expect(c.sync!.anchors, found[c.anchors.snapToOnsets]);
         }
+        // Cura stopped while its script hears the recording: it changes nothing, though a call of the user's own agent's begins
+        // meanwhile (one turned on as Cura goes off).
+        {
+          c.anchors.clear();
+          final host = AppCuraHost(c, settings: AppSettings.memory(), title: () => 'Demo', commandOf: (_) => null, onAsk: (_, _) async => null);
+          host.begin();
+          final hearing = host.lanes('align');
+          host
+            ..stop()
+            ..beginCall();
+          expect([(await hearing).changed, c.sync!.anchors], [false, isEmpty]);
+          host
+            ..endCall()
+            ..end();
+        }
         // Anchors snapped from afar never meet on one note: the nearer goes onto it, the other stays.
         c.sync!.load(const [SyncAnchor(0, 1), SyncAnchor(1, 1.5)], leadIn: c.sync!.leadIn);
         expect([c.lanes.runScript('snap anchors within 1').problems, [for (final a in c.sync!.anchors) a.seconds]], [isEmpty, [closeTo(1.02, 0.03), 1.5]]);
@@ -1188,6 +1203,34 @@ void main() {
       c.undo();
       expect(c.curation!.transition, 3, reason: 'one step in a full history too');
       c.undoLimit = 200;
+      // A call of the user's own agent's while a prompt is under way (one turned on as the other goes off), made as CuraMcp
+      // makes it (CuraHost.inCall): a step of its own, the prompt's kept apart, and the prompt not ended by it (its question
+      // let go); one change each, neither joins the other's.
+      final before = (c.curation!.transition, ended);
+      host.begin();
+      await tools.write('display', 'transition 5');
+      host.beginCall();
+      await CuraHost.inCall(() async {
+        await tools.write('display', 'transition 6');
+        await tools.write('display', 'scrollFollow 0.75');
+      });
+      host.endCall();
+      expect(ended, before.$2, reason: 'the call ends no prompt');
+      host.end();
+      c.undo();
+      expect([c.curation!.transition, ended - before.$2], [5, 1]);
+      c.undo();
+      expect(c.curation!.transition, before.$1);
+      host.begin();
+      await tools.write('display', 'transition 7');
+      host.beginCall();
+      await CuraHost.inCall(() => tools.write('display', 'transition 8'));
+      host.endCall();
+      host.end();
+      c.undo();
+      expect(c.curation!.transition, 7);
+      c.undo();
+      expect(c.curation!.transition, before.$1);
       // Each skill's examples made as Cura would, on the demo: a write read back as written (one step, undone), a lanes
       // script and Lua that run; code's files that check clean as a package, Lua that reads, LilyPond the guard lets by.
       Future<String> said(Future<String> call) => call.then((r) => r, onError: (Object e) => (e as FormatException).message);

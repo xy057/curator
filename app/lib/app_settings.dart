@@ -84,6 +84,9 @@ class AppSettings extends ChangeNotifier {
         _curaMemoryOn = _prefs?.getBool(_curaMemoryOnKey) ?? true,
         _curaMemory = List.unmodifiable(CuraNotes.read(_prefs?.getString(_curaMemoryKey))),
         _curaCommands = List.unmodifiable(CuraCommands.read(_prefs?.getString(_curaCommandsKey))),
+        _curaOwnAgent = RemoteAi.ownAgent = _prefs?.getBool(_curaOwnAgentKey) ?? false,
+        _curaMcpPort = switch (_prefs?.getInt(_curaMcpPortKey)) { final n? when n >= curaMcpPorts.start && n <= curaMcpPorts.end => n, _ => defaultCuraMcpPort },
+        _curaMcpToken = _prefs?.getString(_curaMcpTokenKey) ?? '',
         _hideAi = _prefs?.getBool(_hideAiKey) ?? false,
         aiHidden = _prefs?.getBool(_hideAiKey) ?? false,
         _engravingPreview = _prefs?.getBool(_engravingPreviewKey) ?? true,
@@ -138,6 +141,7 @@ class AppSettings extends ChangeNotifier {
   static const _curaHelpersWriteKey = 'curaHelpersWrite', _curaInstructionsKey = 'curaInstructions', _curaAboutKey = 'curaAbout';
   static const _curaLanguageKey = 'curaLanguage', _curaDetailedKey = 'curaDetailed', _curaAskFirstKey = 'curaAskFirst';
   static const _curaMemoryOnKey = 'curaMemoryOn', _curaMemoryKey = 'curaMemory', _curaCommandsKey = 'curaCommands';
+  static const _curaOwnAgentKey = 'curaOwnAgent', _curaMcpPortKey = 'curaMcpPort', _curaMcpTokenKey = 'curaMcpToken';
   static const _webPluginsOnKey = 'webPluginsOn', _macrosKey = 'macros';
   /// The editor's toolbar under `toolbar`, the timeline's under `toolbar.audio`…
   static String _toolbarKey(BarKind kind) => kind == BarKind.editor ? 'toolbar' : 'toolbar.${kind.name}';
@@ -850,6 +854,56 @@ class AppSettings extends ChangeNotifier {
     _curaCommands = value;
     _prefs?.setString(_curaCommandsKey, CuraCommands.write(value));
     notifyListeners();
+  }
+
+  /// Settings ▸ Cura ▸ Bring your own agent: Cura's own harness off (its bar, panels and keys), and
+  /// the user's own agent reaching Curator over MCP in its place ([curaMcpPort], [curaMcpToken]).
+  /// [RemoteAi.ownAgent] kept the same, for what reads it without the settings.
+  bool get curaOwnAgent => _curaOwnAgent;
+  bool _curaOwnAgent;
+  set curaOwnAgent(bool value) {
+    if (value == _curaOwnAgent) return;
+    _curaOwnAgent = RemoteAi.ownAgent = value;
+    _prefs?.setBool(_curaOwnAgentKey, value);
+    notifyListeners();
+  }
+
+  /// The port Curator's MCP server listens on, on this computer only; and those it may take.
+  int get curaMcpPort => _curaMcpPort;
+  int _curaMcpPort;
+  set curaMcpPort(int value) {
+    if (value == _curaMcpPort || value < curaMcpPorts.start || value > curaMcpPorts.end) return;
+    _curaMcpPort = value;
+    _prefs?.setInt(_curaMcpPortKey, value);
+    notifyListeners();
+  }
+
+  static const defaultCuraMcpPort = 7731;
+  static const curaMcpPorts = (start: 1024, end: 49151);
+
+  /// What an agent must give to reach Curator over MCP (in its address, or as its bearer token):
+  /// made the first time it is asked for, kept until [newCuraMcpToken].
+  String get curaMcpToken {
+    if (_curaMcpToken.isEmpty) {
+      _curaMcpToken = _token();
+      _prefs?.setString(_curaMcpTokenKey, _curaMcpToken);
+    }
+    return _curaMcpToken;
+  }
+
+  String _curaMcpToken;
+
+  /// A new token: agents given the old one no longer reach Curator.
+  void newCuraMcpToken() {
+    _curaMcpToken = _token();
+    _prefs?.setString(_curaMcpTokenKey, _curaMcpToken);
+    notifyListeners();
+  }
+
+  /// 24 random bytes, as base64url without padding (32 characters).
+  static String _token() {
+    final random = math.Random.secure();
+    return base64Url.encode([for (var i = 0; i < 24; i++) random.nextInt(256)]);
   }
 
   /// The memory Cura's hosts give it ([CuraHost.memory]): the notes on, Cura's changes kept as its

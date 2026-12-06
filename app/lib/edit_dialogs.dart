@@ -32,7 +32,7 @@ Future<void> showImportWarnings(BuildContext context, String fileName, List<Stri
                 ? 'Not supported:'.tr
                 : '{n} items not supported:'.fill({'n': warnings.length})),
             const SizedBox(height: 12),
-            _Bullets(warnings),
+            DialogBullets(warnings),
           ]),
         ),
         actions: [FilledButton(onPressed: () => Navigator.pop(context), child: Text('OK'.tr))],
@@ -51,7 +51,7 @@ Future<bool> confirmReplaceScore(BuildContext context, String fileName, List<Str
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text('Here’s what differs:'.tr),
             const SizedBox(height: 12),
-            _Bullets(differences),
+            DialogBullets(differences),
             const SizedBox(height: 12),
             Text('This one can’t be undone.'.tr, style: TextStyle(color: context.colors.textMuted)),
           ]),
@@ -63,29 +63,6 @@ Future<bool> confirmReplaceScore(BuildContext context, String fileName, List<Str
       ),
     ) ??
     false;
-
-/// One line per item, selectable, scrolling past a few.
-class _Bullets extends StatelessWidget {
-  const _Bullets(this.lines);
-  final List<String> lines;
-
-  @override
-  Widget build(BuildContext context) => ConstrainedBox(
-        constraints: const BoxConstraints(maxHeight: 320),
-        child: SelectionArea(
-          child: ListView(shrinkWrap: true, children: [
-            for (final line in lines)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 3),
-                child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text('•  ', style: TextStyle(color: context.colors.textMuted)),
-                  Expanded(child: Text(line, style: const TextStyle(fontSize: 13))),
-                ]),
-              ),
-          ]),
-        ),
-      );
-}
 
 /// A lane's ⋯ ▸ Spacing…: room of the instrument's own above and below it, staff spaces;
 /// negative takes some away.

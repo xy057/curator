@@ -51,8 +51,9 @@ typedef CuraLine = ({CuraLineKind kind, String text, int depth});
 /// (another model can't take the history). What it reaches, and what goes with a prompt, are its
 /// kind's ([host], [selection]).
 abstract class CuraChat extends ChangeNotifier {
-  CuraChat({required this.settings, required this.confirmStop, this.onAsked, this.onFinished}) {
+  CuraChat({required this.settings, required this.confirmStop, this.onAsked, this.onFinished}) : _own = settings.curaOwnAgent {
     draft.addListener(_drafted);
+    settings.addListener(_settingsChanged);
   }
 
   final AppSettings settings;
@@ -178,8 +179,22 @@ abstract class CuraChat extends ChangeNotifier {
   /// What Cura asks now, waiting for the answer.
   ({String question, List<String> choices})? get question => _question;
 
-  /// Whether a model is chosen to ask (Settings ▸ Cura).
-  bool get ready => settings.curaAi != null;
+  /// Whether a model is chosen to ask (Settings ▸ Cura), and no agent of the user's takes Cura's
+  /// place (Bring your own agent).
+  bool get ready => settings.curaAi != null && !settings.curaOwnAgent;
+
+  /// Bring your own agent as last heard ([_settingsChanged]).
+  bool _own;
+
+  /// The user's own agent turned on: Cura is off, the run under way stopped; on or off, what
+  /// shows the conversation drawn again.
+  void _settingsChanged() {
+    final own = settings.curaOwnAgent;
+    if (own == _own) return;
+    _own = own;
+    if (own) stop();
+    if (!_disposed) notifyListeners();
+  }
 
   void _add(CuraLineKind kind, String text, [int depth = 0]) {
     // A plan is said whole: in place of the one just before it.
@@ -202,7 +217,7 @@ abstract class CuraChat extends ChangeNotifier {
       return;
     }
     final ai = settings.curaAi;
-    if (_busy || ai == null) return;
+    if (_busy || ai == null || settings.curaOwnAgent) return;
     final made = (
       key: AiModels.keyOf(ai),
       budget: settings.curaBudget(ai),
@@ -347,6 +362,7 @@ abstract class CuraChat extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    settings.removeListener(_settingsChanged);
     draft.removeListener(_drafted);
     pick.dispose();
     stop();

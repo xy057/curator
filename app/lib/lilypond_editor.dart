@@ -23,6 +23,7 @@ import 'lilypond_cura.dart';
 import 'lilypond_dialog.dart';
 import 'lilypond_language.dart';
 import 'menu_kit.dart';
+import 'remote_ai.dart';
 import 'ui_kit.dart';
 
 /// What the LilyPond editor gives back: the score as edited, LilyPond's engraving of it, and
@@ -153,7 +154,9 @@ class _LilyPondEditorState extends State<LilyPondEditor> with DiscardGuard<LilyP
       c.addListener(_codeChanged);
     }
     if (widget.cura case final cura?) {
-      cura.attach(_site);
+      cura
+        ..attach(_site)
+        ..addListener(_curaFollowed);
       _LilyPondSite.load();
     }
     if (widget.run case final run?) {
@@ -167,7 +170,9 @@ class _LilyPondEditorState extends State<LilyPondEditor> with DiscardGuard<LilyP
 
   @override
   void dispose() {
-    widget.cura?.detach(_site);
+    widget.cura
+      ?..detach(_site)
+      ..removeListener(_curaFollowed);
     _engraving?.cancel();
     for (final f in _findControllers.values) {
       f.dispose();
@@ -485,7 +490,21 @@ class _LilyPondEditorState extends State<LilyPondEditor> with DiscardGuard<LilyP
   CuraProblem _curaProblem(LilyProblem p) => (path: p.file, line: p.line, column: p.column, message: p.message, warning: !p.error);
 
   /// ⌘\: Cura's panel shown and its prompt given the keyboard; from the prompt, the code.
-  void _curaKey() => widget.cura?.key(shown: _curaShown, show: _showCura);
+  void _curaKey() => _cura?.key(shown: _curaShown, show: _showCura);
+
+  /// Cura's conversation, while Cura's harness is on ([_harness]).
+  CuraCodeRun? get _cura => _harness ? widget.cura : null;
+
+  /// Cura's harness on, as last drawn: the editor follows the switch (Bring your own agent) as
+  /// its run tells it, Cura's panel, button and ⌘\ going and coming back.
+  late bool _harness = RemoteAi.harness;
+  void _curaFollowed() {
+    if (RemoteAi.harness == _harness || !mounted) return;
+    setState(() {
+      _harness = RemoteAi.harness;
+      if (!_harness) _curaShown = false;
+    });
+  }
 
   void _showCura() {
     if (!_curaShown) setState(() => _curaShown = true);
@@ -501,7 +520,7 @@ class _LilyPondEditorState extends State<LilyPondEditor> with DiscardGuard<LilyP
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.colors, cura = widget.cura;
+    final colors = context.colors, cura = _cura;
     return DialogKeys(
       keys: {if (cura != null) for (final k in KeyCommand.codeCura.defaults) k.activator: _curaKey},
       child: PopScope(
@@ -580,7 +599,7 @@ class _LilyPondEditorState extends State<LilyPondEditor> with DiscardGuard<LilyP
           ],
         ...undoRedoButtons(context, undo: c.canUndo ? c.undo : null, redo: c.canRedo ? c.redo : null),
         ToolbarButton(icon: AppIcon.search.of(context), tooltip: 'Find ({key})'.fill({'key': shortcut('⌘F')}), onPressed: _find),
-        if (widget.cura != null)
+        if (_cura != null)
           ToolbarButton(
             icon: AppIcon.cura.of(context),
             tooltip: 'Cura ({key})'.fill({'key': shortcut('⌘\\')}),
