@@ -282,7 +282,9 @@ class _ProjectTextViewState extends State<ProjectTextView> {
       bindings: {
         const SingleActivator(LogicalKeyboardKey.keyR, meta: true): _apply,
         const SingleActivator(LogicalKeyboardKey.keyR, control: true): _apply,
-        if (RemoteAi.harness)
+        // Bound while AI is shown (as it is for the whole run), not only while Cura's harness is on, which turns as
+        // the user's own agent does without this being built again: [_cura] asks as the key comes.
+        if (!RemoteAi.hidden)
           for (final k in KeyCommand.codeCura.defaults) k.activator: _cura,
       },
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
