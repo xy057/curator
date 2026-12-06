@@ -1554,6 +1554,31 @@ void main() {
       mcp.stop(s);
       a.gate!.complete();
       expect([...await Future.wait(cutOff), stopped, (a.store['display'] as Map)['firstBar']], [('ok', false), ('cancelled', true), 2, 8]);
+      // A name two tabs share reaches the one showing: once the user shows the other, a change naming it is refused
+      // until the agent reads that one, as one naming none is; its first, the agent saying which it means, is made.
+      final twins = CuraMcp(
+          projects: () => [
+                (name: 'Same', host: a, showing: showing == 'A', selected: () => null, stop: null),
+                (name: 'Same', host: b, showing: showing == 'B', selected: () => null, stop: null),
+              ],
+          areas: a.areas,
+          sources: a.sources,
+          skills: a.skills,
+          version: '1.0');
+      final twin = twins.session('s3');
+      Future<(String, bool)> same(String tool, Map<String, Object?> args) async {
+        final answer = await twins.handle(twin, {'jsonrpc': '2.0', 'id': ++ids, 'method': 'tools/call', 'params': {'name': tool, 'arguments': {...args, 'project': 'Same'}}});
+        final result = answer!['result'] as Map;
+        return ((result['content'] as List).single['text'] as String, result['isError'] as bool);
+      }
+
+      showing = 'A';
+      expect([await same('write', {'at': 'display', 'data': 'firstBar 11'}), (a.store['display'] as Map)['firstBar']], [('ok', false), 11]);
+      showing = 'B';
+      expect([(await same('write', {'at': 'display', 'data': 'firstBar 12'})).$1, (b.store['display'] as Map)['firstBar']],
+          [allOf(startsWith('[now] Test · 3 bars\n\nnot done: another project named "Same"'), endsWith('read now of it, then call again')), isNot(12)]);
+      expect([(await same('read', {'at': 'now'})).$2, await same('write', {'at': 'display', 'data': 'firstBar 12'}), (b.store['display'] as Map)['firstBar']],
+          [false, ('ok', false), 12]);
       // A project the agent reached, then closed: the session keeps nothing of it, its host collected.
       final open = <CuraMcpProject>[];
       final keeping = CuraMcp(projects: () => open, areas: a.areas, sources: a.sources, skills: a.skills, version: '1.0'), keeper = keeping.session('s2');
