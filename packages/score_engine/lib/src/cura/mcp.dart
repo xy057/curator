@@ -220,7 +220,7 @@ class CuraMcp {
         }
         onUse?.call(tools.useOf((id: '$id', name: name, args: a)) ?? (tool: name, area: null));
         s._running[id] = project;
-        host.begin();
+        host.beginCall();
         try {
           final at = name == 'read' ? need<String>('at', 'text').trim() : null;
           if (at == 'brief') {
@@ -244,7 +244,7 @@ class CuraMcp {
           return (text: _cut('$now$text', most), error: false);
         } finally {
           s._running.remove(id);
-          host.end();
+          host.endCall();
         }
       } on FormatException catch (e) {
         return (text: _cut('$now${e.message}', most), error: true);

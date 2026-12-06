@@ -203,6 +203,7 @@ class AppCuraHost extends CuraHost {
 
   @override
   Future<({List<LaneScriptProblem> problems, bool changed})> lanes(String script, {bool check = false}) async {
+    final stopped = _stoppedSince();
     if (!_open) throw const FormatException('No score is open.');
     if (check) return (problems: c.lanes.checkScript(script), changed: false);
     // Not inside the user's drag, whose next move would put the lanes back.
@@ -210,13 +211,13 @@ class AppCuraHost extends CuraHost {
       await c.betweenGestures();
       if (!_open) throw const FormatException('No score is open.');
       if (!free()) throw const FormatException(_covered);
-      return c.lanes.runScriptReady(script, cancelled: () => _stopped);
+      return c.lanes.runScriptReady(script, cancelled: stopped);
     });
   }
 
   @override
   Future<({List<MacroProblem> problems, bool changed})> macro(String name, {String? asked, bool check = false}) async {
-    final wanted = name.trim().toLowerCase();
+    final stopped = _stoppedSince(), wanted = name.trim().toLowerCase();
     final macro = settings.macros.where((m) => macroName(m).trim().toLowerCase() == wanted).firstOrNull ??
         (throw ArgumentError('there is no macro "$name": read macros'));
     if (!_open) throw ArgumentError('no score is open');
@@ -225,7 +226,7 @@ class AppCuraHost extends CuraHost {
     if (!_open) throw ArgumentError('no score is open');
     if (!free()) throw ArgumentError(_covered);
     if (macro.onRecording && (c.anchors.aligning != null || c.isLoadingAudio)) throw ArgumentError('not now: an Align is under way, or a recording loads');
-    return _counted(() => c.lanes.runMacroReady(macro, asked: asked, cancelled: () => _stopped));
+    return _counted(() => c.lanes.runMacroReady(macro, asked: asked, cancelled: stopped));
   }
 
   @override
@@ -268,24 +269,53 @@ class AppCuraHost extends CuraHost {
   /// the user's own meanwhile ([EditorController.countingSteps]).
   T _counted<T>(T Function() change) => EditorController.countingSteps(_steps, change);
 
-  /// Stopped (Stop): a lanes script or macro still hearing the recording then changes nothing,
-  /// the Script panel's run by Cura too.
-  void stop() => _stopped = true;
-  var _stopped = false;
+  /// Stopped (Stop, the user's own agent's call cancelled): a lanes script or macro still hearing
+  /// the recording then changes nothing, the Script panel's run by Cura too. Counted, not a flag
+  /// put back as the next begins: what begins after (an agent's call as Cura goes off) neither is
+  /// stopped nor starts again what was.
+  void stop() => _stops++;
+  var _stops = 0;
+
+  /// Whether [stop] came since now.
+  bool Function() _stoppedSince() {
+    final at = _stops;
+    return () => _stops != at;
+  }
 
   @override
   void begin() {
-    _stopped = false;
     _from = c.historyMark;
     _stepsFrom = _steps[0];
   }
 
   @override
   void end() {
-    // Only Cura's steps since it began: the user's own edits meanwhile keep theirs.
-    if (_from case final from? when c.historyMark.recorded - from.recorded == _steps[0] - _stepsFrom) c.joinSteps(from);
+    _join(_from, _stepsFrom);
     _from = null;
     onEnd?.call();
+  }
+
+  // The user's own agent's call: an Undo step of its own, as a prompt's, but never the prompt's
+  // mark, nor its end (its question let go).
+  HistoryMark? _callFrom;
+  var _callStepsFrom = 0;
+
+  @override
+  void beginCall() {
+    _callFrom = c.historyMark;
+    _callStepsFrom = _steps[0];
+  }
+
+  @override
+  void endCall() {
+    _join(_callFrom, _callStepsFrom);
+    _callFrom = null;
+  }
+
+  /// The steps since [from] made one: only Cura's steps since it began, the user's own edits
+  /// meanwhile keeping theirs.
+  void _join(HistoryMark? from, int stepsFrom) {
+    if (from != null && c.historyMark.recorded - from.recorded == _steps[0] - stepsFrom) c.joinSteps(from);
   }
 }
 

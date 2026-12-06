@@ -187,4 +187,11 @@ abstract class CuraHost {
   /// choice).
   void begin() {}
   void end() {}
+
+  /// A call of the user's own agent's begins and ends ([CuraMcp]): what changes in between may be
+  /// one Undo step, as a prompt's work; by default [begin] and [end]. A host keeping a prompt's
+  /// own (its mark, a question it lets go at its end) keeps a call's apart: a call may come while
+  /// a prompt is still under way, one turned on as the other goes off.
+  void beginCall() => begin();
+  void endCall() => end();
 }
