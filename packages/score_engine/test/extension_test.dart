@@ -1572,8 +1572,9 @@ void main() {
         s.busy,
         (a.store['display'] as Map)['firstBar'],
       ], ['ok', 'cancelled', -32602, false, 1]);
-      // A name two tabs share reaches the one showing: once the user shows the other, a change naming it is refused
-      // until the agent reads that one, as one naming none is; its first, the agent saying which it means, is made.
+      // A name two tabs share reaches the one showing, and says no more than naming none: a change by it is refused
+      // until the agent reads that one by the name, from the session's first by it (what it read naming none may be the
+      // other) and again once the user shows the other.
       final twins = CuraMcp(
           projects: () => [
                 (name: 'Same', host: a, showing: showing == 'A', selected: () => null, stop: null),
@@ -1584,19 +1585,26 @@ void main() {
           skills: a.skills,
           version: '1.0');
       final twin = twins.session('s3');
-      Future<(String, bool)> same(String tool, Map<String, Object?> args) async {
-        final answer = await twins.handle(twin, {'jsonrpc': '2.0', 'id': ++ids, 'method': 'tools/call', 'params': {'name': tool, 'arguments': {...args, 'project': 'Same'}}});
+      Future<(String, bool)> same(String tool, Map<String, Object?> args, {bool named = true}) async {
+        final answer = await twins.handle(twin, {'jsonrpc': '2.0', 'id': ++ids, 'method': 'tools/call', 'params': {'name': tool, 'arguments': {...args, if (named) 'project': 'Same'}}});
         final result = answer!['result'] as Map;
         return ((result['content'] as List).single['text'] as String, result['isError'] as bool);
       }
 
       showing = 'A';
-      expect([await same('write', {'at': 'display', 'data': 'firstBar 11'}), (a.store['display'] as Map)['firstBar']], [('ok', false), 11]);
+      expect((await same('read', {'at': 'brief'}, named: false)).$2, isFalse);
       showing = 'B';
-      expect([(await same('write', {'at': 'display', 'data': 'firstBar 12'})).$1, (b.store['display'] as Map)['firstBar']],
-          [allOf(startsWith('[now] Test · 3 bars\n\nnot done: another project named "Same"'), endsWith('read now of it, then call again')), isNot(12)]);
+      expect([(await same('write', {'at': 'display', 'data': 'firstBar 12'})).$1, (b.store['display'] as Map)['firstBar']], [
+        allOf(startsWith('[now] Test · 3 bars\n\nnot done: several projects are named "Same"'), endsWith('read now with project "Same", then call again')),
+        isNot(12),
+      ]);
       expect([(await same('read', {'at': 'now'})).$2, await same('write', {'at': 'display', 'data': 'firstBar 12'}), (b.store['display'] as Map)['firstBar']],
           [false, ('ok', false), 12]);
+      showing = 'A';
+      expect([(await same('write', {'at': 'display', 'data': 'firstBar 13'})).$1, (a.store['display'] as Map)['firstBar']],
+          [allOf(startsWith('[now] '), contains('not done: another project named "Same" is reached now')), isNot(13)]);
+      expect([(await same('read', {'at': 'brief'})).$2, await same('write', {'at': 'display', 'data': 'firstBar 13'}), (a.store['display'] as Map)['firstBar']],
+          [false, ('ok', false), 13]);
       // What is showing said before a page as long as a result may be: the page's last line, where to read on, kept.
       final small = CuraMcp(
           projects: () => [(name: 'A', host: a, showing: true, selected: () => null, stop: null)], areas: a.areas, sources: a.sources, skills: a.skills, version: '1.0', most: 200);
