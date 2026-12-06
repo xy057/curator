@@ -2403,7 +2403,8 @@ does that the agent can't over MCP (`_confirmOwnAgent`), off at once. While it i
 (`RemoteAi.harness` false): Edit ▸ Cura…, its key and the toolbar's button are left out as Hide AI
 features leaves a command out (`RemoteAi.leaves('cura')`), the code editors' ⌘\ and panel too
 (`KeyCommand.harness`, `CuraCodeRuns.of` none), `CuraBar.show` shows nothing, a conversation
-can't be sent (`CuraChat.ready`) and one under way is stopped as the switch turns; Settings ▸ Cura
+can't be sent (`CuraChat.ready`) and one under way is stopped as the switch turns, its end not
+said in the tab (`_curaFinished`, whose Show would show nothing); Settings ▸ Cura
 keeps the switch, its address and port, and Statistics, the harness's rows, Commands and Memory
 left out (`_harness`), kept for when it is off. The menus and toolbars are built again as it turns
 (the window's `_menus`, each page's `_ownAgent` in its `_menuState`).

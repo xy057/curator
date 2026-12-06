@@ -2062,7 +2062,9 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
   /// shows, Show opening the bar.
   void _curaFinished() {
     final last = _curaRun.lines.lastOrNull;
-    if (!mounted || !widget.showing || CuraBar.shown.value == _curaRun || last == null) return;
+    // Cura turned off (the user's own agent taking its place stopped the run): nothing said of it
+    // nor offered, its bar not to be shown.
+    if (!mounted || !widget.showing || !RemoteAi.harness || CuraBar.shown.value == _curaRun || last == null) return;
     ScaffoldMessenger.maybeOf(context)
       ?..clearSnackBars()
       ..showSnackBar(SnackBar(
