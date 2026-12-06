@@ -198,9 +198,23 @@ class CuraMcp {
   }
 
   /// What answers each of [messages], a batch of [session]'s, one after the other: those owed no
-  /// answer left out.
-  Future<List<Map<String, Object?>>> handleAll(CuraMcpSession session, List<Object?> messages) async =>
-      [for (final m in messages) ?await handle(session, m)];
+  /// answer left out. Every call of the batch waits its turn from now, not from when the one before
+  /// it has answered: one cancelled meanwhile, or whose session ends ([stop]), is never made.
+  Future<List<Map<String, Object?>>> handleAll(CuraMcpSession session, List<Object?> messages) async {
+    final calls = {
+      for (final m in messages)
+        if (m is Map && m['method'] == 'tools/call')
+          if (m['id'] case final Object id when id is String || id is num) id,
+    };
+    session._waiting.addAll(calls);
+    try {
+      return [for (final m in messages) ?await handle(session, m)];
+    } finally {
+      // (one answered before its turn, there being no tool it names, was never taken out)
+      session._waiting.removeAll(calls);
+      session._cancelled.removeAll(calls);
+    }
+  }
 
   // MARK: Calls
 

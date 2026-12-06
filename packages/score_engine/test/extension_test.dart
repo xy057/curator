@@ -1554,6 +1554,24 @@ void main() {
       mcp.stop(s);
       a.gate!.complete();
       expect([...await Future.wait(cutOff), stopped, (a.store['display'] as Map)['firstBar']], [('ok', false), ('cancelled', true), 2, 8]);
+      // A batch's later calls wait from its first: the session ended while the first is under way, they are never made
+      // (one that names no tool there is answered so, and waits no longer).
+      a.gate = Completer();
+      final inBatch = mcp.handleAll(s, [
+        for (final bar in [1, 2])
+          {'jsonrpc': '2.0', 'id': ++ids, 'method': 'tools/call', 'params': {'name': 'write', 'arguments': {'at': 'display', 'data': 'firstBar $bar', 'project': 'A'}}},
+        {'jsonrpc': '2.0', 'id': ++ids, 'method': 'tools/call', 'params': {'name': 'ask'}},
+      ]);
+      await pumpEventQueue();
+      mcp.stop(s);
+      a.gate!.complete();
+      final batched = await inBatch;
+      expect([
+        for (final r in batched.take(2)) ((r['result'] as Map)['content'] as List).single['text'],
+        (batched[2]['error'] as Map)['code'],
+        s.busy,
+        (a.store['display'] as Map)['firstBar'],
+      ], ['ok', 'cancelled', -32602, false, 1]);
       // A name two tabs share reaches the one showing: once the user shows the other, a change naming it is refused
       // until the agent reads that one, as one naming none is; its first, the agent saying which it means, is made.
       final twins = CuraMcp(
