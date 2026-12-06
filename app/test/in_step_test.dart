@@ -436,6 +436,9 @@ void main() {
         'event: message\ndata: ${jsonEncode({'jsonrpc': '2.0', 'id': 6, 'result': {'content': [{'type': 'text', 'text': 'ok'}], 'isError': false}})}\n\n',
         {'firstBar': 2},
       ]);
+      // Its call answered, it is the latest used: one more session begun pushes out another, not it.
+      await send('POST', path, body: rpc('initialize', 1, {'protocolVersion': '2025-06-18'}));
+      expect((await send('POST', path, body: rpc('ping', 9), headers: headers)).status, 200);
       await settle((s) => s.agents.isEmpty);
       expect(CuraMcpServer.state.value.agents, isEmpty);
       CuraMcpServer.lately = lately;

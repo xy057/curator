@@ -57,8 +57,9 @@ class CuraMcpServer {
   HttpServer? _server;
   ({int port, String token})? _serving;
 
-  /// The sessions held, by Mcp-Session-Id, and when each was last used: past [mostSessions], the
-  /// least lately used go, one with a call waiting or under way last.
+  /// The sessions held, by Mcp-Session-Id, the latest used last (a request of its come or
+  /// answered: [_heard]): past [mostSessions], the least lately used go, one with a call waiting
+  /// or under way last.
   final _sessions = <String, CuraMcpSession>{};
   static const mostSessions = 32;
 
@@ -163,9 +164,16 @@ class CuraMcpServer {
   final _used = Expando<DateTime>();
   Timer? _fading;
 
-  /// [session] used now: said to be there, at once (a long call's agent, back after a while).
+  /// [session] used now, a request of its come or answered: said to be there, at once (a long
+  /// call's agent, back after a while), and the latest used of those held, so the last to go. By
+  /// its answer too: one whose long call has just ended would else be the least lately used, by
+  /// when the call came, and the next session begun push it out.
   void _heard(CuraMcpSession session) {
     _used[session] = DateTime.now();
+    if (identical(_sessions[session.id], session)) {
+      _sessions.remove(session.id);
+      _sessions[session.id] = session;
+    }
     _tell();
   }
 
@@ -266,7 +274,7 @@ class CuraMcpServer {
       if (id == null) return _refuse(out, HttpStatus.badRequest, 'Bad Request: no Mcp-Session-Id: initialize first');
       final known = _sessions.remove(id);
       if (known == null) return _refuse(out, HttpStatus.notFound, 'Session not found', code: -32001); // (the client begins again)
-      _sessions[id] = session = known; // the latest used last
+      _sessions[id] = session = known; // the latest used last ([_heard] too, as it is answered)
       final version = r.headers.value('mcp-protocol-version');
       if (version != null && !CuraMcp.versions.contains(version)) {
         return _refuse(out, HttpStatus.badRequest, 'Bad Request: Unsupported protocol version: $version (supported versions: ${CuraMcp.versions.join(', ')})');
