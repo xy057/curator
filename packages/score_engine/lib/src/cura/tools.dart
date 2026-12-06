@@ -324,8 +324,8 @@ ${prefs.askFirst ? _askFirst('the project${code != null ? ', its code' : ''} or 
           '- Make the calls that don\'t depend on each other at once, and several changes in one call.\n'
           '- Each write,${p.source != null || p.code != null ? ' edit,' : ''} lanes script and macro is all or nothing: a problem comes back by '
           "line and changes nothing. Commands run in order until one is refused. Each call that changes the project is a step of Curator's Undo.\n"
-          '- Once the user shows another project than your last call reached, a call names it first ([now]), and a change not naming its '
-          'project is refused once: read now, then go on.\n'
+          '- A call naming no project reaches the one showing: once the user shows another, the next such call names it first ([now]), '
+          'and a change is refused once: read now, then go on.\n'
           "- Settings and macros are the app's, the same in every project, kept at once: change them only when asked.\n"
           "- Ask the user only what is theirs to decide.",
       p.areas,

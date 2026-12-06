@@ -1504,8 +1504,15 @@ void main() {
       expect([refused, error, b.store['display']], [allOf(startsWith('[now] Test · 3 bars\n\n'), contains('not done')), true, isNot(containsPair('firstBar', 9))]);
       expect(await call('write', {'at': 'display', 'data': 'firstBar 9'}), ('ok', false));
       expect((b.store['display'] as Map)['firstBar'], 9);
+      // A call naming its project made there; the next naming none where the user still shows, the agent naming another
+      // not being the user showing it; and once the user shows another, refused once though a call named a project since.
       expect(await call('write', {'at': 'display', 'data': 'firstBar 5', 'project': 'a'}), ('ok', false));
-      expect([(a.store['display'] as Map)['firstBar'], (await call('read', {'at': 'now', 'project': 'C'})).$1], [5, 'no project "C" is open: open: "A", "B"']);
+      expect(await call('write', {'at': 'display', 'data': 'firstBar 8'}), ('ok', false));
+      showing = 'A';
+      expect((await call('read', {'at': 'display', 'project': 'B'})).$2, isFalse);
+      expect([(await call('write', {'at': 'display', 'data': 'firstBar 6'})).$1, (a.store['display'] as Map)['firstBar'], (b.store['display'] as Map)['firstBar']],
+          [allOf(startsWith('[now] '), contains('not done')), 5, 8]);
+      expect((await call('read', {'at': 'now', 'project': 'C'})).$1, 'no project "C" is open: open: "A", "B"');
       // One call at a time: one waiting is cancelled before its turn, one under way stopped.
       a.gate = Completer();
       final writing = call('write', {'at': 'display', 'data': 'firstBar 7', 'project': 'A'}), waitingId = ids + 1;

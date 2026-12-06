@@ -22,7 +22,7 @@ import 'tools.dart';
 typedef CuraMcpProject = ({String name, CuraHost host, bool showing, String? Function() selected, void Function()? stop});
 
 /// One client's session ([CuraMcp.session]): the protocol agreed, the client as it named itself,
-/// the project its last call reached, and each project's tools (Lua's globals kept from one run to
+/// the project its last call naming none reached, and each project's tools (Lua's globals kept from one run to
 /// the next).
 class CuraMcpSession {
   CuraMcpSession._(this.id);
@@ -36,8 +36,9 @@ class CuraMcpSession {
   /// The client as it named itself at initialize ("claude-code"); null where it didn't.
   String? client;
 
-  /// The host the session's last call reached: one reaching another is told so, a change refused once.
-  CuraHost? _last;
+  /// The project the session's last call naming none reached (the one showing): the user having
+  /// shown another since, the next such call is told so, a change refused once.
+  CuraHost? _shown;
   final _tools = Expando<CuraTools>();
 
   /// Calls waiting their turn, those cancelled meanwhile, and those under way (by JSON-RPC id).
@@ -205,15 +206,18 @@ class CuraMcp {
       try {
         final open = projects(), named = may<String>('project', 'text'), project = _pick(open, named), host = project.host;
         final tools = s._tools[host] ??= CuraTools(_AgentHost(host), most: most);
-        // Another project than the last call reached, the user having shown it since: said first, and a change that
-        // doesn't name it refused once, so that what was read of one isn't written into the other.
-        if (named == null && s._last != null && s._last != host) {
-          now = '[now] ${_line(host.status)}\n\n';
-          s._last = host;
-          final changes = switch (name) { 'write' || 'edit' => true, 'run' => a['check'] != true && a['lang'] != 'lua', _ => false };
-          if (changes) return (text: '${now}not done: the user shows this project now, not the one your last call reached. read now, then call again', error: true);
+        // A call naming no project reaching another than the last such call did, the user having shown it since: said
+        // first, and a change refused once, so that what was read of one isn't written into the other. One naming its
+        // project is made there and changes nothing of this: the agent naming another isn't the user showing it.
+        if (named == null) {
+          final moved = s._shown != null && s._shown != host;
+          s._shown = host;
+          if (moved) {
+            now = '[now] ${_line(host.status)}\n\n';
+            final changes = switch (name) { 'write' || 'edit' => true, 'run' => a['check'] != true && a['lang'] != 'lua', _ => false };
+            if (changes) return (text: '${now}not done: the user shows another project now. read now, then call again', error: true);
+          }
         }
-        s._last = host;
         onUse?.call(tools.useOf((id: '$id', name: name, args: a)) ?? (tool: name, area: null));
         s._running[id] = project;
         host.begin();
