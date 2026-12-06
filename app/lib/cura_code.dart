@@ -466,10 +466,12 @@ abstract final class CuraCodeRuns {
   static final _runs = Expando<Map<String, CuraCodeRun>>();
 
   /// [owner]'s conversation [key] over code of [kind], made the first time; null while AI is
-  /// hidden, or the user's own agent takes Cura's place.
+  /// hidden. Made while the user's own agent takes Cura's place too, for an editor open as it is
+  /// turned off: the editors show it only while Cura's harness is on ([RemoteAi.harness]), as it
+  /// tells them ([CuraChat] notifies as the switch turns).
   static CuraCodeRun? of(Object owner, String key, CuraCodeKind kind, {EditorController? controller}) {
     final settings = CuraCodeRuns.settings;
-    if (settings == null || !RemoteAi.harness) return null;
+    if (settings == null || RemoteAi.hidden) return null;
     return (_runs[owner] ??= {})[key] ??= CuraCodeRun(kind, settings: settings, controller: controller);
   }
 

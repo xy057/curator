@@ -2401,8 +2401,11 @@ turns Cura's own harness off and serves Cura's tools to an agent of the user's (
 MCP client) instead. It is turned on only past a dialog that says what turns off and what Cura
 does that the agent can't over MCP (`_confirmOwnAgent`), off at once. While it is on
 (`RemoteAi.harness` false): Edit ▸ Cura…, its key and the toolbar's button are left out as Hide AI
-features leaves a command out (`RemoteAi.leaves('cura')`), the code editors' ⌘\ and panel too
-(`KeyCommand.harness`, `CuraCodeRuns.of` none), `CuraBar.show` shows nothing, a conversation
+features leaves a command out (`RemoteAi.leaves('cura')`), the code editors' button, ⌘\ and
+panel too, an editor open as the switch turns following it (each editor's `_harness`, as its
+run tells it: `CuraCodeRuns.of` makes the run all the same, so one opened while the switch is on
+has it once it is off), ⌘\ left out of Settings ▸ Shortcuts (`KeyCommand.harness`),
+`CuraBar.show` shows nothing, a conversation
 can't be sent (`CuraChat.ready`) and one under way is stopped as the switch turns, its end not
 said in the tab (`_curaFinished`, whose Show would show nothing); Settings ▸ Cura
 keeps the switch, its address and port, and Statistics, the harness's rows, Commands and Memory

@@ -18,6 +18,7 @@ import 'lilypond_dialog.dart' show monospace;
 import 'lua_language.dart';
 import 'markdown_text.dart';
 import 'menu_kit.dart';
+import 'remote_ai.dart';
 import 'ui_kit.dart';
 import 'l10n/l10n.dart';
 
@@ -63,7 +64,19 @@ abstract class ScriptEditorState<W extends ScriptEditor<P>, P extends PackageMan
   ValueListenable<List<ScriptProblem>>? get ranProblems => widget.problems;
   ValueListenable<List<String>>? get log => widget.log;
   PackageLog? get packageLog => widget.packageLog;
-  CuraCodeRun? get cura => widget.cura;
+  /// Cura's conversation, while Cura's harness is on ([_harness]).
+  CuraCodeRun? get cura => _harness ? widget.cura : null;
+
+  /// Cura's harness on, as last drawn: the editor follows the switch (Bring your own agent) as
+  /// its run tells it, Cura's panel, button and ⌘\ going and coming back.
+  late bool _harness = RemoteAi.harness;
+  void _curaFollowed() {
+    if (RemoteAi.harness == _harness || !mounted) return;
+    setState(() {
+      _harness = RemoteAi.harness;
+      if (!_harness && _side == ScriptSide.cura) _side = ScriptSide.none;
+    });
+  }
 
   // MARK: What each editor has of its own
 
@@ -158,15 +171,19 @@ abstract class ScriptEditorState<W extends ScriptEditor<P>, P extends PackageMan
     _problems = check(original);
     ranProblems?.addListener(_repaint);
     log?.addListener(_repaint);
-    if (cura case final cura?) {
-      cura.attach(_site);
+    if (widget.cura case final cura?) {
+      cura
+        ..attach(_site)
+        ..addListener(_curaFollowed);
       _ScriptSite.load(guideAsset, docsOf, examples);
     }
   }
 
   @override
   void dispose() {
-    cura?.detach(_site);
+    widget.cura
+      ?..detach(_site)
+      ..removeListener(_curaFollowed);
     _checking?.cancel();
     ranProblems?.removeListener(_repaint);
     log?.removeListener(_repaint);
@@ -234,7 +251,7 @@ abstract class ScriptEditorState<W extends ScriptEditor<P>, P extends PackageMan
   }
 
   /// Cura's run asked to stop first, while there is one.
-  Future<bool> _curaMayClose() async => await cura?.mayClose() ?? true;
+  Future<bool> _curaMayClose() async => await widget.cura?.mayClose() ?? true;
 
   void _run() {
     if (readOnly) return;
@@ -429,7 +446,7 @@ abstract class ScriptEditorState<W extends ScriptEditor<P>, P extends PackageMan
                 ? manifestFile
                 : ownFiles.firstOrNull ?? '';
     final errors = _problems.where((p) => !p.warning).length;
-    return '${cura?.host.code.kind.name ?? 'package'} "${package.name}" (${original.id})${readOnly ? ', read only' : ''} · showing $showing'
+    return '${widget.cura?.host.code.kind.name ?? 'package'} "${package.name}" (${original.id})${readOnly ? ', read only' : ''} · showing $showing'
         '${errors == 0 ? '' : ' · $errors problem${errors == 1 ? '' : 's'}'}';
   }
 
