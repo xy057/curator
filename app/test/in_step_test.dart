@@ -335,7 +335,7 @@ void main() {
     }
     final withAgent = AppSettings.memory()..curaMcpPort = port;
     final projects = <CuraMcpProject>[];
-    final served = CuraMcpServer(withAgent)..attach(() => projects);
+    final served = CuraMcpServer(withAgent)..attach(() => projects), lately = CuraMcpServer.lately;
     final http = HttpClient();
     Future<void> settle(bool Function(CuraMcpState s) done) async {
       for (var i = 0; i < 200 && !done(CuraMcpServer.state.value); i++) {
@@ -405,7 +405,10 @@ void main() {
         'isError': true,
       });
       expect(CuraMcpServer.state.value.agents, ['claude-code']);
-      // Those first bytes sent before the call is done, not kept with the answer: a project whose change waits.
+      // Those first bytes sent before the call is done, not kept with the answer: a project whose change waits. Its agent
+      // said to be there while the call is under way, however long, and lately after; not once quiet, as a client gone
+      // says nothing.
+      CuraMcpServer.lately = const Duration(milliseconds: 300);
       final held = _Held();
       projects.add((name: 'Held', host: held, showing: true, selected: () => null, stop: null));
       final request = await http.openUrl('POST', Uri.parse('http://127.0.0.1:$port$path'));
@@ -414,6 +417,8 @@ void main() {
       request.write(jsonEncode(rpc('tools/call', 6, {'name': 'write', 'arguments': {'at': 'display', 'data': 'firstBar 2', 'project': 'Held'}})));
       final chunks = StreamIterator((await request.close()).transform(utf8.decoder));
       expect([await chunks.moveNext().timeout(const Duration(seconds: 10)), chunks.current, held.written], [true, ':\n\n', null]);
+      await Future<void>.delayed(const Duration(milliseconds: 700));
+      expect(CuraMcpServer.state.value.agents, ['claude-code']);
       held.release.complete();
       final rest = StringBuffer();
       while (await chunks.moveNext()) {
@@ -423,6 +428,9 @@ void main() {
         'event: message\ndata: ${jsonEncode({'jsonrpc': '2.0', 'id': 6, 'result': {'content': [{'type': 'text', 'text': 'ok'}], 'isError': false}})}\n\n',
         {'firstBar': 2},
       ]);
+      await settle((s) => s.agents.isEmpty);
+      expect(CuraMcpServer.state.value.agents, isEmpty);
+      CuraMcpServer.lately = lately;
       projects.clear();
       // A call still under way as its session ends (below) is stopped.
       final cutOff = _Held();
@@ -478,6 +486,7 @@ void main() {
       expect([CuraMcpServer.state.value.port, RemoteAi.harness, KeyCommand.cura.shown], [null, true, true]);
       await expectLater(send('POST', path, body: init), throwsA(isA<SocketException>()));
     } finally {
+      CuraMcpServer.lately = lately;
       withAgent.curaOwnAgent = false;
       served.detach();
       http.close(force: true);

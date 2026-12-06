@@ -2442,7 +2442,9 @@ is 400 of -32000: that is how a client of 2026-07-28, which has no sessions and 
 `server/discover`, learns to begin with initialize, as Claude Code does. A port in use is said in
 Settings (`state.taken`; one this process holds, Attacca's, the VM refuses itself), as is any
 other failure (kept till it next tries, `_failed`, so that a call ending meanwhile doesn't take
-it away) and the agents whose sessions it holds, by the names they gave.
+it away) and the agents at work lately, by the names they gave: a call of theirs under way
+(`CuraMcpSession.busy`), or a request in the last five minutes (`lately`, `_heard`), not every
+session held, as a client gone says nothing (Claude Code never ends its session).
 
 What the agent is given is the engine's (`CuraMcp`, `cura/mcp.dart`). At initialize the version
 asked if it is one of those, else the latest, and instructions (`CuraTools.agent`: what Curator

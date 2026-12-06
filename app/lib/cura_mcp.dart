@@ -22,8 +22,8 @@ import 'remote_ai.dart';
 import 'updater.dart' show appVersion;
 
 /// Where the server stands, as Settings shows it: listening on [port]; or not, the port it wanted
-/// being in use ([taken]) or for another [error] (the system's words); and the agents whose
-/// sessions it holds, by the names they gave, the latest first.
+/// being in use ([taken]) or for another [error] (the system's words); and the agents at work
+/// lately ([CuraMcpServer.lately]), by the names they gave, the latest first.
 typedef CuraMcpState = ({int? port, int? taken, String? error, List<String> agents});
 
 /// The server, listening while the settings say so ([AppSettings.curaOwnAgent], AI shown), on
@@ -147,14 +147,34 @@ class CuraMcpServer {
   /// take it away.
   ({int? taken, String? error})? _failed;
 
+  /// How long an agent is said to be there after its session was last used (a request of its
+  /// came or was answered), any while a call of its is under way: a client gone says nothing, and
+  /// Claude Code never ends its session, so one held is no sign of one there.
+  @visibleForTesting
+  static var lately = const Duration(minutes: 5);
+
+  /// When each session was last used, and the next time one said to be there is no longer.
+  final _used = Expando<DateTime>();
+  Timer? _fading;
+
+  /// [session] used now: said to be there, at once (a long call's agent, back after a while).
+  void _heard(CuraMcpSession session) {
+    _used[session] = DateTime.now();
+    _tell();
+  }
+
   void _tell() {
-    final seen = <String>{};
-    state.value = (
-      port: _server?.port,
-      taken: _failed?.taken,
-      error: _failed?.error,
-      agents: [for (final s in _sessions.values.toList().reversed) if (s.client case final name? when seen.add(name)) name],
-    );
+    final now = DateTime.now(), seen = <String>{}, agents = <String>[];
+    DateTime? fades;
+    for (final s in _sessions.values.toList().reversed) {
+      final until = _used[s]?.add(lately);
+      if (!s.busy && (until == null || !until.isAfter(now))) continue;
+      if (!s.busy && (fades == null || until!.isBefore(fades))) fades = until;
+      if (s.client case final name? when seen.add(name)) agents.add(name);
+    }
+    _fading?.cancel();
+    _fading = fades == null ? null : Timer(fades.difference(now), _tell);
+    state.value = (port: _server?.port, taken: _failed?.taken, error: _failed?.error, agents: agents);
   }
 
   // MARK: Requests
@@ -243,10 +263,11 @@ class CuraMcpServer {
         return _refuse(out, HttpStatus.badRequest, 'Bad Request: Unsupported protocol version: $version (supported versions: ${CuraMcp.versions.join(', ')})');
       }
     }
+    _heard(session);
     // A call, where the client takes a stream, answered as one: see [_stream].
     if (!batch && body is Map && body['method'] == 'tools/call' && body.containsKey('id') && _streams(r)) return _stream(out, session, body);
     final answers = [for (final m in messages) ?await mcp.handle(session, m)];
-    _tell();
+    _heard(session);
     if (answers.isEmpty) return _status(out, HttpStatus.accepted);
     return _json(out, batch ? answers : answers.single);
   }
@@ -292,7 +313,7 @@ class CuraMcpServer {
     });
     try {
       final answer = await mcp.handle(session, call);
-      _tell();
+      _heard(session);
       send(event(answer));
     } finally {
       still.cancel();

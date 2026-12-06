@@ -46,6 +46,9 @@ class CuraMcpSession {
   /// Calls waiting their turn, those cancelled meanwhile, and those under way (by JSON-RPC id).
   final _waiting = <Object>{}, _cancelled = <Object>{};
   final _running = <Object, CuraMcpProject>{};
+
+  /// Whether a call of its waits its turn or is under way.
+  bool get busy => _waiting.isNotEmpty || _running.isNotEmpty;
 }
 
 /// Cura's tools as an MCP server answers with them, over the projects open ([projects]), every
