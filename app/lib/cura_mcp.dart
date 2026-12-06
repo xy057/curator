@@ -108,7 +108,8 @@ class CuraMcpServer {
         _server = server;
       } on SocketException catch (e) {
         _serving = null;
-        _tell(taken: _inUse(e) ? wanted.port : null, error: _inUse(e) ? null : e.osError?.message ?? e.message);
+        _failed = (taken: _inUse(e) ? wanted.port : null, error: _inUse(e) ? null : e.osError?.message ?? e.message);
+        _tell();
         return;
       }
     }
@@ -126,6 +127,7 @@ class CuraMcpServer {
     final server = _server;
     _server = null;
     _serving = null;
+    _failed = null;
     _endSessions();
     if (server != null) await server.close(force: true);
     _tell();
@@ -140,12 +142,17 @@ class CuraMcpServer {
     _sessions.clear();
   }
 
-  void _tell({int? taken, String? error}) {
+  /// Why it isn't listening as the settings say (the port taken, another failure), till it next
+  /// tries: kept, so that what is told as a call ends (one under way as the port changed) doesn't
+  /// take it away.
+  ({int? taken, String? error})? _failed;
+
+  void _tell() {
     final seen = <String>{};
     state.value = (
       port: _server?.port,
-      taken: taken,
-      error: error,
+      taken: _failed?.taken,
+      error: _failed?.error,
       agents: [for (final s in _sessions.values.toList().reversed) if (s.client case final name? when seen.add(name)) name],
     );
   }

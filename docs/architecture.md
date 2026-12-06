@@ -2435,7 +2435,8 @@ at most, a body of 8 MiB, an `MCP-Protocol-Version` it doesn't speak 400. A POST
 is 400 of -32000: that is how a client of 2026-07-28, which has no sessions and asks first with
 `server/discover`, learns to begin with initialize, as Claude Code does. A port in use is said in
 Settings (`state.taken`; one this process holds, Attacca's, the VM refuses itself), as is any
-other failure and the agents whose sessions it holds, by the names they gave.
+other failure (kept till it next tries, `_failed`, so that a call ending meanwhile doesn't take
+it away) and the agents whose sessions it holds, by the names they gave.
 
 What the agent is given is the engine's (`CuraMcp`, `cura/mcp.dart`). At initialize the version
 asked if it is one of those, else the latest, and instructions (`CuraTools.agent`: what Curator

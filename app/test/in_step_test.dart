@@ -444,13 +444,29 @@ void main() {
       projects.clear();
       withAgent.newCuraMcpToken();
       await settle((s) => s.agents.isEmpty);
-      expect([(await send('POST', path, body: init)).status, (await send('POST', Uri.parse(CuraMcpServer.address(port, withAgent.curaMcpToken)).path, body: init)).status],
-          [404, 200]);
-      // A port in use said, and listened on once another is chosen; off, nothing listens and Cura's harness is back.
+      final renewed = Uri.parse(CuraMcpServer.address(port, withAgent.curaMcpToken)).path, again = await send('POST', renewed, body: init);
+      expect([(await send('POST', path, body: init)).status, again.status], [404, 200]);
+      // A port in use said, still once a call under way as it was chosen ends, and listened on once another is chosen;
+      // off, nothing listens and Cura's harness is back.
+      final slow = _Held();
+      projects.add((name: 'Slow', host: slow, showing: true, selected: () => null, stop: null));
+      final cut = send('POST', renewed,
+              body: rpc('tools/call', 8, {'name': 'write', 'arguments': {'at': 'display', 'data': 'firstBar 4', 'project': 'Slow'}}),
+              headers: {'mcp-session-id': again.session!, 'mcp-protocol-version': '2025-06-18'})
+          .then<Object?>((r) => r, onError: (Object e) => e);
+      for (var i = 0; i < 200 && !slow.writing; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
       final taken = await ServerSocket.bind(InternetAddress.loopbackIPv4, port + 1);
       withAgent.curaMcpPort = port + 1;
       await settle((s) => s.taken != null);
-      expect([CuraMcpServer.state.value.taken, CuraMcpServer.state.value.port], [port + 1, null]);
+      slow.release.complete();
+      for (var i = 0; i < 200 && slow.written == null; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect([CuraMcpServer.state.value.taken, CuraMcpServer.state.value.port, slow.written, await cut], [port + 1, null, {'firstBar': 4}, isNot(isA<Map>())]);
+      projects.clear();
       await taken.close();
       withAgent.curaMcpPort = port;
       await settle((s) => s.port != null);
@@ -471,7 +487,7 @@ void main() {
 class _Held extends CuraHost {
   final release = Completer<void>();
   Map<String, Object?>? written;
-  var stopped = 0;
+  var stopped = 0, writing = false;
 
   void stop() {
     stopped++;
@@ -492,6 +508,7 @@ class _Held extends CuraHost {
   Object? read(String area) => area == 'display' ? written ?? const {'firstBar': 1} : null;
   @override
   Future<String?> write(String area, Map<String, Object?> data) async {
+    writing = true;
     await release.future;
     written = data;
     return null;
