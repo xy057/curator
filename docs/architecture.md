@@ -2488,7 +2488,10 @@ than naming none, and one closed may be another's since: a session keeps what ea
 reaches (`_named`, by the name as given), and a change by a name is refused the same way, until a
 `read now` or `read brief` by that name has answered, from the session's first call by a name
 several have (the agent may have read the other naming none, as it is told to begin, or in a
-session before this one) and once a name reaches another project than it did. Calls are made one at a
+session before this one), from its first by a name that is one tab's now where its calls last
+reached, heard, another project so named, however they named it (`_met`, by the project's name in
+lower case: the one read naming none closed since, its twin or a new "Untitled" left), and once a
+name reaches another project than it did. Calls are made one at a
 time, whatever session they are of (`_inTurn`), each its own Undo step (`CuraHost.beginCall`,
 `endCall`, the call made in a zone of its own, `CuraHost.inCall`: in the app its mark and its
 steps apart from a prompt's, which may still be under way as the switch turns, neither joining
@@ -2512,7 +2515,7 @@ call naming its project made there and not taken for the user showing it, a sess
 (its first call naming none said, a change refused until it reads the brief), a project named that isn't open and the
 Home showing, a call cancelled waiting and one under way, a session ended (the call waiting
 cancelled, a batch's later calls too), a name two tabs share (a change by it refused from the
-first, the brief read naming none, and once the user shows the other, until read by it), a page as long as a result may be told what is
+first, the brief read naming none, and once the user shows the other, until read by it; the one read naming none closed, the first change by the name refused too), a page as long as a result may be told what is
 showing (its last line kept), a project closed kept by no session (its host collected), JSON-RPC's errors), of the
 in-step test (the harness left out, its `\` still Cura…'s, and back, and the server over HTTP:
 refused from a page or without the token, a later client's first ask, a session, a body too
