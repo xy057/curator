@@ -257,6 +257,8 @@ class CuraMcp {
       if (s._cancelled.remove(id)) return (text: 'cancelled', error: true);
       T need<T>(String key, String type) => a[key] is T ? a[key] as T : throw FormatException('$name needs $key ($type)');
       T? may<T>(String key, String type) => a[key] == null ? null : need<T>(key, type);
+      // What is showing, said before the result ([now]): room of its own past the most a result holds, as a page fills
+      // that to its last line, which says where to read on.
       var now = '';
       // The agent told what its calls reach, once this one has answered (read now, read brief): changes go on.
       void Function()? heard;
@@ -327,20 +329,20 @@ class CuraMcp {
               _ => throw FormatException('there is no tool $name'),
             };
             heard?.call();
-            return (text: _cut('$now$text', most), error: false);
+            return (text: '$now${_cut(text, most)}', error: false);
           });
         } finally {
           s._running.remove(id);
           host.endCall();
         }
       } on FormatException catch (e) {
-        return (text: _cut('$now${e.message}', most), error: true);
+        return (text: '$now${_cut(e.message, most)}', error: true);
       } on StateError catch (e) {
-        return (text: _cut('$now${e.message}', most), error: true);
+        return (text: '$now${_cut(e.message, most)}', error: true);
       } on ArgumentError catch (e) {
-        return (text: _cut('$now${e.message}', most), error: true);
+        return (text: '$now${_cut('${e.message}', most)}', error: true);
       } on Object catch (e) {
-        return (text: _cut('$now$e', most), error: true);
+        return (text: '$now${_cut('$e', most)}', error: true);
       }
     });
   }

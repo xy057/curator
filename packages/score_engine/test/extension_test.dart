@@ -134,7 +134,7 @@ class CuraTestHost extends CuraHost {
         (name: 'pdf', about: 'the PDF score', writes: false, core: false),
       ];
   @override
-  String get status => 'Test · 3 bars';
+  String status = 'Test · 3 bars';
   @override
   LoadedScore? get score => null;
   @override
@@ -1597,6 +1597,13 @@ void main() {
           [allOf(startsWith('[now] Test · 3 bars\n\nnot done: another project named "Same"'), endsWith('read now of it, then call again')), isNot(12)]);
       expect([(await same('read', {'at': 'now'})).$2, await same('write', {'at': 'display', 'data': 'firstBar 12'}), (b.store['display'] as Map)['firstBar']],
           [false, ('ok', false), 12]);
+      // What is showing said before a page as long as a result may be: the page's last line, where to read on, kept.
+      final small = CuraMcp(
+          projects: () => [(name: 'A', host: a, showing: true, selected: () => null, stop: null)], areas: a.areas, sources: a.sources, skills: a.skills, version: '1.0', most: 200);
+      a.status = 'Test · 3 bars · ${'the tab showing, ' * 4}at bar 2';
+      final paged = await small.handle(small.session('s4'), {'jsonrpc': '2.0', 'id': 1, 'method': 'tools/call', 'params': {'name': 'read', 'arguments': {'at': '?'}}});
+      expect((((paged!['result'] as Map)['content'] as List).single as Map)['text'], allOf(startsWith('[now] ${a.status}\n\nlanes: '), endsWith('\n[lines 1-3 of 6: read from 4]')));
+      a.status = 'Test · 3 bars';
       // A project the agent reached, then closed: the session keeps nothing of it, its host collected.
       final open = <CuraMcpProject>[];
       final keeping = CuraMcp(projects: () => open, areas: a.areas, sources: a.sources, skills: a.skills, version: '1.0'), keeper = keeping.session('s2');
