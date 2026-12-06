@@ -1513,6 +1513,16 @@ void main() {
       expect((await call('read', {'at': 'display', 'project': 'B'})).$2, isFalse);
       expect([(await call('write', {'at': 'display', 'data': 'firstBar 6'})).$1, (a.store['display'] as Map)['firstBar'], (b.store['display'] as Map)['firstBar']],
           [allOf(startsWith('[now] '), contains('not done')), 5, 8]);
+      // Changes made at once as the user shows another: every one refused, not the first alone (the rest, waiting behind
+      // it, were asked before it was told); a batch's likewise.
+      showing = 'B';
+      final atOnce = await Future.wait([for (final bar in [1, 2]) call('write', {'at': 'display', 'data': 'firstBar $bar'})]);
+      expect([for (final (text, failed) in atOnce) (text.contains('not done'), failed), (b.store['display'] as Map)['firstBar']], [(true, true), (true, true), 8]);
+      showing = 'A';
+      final batch = await mcp.handleAll(s, [
+        for (final bar in [1, 2]) {'jsonrpc': '2.0', 'id': ++ids, 'method': 'tools/call', 'params': {'name': 'write', 'arguments': {'at': 'display', 'data': 'firstBar $bar'}}},
+      ]);
+      expect([for (final r in batch) (r['result'] as Map)['isError'], (a.store['display'] as Map)['firstBar']], [true, true, 5]);
       // A session begun again, as a client does after a 404 (Curator or the switch turned off and on, the 33rd begun), its
       // call made again: its first naming no project says what is showing, a change refused once; read now says it alone.
       final again = mcp.session('s1 again');

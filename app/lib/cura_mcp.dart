@@ -266,7 +266,7 @@ class CuraMcpServer {
     _heard(session);
     // A call, where the client takes a stream, answered as one: see [_stream].
     if (!batch && body is Map && body['method'] == 'tools/call' && body.containsKey('id') && _streams(r)) return _stream(out, session, body);
-    final answers = [for (final m in messages) ?await mcp.handle(session, m)];
+    final answers = await mcp.handleAll(session, messages);
     _heard(session);
     if (answers.isEmpty) return _status(out, HttpStatus.accepted);
     return _json(out, batch ? answers : answers.single);
