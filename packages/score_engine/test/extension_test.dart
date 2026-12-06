@@ -306,7 +306,7 @@ CuraPost scripted(List<Map<String, Object?>> replies, List<Map<String, dynamic>>
 }
 
 void main() {
-  test('extensions and plugins: a .cpe read as written, one run with its wires, what is wrong with one listed and found, what Lua adds and gives, the API described; a .cgp read as written, a plugin’s commands, changes and events; Cura’s tools, turns, helpers and wires', () async {
+  test('extensions and plugins: a .cpe read as written, one run with its wires, what is wrong with one listed and found, what Lua adds and gives, the API described; a .cgp read as written, a plugin’s commands, changes and events; Cura’s tools, turns, helpers and wires; its tools served to the user’s own agent over MCP', () async {
     // A .cpe is read as it was written, what this build doesn’t know kept.
     {
       final p = package(wires: [
@@ -1444,5 +1444,96 @@ void main() {
       final again = (CuraWire.openai.body('m', 'S', [], [const CuraTurn.user('hi'), read.turn])['messages'] as List)[2] as Map;
       expect([again['reasoning_content'], (again['tool_calls'] as List).single['extra_content']], ['why', {'google': {'thought_signature': 'sig'}}]);
     }
+
+    // Cura's tools offered to the user's own agent over MCP: a version agreed, the tools but Cura's
+    // own, the brief and what is showing, calls over the project showing (or named), each a step,
+    // one reaching a project the user showed since said and a change there refused once, calls one
+    // at a time and cancelled, what is wrong as JSON-RPC's errors or the tool's.
+    {
+      final a = CuraGatedHost()..memory = CuraTestMemory(['call me Maestro']), b = CuraTestHost();
+      var showing = 'A', stopped = 0;
+      final used = <CuraUse>[];
+      final mcp = CuraMcp(
+        projects: () => [
+          (name: 'A', host: a, showing: showing == 'A', selected: () => 'lanes: "Flute 1"', stop: () => stopped++),
+          (name: 'B', host: b, showing: showing == 'B', selected: () => null, stop: null),
+        ],
+        areas: a.areas,
+        sources: a.sources,
+        skills: a.skills,
+        version: '1.0',
+        onUse: used.add,
+      );
+      final s = mcp.session('s1');
+      var ids = 0;
+      Future<Map<String, Object?>?> ask(String method, [Map<String, Object?>? params]) =>
+          mcp.handle(s, {'jsonrpc': '2.0', 'id': ++ids, 'method': method, 'params': ?params});
+      Future<(String, bool)> call(String tool, Map<String, Object?> args) async {
+        final result = (await ask('tools/call', {'name': tool, 'arguments': args}))!['result'] as Map;
+        return ((result['content'] as List).single['text'] as String, result['isError'] as bool);
+      }
+
+      final init = (await ask('initialize', {'protocolVersion': '2025-06-18', 'clientInfo': {'name': 'claude-code'}}))!['result'] as Map;
+      expect([init['protocolVersion'], s.protocol, s.client, (init['serverInfo'] as Map)['name']], ['2025-06-18', '2025-06-18', 'claude-code', 'curator']);
+      expect(init['instructions'], allOf(contains('Start with read brief'), contains('- display*: transition'), contains('read skill <name>'), isNot(contains('You are Cura'))));
+      expect(RegExp(r'^Curator is .+\n\nStart with read brief.+\n\nHow to work:\n.+\n\nAreas .+\n\nData is .+\n\nSource: .+\n\nLanes scripts', dotAll: true)
+          .hasMatch(init['instructions'] as String), isTrue, reason: 'what matters most first: a client may keep only the start');
+      expect(((await ask('initialize', {'protocolVersion': '1999-01-01'}))!['result'] as Map)['protocolVersion'], CuraMcp.versions.first);
+      final listed = ((await ask('tools/list'))!['result'] as Map)['tools'] as List;
+      expect([for (final t in listed) t['name']], ['read', 'write', 'edit', 'find', 'run']);
+      expect([for (final t in listed) ((t['inputSchema'] as Map)['properties'] as Map).containsKey('project')], everyElement(isTrue));
+      expect([listed.first['description'], (listed.first['annotations'] as Map)['readOnlyHint'], (listed[1]['annotations'] as Map)['readOnlyHint']],
+          [contains('brief'), true, false]);
+      // The brief and what is showing; the user's notes are Cura's, never the agent's.
+      final (brief, _) = await call('read', {'at': 'brief'});
+      expect(brief, allOf(startsWith('[now] Test · 3 bars\n\n[the project as it is now'), contains('=== display.cura ==='), isNot(contains('Maestro'))));
+      expect((await call('read', {'at': '?'})).$1, isNot(contains('memory')));
+      expect(await call('read', {'at': 'now'}), ('Test · 3 bars\nselected: lanes: "Flute 1"\nopen: "A" (showing), "B"', false));
+      // A change is a call of its own, a step; what is wrong is the tool's error.
+      final begun = a.begun;
+      expect(await call('write', {'at': 'display', 'data': 'firstBar 3'}), ('ok', false));
+      expect([a.begun - begun, a.ended - a.begun + begun, (a.store['display'] as Map)['firstBar']], [1, a.ended - a.begun + begun, 3]);
+      expect(await call('write', {'at': 'display'}), ('write needs data (text)', true));
+      expect((await call('read', {'at': 'nowhere'})).$2, isTrue);
+      expect(await call('run', {'lang': 'lua', 'code': 'x = 6 * 7'}), ('(nothing)', false));
+      expect((await call('run', {'lang': 'lua', 'code': 'return x'})).$1, contains('42'));
+      expect(used.where((u) => u.tool == 'write').first, (tool: 'write', area: 'display'));
+      // The user shows B: said with the next call; a change not naming its project refused once, then made there.
+      showing = 'B';
+      final (refused, error) = await call('write', {'at': 'display', 'data': 'firstBar 9'});
+      expect([refused, error, b.store['display']], [allOf(startsWith('[now] Test · 3 bars\n\n'), contains('not done')), true, isNot(containsPair('firstBar', 9))]);
+      expect(await call('write', {'at': 'display', 'data': 'firstBar 9'}), ('ok', false));
+      expect((b.store['display'] as Map)['firstBar'], 9);
+      expect(await call('write', {'at': 'display', 'data': 'firstBar 5', 'project': 'a'}), ('ok', false));
+      expect([(a.store['display'] as Map)['firstBar'], (await call('read', {'at': 'now', 'project': 'C'})).$1], [5, 'no project "C" is open: open: "A", "B"']);
+      // One call at a time: one waiting is cancelled before its turn, one under way stopped.
+      a.gate = Completer();
+      final writing = call('write', {'at': 'display', 'data': 'firstBar 7', 'project': 'A'}), waitingId = ids + 1;
+      final waiting = call('read', {'at': 'display', 'project': 'A'});
+      await pumpEventQueue();
+      expect(await mcp.handle(s, {'jsonrpc': '2.0', 'method': 'notifications/cancelled', 'params': {'requestId': waitingId}}), isNull);
+      expect(await mcp.handle(s, {'jsonrpc': '2.0', 'method': 'notifications/cancelled', 'params': {'requestId': waitingId - 1}}), isNull);
+      a.gate!.complete();
+      expect([await writing, await waiting, stopped], [('ok', false), ('cancelled', true), 1]);
+      // JSON-RPC's own errors; a notification or a response answered with nothing.
+      expect((await ask('tools/call', {'name': 'ask', 'arguments': {}}))!['error'], {'code': -32602, 'message': 'there is no tool ask'});
+      expect(((await ask('resources/list'))!['error'] as Map)['code'], -32601);
+      expect((await ask('ping'))!['result'], isEmpty);
+      expect([await mcp.handle(s, {'jsonrpc': '2.0', 'method': 'notifications/initialized'}), await mcp.handle(s, {'jsonrpc': '2.0', 'id': 9, 'result': {}})], [null, null]);
+      expect((await mcp.handle(s, 'hi'))!['error'], {'code': -32600, 'message': 'not a JSON-RPC message'});
+      expect(CuraMcp.initializes({'id': 1, 'method': 'initialize'}), isTrue);
+    }
   });
+}
+
+/// Cura's test host with its source as files whose writes wait, while [gate] is open, for it to
+/// complete.
+class CuraGatedHost extends CuraSourceHost {
+  Completer<void>? gate;
+
+  @override
+  Future<String?> write(String area, Map<String, Object?> data) async {
+    await gate?.future;
+    return super.write(area, data);
+  }
 }

@@ -16,6 +16,7 @@ import 'cura_chat.dart';
 import 'cura_host.dart';
 import 'editor_controller.dart';
 import 'l10n/l10n.dart';
+import 'remote_ai.dart';
 import 'settings_dialog.dart';
 import 'ui_kit.dart';
 
@@ -90,8 +91,9 @@ class CuraBar extends StatefulWidget {
   static final _expanded = ValueNotifier(false);
 
   /// Shows [run]'s bar (in place of another's), the prompt given the keyboard once it's drawn
-  /// while [focus].
+  /// while [focus]; nothing while Cura's own harness is off ([RemoteAi.harness]).
   static void show(CuraRun run, {bool focus = true}) {
+    if (!RemoteAi.harness) return;
     shown.value = run;
     if (!focus) return;
     WidgetsBinding.instance
@@ -296,7 +298,8 @@ class _CuraBarState extends State<CuraBar> {
           Expanded(
             child: ready
                 ? CuraPromptField(chat: _run, focusNode: CuraBar._field)
-                : Text('Choose Cura’s model in Settings ▸ Cura.'.tr, style: TextStyle(fontSize: 13, color: colors.textMuted)),
+                : Text(_run.settings.curaOwnAgent ? 'Your own agent is on.'.tr : 'Choose Cura’s model in Settings ▸ Cura.'.tr,
+                    style: TextStyle(fontSize: 13, color: colors.textMuted)),
           ),
           const SizedBox(width: 6),
           if (!ready)

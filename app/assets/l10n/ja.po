@@ -3750,6 +3750,15 @@ msgstr "プロバイダー"
 msgid "Cura"
 msgstr "Cura"
 
+msgid "Bring your own agent"
+msgstr "自分のエージェントを使う"
+
+msgid "Cura’s tools for your agent, over MCP."
+msgstr "Cura のツールを MCP でエージェントに渡します。"
+
+msgid "Port"
+msgstr "ポート"
+
 msgid "Context"
 msgstr "コンテキスト"
 
@@ -7009,3 +7018,67 @@ msgstr "「{name}」を LilyPond {version} から更新しました。"
 #: lib/lilypond_editor.dart
 msgid "Choose the score to keep."
 msgstr "残す楽譜を選んでください。"
+
+#: lib/cura_bar.dart lib/cura_code.dart
+msgid "Your own agent is on."
+msgstr "自分のエージェントがオンです。"
+
+#: lib/settings_dialog.dart
+msgid "Cura’s bar ({key}), its panels in the code editors and its settings turn off. Your agent reaches Curator over MCP, from this computer only."
+msgstr "Cura のバー（{key}）、コードエディタの Cura パネル、Cura の設定がオフになります。エージェントは MCP で Curator を使います（このコンピュータからのみ）。"
+
+#: lib/settings_dialog.dart
+msgid "Cura’s bar, its panels in the code editors and its settings turn off. Your agent reaches Curator over MCP, from this computer only."
+msgstr "Cura のバー、コードエディタの Cura パネル、Cura の設定がオフになります。エージェントは MCP で Curator を使います（このコンピュータからのみ）。"
+
+#: lib/settings_dialog.dart
+msgid "Bring Your Own Agent?"
+msgstr "自分のエージェントを使いますか？"
+
+#: lib/settings_dialog.dart
+msgid "Not available to your agent:"
+msgstr "エージェントでは使えないもの："
+
+#: lib/settings_dialog.dart
+msgid "Cura in the LilyPond, extension and plugin editors"
+msgstr "LilyPond・拡張機能・プラグインのエディタの Cura"
+
+#: lib/settings_dialog.dart
+msgid "Cura’s helpers, plans and questions"
+msgstr "Cura のヘルパー、プラン、質問"
+
+#: lib/settings_dialog.dart
+msgid "Cura’s memory, commands and preferences"
+msgstr "Cura のメモリー、コマンド、好みの設定"
+
+#: lib/settings_dialog.dart
+msgid "One Undo step a prompt: each change is its own"
+msgstr "プロンプトごとに 1 回の取り消し：変更ごとに 1 ステップになります"
+
+#: lib/settings_dialog.dart
+msgid "Token statistics"
+msgstr "トークンの統計"
+
+#: lib/settings_dialog.dart
+msgid "Turn On"
+msgstr "オンにする"
+
+#: lib/settings_dialog.dart
+msgid "Listening"
+msgstr "待ち受け中"
+
+#: lib/settings_dialog.dart
+msgid "Listening · {agents}"
+msgstr "待ち受け中 · {agents}"
+
+#: lib/settings_dialog.dart
+msgid "Port {port} is in use."
+msgstr "ポート {port} は使用中です。"
+
+#: lib/settings_dialog.dart
+msgid "Couldn’t listen: {error}"
+msgstr "待ち受けできません：{error}"
+
+#: lib/settings_dialog.dart
+msgid "New Address"
+msgstr "新しいアドレス"

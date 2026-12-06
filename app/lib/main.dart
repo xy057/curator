@@ -29,6 +29,7 @@ import 'daw_follow_dialog.dart';
 import 'daw_link.dart';
 import 'cura_bar.dart';
 import 'cura_code.dart' show CuraCodeKinds, CuraCodeRuns;
+import 'cura_mcp.dart';
 import 'dialog_kit.dart';
 import 'edit_dialogs.dart';
 import 'editor_controller.dart';
@@ -94,7 +95,12 @@ Future<void> main(List<String> arguments) async {
   if (settings.rememberWindow) await WindowChrome.restoreFrame(settings.windowFrame);
   final updater = Updater(channel: settings.updateChannel);
   if (settings.checkForUpdates) unawaited(updater.check());
-  runApp(CuratedScoreApp(settings: settings, updater: updater, plugins: plugins, dawLink: AttaccaPlugIns.supported ? DawLink.shared : null));
+  runApp(CuratedScoreApp(
+      settings: settings,
+      updater: updater,
+      plugins: plugins,
+      dawLink: AttaccaPlugIns.supported ? DawLink.shared : null,
+      curaMcp: CuraMcpServer(settings)));
 }
 
 /// The interface's languages: each translations file the bundle has.
@@ -136,7 +142,7 @@ Stream<LicenseEntry> bundledLicenses() async* {
 }
 
 class CuratedScoreApp extends StatefulWidget {
-  const CuratedScoreApp({super.key, this.settings, this.updater, this.plugins, this.dawLink});
+  const CuratedScoreApp({super.key, this.settings, this.updater, this.plugins, this.dawLink, this.curaMcp});
 
   /// Stored preferences; in-memory defaults when not given (tests).
   final AppSettings? settings;
@@ -150,6 +156,10 @@ class CuratedScoreApp extends StatefulWidget {
   /// Attacca's end here ([DawLink.shared]), listening while Settings say; none when not
   /// given (tests: no port opened, no discovery file written).
   final DawLink? dawLink;
+
+  /// Cura's tools served to the user's own agent while Settings ▸ Cura ▸ Bring your own agent
+  /// says; none when not given (tests: no port opened).
+  final CuraMcpServer? curaMcp;
 
   @override
   State<CuratedScoreApp> createState() => _CuratedScoreAppState();
@@ -245,7 +255,7 @@ class _CuratedScoreAppState extends State<CuratedScoreApp> with SingleTickerProv
   }
 
   // The same widget each build: a change of settings rebuilds only what reads them (or the theme).
-  late final _home = AppWindow(settings: settings, updater: widget.updater, plugins: plugins, dawLink: widget.dawLink);
+  late final _home = AppWindow(settings: settings, updater: widget.updater, plugins: plugins, dawLink: widget.dawLink, curaMcp: widget.curaMcp);
 
   // Built once per accent, style, density and motion: a new ThemeData never equals the last (its extensions and button
   // styles compare by identity), so one per build would rebuild every widget that reads the
@@ -344,11 +354,12 @@ class _RenderStillBoundary extends RenderRepaintBoundary {
 /// The menus act on the tab showing; a project's tab keeps its editor as it was left while
 /// another shows.
 class AppWindow extends StatefulWidget {
-  const AppWindow({super.key, this.settings, this.updater, this.plugins, this.dawLink});
+  const AppWindow({super.key, this.settings, this.updater, this.plugins, this.dawLink, this.curaMcp});
   final AppSettings? settings;
   final Updater? updater;
   final Plugins? plugins;
   final DawLink? dawLink;
+  final CuraMcpServer? curaMcp;
 
   @override
   State<AppWindow> createState() => _AppWindowState();
@@ -456,10 +467,12 @@ class _AppWindowState extends State<AppWindow> implements PluginWindow {
     super.initState();
     FocusManager.instance.addListener(_focusChanged);
     settings.addListener(_settingsChanged);
+    _ownAgent = settings.curaOwnAgent;
     _lifecycle; // start listening for Quit
     QuitGuards.count.addListener(_tellUnsaved);
     _listenForDaw();
     widget.dawLink?.addListener(_dawsChanged);
+    widget.curaMcp?.attach(_agentProjects);
     updater.addListener(_launchCheckAnswered);
     WindowChrome.listenForOpenedFiles(
       (paths) => paths.forEach(_openFromSystem),
@@ -494,6 +507,7 @@ class _AppWindowState extends State<AppWindow> implements PluginWindow {
     FocusManager.instance.removeListener(_focusChanged);
     settings.removeListener(_settingsChanged);
     widget.dawLink?.removeListener(_dawsChanged);
+    widget.curaMcp?.detach();
     updater.removeListener(_launchCheckAnswered);
     plugins.detach(this);
     QuitGuards.count.removeListener(_tellUnsaved);
@@ -539,7 +553,31 @@ class _AppWindowState extends State<AppWindow> implements PluginWindow {
       setState(() => _tabBar = settings.tabBar);
       _menus.value++;
     }
+    // The user's own agent on, Cura's harness goes: its bar, and Edit ▸ Cura… (Home's menus too).
+    if (settings.curaOwnAgent != _ownAgent) {
+      _ownAgent = settings.curaOwnAgent;
+      if (_ownAgent) CuraBar.close();
+      _menus.value++;
+    }
   }
+
+  /// Settings ▸ Cura ▸ Bring your own agent, as the menus were last built for it (set as the
+  /// window starts, not when first read: that is after it changed).
+  bool _ownAgent = false;
+
+  /// The projects open as the user's own agent reaches them ([CuraMcpServer]): each tab's whose
+  /// page is up, by the name its tab shows, over the host its own Cura has.
+  List<CuraMcpProject> _agentProjects() => [
+        for (final p in _tabs)
+          if (p.page case final page?)
+            (
+              name: p.label.value.name,
+              host: page._curaRun.host,
+              showing: p == _showing,
+              selected: () => page.mounted ? page._curaRun.selection : null,
+              stop: page._curaRun.host.stop,
+            ),
+      ];
 
   /// Attacca: listening while Settings ▸ General ▸ DAW says so. One that can't (no port) is
   /// left off: the plug-in waits for a Curator that can.
@@ -1331,7 +1369,10 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
   /// Whether a DAW is followed (File ▸ Attacca ▸ Connect Attacca…, ticked).
   final _followsDaw = ValueNotifier(false);
 
-  late final _menuState = Listenable.merge([_hasScore, _hasMidiView, _canExport, _isSample, _edit, _midi, _followsDaw]);
+  /// Settings ▸ Cura ▸ Bring your own agent: the toolbar's Cura button and Edit ▸ Cura… go with it.
+  late final _ownAgent = ValueNotifier(settings.curaOwnAgent);
+
+  late final _menuState = Listenable.merge([_hasScore, _hasMidiView, _canExport, _isSample, _edit, _midi, _followsDaw, _ownAgent]);
 
   void _settingsChanged() {
     controller.takeSettings(settings);
@@ -1342,6 +1383,7 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
     // none), it takes the lanes back with it.
     if (!settings.toolbarOf(BarKind.instruments).holds(BarItem.script)) controller.lanes.scripting = false;
     _shown.value = _shownSettings;
+    _ownAgent.value = settings.curaOwnAgent;
   }
 
   @override
@@ -1476,6 +1518,7 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
     _isSample.dispose();
     _midi.dispose();
     _followsDaw.dispose();
+    _ownAgent.dispose();
     _edit.dispose();
     _shown.dispose();
     _keys.dispose();

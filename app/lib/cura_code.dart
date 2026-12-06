@@ -466,10 +466,10 @@ abstract final class CuraCodeRuns {
   static final _runs = Expando<Map<String, CuraCodeRun>>();
 
   /// [owner]'s conversation [key] over code of [kind], made the first time; null while AI is
-  /// hidden.
+  /// hidden, or the user's own agent takes Cura's place.
   static CuraCodeRun? of(Object owner, String key, CuraCodeKind kind, {EditorController? controller}) {
     final settings = CuraCodeRuns.settings;
-    if (settings == null || RemoteAi.hidden) return null;
+    if (settings == null || !RemoteAi.harness) return null;
     return (_runs[owner] ??= {})[key] ??= CuraCodeRun(kind, settings: settings, controller: controller);
   }
 
@@ -582,7 +582,8 @@ class _CuraPanelState extends State<CuraPanel> {
           Expanded(
             child: ready
                 ? Focus(onKeyEvent: _key, child: CuraPromptField(chat: _run, focusNode: _run.field, maxLines: 8))
-                : Text('Choose Cura’s model in Settings ▸ Cura.'.tr, style: TextStyle(fontSize: 13, color: colors.textMuted)),
+                : Text(_run.settings.curaOwnAgent ? 'Your own agent is on.'.tr : 'Choose Cura’s model in Settings ▸ Cura.'.tr,
+                    style: TextStyle(fontSize: 13, color: colors.textMuted)),
           ),
           if (!ready)
             TextButton(onPressed: () => unawaited(showSettingsDialog(context, _run.settings, page: 'Cura')), child: Text('Settings…'.tr)),

@@ -100,6 +100,11 @@ class AppCuraHost extends CuraHost {
   @override
   List<CuraArea> get areas => _areas;
 
+  /// Every project's areas and source files, the same in every host: what the user's own agent is
+  /// told of as it connects ([CuraMcp]), a project open or not.
+  static List<CuraArea> get projectAreas => _areas;
+  static Set<String> get projectSources => _sources;
+
   /// The lanes script as code, there whether or not its panel is open: the tools and what Cura is
   /// told stay the same as it opens and closes.
   @override

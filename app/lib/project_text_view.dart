@@ -265,7 +265,7 @@ class _ProjectTextViewState extends State<ProjectTextView> {
 
   /// ⌘\: the tab's Cura bar, the prompt given the keyboard (what is selected here goes with it).
   void _cura() {
-    if (CuraRun.of(_c) case final run? when !RemoteAi.hidden && _c.score != null) CuraBar.show(run);
+    if (CuraRun.of(_c) case final run? when RemoteAi.harness && _c.score != null) CuraBar.show(run);
   }
 
   void _goTo(int line) {
@@ -282,7 +282,7 @@ class _ProjectTextViewState extends State<ProjectTextView> {
       bindings: {
         const SingleActivator(LogicalKeyboardKey.keyR, meta: true): _apply,
         const SingleActivator(LogicalKeyboardKey.keyR, control: true): _apply,
-        if (!RemoteAi.hidden)
+        if (RemoteAi.harness)
           for (final k in KeyCommand.codeCura.defaults) k.activator: _cura,
       },
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
