@@ -99,7 +99,7 @@ class CuraMcpServer {
     if (wanted?.port != _serving?.port || wanted == null) await _stop();
     if (wanted == null) return;
     // A new token: the sessions made with the old one go with it.
-    if (wanted.token != _serving?.token) _sessions.clear();
+    if (wanted.token != _serving?.token) _endSessions();
     _serving = wanted;
     if (_server == null) {
       try {
@@ -126,9 +126,18 @@ class CuraMcpServer {
     final server = _server;
     _server = null;
     _serving = null;
-    _sessions.clear();
+    _endSessions();
     if (server != null) await server.close(force: true);
     _tell();
+  }
+
+  /// Every session gone (a new address, the server stopping): what their calls do stopped, those
+  /// waiting never made, so that nothing changes the project once the agent is cut off.
+  void _endSessions() {
+    for (final s in _sessions.values) {
+      mcp.stop(s);
+    }
+    _sessions.clear();
   }
 
   void _tell({int? taken, String? error}) {
@@ -170,6 +179,7 @@ class CuraMcpServer {
           final id = r.headers.value('mcp-session-id');
           if (id == null) return _refuse(out, HttpStatus.badRequest, 'no Mcp-Session-Id');
           final gone = _sessions.remove(id);
+          if (gone != null) mcp.stop(gone);
           _tell();
           return gone == null ? _refuse(out, HttpStatus.notFound, 'Session not found', code: -32001) : _status(out, HttpStatus.ok);
         default:

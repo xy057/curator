@@ -1524,6 +1524,13 @@ void main() {
       expect(await mcp.handle(s, {'jsonrpc': '2.0', 'method': 'notifications/cancelled', 'params': {'requestId': waitingId - 1}}), isNull);
       a.gate!.complete();
       expect([await writing, await waiting, stopped], [('ok', false), ('cancelled', true), 1]);
+      // The session's client gone (DELETE, a new address, the server stopping): the same for every call of its.
+      a.gate = Completer();
+      final cutOff = [call('write', {'at': 'display', 'data': 'firstBar 8', 'project': 'A'}), call('write', {'at': 'display', 'data': 'firstBar 9', 'project': 'A'})];
+      await pumpEventQueue();
+      mcp.stop(s);
+      a.gate!.complete();
+      expect([...await Future.wait(cutOff), stopped, (a.store['display'] as Map)['firstBar']], [('ok', false), ('cancelled', true), 2, 8]);
       // JSON-RPC's own errors; a notification or a response answered with nothing.
       expect((await ask('tools/call', {'name': 'ask', 'arguments': {}}))!['error'], {'code': -32602, 'message': 'there is no tool ask'});
       expect(((await ask('resources/list'))!['error'] as Map)['code'], -32601);

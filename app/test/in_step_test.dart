@@ -421,6 +421,11 @@ void main() {
         {'firstBar': 2},
       ]);
       projects.clear();
+      // A call still under way as its session ends (below) is stopped.
+      final cutOff = _Held();
+      projects.add((name: 'Cut Off', host: cutOff, showing: true, selected: () => null, stop: cutOff.stop));
+      final ending = send('POST', path,
+          body: rpc('tools/call', 7, {'name': 'write', 'arguments': {'at': 'display', 'data': 'firstBar 3', 'project': 'Cut Off'}}), headers: headers);
       // The token as a bearer's too; what isn't MCP's refused, saying why.
       final bearer = await send('POST', '/mcp', body: init, headers: {'authorization': 'Bearer ${withAgent.curaMcpToken}'});
       expect([bearer.status, bearer.session, bearer.session == session], [200, isNotNull, false]);
@@ -434,6 +439,9 @@ void main() {
       ], [(400, -32600), (405, 'POST, DELETE'), (400, null), (404, null)]);
       // Its session ended by the client; a new address leaves out every agent given the old one.
       expect([(await send('DELETE', path, headers: headers)).status, (await send('DELETE', path, headers: headers)).status], [200, 404]);
+      expect(cutOff.stopped, 1);
+      expect((await ending).status, 200);
+      projects.clear();
       withAgent.newCuraMcpToken();
       await settle((s) => s.agents.isEmpty);
       expect([(await send('POST', path, body: init)).status, (await send('POST', Uri.parse(CuraMcpServer.address(port, withAgent.curaMcpToken)).path, body: init)).status],
@@ -458,10 +466,17 @@ void main() {
   });
 }
 
-/// A project whose changes wait until the test lets them go: what was written, once it was.
+/// A project whose changes wait until the test lets them go, or the call is stopped: what was
+/// written, once it was.
 class _Held extends CuraHost {
   final release = Completer<void>();
   Map<String, Object?>? written;
+  var stopped = 0;
+
+  void stop() {
+    stopped++;
+    if (!release.isCompleted) release.complete();
+  }
 
   @override
   List<CuraArea> get areas => const [(name: 'display', about: 'bar numbers', writes: true, core: true)];

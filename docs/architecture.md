@@ -2426,7 +2426,10 @@ the response unbuffered, since a buffered one's flush keeps what was written unt
 end; a client gone isn't a cancellation), no stream of the server's own (it asks the client
 nothing: GET is 405), a POST of only
 notifications 202, a session begun by initialize alone (`Mcp-Session-Id`, 32 kept, the least
-lately used dropped; DELETE ends one; one unknown 404, so the client begins again), a batch of 100
+lately used dropped; DELETE ends one; one unknown 404, so the client begins again; one ended,
+by DELETE, New Address or the server stopping, its calls stopped and those waiting never made,
+`CuraMcp.stop`, so that nothing changes the project once the agent is cut off, while one
+dropped as the 33rd begins is only forgotten, a call of its answered still), a batch of 100
 at most, a body of 8 MiB, an `MCP-Protocol-Version` it doesn't speak 400. A POST with no session
 is 400 of -32000: that is how a client of 2026-07-28, which has no sessions and asks first with
 `server/discover`, learns to begin with initialize, as Claude Code does. A port in use is said in

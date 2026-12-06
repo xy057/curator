@@ -182,6 +182,15 @@ class CuraMcp {
     return before.then((_) => call()).whenComplete(done.complete);
   }
 
+  /// Every call of [s] stopped, its client gone (DELETE, a new address, the server stopping):
+  /// those waiting their turn never made, those under way stopped.
+  void stop(CuraMcpSession s) {
+    s._cancelled.addAll(s._waiting);
+    for (final p in {...s._running.values}) {
+      p.stop?.call();
+    }
+  }
+
   /// Request [id] of [s] cancelled by the client: stopped where it is under way, never made where
   /// it waits its turn (one done already, or never asked, nothing).
   void _cancel(CuraMcpSession s, Object? id) {
