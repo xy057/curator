@@ -394,6 +394,9 @@ void main() {
       final headers = {'mcp-session-id': session, 'mcp-protocol-version': '2025-06-18'};
       final told = await send('POST', path, body: rpc('notifications/initialized'), headers: headers);
       expect([told.status, told.body], [202, null]);
+      // A body past the most taken is answered so, not cut off unanswered.
+      final large = await send('POST', path, body: {'pad': 'x' * CuraMcpServer.mostBytes}, headers: headers);
+      expect([large.status, errorOf(large.body)], [413, -32000]);
       // A call answered as a stream where the client takes one, as MCP's do: its first bytes at once, then its answer.
       final called = await send('POST', path,
           body: rpc('tools/call', 2, {'name': 'read', 'arguments': {'at': 'now'}}), headers: {...headers, 'accept': 'application/json, text/event-stream'});
@@ -417,6 +420,11 @@ void main() {
       request.write(jsonEncode(rpc('tools/call', 6, {'name': 'write', 'arguments': {'at': 'display', 'data': 'firstBar 2', 'project': 'Held'}})));
       final chunks = StreamIterator((await request.close()).transform(utf8.decoder));
       expect([await chunks.moveNext().timeout(const Duration(seconds: 10)), chunks.current, held.written], [true, ':\n\n', null]);
+      // As many sessions begun meanwhile as are held: the one pushed out is never this one, its call under way (below,
+      // it is still known).
+      for (var i = 0; i < CuraMcpServer.mostSessions; i++) {
+        await send('POST', path, body: rpc('initialize', 1, {'protocolVersion': '2025-06-18'}));
+      }
       await Future<void>.delayed(const Duration(milliseconds: 700));
       expect(CuraMcpServer.state.value.agents, ['claude-code']);
       held.release.complete();
@@ -428,6 +436,9 @@ void main() {
         'event: message\ndata: ${jsonEncode({'jsonrpc': '2.0', 'id': 6, 'result': {'content': [{'type': 'text', 'text': 'ok'}], 'isError': false}})}\n\n',
         {'firstBar': 2},
       ]);
+      // Its call answered, it is the latest used: one more session begun pushes out another, not it.
+      await send('POST', path, body: rpc('initialize', 1, {'protocolVersion': '2025-06-18'}));
+      expect((await send('POST', path, body: rpc('ping', 9), headers: headers)).status, 200);
       await settle((s) => s.agents.isEmpty);
       expect(CuraMcpServer.state.value.agents, isEmpty);
       CuraMcpServer.lately = lately;
@@ -471,6 +482,14 @@ void main() {
       final taken = await ServerSocket.bind(InternetAddress.loopbackIPv4, port + 1);
       withAgent.curaMcpPort = port + 1;
       await settle((s) => s.taken != null);
+      // Tried again as another setting changes: the port still said meanwhile, not taken away till the try fails anew.
+      final said = <int?>[];
+      void hear() => said.add(CuraMcpServer.state.value.taken);
+      CuraMcpServer.state.addListener(hear);
+      withAgent.curaHelpers = !withAgent.curaHelpers;
+      await Future<void>.delayed(const Duration(milliseconds: 60));
+      CuraMcpServer.state.removeListener(hear);
+      expect(said, everyElement(port + 1));
       slow.release.complete();
       for (var i = 0; i < 200 && slow.written == null; i++) {
         await Future<void>.delayed(const Duration(milliseconds: 5));

@@ -36,8 +36,9 @@ Future<PluginPackage?> showPluginEditor(
     ));
 
 /// What the plugins' Reference lists after the libraries: the events, the app's commands and
-/// its settings, each put in the code as it would be written.
-final List<ReferenceSection> pluginReferenceSections = [
+/// its settings, each put in the code as it would be written. Made as it is asked for, not once:
+/// the commands left out change in a run (Cura… while the user's own agent is on, [RemoteAi.leaves]).
+List<ReferenceSection> get pluginReferenceSections => [
   (
     title: 'Events',
     summary: 'What app.on listens to.',

@@ -75,6 +75,7 @@ class _ProjectTextViewState extends State<ProjectTextView> {
   @override
   void initState() {
     super.initState();
+    _run = CuraRun.of(_c)?..addListener(_curaFollowed);
     // What was left unapplied as it last closed, taken up again: the project as it is now
     // taken in ([_refresh]), as it is where the file couldn't be written; that, as read from the
     // file, with \n between its lines as the code has them, so that a file with CRLF isn't
@@ -107,6 +108,7 @@ class _ProjectTextViewState extends State<ProjectTextView> {
 
   @override
   void dispose() {
+    _run?.removeListener(_curaFollowed);
     if (_script?.site == _site) _script!.site = null;
     _checking?.cancel();
     _refreshing?.cancel();
@@ -268,6 +270,17 @@ class _ProjectTextViewState extends State<ProjectTextView> {
     if (CuraRun.of(_c) case final run? when RemoteAi.harness && _c.score != null) CuraBar.show(run);
   }
 
+  /// Cura's harness on, as last built: ⌘\ is bound only while it is (off, the key goes on to
+  /// whatever else has it, a menu's or a plugin's command), and this is built again as the switch
+  /// turns (Bring your own agent), as the tab's run tells it ([CuraChat] notifies then), which
+  /// nothing else does.
+  late bool _harness = RemoteAi.harness;
+  CuraRun? _run;
+  void _curaFollowed() {
+    if (RemoteAi.harness == _harness || !mounted) return;
+    setState(() => _harness = RemoteAi.harness);
+  }
+
   void _goTo(int line) {
     final index = (line - 1).clamp(0, _code.lineCount - 1);
     _code.selection = CodeLineSelection.collapsed(index: index, offset: _code.codeLines[index].length);
@@ -282,7 +295,7 @@ class _ProjectTextViewState extends State<ProjectTextView> {
       bindings: {
         const SingleActivator(LogicalKeyboardKey.keyR, meta: true): _apply,
         const SingleActivator(LogicalKeyboardKey.keyR, control: true): _apply,
-        if (RemoteAi.harness)
+        if (_harness)
           for (final k in KeyCommand.codeCura.defaults) k.activator: _cura,
       },
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [

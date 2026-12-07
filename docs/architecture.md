@@ -2406,7 +2406,10 @@ does that the agent can't over MCP (`_confirmOwnAgent`), off at once. While it i
 features leaves a command out (`RemoteAi.leaves('cura')`), the code editors' button, ⌘\ and
 panel too, an editor open as the switch turns following it (each editor's `_harness`, as its
 run tells it: `CuraCodeRuns.of` makes the run all the same, so one opened while the switch is on
-has it once it is off), ⌘\ left out of Settings ▸ Shortcuts (`KeyCommand.harness`), the keys
+has it once it is off; the Script panel's project text, whose ⌘\ opens the tab's bar, follows
+it the same way, built again as the tab's run tells it, `_curaFollowed`, which nothing else
+does: its ⌘\ is bound only while the harness is on, and off goes on to whatever else has the
+key), ⌘\ left out of Settings ▸ Shortcuts (`KeyCommand.harness`), the keys
 still theirs (`KeyCommand.holdsKeys`: `\` given to another meanwhile would run both once the
 switch is off), the bar closed as the switch turns on (the window's `_settingsChanged`,
 `CuraBar.close`: one shows under a dialog, Settings too) and `CuraBar.show` showing nothing, a conversation
@@ -2414,7 +2417,8 @@ can't be sent (`CuraChat.ready`) and one under way is stopped as the switch turn
 said in the tab (`_curaFinished`, whose Show would show nothing); Settings ▸ Cura
 keeps the switch, its address and port, and Statistics, the harness's rows, Commands and Memory
 left out (`_harness`), kept for when it is off. The menus and toolbars are built again as it turns
-(the window's `_menus`, each page's `_ownAgent` in its `_menuState`).
+(the window's `_menus`, each page's `_ownAgent` in its `_menuState`), and the plugin editor's
+Reference lists the commands left out as it is built, not once (`pluginReferenceSections`).
 
 The server (`CuraMcpServer`, `cura_mcp.dart`) is made by main() alone, so a test's window opens no
 port, and is attached to the window's tabs (`_agentProjects`: each tab's page, by the name its tab
@@ -2436,16 +2440,19 @@ the response unbuffered, since a buffered one's flush keeps what was written unt
 end; a client gone isn't a cancellation), no stream of the server's own (it asks the client
 nothing: GET is 405), a POST of only
 notifications 202, a session begun by initialize alone (`Mcp-Session-Id`, 32 kept, the least
-lately used dropped; DELETE ends one; one unknown 404, so the client begins again; one ended,
+lately used dropped, by when a request of its last came or was answered, `_heard`, one with a
+call waiting or under way last: it is in use, however long ago its request came; DELETE ends one; one unknown 404, so the client begins again; one ended,
 by DELETE, New Address or the server stopping, its calls stopped and those waiting never made,
 `CuraMcp.stop`, so that nothing changes the project once the agent is cut off, while one
 dropped as the 33rd begins is only forgotten, a call of its answered still), a batch of 100
-at most, a body of 8 MiB, an `MCP-Protocol-Version` it doesn't speak 400. A POST with no session
+at most, a body of 8 MiB (one larger read to its end and kept no more, then 413: left unread,
+dart:io closes its connection before the answer), an `MCP-Protocol-Version` it doesn't speak 400. A POST with no session
 is 400 of -32000: that is how a client of 2026-07-28, which has no sessions and asks first with
 `server/discover`, learns to begin with initialize, as Claude Code does. A port in use is said in
 Settings (`state.taken`; one this process holds, Attacca's, the VM refuses itself), as is any
-other failure (kept till it next tries, `_failed`, so that a call ending meanwhile doesn't take
-it away) and the agents at work lately, by the names they gave: a call of theirs waiting its turn
+other failure (kept till its next try says how it went, `_failed`, so that neither a call ending
+meanwhile nor the try itself, made as any setting changes, takes it away: `_stop`'s `quiet`) and
+the agents at work lately, by the names they gave: a call of theirs waiting its turn
 or under way (`CuraMcpSession.busy`), or a request of theirs come or answered in the last five
 minutes (`lately`, `_heard`), not every session held, as a client gone says nothing (Claude Code
 never ends its session).
@@ -2453,46 +2460,84 @@ never ends its session).
 What the agent is given is the engine's (`CuraMcp`, `cura/mcp.dart`). At initialize the version
 asked if it is one of those, else the latest, and instructions (`CuraTools.agent`: what Curator
 is, to start with `read brief` and `read now`, how to work (a change a call and an Undo step, a
-change refused once after the user shows another project), then the paragraphs Cura's system text
+change refused after the user shows another project until it reads what is showing), then the paragraphs Cura's system text
 has, from the same `_parts`, so they never differ: what matters most first, since a client may
 keep only the start (Claude Code 4,096 characters; Codex the first 512 standing alone), the lanes
 scripts' statements and the code last, which `read help lanes` and `read files` give again).
 Its tools are Cura's but those that are Cura's own (plan, agent, ask, memory), each with a
-`project` (a tab's name; none, the one showing), annotated read-only or not; `read brief` gives
+`project` (a tab's name; none, the one showing, else the only one open), annotated read-only or not; `read brief` gives
 the brief as a conversation's first prompt has it, `read now` what is showing and selected and
 the projects open. A call is made over the project named, else the one showing, else the only one
-open (`_pick`); one naming none that reaches another project than the session's last such call
-did (`_shown`: by an id of the project's, `_projectId`, not its host, so that a project closed
-since isn't kept), the user having shown it since, or that is the session's first (a session the
+open (`_pick`: a name given and a tab's compared without the spaces at their ends, as a tab keeps
+its file's, "Sonata .pdf"); one naming none that reaches another project than the session's last such call
+did (`_shown`, a `_Reach`: by an id of the project's, `_projectId`, not its host, so that a project closed
+since isn't kept), the user having shown it since (or, Curator showing its Home, it the only one
+open now, as a refusal then says, not that the user shows it), or that is the session's first (a session the
 client began again after a 404, Curator or the switch turned off and on, makes the call again in
 it unasked, as Claude Code does, knowing nothing of what its agent read), starts with its status
-(`[now]`; the brief and `read now` say it themselves), and is refused once if it changes
-something, so that what was read of one isn't written into the other. A call
+(`[now]`; the brief and `read now` say it themselves), and is refused if it changes
+something, so that what was read of one isn't written into the other, until the agent has asked
+what is showing: a `read now` or `read brief` naming none has answered (`_Reach.unread`, the
+refusal saying so each time, a read meanwhile made and told once). Not once only, nor by when a
+call was asked: a client makes a turn's changes one after another (Claude Code does, the second
+sent once the first's refusal is back and before its model hears of it), or at once, or in a
+batch, and each is refused. A call
 naming its project changes nothing of this: the agent naming another isn't the user showing it,
-and a project shown while the agent named another is still said. Calls are made one at a
+and a project shown while the agent named another is still said. A name one tab has, under
+which the session's calls met no other project, is made at once, the agent saying which it
+means. But a name several tabs share reaches the one showing (`_pick`, which says so, `shared`:
+two tabs "Untitled", Sonata.musicxml and Sonata.pdf) and says no more than naming none, and one
+closed may be another's since: a session keeps what its calls reach under each project's name
+(`_named`, a `_Reach` by the name in lower case without the spaces at its ends, as a name so
+given reaches one so named),
+however they named it: by the name, or naming none (the agent is told the name with what is
+showing). A tab of the name closed, opened or shown, or a project saved under it, and the next
+call reaching one so named, either way, moves it if that is another, and a change by the name
+is refused the same
+way until a `read now` or `read brief` by it, or naming none reaching that one, has answered:
+from the session's first by a name several have (the agent may have read the other in a session
+before this one), and whenever the name reaches another than the session's calls last did under
+it (the one read naming none closed, its twin or a new "Untitled" left; the name's own project
+read again after the other was read naming none; a project saved under the name of one read and
+closed, whatever calls naming none reached of it meanwhile). Two tabs whose names differ only in
+case, or in spaces at their ends (Sonata.musicxml and "Sonata .pdf"), share one: a change by
+either's name after the other was reached is refused once, the price of a name given in another
+case, or as read now lists it, never reaching the twin unchecked. A `read now` or `read brief`
+lets changes go on once it has answered, not once the agent has heard it: a change the agent
+sends in the same turn, before its model has the answer, is made (the server can't tell the
+two apart in a client that sends a turn's calls one after another). Calls are made one at a
 time, whatever session they are of (`_inTurn`), each its own Undo step (`CuraHost.beginCall`,
 `endCall`, the call made in a zone of its own, `CuraHost.inCall`: in the app its mark and its
 steps apart from a prompt's, which may still be under way as the switch turns, neither joining
 the other's);
 one cancelled while it waits is never made, one under way is stopped (`stop`: a lanes script or
-macro then changes nothing). What a tool refuses or throws is its result's error
-(`isError`), as Cura is told it; a tool or method there isn't, a JSON-RPC error. The host the
+macro then changes nothing); a batch's calls all wait from when it is taken (`handleAll`, which
+answers every POST but a streamed call), so one cancelled, or whose session ends, while an earlier
+one of the batch is under way is never made either. What a tool refuses or throws is its result's error
+(`isError`), as Cura is told it, cut to the 16,000 characters a result holds before `[now]` is put
+before it (a page fills a result to its last line, which says where to read on); a tool or method there isn't, a JSON-RPC error. The host the
 agent reaches has no memory (the user's notes are Cura's) and asks no question (the agent asks in
 its own window). Each call is counted in Statistics as Cura's are (`onUse`); tokens aren't (the
 agent's model isn't Curator's to count). What the agent can't do that Cura does, as the dialog
 says: Cura in the LilyPond, extension and plugin editors (only the project's own code is served),
 helpers, plans and questions in Curator, memory, commands and preferences, one Undo step a prompt,
 token statistics. Its check is a section of the extensions test (the protocol over two projects:
-instructions, tools, the brief, a change a step, the project shown changed under a session, a
+instructions, tools, the brief, a change a step, the project shown changed under a session
+(a change refused, and the next, a read meanwhile made, until read now; two at once and a batch's
+each refused), a
 call naming its project made there and not taken for the user showing it, a session begun again
-(its first call naming none said, a change refused once), a project named that isn't open and the
+(its first call naming none said, a change refused until it reads the brief), a project named that isn't open and the
 Home showing, a call cancelled waiting and one under way, a session ended (the call waiting
-cancelled), a project closed kept by no session (its host collected), JSON-RPC's errors), of the
+cancelled, a batch's later calls too), a name two tabs share (a change by it refused once it
+reaches the other than the brief read naming none, and again once the user shows the other, until read by it; a session's first by it a change; the one read naming none closed; the name's own project after the other was read naming none; a project saved under the name; made once the name is one tab's; a tab's name ending in a space), a call naming none with Curator showing its Home (the refusal saying so), a page as long as a result may be told what is
+showing (its last line kept), a project closed kept by no session (its host collected), JSON-RPC's errors), of the
 in-step test (the harness left out, its `\` still Cura…'s, and back, and the server over HTTP:
-refused from a page or without the token, a later client's first ask, a session, a call streamed
-(its first bytes before it is done), the agent named through its call and not once quiet, a
+refused from a page or without the token, a later client's first ask, a session, a body too
+large (413), a call streamed
+(its first bytes before it is done), the agent named through its call, its session not the one
+pushed out as 32 others begin nor as one more does once it is answered, and not once quiet, a
 bearer's token, a batch, GET, DELETE (a call under way stopped), a new address, a port in use
-(still said once a call under way ends)) and of the Undo test (a call during a prompt its own
+(still said once a call under way ends, and while it is tried again)) and of the Undo test (a call during a prompt its own
 step, neither joining the other's; Cura stopped while its script hears the recording changing
 nothing, though a call begins meanwhile).
 

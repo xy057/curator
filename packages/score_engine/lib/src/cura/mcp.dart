@@ -22,8 +22,8 @@ import 'tools.dart';
 typedef CuraMcpProject = ({String name, CuraHost host, bool showing, String? Function() selected, void Function()? stop});
 
 /// One client's session ([CuraMcp.session]): the protocol agreed, the client as it named itself,
-/// the project its last call naming none reached, and each project's tools (Lua's globals kept from one run to
-/// the next).
+/// the project its calls naming none reach and what its agent has heard of it, and each project's
+/// tools (Lua's globals kept from one run to the next).
 class CuraMcpSession {
   CuraMcpSession._(this.id);
 
@@ -36,11 +36,15 @@ class CuraMcpSession {
   /// The client as it named itself at initialize ("claude-code"); null where it didn't.
   String? client;
 
-  /// The project the session's last call naming none reached (the one showing), by its id
-  /// ([CuraMcp._projectId]): the user having shown another since, the next such call is told so, a
-  /// change refused once; so is the first such call (null). Its id, not its host, so that a
-  /// project closed since isn't kept.
-  int? _shown;
+  /// The project the session's calls naming none reach (the one showing, else the only one open);
+  /// null before its first.
+  _Reach? _shown;
+
+  /// The project its calls reach under each project's name (in lower case, without the spaces at
+  /// its ends, as a name so given reaches one so named: [CuraMcp._pick]), however they named it: by
+  /// the name, or naming none (the agent told the name with what is showing). A name several tabs
+  /// share reaches the one showing, and one closed may be another's since.
+  final _named = <String, _Reach>{};
   final _tools = Expando<CuraTools>();
 
   /// Calls waiting their turn, those cancelled meanwhile, and those under way (by JSON-RPC id).
@@ -49,6 +53,22 @@ class CuraMcpSession {
 
   /// Whether a call of its waits its turn or is under way.
   bool get busy => _waiting.isNotEmpty || _running.isNotEmpty;
+}
+
+/// The project a session's calls reach one way (naming none, or under a name), by its id
+/// ([CuraMcp._projectId]; not its host, so that a project closed since isn't kept), and what the
+/// agent has heard of it. [unread] from the [first] call reaching it that way (one a client began
+/// again knows nothing of what its agent read), and from when the calls come to reach another (the
+/// user showing it, a tab of the name closed, opened or shown, a project saved under it), until the
+/// agent asks what it is that way (read now, read brief; naming none, the name is said too): a
+/// change is refused meanwhile, however many and however they come (at once, one after another, in
+/// a batch), as a client may make all a turn's calls before its agent hears of the first's refusal.
+/// A name one tab has, the calls having met no other under it, says which it means: read from a
+/// call by it. [said]: a call was told so already ([now]), the reads after it not again.
+class _Reach {
+  _Reach(this.project);
+  int project;
+  var unread = true, first = true, said = false;
 }
 
 /// Cura's tools as an MCP server answers with them, over the projects open ([projects]), every
@@ -119,7 +139,7 @@ class CuraMcp {
     'run': (title: 'Run Code', reads: false),
   };
   static const _reads = 'Also brief: the project as it is now (start there); now: what is showing and selected, and the projects open.';
-  static const _project = {'type': 'string', 'description': "an open project's name, as read now lists them; none: the one showing"};
+  static const _project = {'type': 'string', 'description': "an open project's name, as read now lists them; none: the one showing, else the only one open"};
 
   /// A new session, to be known by [id].
   CuraMcpSession session(String id) => CuraMcpSession._(id);
@@ -181,6 +201,25 @@ class CuraMcp {
     return _error(id, -32601, 'there is no method $method');
   }
 
+  /// What answers each of [messages], a batch of [session]'s, one after the other: those owed no
+  /// answer left out. Every call of the batch waits its turn from now, not from when the one before
+  /// it has answered: one cancelled meanwhile, or whose session ends ([stop]), is never made.
+  Future<List<Map<String, Object?>>> handleAll(CuraMcpSession session, List<Object?> messages) async {
+    final calls = {
+      for (final m in messages)
+        if (m is Map && m['method'] == 'tools/call')
+          if (m['id'] case final Object id when id is String || id is num) id,
+    };
+    session._waiting.addAll(calls);
+    try {
+      return [for (final m in messages) ?await handle(session, m)];
+    } finally {
+      // (one answered before its turn, there being no tool it names, was never taken out)
+      session._waiting.removeAll(calls);
+      session._cancelled.removeAll(calls);
+    }
+  }
+
   // MARK: Calls
 
   /// The calls' turn: one at a time, whichever session they are of, so that there is never more
@@ -222,25 +261,60 @@ class CuraMcp {
       if (s._cancelled.remove(id)) return (text: 'cancelled', error: true);
       T need<T>(String key, String type) => a[key] is T ? a[key] as T : throw FormatException('$name needs $key ($type)');
       T? may<T>(String key, String type) => a[key] == null ? null : need<T>(key, type);
+      // What is showing, said before the result ([now]): room of its own past the most a result holds, as a page fills
+      // that to its last line, which says where to read on.
       var now = '';
+      // The agent told what its calls reach, once this one has answered (read now, read brief): changes go on.
+      void Function()? heard;
       try {
-        final open = projects(), named = may<String>('project', 'text'), project = _pick(open, named), host = project.host;
+        final open = projects(), named = may<String>('project', 'text');
+        final (:project, :shared) = _pick(open, named);
+        final host = project.host;
         final tools = s._tools[host] ??= CuraTools(_AgentHost(host), most: most);
-        // A call naming no project reaching another than the last such call did, the user having shown it since, or the
-        // session's first (one a client began again after a 404 knows nothing of what its agent read, as Claude Code
-        // makes the call again in it unasked): said first (the brief and read now say it themselves), and a change
-        // refused once, so that what was read of one isn't written into the other. One naming its project is made
-        // there and changes nothing of this: the agent naming another isn't the user showing it.
-        if (named == null) {
-          final shown = _projectId(host), first = s._shown == null, moved = s._shown != shown;
-          s._shown = shown;
-          if (moved) {
-            final says = name == 'read' && switch (a['at']) { final String at => at.trim() == 'brief' || at.trim() == 'now', _ => false };
-            if (!says) now = '[now] ${_line(host.status)}\n\n';
-            final changes = switch (name) { 'write' || 'edit' => true, 'run' => a['check'] != true && a['lang'] != 'lua', _ => false };
-            final why = first ? 'the project showing may not be the one read before' : 'the user shows another project now';
-            if (changes) return (text: '${now}not done: $why. read now, then call again', error: true);
+        // What the session's calls reach, naming none and under the project's name: a call reaching another than the
+        // last did that way, or the first, is said first (the brief and read now say it themselves), and a change
+        // refused, so that what was read of one isn't written into the other, until the agent asks what that is (read
+        // now, read brief). Not once only: the agent's other changes of that turn come after the refusal and before it
+        // hears of it (Claude Code makes them one after another). Naming none, the one the user shows, else the only one
+        // open (Curator showing its Home, as a refusal then says), and the session's first (one a client began again
+        // after a 404 knows nothing of what its agent read, as Claude Code makes the call again in it unasked). Under a name, every call reaching a project so named, by the name or naming none (the agent told
+        // the name with what is showing; told it, naming none, as read now or the brief answers): a tab of the name
+        // closed, opened or shown, or a project saved under it, and the name reaches another. A name one tab has, the
+        // calls having met no other under it, says which it means; one several have reaches the one showing, and says
+        // no more than naming none (the agent may have read the other in a session before this one). A call naming its
+        // project changes nothing of what naming none reaches (the agent naming another isn't the user showing it).
+        final shown = _projectId(host), key = named?.trim(), title = project.name.trim().toLowerCase();
+        _Reach reach(_Reach? r, void Function(_Reach) keep) {
+          if (r == null) {
+            keep(r = _Reach(shown));
+          } else if (r.project != shown) {
+            r
+              ..project = shown
+              ..unread = true
+              ..first = false
+              ..said = false;
           }
+          return r;
+        }
+
+        final byName = reach(s._named[title], (r) => s._named[title] = r);
+        if (key != null && byName.first && !shared) byName.unread = false;
+        final r = key == null ? reach(s._shown, (r) => s._shown = r) : byName;
+        if (name == 'read' && switch (a['at']) { final String at => at.trim() == 'brief' || at.trim() == 'now', _ => false }) {
+          heard = () {
+            r.unread = false;
+            byName.unread = false;
+          };
+        } else if (r.unread) {
+          final changes = switch (name) { 'write' || 'edit' => true, 'run' => a['check'] != true && a['lang'] != 'lua', _ => false };
+          if (changes || !r.said) now = '[now] ${_line(host.status)}\n\n';
+          r.said = true;
+          final why = key != null
+              ? (r.first ? 'several projects are named "$key", and this is the one showing' : 'another project named "$key" is reached now')
+              : project.showing
+                  ? (r.first ? 'the project showing may not be the one read before' : 'the user shows another project now')
+                  : (r.first ? 'the only project open may not be the one read before' : 'another project is the only one open now');
+          if (changes) return (text: '${now}not done: $why. read now${key == null ? '' : ' with project "$key"'}, then call again', error: true);
         }
         onUse?.call(tools.useOf((id: '$id', name: name, args: a)) ?? (tool: name, area: null));
         s._running[id] = project;
@@ -251,6 +325,7 @@ class CuraMcp {
             final at = name == 'read' ? need<String>('at', 'text').trim() : null;
             if (at == 'brief') {
               final brief = await tools.brief(briefChars, {}, first: true);
+              heard?.call();
               return (text: '$now[now] ${_line(host.status)}\n\n${brief ?? ''}', error: false);
             }
             final text = switch (name) {
@@ -267,40 +342,45 @@ class CuraMcp {
                 }(),
               _ => throw FormatException('there is no tool $name'),
             };
-            return (text: _cut('$now$text', most), error: false);
+            heard?.call();
+            return (text: '$now${_cut(text, most)}', error: false);
           });
         } finally {
           s._running.remove(id);
           host.endCall();
         }
       } on FormatException catch (e) {
-        return (text: _cut('$now${e.message}', most), error: true);
+        return (text: '$now${_cut(e.message, most)}', error: true);
       } on StateError catch (e) {
-        return (text: _cut('$now${e.message}', most), error: true);
+        return (text: '$now${_cut(e.message, most)}', error: true);
       } on ArgumentError catch (e) {
-        return (text: _cut('$now${e.message}', most), error: true);
+        return (text: '$now${_cut('${e.message}', most)}', error: true);
       } on Object catch (e) {
-        return (text: _cut('$now$e', most), error: true);
+        return (text: '$now${_cut('$e', most)}', error: true);
       }
     });
   }
 
-  /// The project a call reaches: the one [name]d (as its tab says it, else in any case; of several
-  /// so named, the one showing), else the one showing, else the only one open.
-  static CuraMcpProject _pick(List<CuraMcpProject> open, String? name) {
+  /// The project a call reaches: the one [name]d (as its tab says it, else in any case; the spaces
+  /// at the ends of either left out, as a tab's name keeps its file's, "Sonata .pdf"; of several so
+  /// named, the one showing), else the one showing, else the only one open. And whether the name is
+  /// several's ([shared]): it then says no more than naming none does.
+  static ({CuraMcpProject project, bool shared}) _pick(List<CuraMcpProject> open, String? name) {
     if (open.isEmpty) throw const FormatException('no project is open in Curator: ask the user to open one');
     String names() => 'open: ${[for (final p in open) '"${p.name}"'].join(', ')}';
     if (name == null) {
-      return open.where((p) => p.showing).firstOrNull ??
+      final showing = open.where((p) => p.showing).firstOrNull ??
           (open.length == 1 ? open.single : throw FormatException('no project is showing (Curator shows its Home): name one, ${names()}'));
+      return (project: showing, shared: false);
     }
     final wanted = name.trim();
-    var named = [for (final p in open) if (p.name == wanted) p];
-    if (named.isEmpty) named = [for (final p in open) if (p.name.toLowerCase() == wanted.toLowerCase()) p];
+    var named = [for (final p in open) if (p.name.trim() == wanted) p];
+    if (named.isEmpty) named = [for (final p in open) if (p.name.trim().toLowerCase() == wanted.toLowerCase()) p];
     if (named.isEmpty) throw FormatException('no project "$wanted" is open: ${names()}');
-    if (named.length == 1) return named.single;
-    return named.where((p) => p.showing).firstOrNull ??
+    if (named.length == 1) return (project: named.single, shared: false);
+    final showing = named.where((p) => p.showing).firstOrNull ??
         (throw FormatException('${named.length} projects are named "$wanted": ask the user to show the one meant'));
+    return (project: showing, shared: true);
   }
 
   /// What read now gives: what [p] shows, what is selected in it, and the projects open.

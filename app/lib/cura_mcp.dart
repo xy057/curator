@@ -57,8 +57,9 @@ class CuraMcpServer {
   HttpServer? _server;
   ({int port, String token})? _serving;
 
-  /// The sessions held, by Mcp-Session-Id, and when each was last used: past [mostSessions], the
-  /// least lately used go.
+  /// The sessions held, by Mcp-Session-Id, the latest used last (a request of its come or
+  /// answered: [_heard]): past [mostSessions], the least lately used go, one with a call waiting
+  /// or under way last.
   final _sessions = <String, CuraMcpSession>{};
   static const mostSessions = 32;
 
@@ -95,8 +96,10 @@ class CuraMcpServer {
   /// as the settings next change.
   Future<void> _follow() async {
     final wanted = settings.curaOwnAgent && !RemoteAi.hidden ? (port: settings.curaMcpPort, token: settings.curaMcpToken) : null;
-    if (wanted == _serving && (wanted == null || _server != null)) return;
-    if (wanted?.port != _serving?.port || wanted == null) await _stop();
+    if (wanted == _serving && (wanted == null ? _failed == null : _server != null)) return;
+    // Stopped to listen elsewhere or to try again, what was said (the port taken) is kept until the new try says:
+    // taken away first, it would blink out as any setting changes.
+    if (wanted?.port != _serving?.port || wanted == null) await _stop(quiet: wanted != null);
     if (wanted == null) return;
     // A new token: the sessions made with the old one go with it.
     if (wanted.token != _serving?.token) _endSessions();
@@ -106,6 +109,7 @@ class CuraMcpServer {
         final server = await HttpServer.bind(InternetAddress.loopbackIPv4, wanted.port);
         server.listen((r) => unawaited(_serve(r)), onError: (Object _) {});
         _server = server;
+        _failed = null;
       } on SocketException catch (e) {
         _serving = null;
         _failed = (taken: _inUse(e) ? wanted.port : null, error: _inUse(e) ? null : e.osError?.message ?? e.message);
@@ -123,13 +127,16 @@ class CuraMcpServer {
         null => false,
       };
 
-  Future<void> _stop() async {
+  /// No longer listening, its sessions ended; [quiet], with nothing said of it: [_follow] is about
+  /// to listen again, and says how that went.
+  Future<void> _stop({bool quiet = false}) async {
     final server = _server;
     _server = null;
     _serving = null;
-    _failed = null;
     _endSessions();
     if (server != null) await server.close(force: true);
+    if (quiet) return;
+    _failed = null;
     _tell();
   }
 
@@ -157,9 +164,16 @@ class CuraMcpServer {
   final _used = Expando<DateTime>();
   Timer? _fading;
 
-  /// [session] used now: said to be there, at once (a long call's agent, back after a while).
+  /// [session] used now, a request of its come or answered: said to be there, at once (a long
+  /// call's agent, back after a while), and the latest used of those held, so the last to go. By
+  /// its answer too: one whose long call has just ended would else be the least lately used, by
+  /// when the call came, and the next session begun push it out.
   void _heard(CuraMcpSession session) {
     _used[session] = DateTime.now();
+    if (identical(_sessions[session.id], session)) {
+      _sessions.remove(session.id);
+      _sessions[session.id] = session;
+    }
     _tell();
   }
 
@@ -246,8 +260,11 @@ class CuraMcpServer {
       if (messages.length != 1) return _refuse(out, HttpStatus.badRequest, 'initialize alone', code: -32600);
       session = mcp.session(_newId());
       _sessions[session.id] = session;
+      // Past the most held, the least lately used goes: not one whose call waits or is under way, which is in use
+      // however long ago its request came (all of them so, the first all the same). Only forgotten, its call answered
+      // still.
       while (_sessions.length > mostSessions) {
-        _sessions.remove(_sessions.keys.first);
+        _sessions.remove(_sessions.entries.where((e) => !e.value.busy && e.value != session).firstOrNull?.key ?? _sessions.keys.first);
       }
       out.headers.set('Mcp-Session-Id', session.id);
     } else {
@@ -257,7 +274,7 @@ class CuraMcpServer {
       if (id == null) return _refuse(out, HttpStatus.badRequest, 'Bad Request: no Mcp-Session-Id: initialize first');
       final known = _sessions.remove(id);
       if (known == null) return _refuse(out, HttpStatus.notFound, 'Session not found', code: -32001); // (the client begins again)
-      _sessions[id] = session = known; // the latest used last
+      _sessions[id] = session = known; // the latest used last ([_heard] too, as it is answered)
       final version = r.headers.value('mcp-protocol-version');
       if (version != null && !CuraMcp.versions.contains(version)) {
         return _refuse(out, HttpStatus.badRequest, 'Bad Request: Unsupported protocol version: $version (supported versions: ${CuraMcp.versions.join(', ')})');
@@ -266,7 +283,7 @@ class CuraMcpServer {
     _heard(session);
     // A call, where the client takes a stream, answered as one: see [_stream].
     if (!batch && body is Map && body['method'] == 'tools/call' && body.containsKey('id') && _streams(r)) return _stream(out, session, body);
-    final answers = [for (final m in messages) ?await mcp.handle(session, m)];
+    final answers = await mcp.handleAll(session, messages);
     _heard(session);
     if (answers.isEmpty) return _status(out, HttpStatus.accepted);
     return _json(out, batch ? answers : answers.single);
@@ -324,14 +341,22 @@ class CuraMcpServer {
   /// Whether [r]'s client takes a stream (SSE) as an answer, as an MCP client says it does.
   static bool _streams(HttpRequest r) => r.headers[HttpHeaders.acceptHeader]?.any((v) => v.contains('text/event-stream')) ?? false;
 
-  /// [r]'s body, [mostBytes] at most; null past them.
+  /// [r]'s body, [mostBytes] at most; null past them, the rest read all the same and kept no more:
+  /// a request left unread there has its connection closed by dart:io, before the answer saying it
+  /// was too large is written.
   static Future<Uint8List?> _body(HttpRequest r) async {
     final bytes = BytesBuilder(copy: false);
+    var over = false;
     await for (final chunk in r) {
-      if (bytes.length + chunk.length > mostBytes) return null;
+      if (over) continue;
+      if (bytes.length + chunk.length > mostBytes) {
+        over = true;
+        bytes.clear();
+        continue;
+      }
       bytes.add(chunk);
     }
-    return bytes.takeBytes();
+    return over ? null : bytes.takeBytes();
   }
 
   static void _status(HttpResponse out, int status) => out.statusCode = status;
