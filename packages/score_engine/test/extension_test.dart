@@ -1586,8 +1586,8 @@ void main() {
           skills: a.skills,
           version: '1.0');
       final twin = twins.session('s3');
-      Future<(String, bool)> same(String tool, Map<String, Object?> args, {bool named = true, CuraMcpSession? of}) async {
-        final answer = await twins.handle(of ?? twin, {'jsonrpc': '2.0', 'id': ++ids, 'method': 'tools/call', 'params': {'name': tool, 'arguments': {...args, if (named) 'project': 'Same'}}});
+      Future<(String, bool)> same(String tool, Map<String, Object?> args, {bool named = true, CuraMcpSession? of, String as = 'Same'}) async {
+        final answer = await twins.handle(of ?? twin, {'jsonrpc': '2.0', 'id': ++ids, 'method': 'tools/call', 'params': {'name': tool, 'arguments': {...args, if (named) 'project': as}}});
         final result = answer!['result'] as Map;
         return ((result['content'] as List).single['text'] as String, result['isError'] as bool);
       }
@@ -1645,7 +1645,15 @@ void main() {
       expect((await same('read', {'at': 'display'}, named: false, of: saved)).$2, isFalse);
       expect([(await same('write', {'at': 'display', 'data': 'firstBar 18'}, of: saved)).$1, (b.store['display'] as Map)['firstBar']],
           [contains('not done: another project named "Same" is reached now'), 15]);
+      // A tab whose name ends in a space ("Same .pdf") named as read now lists it: the name its twin has too, never the
+      // twin's alone (made there at once, before).
       shut = false;
+      nameB = 'Same ';
+      final spaced = twins.session('s9');
+      expect((await same('read', {'at': 'brief'}, named: false, of: spaced)).$2, isFalse);
+      expect([await same('write', {'at': 'display', 'data': 'firstBar 19'}, of: spaced, as: 'Same '), (b.store['display'] as Map)['firstBar'], (a.store['display'] as Map)['firstBar']],
+          [('ok', false), 19, 17]);
+      nameB = 'Same';
       showing = 'A';
       // What is showing said before a page as long as a result may be: the page's last line, where to read on, kept.
       final small = CuraMcp(

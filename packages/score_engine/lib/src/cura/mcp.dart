@@ -39,10 +39,10 @@ class CuraMcpSession {
   /// The project the session's calls naming none reach (the one showing); null before its first.
   _Reach? _shown;
 
-  /// The project its calls reach under each project's name (in lower case, as a name in any case
-  /// reaches one so named: [CuraMcp._pick]), however they named it: by the name, or naming none
-  /// (the agent told the name with what is showing). A name several tabs share reaches the one
-  /// showing, and one closed may be another's since.
+  /// The project its calls reach under each project's name (in lower case, without the spaces at
+  /// its ends, as a name so given reaches one so named: [CuraMcp._pick]), however they named it: by
+  /// the name, or naming none (the agent told the name with what is showing). A name several tabs
+  /// share reaches the one showing, and one closed may be another's since.
   final _named = <String, _Reach>{};
   final _tools = Expando<CuraTools>();
 
@@ -282,7 +282,7 @@ class CuraMcp {
         // calls having met no other under it, says which it means; one several have reaches the one showing, and says
         // no more than naming none (the agent may have read the other in a session before this one). A call naming its
         // project changes nothing of what naming none reaches (the agent naming another isn't the user showing it).
-        final shown = _projectId(host), key = named?.trim(), title = project.name.toLowerCase();
+        final shown = _projectId(host), key = named?.trim(), title = project.name.trim().toLowerCase();
         _Reach reach(_Reach? r, void Function(_Reach) keep) {
           if (r == null) {
             keep(r = _Reach(shown));
@@ -358,9 +358,10 @@ class CuraMcp {
     });
   }
 
-  /// The project a call reaches: the one [name]d (as its tab says it, else in any case; of several
-  /// so named, the one showing), else the one showing, else the only one open. And whether the
-  /// name is several's ([shared]): it then says no more than naming none does.
+  /// The project a call reaches: the one [name]d (as its tab says it, else in any case; the spaces
+  /// at the ends of either left out, as a tab's name keeps its file's, "Sonata .pdf"; of several so
+  /// named, the one showing), else the one showing, else the only one open. And whether the name is
+  /// several's ([shared]): it then says no more than naming none does.
   static ({CuraMcpProject project, bool shared}) _pick(List<CuraMcpProject> open, String? name) {
     if (open.isEmpty) throw const FormatException('no project is open in Curator: ask the user to open one');
     String names() => 'open: ${[for (final p in open) '"${p.name}"'].join(', ')}';
@@ -370,8 +371,8 @@ class CuraMcp {
       return (project: showing, shared: false);
     }
     final wanted = name.trim();
-    var named = [for (final p in open) if (p.name == wanted) p];
-    if (named.isEmpty) named = [for (final p in open) if (p.name.toLowerCase() == wanted.toLowerCase()) p];
+    var named = [for (final p in open) if (p.name.trim() == wanted) p];
+    if (named.isEmpty) named = [for (final p in open) if (p.name.trim().toLowerCase() == wanted.toLowerCase()) p];
     if (named.isEmpty) throw FormatException('no project "$wanted" is open: ${names()}');
     if (named.length == 1) return (project: named.single, shared: false);
     final showing = named.where((p) => p.showing).firstOrNull ??
