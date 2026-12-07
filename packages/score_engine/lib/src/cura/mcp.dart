@@ -6,6 +6,7 @@
 library;
 
 import 'dart:async';
+import 'dart:math' show Random;
 
 import '../beat_grid.dart';
 import '../curated_scene.dart';
@@ -59,16 +60,23 @@ class CuraMcpSession {
 /// ([CuraMcp._projectId]; not its host, so that a project closed since isn't kept), and what the
 /// agent has heard of it. [unread] from the [first] call reaching it that way (one a client began
 /// again knows nothing of what its agent read), and from when the calls come to reach another (the
-/// user showing it, a tab of the name closed, opened or shown, a project saved under it), until the
-/// agent asks what it is that way (read now, read brief; naming none, the name is said too): a
-/// change is refused meanwhile, however many and however they come (at once, one after another, in
-/// a batch), as a client may make all a turn's calls before its agent hears of the first's refusal.
-/// A name one tab has, the calls having met no other under it, says which it means: read from a
-/// call by it. [said]: a call was told so already ([now]), the reads after it not again.
+/// user showing it, a tab of the name closed, opened or shown, a project saved under it), until a
+/// change gives one of the [seen] that read now or read brief answered that way since (naming none,
+/// the name is said too): a change is refused meanwhile, however many and however they come (at
+/// once, one after another, in a batch), as a client may make all a turn's calls before its agent
+/// hears of the first's refusal, or of the read's answer (Claude Code makes a turn's reads first and
+/// its changes after their answers, which reach the model with the turn's end). A name one tab
+/// has, the calls having met no other under it, says which it means: read from a call by it.
+/// [said]: a call was told so already ([now]), the reads after it not again.
 class _Reach {
   _Reach(this.project);
   int project;
   var unread = true, first = true, said = false;
+
+  /// What read now and read brief answered as `seen:` since the calls came to reach [project] (the
+  /// latest [_mostSeen]).
+  final seen = <String>{};
+  static const _mostSeen = 8;
 }
 
 /// Cura's tools as an MCP server answers with them, over the projects open ([projects]), every
@@ -123,7 +131,7 @@ class CuraMcp {
               'description': t.name == 'read' ? '${t.description} $_reads' : t.description,
               'inputSchema': {
                 ...t.parameters,
-                'properties': {...t.parameters['properties']! as Map<String, Object?>, 'project': _project},
+                'properties': {...t.parameters['properties']! as Map<String, Object?>, 'project': _project, if (!reads) 'seen': _seen},
               },
               'annotations': reads
                   ? const {'readOnlyHint': true, 'openWorldHint': false}
@@ -140,6 +148,11 @@ class CuraMcp {
   };
   static const _reads = 'Also brief: the project as it is now (start there); now: what is showing and selected, and the projects open.';
   static const _project = {'type': 'string', 'description': "an open project's name, as read now lists them; none: the one showing, else the only one open"};
+  static const _seen = {'type': 'string', 'description': 'the seen read now or read brief answered, where changes are refused until read'};
+
+  /// A seen read now and read brief answer: six letters, never guessed from the last.
+  static String _token() => String.fromCharCodes([for (var i = 0; i < 6; i++) 0x61 + _random.nextInt(26)]);
+  static final _random = Random.secure();
 
   /// A new session, to be known by [id].
   CuraMcpSession session(String id) => CuraMcpSession._(id);
@@ -264,8 +277,9 @@ class CuraMcp {
       // What is showing, said before the result ([now]): room of its own past the most a result holds, as a page fills
       // that to its last line, which says where to read on.
       var now = '';
-      // The agent told what its calls reach, once this one has answered (read now, read brief): changes go on.
-      void Function()? heard;
+      // The agent told what its calls reach (read now, read brief): the seen a change gives once it has the answer, if
+      // changes wait for it.
+      String? Function()? heard;
       try {
         final open = projects(), named = may<String>('project', 'text');
         final (:project, :shared) = _pick(open, named);
@@ -292,7 +306,8 @@ class CuraMcp {
               ..project = shown
               ..unread = true
               ..first = false
-              ..said = false;
+              ..said = false
+              ..seen.clear();
           }
           return r;
         }
@@ -300,10 +315,26 @@ class CuraMcp {
         final byName = reach(s._named[title], (r) => s._named[title] = r);
         if (key != null && byName.first && !shared) byName.unread = false;
         final r = key == null ? reach(s._shown, (r) => s._shown = r) : byName;
+        // Read once a change gives what read now or the brief answered that way since: the agent has heard it, as the
+        // answer reaches it with its turn's end, not as it is made (a change sent in the same turn, Claude Code making
+        // a turn's reads first and its changes after their answers, was made before; a change never knows a seen to
+        // come, each made anew). A seen of before the calls came to reach another frees nothing.
+        if (a['seen'] case final String given) {
+          for (final x in {r, byName}) {
+            if (x.seen.contains(given.trim())) x.unread = false;
+          }
+        }
         if (name == 'read' && switch (a['at']) { final String at => at.trim() == 'brief' || at.trim() == 'now', _ => false }) {
           heard = () {
-            r.unread = false;
-            byName.unread = false;
+            if (!r.unread && !byName.unread) return null;
+            final token = _token();
+            for (final x in {r, byName}) {
+              if (x.seen.length >= _Reach._mostSeen) x.seen.remove(x.seen.first);
+              x
+                ..seen.add(token)
+                ..said = true;
+            }
+            return 'seen: $token';
           };
         } else if (r.unread) {
           final changes = switch (name) { 'write' || 'edit' => true, 'run' => a['check'] != true && a['lang'] != 'lua', _ => false };
@@ -314,7 +345,7 @@ class CuraMcp {
               : project.showing
                   ? (r.first ? 'the project showing may not be the one read before' : 'the user shows another project now')
                   : (r.first ? 'the only project open may not be the one read before' : 'another project is the only one open now');
-          if (changes) return (text: '${now}not done: $why. read now${key == null ? '' : ' with project "$key"'}, then call again', error: true);
+          if (changes) return (text: '${now}not done: $why. read now${key == null ? '' : ' with project "$key"'}, then call again with its seen', error: true);
         }
         onUse?.call(tools.useOf((id: '$id', name: name, args: a)) ?? (tool: name, area: null));
         s._running[id] = project;
@@ -324,9 +355,8 @@ class CuraMcp {
           return await CuraHost.inCall(() async {
             final at = name == 'read' ? need<String>('at', 'text').trim() : null;
             if (at == 'brief') {
-              final brief = await tools.brief(briefChars, {}, first: true);
-              heard?.call();
-              return (text: '$now[now] ${_line(host.status)}\n\n${brief ?? ''}', error: false);
+              final brief = await tools.brief(briefChars, {}, first: true), seen = heard?.call();
+              return (text: '$now[now] ${_line(host.status)}${seen == null ? '' : '\n$seen'}\n\n${brief ?? ''}', error: false);
             }
             final text = switch (name) {
               'read' when at == 'now' => _now(project, open),
@@ -342,8 +372,8 @@ class CuraMcp {
                 }(),
               _ => throw FormatException('there is no tool $name'),
             };
-            heard?.call();
-            return (text: '$now${_cut(text, most)}', error: false);
+            final seen = heard?.call();
+            return (text: '$now${_cut(text, most)}${seen == null ? '' : '\n$seen'}', error: false);
           });
         } finally {
           s._running.remove(id);

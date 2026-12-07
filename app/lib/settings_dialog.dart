@@ -2418,17 +2418,12 @@ Future<bool> _confirmOwnAgent(BuildContext context) async {
 }
 
 /// Under Bring your own agent while it is on: the address an agent is given and Claude Code's
-/// command adding it (the token in each shown as dots, copied whole), where the server stands
-/// ([CuraMcpServer.state]), and New Address, which leaves out every agent given the old one.
+/// command adding it ([CuraMcpServer.claudeCode], a line each), the token in each shown as dots
+/// and copied whole, where the server stands ([CuraMcpServer.state]), and New Address, which
+/// leaves out every agent given the old one.
 class _AgentAddress extends StatelessWidget {
   const _AgentAddress({required this.settings});
   final AppSettings settings;
-
-  /// Claude Code's command adding Curator, for every folder, at [address]: an earlier address's
-  /// entry taken out first, as `claude mcp add` refuses a name it has and can't replace one (the
-  /// first time, the remove says there is none and the add goes on). `;` runs both in a POSIX
-  /// shell and in PowerShell.
-  static String claudeCode(String address) => 'claude mcp remove -s user curator; claude mcp add -s user --transport http curator $address';
 
   @override
   Widget build(BuildContext context) {
@@ -2439,14 +2434,22 @@ class _AgentAddress extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(12, 2, 2, 2),
           decoration: BoxDecoration(color: colors.line.withValues(alpha: 0.35), borderRadius: AppStyle.of(context).radius(7)),
           child: Row(children: [
-            Expanded(child: Text(shown, maxLines: 1, overflow: TextOverflow.ellipsis, style: monospace.copyWith(fontSize: 12.5, color: colors.text))),
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                  for (final text in shown.split('\n'))
+                    Text(text, maxLines: 1, overflow: TextOverflow.ellipsis, style: monospace.copyWith(fontSize: 12.5, color: colors.text)),
+                ]),
+              ),
+            ),
             _CopyButton(text: copied),
           ]),
         );
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
       line(dots, address),
       const SizedBox(height: 6),
-      line(claudeCode(dots), () => claudeCode(address())),
+      line(CuraMcpServer.claudeCode(dots), () => CuraMcpServer.claudeCode(address())),
       const SizedBox(height: 4),
       Row(children: [
         Expanded(

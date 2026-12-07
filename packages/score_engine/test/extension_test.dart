@@ -1474,6 +1474,8 @@ void main() {
         return ((result['content'] as List).single['text'] as String, result['isError'] as bool);
       }
 
+      // The seen read now or the brief answered, a line of its own.
+      String seenOf(String text) => RegExp(r'^seen: ([a-z]{6})$', multiLine: true).firstMatch(text)![1]!;
       final init = (await ask('initialize', {'protocolVersion': '2025-06-18', 'clientInfo': {'name': 'claude-code'}}))!['result'] as Map;
       expect([init['protocolVersion'], s.protocol, s.client, (init['serverInfo'] as Map)['name']], ['2025-06-18', '2025-06-18', 'claude-code', 'curator']);
       expect(init['instructions'], allOf(contains('Start with read brief'), contains('- display*: transition'), contains('read skill <name>'), isNot(contains('You are Cura'))));
@@ -1483,32 +1485,50 @@ void main() {
       final listed = ((await ask('tools/list'))!['result'] as Map)['tools'] as List;
       expect([for (final t in listed) t['name']], ['read', 'write', 'edit', 'find', 'run']);
       expect([for (final t in listed) ((t['inputSchema'] as Map)['properties'] as Map).containsKey('project')], everyElement(isTrue));
+      expect([for (final t in listed) if (((t['inputSchema'] as Map)['properties'] as Map).containsKey('seen')) t['name']], ['write', 'edit', 'run']);
       expect([listed.first['description'], (listed.first['annotations'] as Map)['readOnlyHint'], (listed[1]['annotations'] as Map)['readOnlyHint']],
           [contains('brief'), true, false]);
-      // The brief and what is showing; the user's notes are Cura's, never the agent's.
+      // The brief and what is showing, each with the seen the first change after it gives; the user's notes are Cura's,
+      // never the agent's.
       final (brief, _) = await call('read', {'at': 'brief'});
-      expect(brief, allOf(startsWith('[now] Test · 3 bars\n\n[the project as it is now'), contains('=== display.cura ==='), isNot(contains('Maestro'))));
+      expect(brief, allOf(matches(RegExp(r'^\[now\] Test · 3 bars\nseen: [a-z]{6}\n\n\[the project as it is now')), contains('=== display.cura ==='), isNot(contains('Maestro'))));
       expect((await call('read', {'at': '?'})).$1, isNot(contains('memory')));
-      expect(await call('read', {'at': 'now'}), ('Test · 3 bars\nselected: lanes: "Flute 1"\nopen: "A" (showing), "B"', false));
+      final (shows, _) = await call('read', {'at': 'now'});
+      expect([shows, seenOf(shows)], [matches(RegExp(r'^Test · 3 bars\nselected: lanes: "Flute 1"\nopen: "A" \(showing\), "B"\nseen: [a-z]{6}$')), isNot(seenOf(brief))]);
       // A change is a call of its own, a step; what is wrong is the tool's error.
       final begun = a.begun;
-      expect(await call('write', {'at': 'display', 'data': 'firstBar 3'}), ('ok', false));
+      expect(await call('write', {'at': 'display', 'data': 'firstBar 3', 'seen': seenOf(brief)}), ('ok', false));
       expect([a.begun - begun, a.ended - a.begun + begun, (a.store['display'] as Map)['firstBar']], [1, a.ended - a.begun + begun, 3]);
+      // Read so, read now says no seen: changes wait for none.
+      expect(await call('read', {'at': 'now'}), ('Test · 3 bars\nselected: lanes: "Flute 1"\nopen: "A" (showing), "B"', false));
       expect(await call('write', {'at': 'display'}), ('write needs data (text)', true));
       expect((await call('read', {'at': 'nowhere'})).$2, isTrue);
       expect(await call('run', {'lang': 'lua', 'code': 'x = 6 * 7'}), ('(nothing)', false));
       expect((await call('run', {'lang': 'lua', 'code': 'return x'})).$1, contains('42'));
       expect(used.where((u) => u.tool == 'write').first, (tool: 'write', area: 'display'));
       // The user shows B: said with the next call; a change not naming its project refused, and the next (a client makes
-      // a turn's changes one after another, before its agent hears of the first's refusal), until the agent reads what
-      // is showing, then made there. A read meanwhile is made, told once.
+      // a turn's changes one after another, before its agent hears of the first's refusal), until one gives the seen
+      // read now answers, then made there. A read meanwhile is made, told once; a change sent with read now (Claude Code
+      // making a turn's reads first, then its changes, before its agent has their answers), or giving a seen of
+      // before, refused (made, before).
       showing = 'B';
       final (refused, error) = await call('write', {'at': 'display', 'data': 'firstBar 9'});
       expect([refused, error, b.store['display']], [allOf(startsWith('[now] Test · 3 bars\n\n'), contains('not done')), true, isNot(containsPair('firstBar', 9))]);
       expect([(await call('write', {'at': 'display', 'data': 'firstBar 9'})).$1, (await call('read', {'at': 'display'})).$1, b.store['display']],
           [allOf(startsWith('[now] '), contains('not done')), isNot(startsWith('[now]')), isNot(containsPair('firstBar', 9))]);
-      expect([(await call('read', {'at': 'now'})).$1, await call('write', {'at': 'display', 'data': 'firstBar 9'})], [startsWith('Test · 3 bars\n'), ('ok', false)]);
-      expect((b.store['display'] as Map)['firstBar'], 9);
+      final (onB, _) = await call('read', {'at': 'now'});
+      expect([
+        onB,
+        (await call('write', {'at': 'display', 'data': 'firstBar 9'})).$1,
+        (await call('write', {'at': 'display', 'data': 'firstBar 9', 'seen': seenOf(brief)})).$1,
+        (b.store['display'] as Map)['firstBar'],
+      ], [
+        startsWith('Test · 3 bars\n'),
+        endsWith('not done: the user shows another project now. read now, then call again with its seen'),
+        contains('not done'),
+        isNot(9),
+      ]);
+      expect([await call('write', {'at': 'display', 'data': 'firstBar 9', 'seen': ' ${seenOf(onB)}'}), (b.store['display'] as Map)['firstBar']], [('ok', false), 9]);
       // A call naming its project made there; the next naming none where the user still shows, the agent naming another
       // not being the user showing it; and once the user shows another, refused once though a call named a project since.
       expect(await call('write', {'at': 'display', 'data': 'firstBar 5', 'project': 'a'}), ('ok', false));
@@ -1532,9 +1552,10 @@ void main() {
       final (anew, anewFailed) = await call('write', {'at': 'display', 'data': 'firstBar 4'}, again);
       expect([anew, anewFailed, (a.store['display'] as Map)['firstBar']],
           [startsWith('[now] Test · 3 bars\n\nnot done: the project showing'), true, 5]);
-      expect((await call('read', {'at': 'brief'}, again)).$1, startsWith('[now] Test · 3 bars\n\n[the project'));
-      expect([await call('write', {'at': 'display', 'data': 'firstBar 4'}, again), await call('read', {'at': 'now'}, mcp.session('s1 anew'))],
-          [('ok', false), ('Test · 3 bars\nselected: lanes: "Flute 1"\nopen: "A" (showing), "B"', false)]);
+      final (briefAgain, _) = await call('read', {'at': 'brief'}, again);
+      expect(briefAgain, startsWith('[now] Test · 3 bars\nseen: '));
+      expect([await call('write', {'at': 'display', 'data': 'firstBar 4', 'seen': seenOf(briefAgain)}, again), (await call('read', {'at': 'now'}, mcp.session('s1 anew'))).$1],
+          [('ok', false), matches(RegExp(r'^Test · 3 bars\nselected: lanes: "Flute 1"\nopen: "A" \(showing\), "B"\nseen: [a-z]{6}$'))]);
       expect((await call('read', {'at': 'now', 'project': 'C'})).$1, 'no project "C" is open: open: "A", "B"');
       showing = 'Home';
       expect(await call('read', {'at': 'now'}), ('no project is showing (Curator shows its Home): name one, open: "A", "B"', true));
@@ -1596,16 +1617,16 @@ void main() {
       expect((await same('read', {'at': 'brief'}, named: false)).$2, isFalse);
       showing = 'B';
       expect([(await same('write', {'at': 'display', 'data': 'firstBar 12'})).$1, (b.store['display'] as Map)['firstBar']], [
-        allOf(startsWith('[now] Test · 3 bars\n\nnot done: another project named "Same" is reached now'), endsWith('read now with project "Same", then call again')),
+        allOf(startsWith('[now] Test · 3 bars\n\nnot done: another project named "Same" is reached now'), endsWith('read now with project "Same", then call again with its seen')),
         isNot(12),
       ]);
-      expect([(await same('read', {'at': 'now'})).$2, await same('write', {'at': 'display', 'data': 'firstBar 12'}), (b.store['display'] as Map)['firstBar']],
-          [false, ('ok', false), 12]);
+      final (sameB, _) = await same('read', {'at': 'now'});
+      expect([await same('write', {'at': 'display', 'data': 'firstBar 12', 'seen': seenOf(sameB)}), (b.store['display'] as Map)['firstBar']], [('ok', false), 12]);
       showing = 'A';
       expect([(await same('write', {'at': 'display', 'data': 'firstBar 13'})).$1, (a.store['display'] as Map)['firstBar']],
           [allOf(startsWith('[now] '), contains('not done: another project named "Same" is reached now')), isNot(13)]);
-      expect([(await same('read', {'at': 'brief'})).$2, await same('write', {'at': 'display', 'data': 'firstBar 13'}), (a.store['display'] as Map)['firstBar']],
-          [false, ('ok', false), 13]);
+      final (sameA, _) = await same('read', {'at': 'brief'});
+      expect([await same('write', {'at': 'display', 'data': 'firstBar 13', 'seen': seenOf(sameA)}), (a.store['display'] as Map)['firstBar']], [('ok', false), 13]);
       // The one read naming none closed, its name the other's alone now: the first change by the name is refused too
       // (what the session's calls reached under that name was another).
       final left = twins.session('s5');
@@ -1614,8 +1635,8 @@ void main() {
       showing = 'B';
       expect([(await same('write', {'at': 'display', 'data': 'firstBar 14'}, of: left)).$1, (b.store['display'] as Map)['firstBar']],
           [allOf(startsWith('[now] '), contains('not done: another project named "Same" is reached now')), isNot(14)]);
-      expect([(await same('read', {'at': 'now'}, of: left)).$2, await same('write', {'at': 'display', 'data': 'firstBar 14'}, of: left), (b.store['display'] as Map)['firstBar']],
-          [false, ('ok', false), 14]);
+      final (leftB, _) = await same('read', {'at': 'now'}, of: left);
+      expect([await same('write', {'at': 'display', 'data': 'firstBar 14', 'seen': seenOf(leftB)}, of: left), (b.store['display'] as Map)['firstBar']], [('ok', false), 14]);
       // The name met by a call naming it, then under the other naming none (a plain read): refused once it reaches the
       // first again, the session's calls by it having reached that one before.
       final both = twins.session('s6');
@@ -1646,13 +1667,16 @@ void main() {
       expect([(await same('write', {'at': 'display', 'data': 'firstBar 18'}, of: saved)).$1, (b.store['display'] as Map)['firstBar']],
           [contains('not done: another project named "Same" is reached now'), 15]);
       // A tab whose name ends in a space ("Same .pdf") named as read now lists it: the name its twin has too, never the
-      // twin's alone (made there at once, before).
+      // twin's alone (made there at once, before); the brief's seen, read naming none, given by the name.
       shut = false;
       nameB = 'Same ';
       final spaced = twins.session('s9');
-      expect((await same('read', {'at': 'brief'}, named: false, of: spaced)).$2, isFalse);
-      expect([await same('write', {'at': 'display', 'data': 'firstBar 19'}, of: spaced, as: 'Same '), (b.store['display'] as Map)['firstBar'], (a.store['display'] as Map)['firstBar']],
-          [('ok', false), 19, 17]);
+      final (spacedBrief, _) = await same('read', {'at': 'brief'}, named: false, of: spaced);
+      expect([
+        await same('write', {'at': 'display', 'data': 'firstBar 19', 'seen': seenOf(spacedBrief)}, of: spaced, as: 'Same '),
+        (b.store['display'] as Map)['firstBar'],
+        (a.store['display'] as Map)['firstBar'],
+      ], [('ok', false), 19, 17]);
       nameB = 'Same';
       showing = 'A';
       // Curator showing its Home, one project open: a call naming none reaches that one, and a refusal says so (that
@@ -1666,8 +1690,8 @@ void main() {
         (await same('write', {'at': 'display', 'data': 'firstBar 20'}, named: false, of: twins.session('s11'))).$1,
         (b.store['display'] as Map)['firstBar'],
       ], [
-        endsWith('not done: another project is the only one open now. read now, then call again'),
-        endsWith('not done: the only project open may not be the one read before. read now, then call again'),
+        endsWith('not done: another project is the only one open now. read now, then call again with its seen'),
+        endsWith('not done: the only project open may not be the one read before. read now, then call again with its seen'),
         19,
       ]);
       shut = false;

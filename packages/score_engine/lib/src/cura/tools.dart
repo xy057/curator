@@ -325,7 +325,8 @@ ${prefs.askFirst ? _askFirst('the project${code != null ? ', its code' : ''} or 
           '- Each write,${p.source != null || p.code != null ? ' edit,' : ''} lanes script and macro is all or nothing: a problem comes back by '
           "line and changes nothing. Commands run in order until one is refused. Each call that changes the project is a step of Curator's Undo.\n"
           '- A call naming no project reaches the one showing, else the only one open: once it is another, or the connection begins again, the '
-          'next such call names it first ([now]), and changes are refused until you read now.\n'
+          'next such call names it first ([now]), and changes are refused until one gives the seen that read now or the brief answers after it '
+          '(once you have that answer: not with the read).\n'
           "- Settings and macros are the app's, the same in every project, kept at once: change them only when asked.\n"
           "- Ask the user only what is theirs to decide.",
       p.areas,
