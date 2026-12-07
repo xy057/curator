@@ -2428,7 +2428,10 @@ and AI shown, on 127.0.0.1 only, on `curaMcpPort` (7731; 1024–49151, Settings 
 `/mcp/<token>`, or `/mcp` with the token as a bearer's (`curaMcpToken`: 24 random bytes, made once,
 New Address a new one, the old one's sessions going with it). Settings gives Claude Code's command
 adding it for every folder, the entry an earlier address made removed first (`claude mcp add`
-refuses a name it has, and can't replace one). A request whose Host isn't this
+refuses a name it has, and can't replace one), a command a line (`CuraMcpServer.claudeCode`):
+pasted, every shell runs the two one after the other, Command Prompt, PowerShell, bash and zsh,
+and the add even when the remove finds none, where `;` fails in Command Prompt, `&` in
+PowerShell 5 (and in 7 runs the remove beside the add) and `&&` skips the add the first time. A request whose Host isn't this
 computer's or whose Origin is a page's not of this computer (DNS rebinding, another site's page)
 is refused (403), and one without the token (401, 404), each with a JSON-RPC error of no id as its
 body. It speaks MCP's Streamable HTTP as 2025-11-25, 2025-06-18, 2025-03-26 and 2024-11-05 have it:
@@ -2460,7 +2463,8 @@ never ends its session).
 What the agent is given is the engine's (`CuraMcp`, `cura/mcp.dart`). At initialize the version
 asked if it is one of those, else the latest, and instructions (`CuraTools.agent`: what Curator
 is, to start with `read brief` and `read now`, how to work (a change a call and an Undo step, a
-change refused after the user shows another project until it reads what is showing), then the paragraphs Cura's system text
+change refused after the user shows another project until one gives the seen read now answers),
+then the paragraphs Cura's system text
 has, from the same `_parts`, so they never differ: what matters most first, since a client may
 keep only the start (Claude Code 4,096 characters; Codex the first 512 standing alone), the lanes
 scripts' statements and the code last, which `read help lanes` and `read files` give again).
@@ -2476,9 +2480,14 @@ open now, as a refusal then says, not that the user shows it), or that is the se
 client began again after a 404, Curator or the switch turned off and on, makes the call again in
 it unasked, as Claude Code does, knowing nothing of what its agent read), starts with its status
 (`[now]`; the brief and `read now` say it themselves), and is refused if it changes
-something, so that what was read of one isn't written into the other, until the agent has asked
-what is showing: a `read now` or `read brief` naming none has answered (`_Reach.unread`, the
-refusal saying so each time, a read meanwhile made and told once). Not once only, nor by when a
+something, so that what was read of one isn't written into the other, until the agent has heard
+what is showing: a change gives the `seen:` that a `read now` or `read brief` naming none
+answered since (`_Reach.unread`, `_Reach.seen`: six random letters, new with each answer while
+changes wait, none said otherwise; the latest eight kept, cleared as the reach moves, so that one
+of before frees nothing; the refusal saying so each time, a read meanwhile made and told once).
+Not as the read answers: a client makes a turn's reads first and its changes after their answers
+(Claude Code does), which reach the model with the turn's end, so a change sent with the read
+was written from what the agent knew before it, and can't know the seen. Not once only, nor by when a
 call was asked: a client makes a turn's changes one after another (Claude Code does, the second
 sent once the first's refusal is back and before its model hears of it), or at once, or in a
 batch, and each is refused. A call
@@ -2494,7 +2503,8 @@ however they named it: by the name, or naming none (the agent is told the name w
 showing). A tab of the name closed, opened or shown, or a project saved under it, and the next
 call reaching one so named, either way, moves it if that is another, and a change by the name
 is refused the same
-way until a `read now` or `read brief` by it, or naming none reaching that one, has answered:
+way until a change gives the seen a `read now` or `read brief` by it, or naming none reaching
+that one, answered since:
 from the session's first by a name several have (the agent may have read the other in a session
 before this one), and whenever the name reaches another than the session's calls last did under
 it (the one read naming none closed, its twin or a new "Untitled" left; the name's own project
@@ -2502,10 +2512,7 @@ read again after the other was read naming none; a project saved under the name 
 closed, whatever calls naming none reached of it meanwhile). Two tabs whose names differ only in
 case, or in spaces at their ends (Sonata.musicxml and "Sonata .pdf"), share one: a change by
 either's name after the other was reached is refused once, the price of a name given in another
-case, or as read now lists it, never reaching the twin unchecked. A `read now` or `read brief`
-lets changes go on once it has answered, not once the agent has heard it: a change the agent
-sends in the same turn, before its model has the answer, is made (the server can't tell the
-two apart in a client that sends a turn's calls one after another). Calls are made one at a
+case, or as read now lists it, never reaching the twin unchecked. Calls are made one at a
 time, whatever session they are of (`_inTurn`), each its own Undo step (`CuraHost.beginCall`,
 `endCall`, the call made in a zone of its own, `CuraHost.inCall`: in the app its mark and its
 steps apart from a prompt's, which may still be under way as the switch turns, neither joining
@@ -2523,16 +2530,17 @@ says: Cura in the LilyPond, extension and plugin editors (only the project's own
 helpers, plans and questions in Curator, memory, commands and preferences, one Undo step a prompt,
 token statistics. Its check is a section of the extensions test (the protocol over two projects:
 instructions, tools, the brief, a change a step, the project shown changed under a session
-(a change refused, and the next, a read meanwhile made, until read now; two at once and a batch's
-each refused), a
+(a change refused, and the next, a read meanwhile made, until one gives read now's seen, one
+sent with read now or giving a seen of before refused too; two at once and a batch's each
+refused), the seen the brief and read now say while changes wait (none once read), a
 call naming its project made there and not taken for the user showing it, a session begun again
-(its first call naming none said, a change refused until it reads the brief), a project named that isn't open and the
+(its first call naming none said, a change refused until it gives the brief's seen), a project named that isn't open and the
 Home showing, a call cancelled waiting and one under way, a session ended (the call waiting
 cancelled, a batch's later calls too), a name two tabs share (a change by it refused once it
 reaches the other than the brief read naming none, and again once the user shows the other, until read by it; a session's first by it a change; the one read naming none closed; the name's own project after the other was read naming none; a project saved under the name; made once the name is one tab's; a tab's name ending in a space), a call naming none with Curator showing its Home (the refusal saying so), a page as long as a result may be told what is
 showing (its last line kept), a project closed kept by no session (its host collected), JSON-RPC's errors), of the
-in-step test (the harness left out, its `\` still Cura…'s, and back, and the server over HTTP:
-refused from a page or without the token, a later client's first ask, a session, a body too
+in-step test (the harness left out, its `\` still Cura…'s, and back, Claude Code's command a
+command a line, and the server over HTTP: refused from a page or without the token, a later client's first ask, a session, a body too
 large (413), a call streamed
 (its first bytes before it is done), the agent named through its call, its session not the one
 pushed out as 32 others begin nor as one more does once it is answered, and not once quiet, a
