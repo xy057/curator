@@ -36,7 +36,8 @@ class CuraMcpSession {
   /// The client as it named itself at initialize ("claude-code"); null where it didn't.
   String? client;
 
-  /// The project the session's calls naming none reach (the one showing); null before its first.
+  /// The project the session's calls naming none reach (the one showing, else the only one open);
+  /// null before its first.
   _Reach? _shown;
 
   /// The project its calls reach under each project's name (in lower case, without the spaces at
@@ -138,7 +139,7 @@ class CuraMcp {
     'run': (title: 'Run Code', reads: false),
   };
   static const _reads = 'Also brief: the project as it is now (start there); now: what is showing and selected, and the projects open.';
-  static const _project = {'type': 'string', 'description': "an open project's name, as read now lists them; none: the one showing"};
+  static const _project = {'type': 'string', 'description': "an open project's name, as read now lists them; none: the one showing, else the only one open"};
 
   /// A new session, to be known by [id].
   CuraMcpSession session(String id) => CuraMcpSession._(id);
@@ -274,9 +275,9 @@ class CuraMcp {
         // last did that way, or the first, is said first (the brief and read now say it themselves), and a change
         // refused, so that what was read of one isn't written into the other, until the agent asks what that is (read
         // now, read brief). Not once only: the agent's other changes of that turn come after the refusal and before it
-        // hears of it (Claude Code makes them one after another). Naming none, the one the user shows (a session a
-        // client began again after a 404 knows nothing of what its agent read, as Claude Code makes the call again in it
-        // unasked). Under a name, every call reaching a project so named, by the name or naming none (the agent told
+        // hears of it (Claude Code makes them one after another). Naming none, the one the user shows, else the only one
+        // open (Curator showing its Home, as a refusal then says), and the session's first (one a client began again
+        // after a 404 knows nothing of what its agent read, as Claude Code makes the call again in it unasked). Under a name, every call reaching a project so named, by the name or naming none (the agent told
         // the name with what is showing; told it, naming none, as read now or the brief answers): a tab of the name
         // closed, opened or shown, or a project saved under it, and the name reaches another. A name one tab has, the
         // calls having met no other under it, says which it means; one several have reaches the one showing, and says
@@ -308,9 +309,11 @@ class CuraMcp {
           final changes = switch (name) { 'write' || 'edit' => true, 'run' => a['check'] != true && a['lang'] != 'lua', _ => false };
           if (changes || !r.said) now = '[now] ${_line(host.status)}\n\n';
           r.said = true;
-          final why = key == null
-              ? (r.first ? 'the project showing may not be the one read before' : 'the user shows another project now')
-              : (r.first ? 'several projects are named "$key", and this is the one showing' : 'another project named "$key" is reached now');
+          final why = key != null
+              ? (r.first ? 'several projects are named "$key", and this is the one showing' : 'another project named "$key" is reached now')
+              : project.showing
+                  ? (r.first ? 'the project showing may not be the one read before' : 'the user shows another project now')
+                  : (r.first ? 'the only project open may not be the one read before' : 'another project is the only one open now');
           if (changes) return (text: '${now}not done: $why. read now${key == null ? '' : ' with project "$key"'}, then call again', error: true);
         }
         onUse?.call(tools.useOf((id: '$id', name: name, args: a)) ?? (tool: name, area: null));

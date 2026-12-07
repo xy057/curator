@@ -1655,6 +1655,23 @@ void main() {
           [('ok', false), 19, 17]);
       nameB = 'Same';
       showing = 'A';
+      // Curator showing its Home, one project open: a call naming none reaches that one, and a refusal says so (that
+      // the user shows another, before).
+      final home = twins.session('s10');
+      expect((await same('read', {'at': 'brief'}, named: false, of: home)).$2, isFalse);
+      shut = true;
+      showing = 'Home';
+      expect([
+        (await same('write', {'at': 'display', 'data': 'firstBar 20'}, named: false, of: home)).$1,
+        (await same('write', {'at': 'display', 'data': 'firstBar 20'}, named: false, of: twins.session('s11'))).$1,
+        (b.store['display'] as Map)['firstBar'],
+      ], [
+        endsWith('not done: another project is the only one open now. read now, then call again'),
+        endsWith('not done: the only project open may not be the one read before. read now, then call again'),
+        19,
+      ]);
+      shut = false;
+      showing = 'A';
       // What is showing said before a page as long as a result may be: the page's last line, where to read on, kept.
       final small = CuraMcp(
           projects: () => [(name: 'A', host: a, showing: true, selected: () => null, stop: null)], areas: a.areas, sources: a.sources, skills: a.skills, version: '1.0', most: 200);
