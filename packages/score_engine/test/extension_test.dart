@@ -1573,13 +1573,13 @@ void main() {
         (a.store['display'] as Map)['firstBar'],
       ], ['ok', 'cancelled', -32602, false, 1]);
       // A name two tabs share reaches the one showing, and says no more than naming none: a change by it is refused
-      // until the agent reads that one by the name, from the session's first by it (what it read naming none may be the
-      // other) and again once the user shows the other.
-      var shut = false;
+      // until the agent reads that one by the name, once the name reaches another than the session's calls did under
+      // it, however they named it (the brief read naming none), and again once the user shows the other.
+      var shut = false, nameB = 'Same';
       final twins = CuraMcp(
           projects: () => [
                 if (!shut) (name: 'Same', host: a, showing: showing == 'A', selected: () => null, stop: null),
-                (name: 'Same', host: b, showing: showing == 'B', selected: () => null, stop: null),
+                (name: nameB, host: b, showing: showing == 'B', selected: () => null, stop: null),
               ],
           areas: a.areas,
           sources: a.sources,
@@ -1596,7 +1596,7 @@ void main() {
       expect((await same('read', {'at': 'brief'}, named: false)).$2, isFalse);
       showing = 'B';
       expect([(await same('write', {'at': 'display', 'data': 'firstBar 12'})).$1, (b.store['display'] as Map)['firstBar']], [
-        allOf(startsWith('[now] Test · 3 bars\n\nnot done: several projects are named "Same"'), endsWith('read now with project "Same", then call again')),
+        allOf(startsWith('[now] Test · 3 bars\n\nnot done: another project named "Same" is reached now'), endsWith('read now with project "Same", then call again')),
         isNot(12),
       ]);
       expect([(await same('read', {'at': 'now'})).$2, await same('write', {'at': 'display', 'data': 'firstBar 12'}), (b.store['display'] as Map)['firstBar']],
@@ -1616,6 +1616,36 @@ void main() {
           [allOf(startsWith('[now] '), contains('not done: another project named "Same" is reached now')), isNot(14)]);
       expect([(await same('read', {'at': 'now'}, of: left)).$2, await same('write', {'at': 'display', 'data': 'firstBar 14'}, of: left), (b.store['display'] as Map)['firstBar']],
           [false, ('ok', false), 14]);
+      // The name met by a call naming it, then under the other naming none (a plain read): refused once it reaches the
+      // first again, the session's calls by it having reached that one before.
+      final both = twins.session('s6');
+      expect(await same('write', {'at': 'display', 'data': 'firstBar 15'}, of: both), ('ok', false));
+      shut = false;
+      showing = 'A';
+      expect((await same('read', {'at': 'display'}, named: false, of: both)).$1, startsWith('[now] '));
+      shut = true;
+      showing = 'B';
+      expect([(await same('write', {'at': 'display', 'data': 'firstBar 16'}, of: both)).$1, (b.store['display'] as Map)['firstBar']],
+          [contains('not done: another project named "Same" is reached now'), 15]);
+      // A session's first by a name two tabs have, refused as the one showing; made once the name is one tab's.
+      shut = false;
+      showing = 'A';
+      final fresh = twins.session('s7');
+      expect((await same('write', {'at': 'display', 'data': 'firstBar 17'}, of: fresh)).$1, contains('not done: several projects are named "Same", and this is the one showing'));
+      nameB = 'Other';
+      expect([await same('write', {'at': 'display', 'data': 'firstBar 17'}, of: fresh), (a.store['display'] as Map)['firstBar']], [('ok', false), 17]);
+      // A project saved under the name of one read and closed: a change by the name refused, whatever the calls naming
+      // none reached of it meanwhile.
+      final saved = twins.session('s8');
+      expect((await same('read', {'at': 'brief'}, named: false, of: saved)).$2, isFalse);
+      showing = 'B';
+      expect((await same('read', {'at': 'now'}, named: false, of: saved)).$2, isFalse);
+      shut = true;
+      nameB = 'Same';
+      expect((await same('read', {'at': 'display'}, named: false, of: saved)).$2, isFalse);
+      expect([(await same('write', {'at': 'display', 'data': 'firstBar 18'}, of: saved)).$1, (b.store['display'] as Map)['firstBar']],
+          [contains('not done: another project named "Same" is reached now'), 15]);
+      shut = false;
       showing = 'A';
       // What is showing said before a page as long as a result may be: the page's last line, where to read on, kept.
       final small = CuraMcp(

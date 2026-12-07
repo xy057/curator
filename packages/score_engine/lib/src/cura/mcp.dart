@@ -39,13 +39,11 @@ class CuraMcpSession {
   /// The project the session's calls naming none reach (the one showing); null before its first.
   _Reach? _shown;
 
-  /// The project its calls naming one reach, by the name as given: a name several tabs share
-  /// reaches the one showing ([CuraMcp._pick]), and one closed may be another's since.
+  /// The project its calls reach under each project's name (in lower case, as a name in any case
+  /// reaches one so named: [CuraMcp._pick]), however they named it: by the name, or naming none
+  /// (the agent told the name with what is showing). A name several tabs share reaches the one
+  /// showing, and one closed may be another's since.
   final _named = <String, _Reach>{};
-
-  /// The project its calls last reached, heard, under each project's name (in lower case), however
-  /// they named it: a first call by a name finding another there doesn't say which it means.
-  final _met = <String, int>{};
   final _tools = Expando<CuraTools>();
 
   /// Calls waiting their turn, those cancelled meanwhile, and those under way (by JSON-RPC id).
@@ -56,20 +54,20 @@ class CuraMcpSession {
   bool get busy => _waiting.isNotEmpty || _running.isNotEmpty;
 }
 
-/// The project a session's calls reach by one way of naming it (naming none, or by a name), by its
-/// id ([CuraMcp._projectId]; not its host, so that a project closed since isn't kept), and what the
-/// agent has heard of it. [unread] from when the calls come to reach another (the user showing it),
-/// and for a session's [first] naming none or by a name several have (one a client began again
-/// knows nothing of what its agent read; one naming its project alone so named says which it
-/// means, unless its calls reached another of that name before: [CuraMcpSession._met]), until the
-/// agent asks what it is (read now, read brief): a change is refused meanwhile, however many and however they come (at once, one
-/// after another, in a batch), as a client may make all a turn's calls before its agent hears of
-/// the first's refusal. [said]: a call was told so already ([now]), the reads after it not again.
+/// The project a session's calls reach one way (naming none, or under a name), by its id
+/// ([CuraMcp._projectId]; not its host, so that a project closed since isn't kept), and what the
+/// agent has heard of it. [unread] from the [first] call reaching it that way (one a client began
+/// again knows nothing of what its agent read), and from when the calls come to reach another (the
+/// user showing it, a tab of the name closed, opened or shown, a project saved under it), until the
+/// agent asks what it is that way (read now, read brief; naming none, the name is said too): a
+/// change is refused meanwhile, however many and however they come (at once, one after another, in
+/// a batch), as a client may make all a turn's calls before its agent hears of the first's refusal.
+/// A name one tab has, the calls having met no other under it, says which it means: read from a
+/// call by it. [said]: a call was told so already ([now]), the reads after it not again.
 class _Reach {
-  _Reach(this.project, {required this.unread, this.first = false});
+  _Reach(this.project);
   int project;
-  bool unread, first;
-  var said = false;
+  var unread = true, first = true, said = false;
 }
 
 /// Cura's tools as an MCP server answers with them, over the projects open ([projects]), every
@@ -272,49 +270,48 @@ class CuraMcp {
         final (:project, :shared) = _pick(open, named);
         final host = project.host;
         final tools = s._tools[host] ??= CuraTools(_AgentHost(host), most: most);
-        // A call naming no project reaching another than the last such call did, the user having shown it since, or the
-        // session's first (one a client began again after a 404 knows nothing of what its agent read, as Claude Code
-        // makes the call again in it unasked): said first (the brief and read now say it themselves), and a change
-        // refused, so that what was read of one isn't written into the other, until the agent asks what is showing
-        // (read now, read brief). Not once only: the agent's other changes of that turn come after the refusal and
-        // before it hears of it (Claude Code makes them one after another). One naming its project is made there and
-        // changes nothing of this (the agent naming another isn't the user showing it), unless the name doesn't say
-        // which: it has come to reach another project than it did (one opened since the first was closed), or it is
-        // several's (two tabs "Untitled"), reaching the one the user shows, from the session's first call by it (the
-        // agent may have read the other naming none, or in a session before this one), or it is one's now and the
-        // session's calls reached another so named before, however they named it (read naming none and closed since,
-        // its twin or a new "Untitled" left). Then it is the same, until the agent reads that one by that name.
+        // What the session's calls reach, naming none and under the project's name: a call reaching another than the
+        // last did that way, or the first, is said first (the brief and read now say it themselves), and a change
+        // refused, so that what was read of one isn't written into the other, until the agent asks what that is (read
+        // now, read brief). Not once only: the agent's other changes of that turn come after the refusal and before it
+        // hears of it (Claude Code makes them one after another). Naming none, the one the user shows (a session a
+        // client began again after a 404 knows nothing of what its agent read, as Claude Code makes the call again in it
+        // unasked). Under a name, every call reaching a project so named, by the name or naming none (the agent told
+        // the name with what is showing; told it, naming none, as read now or the brief answers): a tab of the name
+        // closed, opened or shown, or a project saved under it, and the name reaches another. A name one tab has, the
+        // calls having met no other under it, says which it means; one several have reaches the one showing, and says
+        // no more than naming none (the agent may have read the other in a session before this one). A call naming its
+        // project changes nothing of what naming none reaches (the agent naming another isn't the user showing it).
         final shown = _projectId(host), key = named?.trim(), title = project.name.toLowerCase();
-        var r = key == null ? s._shown : s._named[key];
-        if (r == null) {
-          final met = s._met[title];
-          r = _Reach(shown, unread: key == null || shared || met != null && met != shown, first: key == null || shared);
-          key == null ? s._shown = r : s._named[key] = r;
-        } else if (r.project != shown) {
-          r
-            ..project = shown
-            ..unread = true
-            ..first = false
-            ..said = false;
-        }
-        if (!r.unread) {
-          s._met[title] = shown;
-        } else {
-          final reach = r;
-          if (name == 'read' && switch (a['at']) { final String at => at.trim() == 'brief' || at.trim() == 'now', _ => false }) {
-            heard = () {
-              reach.unread = false;
-              s._met[title] = shown;
-            };
-          } else {
-            final changes = switch (name) { 'write' || 'edit' => true, 'run' => a['check'] != true && a['lang'] != 'lua', _ => false };
-            if (changes || !r.said) now = '[now] ${_line(host.status)}\n\n';
-            r.said = true;
-            final why = key == null
-                ? (r.first ? 'the project showing may not be the one read before' : 'the user shows another project now')
-                : (r.first ? 'several projects are named "$key", and this is the one showing' : 'another project named "$key" is reached now');
-            if (changes) return (text: '${now}not done: $why. read now${key == null ? '' : ' with project "$key"'}, then call again', error: true);
+        _Reach reach(_Reach? r, void Function(_Reach) keep) {
+          if (r == null) {
+            keep(r = _Reach(shown));
+          } else if (r.project != shown) {
+            r
+              ..project = shown
+              ..unread = true
+              ..first = false
+              ..said = false;
           }
+          return r;
+        }
+
+        final byName = reach(s._named[title], (r) => s._named[title] = r);
+        if (key != null && byName.first && !shared) byName.unread = false;
+        final r = key == null ? reach(s._shown, (r) => s._shown = r) : byName;
+        if (name == 'read' && switch (a['at']) { final String at => at.trim() == 'brief' || at.trim() == 'now', _ => false }) {
+          heard = () {
+            r.unread = false;
+            byName.unread = false;
+          };
+        } else if (r.unread) {
+          final changes = switch (name) { 'write' || 'edit' => true, 'run' => a['check'] != true && a['lang'] != 'lua', _ => false };
+          if (changes || !r.said) now = '[now] ${_line(host.status)}\n\n';
+          r.said = true;
+          final why = key == null
+              ? (r.first ? 'the project showing may not be the one read before' : 'the user shows another project now')
+              : (r.first ? 'several projects are named "$key", and this is the one showing' : 'another project named "$key" is reached now');
+          if (changes) return (text: '${now}not done: $why. read now${key == null ? '' : ' with project "$key"'}, then call again', error: true);
         }
         onUse?.call(tools.useOf((id: '$id', name: name, args: a)) ?? (tool: name, area: null));
         s._running[id] = project;
