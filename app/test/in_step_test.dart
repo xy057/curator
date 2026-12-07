@@ -372,6 +372,9 @@ void main() {
       await settle((s) => s.port != null);
       final listening = CuraMcpServer.state.value;
       expect([listening.port, listening.taken, listening.error, listening.agents], [port, null, null, isEmpty]);
+      // Claude Code's command a command a line, as every shell runs two pasted (`;` fails in Command Prompt).
+      expect(CuraMcpServer.claudeCode('http://a').split('\n'),
+          ['claude mcp remove -s user curator', 'claude mcp add -s user --transport http curator http://a']);
       final path = Uri.parse(CuraMcpServer.address(port, withAgent.curaMcpToken)).path, init = rpc('initialize', 1, {
         'protocolVersion': '2025-06-18',
         'clientInfo': {'name': 'claude-code'},

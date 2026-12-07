@@ -54,6 +54,14 @@ class CuraMcpServer {
   /// Its address as an agent is given it: the token in it.
   static String address(int port, String token) => 'http://127.0.0.1:$port/mcp/$token';
 
+  /// Claude Code's command adding Curator, for every folder, at [address]: an earlier address's
+  /// entry taken out first, as `claude mcp add` refuses a name it has and can't replace one. One
+  /// command a line: pasted, every shell runs the two one after the other (Command Prompt,
+  /// PowerShell, bash, zsh), and the add even when the remove finds none (the first time), where
+  /// `;` fails in Command Prompt, `&` in PowerShell (and runs the remove beside the add in
+  /// PowerShell 7) and `&&` skips the add after the remove fails.
+  static String claudeCode(String address) => 'claude mcp remove -s user curator\nclaude mcp add -s user --transport http curator $address';
+
   HttpServer? _server;
   ({int port, String token})? _serving;
 
