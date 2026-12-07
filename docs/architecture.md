@@ -2465,12 +2465,14 @@ has, from the same `_parts`, so they never differ: what matters most first, sinc
 keep only the start (Claude Code 4,096 characters; Codex the first 512 standing alone), the lanes
 scripts' statements and the code last, which `read help lanes` and `read files` give again).
 Its tools are Cura's but those that are Cura's own (plan, agent, ask, memory), each with a
-`project` (a tab's name; none, the one showing), annotated read-only or not; `read brief` gives
+`project` (a tab's name; none, the one showing, else the only one open), annotated read-only or not; `read brief` gives
 the brief as a conversation's first prompt has it, `read now` what is showing and selected and
 the projects open. A call is made over the project named, else the one showing, else the only one
-open (`_pick`); one naming none that reaches another project than the session's last such call
+open (`_pick`: a name given and a tab's compared without the spaces at their ends, as a tab keeps
+its file's, "Sonata .pdf"); one naming none that reaches another project than the session's last such call
 did (`_shown`, a `_Reach`: by an id of the project's, `_projectId`, not its host, so that a project closed
-since isn't kept), the user having shown it since, or that is the session's first (a session the
+since isn't kept), the user having shown it since (or, Curator showing its Home, it the only one
+open now, as a refusal then says, not that the user shows it), or that is the session's first (a session the
 client began again after a 404, Curator or the switch turned off and on, makes the call again in
 it unasked, as Claude Code does, knowing nothing of what its agent read), starts with its status
 (`[now]`; the brief and `read now` say it themselves), and is refused if it changes
@@ -2486,18 +2488,24 @@ which the session's calls met no other project, is made at once, the agent sayin
 means. But a name several tabs share reaches the one showing (`_pick`, which says so, `shared`:
 two tabs "Untitled", Sonata.musicxml and Sonata.pdf) and says no more than naming none, and one
 closed may be another's since: a session keeps what its calls reach under each project's name
-(`_named`, a `_Reach` by the name in lower case, as a name in any case reaches one so named),
+(`_named`, a `_Reach` by the name in lower case without the spaces at its ends, as a name so
+given reaches one so named),
 however they named it: by the name, or naming none (the agent is told the name with what is
 showing). A tab of the name closed, opened or shown, or a project saved under it, and the next
-call reaching one so named, either way, moves it, and a change by the name is refused the same
+call reaching one so named, either way, moves it if that is another, and a change by the name
+is refused the same
 way until a `read now` or `read brief` by it, or naming none reaching that one, has answered:
 from the session's first by a name several have (the agent may have read the other in a session
 before this one), and whenever the name reaches another than the session's calls last did under
 it (the one read naming none closed, its twin or a new "Untitled" left; the name's own project
 read again after the other was read naming none; a project saved under the name of one read and
 closed, whatever calls naming none reached of it meanwhile). Two tabs whose names differ only in
-case share one: a change by either's name after the other was reached is refused once, the price
-of a name given in another case never reaching a twin unchecked. Calls are made one at a
+case, or in spaces at their ends (Sonata.musicxml and "Sonata .pdf"), share one: a change by
+either's name after the other was reached is refused once, the price of a name given in another
+case, or as read now lists it, never reaching the twin unchecked. A `read now` or `read brief`
+lets changes go on once it has answered, not once the agent has heard it: a change the agent
+sends in the same turn, before its model has the answer, is made (the server can't tell the
+two apart in a client that sends a turn's calls one after another). Calls are made one at a
 time, whatever session they are of (`_inTurn`), each its own Undo step (`CuraHost.beginCall`,
 `endCall`, the call made in a zone of its own, `CuraHost.inCall`: in the app its mark and its
 steps apart from a prompt's, which may still be under way as the switch turns, neither joining
@@ -2520,8 +2528,8 @@ each refused), a
 call naming its project made there and not taken for the user showing it, a session begun again
 (its first call naming none said, a change refused until it reads the brief), a project named that isn't open and the
 Home showing, a call cancelled waiting and one under way, a session ended (the call waiting
-cancelled, a batch's later calls too), a name two tabs share (a change by it refused from the
-first by it a change, after the brief read naming none, and once the user shows the other, until read by it; the one read naming none closed; the name's own project after the other was read naming none; a project saved under the name; and made once the name is one tab's), a page as long as a result may be told what is
+cancelled, a batch's later calls too), a name two tabs share (a change by it refused once it
+reaches the other than the brief read naming none, and again once the user shows the other, until read by it; a session's first by it a change; the one read naming none closed; the name's own project after the other was read naming none; a project saved under the name; made once the name is one tab's; a tab's name ending in a space), a call naming none with Curator showing its Home (the refusal saying so), a page as long as a result may be told what is
 showing (its last line kept), a project closed kept by no session (its host collected), JSON-RPC's errors), of the
 in-step test (the harness left out, its `\` still Cura…'s, and back, and the server over HTTP:
 refused from a page or without the token, a later client's first ask, a session, a body too
