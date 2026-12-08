@@ -616,8 +616,10 @@ class CuraCommandList extends StatelessWidget {
         builder: (context, _) {
           final typing = chat.pick.value < 0 ? const <({String name, String about})>[] : chat.typing;
           if (typing.isEmpty) return const SizedBox.shrink();
-          final colors = context.colors, dark = Theme.of(context).brightness == Brightness.dark;
+          final colors = context.colors, dark = Theme.of(context).brightness == Brightness.dark, k = SkyColors.maybeOf(context);
           final at = chat.pick.value.clamp(0, typing.length - 1), first = (at - _rows + 1).clamp(0, math.max<int>(0, typing.length - _rows));
+          // A sidebar's chosen row: the accent's light tint, its text the accent (Sky: ink, its text white).
+          final chosen = k?.selectedInverse ?? colors.accentSoft, onChosen = k?.textInverse ?? colors.accentOn(colors.accentSoft, dark: dark);
           return TextFieldTapRegion(
             child: Padding(
               padding: const EdgeInsets.symmetric(vertical: 4),
@@ -630,13 +632,16 @@ class CuraCommandList extends StatelessWidget {
                       onTap: () => chat.complete(c.name),
                       child: Container(
                         height: _row,
-                        decoration: BoxDecoration(color: i == at ? colors.accentSoft : null, borderRadius: BorderRadius.circular(4)),
+                        decoration: BoxDecoration(color: i == at ? chosen : null, borderRadius: AppStyle.of(context).radius(4)),
                         padding: const EdgeInsets.symmetric(horizontal: 8),
                         child: Row(children: [
-                          Text('/${c.name}', style: monospace.copyWith(fontSize: 13, color: i == at ? colors.accentOn(colors.accentSoft, dark: dark) : colors.text)),
+                          Text('/${c.name}', style: monospace.copyWith(fontSize: 13, color: i == at ? onChosen : colors.text)),
                           const SizedBox(width: 12),
                           Expanded(
-                            child: Text(c.about, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, color: colors.textMuted)),
+                            child: Text(c.about,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(fontSize: 12.5, color: i == at && k != null ? onChosen.withValues(alpha: 0.75) : colors.textMuted)),
                           ),
                         ]),
                       ),
