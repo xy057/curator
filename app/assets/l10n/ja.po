@@ -567,6 +567,9 @@ msgstr "GitHub に接続できません。インターネットにつながっ�
 msgid "Can’t find the recording to embed"
 msgstr "埋め込む録音が見つかりません"
 
+msgid "It changed as it was saved"
+msgstr "保存中に変更されました"
+
 #: assets/extensions/captions/src/lane.lua
 msgid "Caption"
 msgstr "字幕"

@@ -565,6 +565,9 @@ msgstr ""
 msgid "Can’t find the recording to embed"
 msgstr ""
 
+msgid "It changed as it was saved"
+msgstr ""
+
 #: assets/extensions/captions/src/lane.lua
 msgid "Caption"
 msgstr ""

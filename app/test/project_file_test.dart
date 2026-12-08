@@ -359,6 +359,7 @@ void main() {
       final path = '${dir.path}/safe.ccs';
       await ProjectFile.write(path, contents());
       final before = File(path).readAsBytesSync();
+      List<String> saving() => [for (final f in dir.listSync()) if (f.path.endsWith('.saving')) f.path];
 
       await expectLater(
         ProjectFile.write(path, contents(
@@ -366,14 +367,28 @@ void main() {
         )),
         throwsA(anything),
       );
-      expect(File(path).readAsBytesSync(), before);
-      expect(File('$path.saving').existsSync(), isFalse);
+      expect([File(path).readAsBytesSync(), saving()], [before, []]);
       // Nor one found changed on disk as it is moved in over it: that is left as it is.
       final there = File(path).statSync();
       await expectLater(ProjectFile.write(path, contents(), over: (size: there.size, modified: DateTime(2001))), throwsA(isA<ChangedOnDisk>()));
-      expect([File(path).readAsBytesSync(), File('$path.saving').existsSync()], [before, false]);
+      expect([File(path).readAsBytesSync(), saving()], [before, []]);
       final wrote = await ProjectFile.write(path, contents(), over: (size: there.size, modified: there.modified));
       expect([wrote.size, wrote.modified], [File(path).lengthSync(), File(path).lastModifiedSync()]);
+      // Nor one whose file went as it was written (a sync folder's doing, say): not moved in.
+      final saved = File(path).readAsBytesSync();
+      expect(() => ProjectArchive.writeFile(path, (zip, _) {
+        zip.add(ArchiveFile.bytes('a', [1]));
+        for (final f in saving()) {
+          File(f).deleteSync();
+        }
+      }), throwsA(isA<FileSystemException>()));
+      expect([File(path).readAsBytesSync(), saving()], [saved, []]);
+      // Two saves of it at once (two Curators on one project) each write their own: one failing leaves the other's whole.
+      final both = ProjectArchive.writeFile(path, (zip, _) {
+        expect(() => ProjectArchive.writeFile(path, (_, _) => throw const FormatException('Failed.')), throwsFormatException);
+        zip.add(ArchiveFile.bytes('a', [1]));
+      });
+      expect([both.size, ZipDecoder().decodeBytes(File(path).readAsBytesSync()).findFile('a')?.content, saving()], [File(path).lengthSync(), [1], []]);
     }
 
     // Every recording travels in the project, each in a folder of its own.

@@ -567,6 +567,9 @@ msgstr "連不上 GitHub。網路連線了嗎？"
 msgid "Can’t find the recording to embed"
 msgstr "找不到要嵌入的錄音"
 
+msgid "It changed as it was saved"
+msgstr "儲存過程中被更改"
+
 #: assets/extensions/captions/src/lane.lua
 msgid "Caption"
 msgstr "字幕"

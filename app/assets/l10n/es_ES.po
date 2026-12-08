@@ -567,6 +567,9 @@ msgstr "No se puede conectar con GitHub. ¿Hay conexión a Internet?"
 msgid "Can’t find the recording to embed"
 msgstr "No se encuentra la grabación que se va a incrustar"
 
+msgid "It changed as it was saved"
+msgstr ""
+
 #: assets/extensions/captions/src/lane.lua
 msgid "Caption"
 msgstr "subtítulo"
