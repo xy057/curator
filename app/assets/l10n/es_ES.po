@@ -7101,3 +7101,7 @@ msgstr ""
 #: lib/main.dart
 msgid "Couldn’t autosave “{name}”: it changed on disk."
 msgstr ""
+
+#: lib/main.dart
+msgid "Couldn’t autosave “{name}”: it was moved or deleted."
+msgstr ""

@@ -298,9 +298,9 @@ void main() {
         tellings++;
         if (!told.isCompleted) told.complete();
       };
-      var held = 0;
-      doc2.onAutosaveHeld = () {
-        held++;
+      final held = <bool>[]; // gone?
+      doc2.onAutosaveHeld = ({required gone}) {
+        held.add(gone);
         return true;
       };
       expect(await doc2.checkDisk(), isFalse, reason: 'as it was opened');
@@ -334,7 +334,7 @@ void main() {
       await Future<void>.delayed(ProjectWatch.settle * 2); // (the folder's watch has looked too)
       await doc2.autosave();
       await doc2.autosave();
-      expect([doc2.changedOnDisk, (module(path, 'instruments')['names'] as Map)[part.id], tellings - before, held], [true, ['Piccolo', 'Picc.'], 1, 1]);
+      expect([doc2.changedOnDisk, (module(path, 'instruments')['names'] as Map)[part.id], tellings - before, held], [true, ['Piccolo', 'Picc.'], 1, [false]]);
       await doc2.keepMine();
       await doc2.autosave();
       expect([doc2.changedOnDisk, (module(path, 'instruments')['names'] as Map)[part.id]], [false, ['Mine', 'M.']]);
@@ -357,7 +357,16 @@ void main() {
       c2.renamePart(part, name: 'After', abbreviation: 'A.');
       await doc2.autosave();
       expect([doc2.changedOnDisk, doc2.reloadFailed, doc2.isDirty, c2.partName(part), File(path).readAsStringSync(), held],
-          [true, true, true, 'After', 'not a project', 2]);
+          [true, true, true, 'After', 'not a project', [false, false]]);
+      // Gone from where it was saved (moved, renamed or deleted elsewhere): an autosave doesn't make it again there, and
+      // says so once; Save does.
+      await doc2.keepMine();
+      File(path).deleteSync();
+      await doc2.autosave();
+      await doc2.autosave();
+      expect([File(path).existsSync(), held], [false, [false, false, true]]);
+      await doc2.save();
+      expect([File(path).existsSync(), doc2.isDirty], [true, false]);
     }
 
     // A failed save leaves the previous file untouched.

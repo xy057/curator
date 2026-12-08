@@ -7105,3 +7105,7 @@ msgstr "/{name} の後にテキストが必要です。"
 #: lib/main.dart
 msgid "Couldn’t autosave “{name}”: it changed on disk."
 msgstr "「{name}」を自動保存できませんでした。ディスク上で変更されています。"
+
+#: lib/main.dart
+msgid "Couldn’t autosave “{name}”: it was moved or deleted."
+msgstr "「{name}」を自動保存できませんでした。移動または削除されています。"

@@ -7105,3 +7105,7 @@ msgstr "/{name} 后面需要内容。"
 #: lib/main.dart
 msgid "Couldn’t autosave “{name}”: it changed on disk."
 msgstr "无法自动保存“{name}”：它在磁盘上已更改。"
+
+#: lib/main.dart
+msgid "Couldn’t autosave “{name}”: it was moved or deleted."
+msgstr "无法自动保存“{name}”：它已被移动或删除。"

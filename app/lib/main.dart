@@ -2028,13 +2028,15 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Couldn’t autosave. {error}'.fill({'error': describeError(error)}))));
   }
 
-  /// Autosaves held back by a change made elsewhere ([ProjectDocument.onAutosaveHeld]): said while
-  /// the tab shows and the change isn't being asked about or read again; else by a later autosave.
-  bool _autosaveHeld() {
+  /// Autosaves held back ([ProjectDocument.onAutosaveHeld]) by a change made elsewhere, or by the
+  /// file [gone] from where it was saved: said while the tab shows and the change isn't being asked
+  /// about or read again; else by a later autosave.
+  bool _autosaveHeld({required bool gone}) {
     if (!mounted || !widget.showing || _onDisk != null) return false;
+    final name = {'name': document.title ?? ''};
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
       duration: const Duration(seconds: 10),
-      content: Text('Couldn’t autosave “{name}”: it changed on disk.'.fill({'name': document.title ?? ''})),
+      content: Text(gone ? 'Couldn’t autosave “{name}”: it was moved or deleted.'.fill(name) : 'Couldn’t autosave “{name}”: it changed on disk.'.fill(name)),
     ));
     return true;
   }

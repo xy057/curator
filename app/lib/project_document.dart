@@ -61,10 +61,12 @@ class ProjectDocument extends ChangeNotifier {
   /// Called when an autosave fails (a manual save reports its error to the caller).
   void Function(Object error)? onAutosaveError;
 
-  /// Called when autosaves are held back by a change made elsewhere, not yet reloaded or set aside
-  /// ([changedOnDisk]): once a change, from the autosave after the one that found it (asked about
-  /// then: the page's to ask). True: said; false: to be said by a later autosave.
-  bool Function()? onAutosaveHeld;
+  /// Called when autosaves are held back: by a change made elsewhere, not yet reloaded or set aside
+  /// ([changedOnDisk]), once a change, from the autosave after the one that found it (asked about
+  /// then: the page's to ask); or by the file [gone] from where it was saved (moved, renamed or
+  /// deleted elsewhere: not made again there but by Save), once it goes. True: said; false: to be
+  /// said by a later autosave.
+  bool Function({required bool gone})? onAutosaveHeld;
 
   /// Where the project is saved; null until it has been saved once. Watched while it is
   /// ([changedOnDisk]).
@@ -122,8 +124,10 @@ class ProjectDocument extends ChangeNotifier {
   /// it hasn't been. [_failed]: as it was when reading it again failed ([reloadFailed]).
   FileMark? _seen, _failed;
 
-  /// The change autosaves were last said held back by ([onAutosaveHeld]): its digest, or its mark.
+  /// What autosaves were last said held back by ([onAutosaveHeld]): the change's digest (or its
+  /// mark), or [_gone].
   Object? _heldSaid;
+  static final _gone = Object();
 
   /// Whether a look is waiting.
   var _looking = false;
@@ -538,16 +542,19 @@ class ProjectDocument extends ChangeNotifier {
   @visibleForTesting
   Future<void> autosave() => _oneAtATime(() async {
     // Asked after whatever ran before it: an open may have changed the answers.
-    if (_path == null || !_dirty || _isSample) return;
+    final path = _path;
+    if (path == null || !_dirty || _isSample) return;
     // Never over a change made elsewhere (that is asked first), nor a file still being written
     // (the next autosave tries again).
     final news = await _look();
     if (news == true) onChangedOnDisk?.call();
     if (news == null) return;
-    if (changedOnDisk) {
-      // Off until it is reloaded or set aside: said, once a change.
-      final held = _seen?.print ?? _seen;
-      if (news != true && held != _heldSaid && (onAutosaveHeld?.call() ?? false)) _heldSaid = held;
+    // Nor made again where it went from (moved, renamed or deleted elsewhere: Save does). Off until
+    // the change is reloaded or set aside, or the file is back: said, once each.
+    final gone = !changedOnDisk && _known != null && await fileMarkOf(path, print: false) == null;
+    if (changedOnDisk || gone) {
+      final held = gone ? _gone : _seen?.print ?? _seen;
+      if (news != true && held != _heldSaid && (onAutosaveHeld?.call(gone: gone) ?? false)) _heldSaid = held;
       return;
     }
     _heldSaid = null;
