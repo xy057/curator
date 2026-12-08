@@ -155,8 +155,7 @@ class ProjectDocument extends ChangeNotifier {
   }
 
   /// How long a file found changed must stay as it is before it is taken as written.
-  @visibleForTesting
-  static var settling = const Duration(milliseconds: 250);
+  static const settling = Duration(milliseconds: 250);
 
   /// Whether the project's file has changed elsewhere ([changedOnDisk]), looked at in turn with
   /// opening and saving (so that this document's own save is never taken for a change).
