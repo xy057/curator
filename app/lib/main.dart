@@ -1434,6 +1434,9 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
         _keys.requestFocus();
         // Asked once its tab shows, after the build that shows it: a dialog isn't pushed in a build.
         if (document.changedOnDisk) unawaited(_changedOnDisk());
+        // Cura's question asked while it was hidden ([CuraRun]'s onAsked shows it only while seen),
+        // shown as it would have been then.
+        if (_curaRun.question != null) CuraBar.show(_curaRun, focus: ModalRoute.of(context)?.isCurrent ?? true);
       });
     }
   }
