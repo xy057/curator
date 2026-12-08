@@ -130,7 +130,7 @@ Future<void> _letGo(AudioSource source) async {
 /// A loaded recording. For a video, it is the soundtrack taken out of it.
 class AudioTrack {
   AudioTrack._(this.path, this.name, this.source, this.length, this.waveform, this._samples, this._sampleRate, this._scratch,
-      {required this.decodedBytes})
+      {required this.decodedBytes, this._kept})
       : _notesForTesting = null {
     _open.add(this);
   }
@@ -151,6 +151,7 @@ class AudioTrack {
         _samples = name,
         _sampleRate = null,
         _scratch = null,
+        _kept = null,
         decodedBytes = 0;
 
   /// Files converted for it; deleted with it.
@@ -168,6 +169,14 @@ class AudioTrack {
 
   /// The recording's audio file: what a project embeds (a video's extracted soundtrack).
   final String path;
+
+  /// [path] linked in the track's scratch folder as it was read ([AudioEngine.linked]): the same
+  /// file, there still when [path] is moved, renamed or deleted; null where it couldn't be.
+  final String? _kept;
+
+  /// The file to embed or read the recording from: [path], or where it was linked once it is gone
+  /// from there.
+  String get file => _kept != null && !File(path).existsSync() ? _kept : path;
   final String name;
   final AudioSource? source;
   final double length; // seconds
@@ -299,14 +308,16 @@ class AudioEngine {
 
   /// Reads a recording: audio, or a video whose soundtrack becomes the track. Anything SoLoud
   /// can't read, or draw ([MediaFormats.readsAsIs]), is converted to FLAC first, into a scratch
-  /// folder that goes with the track.
+  /// folder that goes with the track; a file read as it is linked there ([linked]), played and
+  /// saved from there once it is gone from where it was ([AudioTrack.file]).
   /// Nothing changes until it is [put] in.
   Future<AudioTrack> read(String path) async {
     final scratch = ScratchSpace.folder('recording');
     AudioSource? source;
     try {
       final audio = MediaFormats.isVideo(path) ? await MediaConverter.toFlac(path, scratch.path) : path;
-      final playable = MediaFormats.readsAsIs(audio) ? audio : await MediaConverter.toFlac(audio, scratch.path);
+      final kept = audio == path ? linked(path, '${scratch.path}${Platform.pathSeparator}${fileNameOf(path)}') : null;
+      final playable = MediaFormats.readsAsIs(audio) ? kept ?? audio : await MediaConverter.toFlac(audio, scratch.path);
       await _ensureInitialized();
       source = await _load(playable, LoadMode.disk);
       final length = SoLoud.instance.getLength(source).inMicroseconds / 1e6;
@@ -328,11 +339,32 @@ class AudioEngine {
       final samples = await readEvenly(playable, plan.count);
       final waveform = await Waveform.analyze(samples, plan.rate);
       return AudioTrack._(audio, fileNameOf(audio), source, length, waveform, playable, rate, scratch,
-          decodedBytes: inMemory ? decoded : 0);
+          decodedBytes: inMemory ? decoded : 0, kept: kept);
     } catch (_) {
       if (source != null) await _letGo(source);
       ScratchSpace.release(scratch);
       rethrow;
+    }
+  }
+
+  /// [path] at [to] too, a second name of the same file (a hard link), which stays when the first
+  /// is moved, renamed or deleted; null where it can't be (another disk, a file system without
+  /// links).
+  @visibleForTesting
+  static String? linked(String path, String to) {
+    try {
+      final made = using((arena) {
+        if (Platform.isWindows) {
+          final link = DynamicLibrary.open('kernel32.dll').lookupFunction<Int32 Function(Pointer<Utf16>, Pointer<Utf16>, Pointer<Void>),
+              int Function(Pointer<Utf16>, Pointer<Utf16>, Pointer<Void>)>('CreateHardLinkW');
+          return link(to.toNativeUtf16(allocator: arena), path.toNativeUtf16(allocator: arena), nullptr) != 0;
+        }
+        final link = DynamicLibrary.process().lookupFunction<Int32 Function(Pointer<Utf8>, Pointer<Utf8>), int Function(Pointer<Utf8>, Pointer<Utf8>)>('link');
+        return link(path.toNativeUtf8(allocator: arena), to.toNativeUtf8(allocator: arena)) == 0;
+      });
+      return made ? to : null;
+    } on Object {
+      return null;
     }
   }
 

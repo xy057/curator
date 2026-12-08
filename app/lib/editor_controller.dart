@@ -2283,7 +2283,7 @@ class EditorController extends ChangeNotifier {
     return (
       timeline: timeline,
       chunks: chunks,
-      files: {for (final t in _doc.takes) if (audio.trackOf(t.id) case final track?) t.id: track.path},
+      files: {for (final t in _doc.takes) if (audio.trackOf(t.id) case final track?) t.id: track.file},
     );
   }
 
@@ -2355,7 +2355,7 @@ class EditorController extends ChangeNotifier {
   /// Take [id]'s recording as the project keeps it: the one heard, or the one that couldn't be
   /// read ([AudioEngine.unreadOf]); null when it has none.
   ({String name, String path})? recordingOf(String id) {
-    if (audio.trackOf(id) case final track?) return (name: track.name, path: track.path);
+    if (audio.trackOf(id) case final track?) return (name: track.name, path: track.file);
     if (audio.unreadOf(id) case final path?) return (name: fileNameOf(path), path: path);
     return null;
   }

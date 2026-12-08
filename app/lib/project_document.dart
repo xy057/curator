@@ -486,7 +486,7 @@ class ProjectDocument extends ChangeNotifier {
       scoreName: source.name,
       scoreBytes: source.bytes,
       state: controller.projectState,
-      media: track != null ? ProjectMedia(name: track.name, embedFrom: track.path) : focus == null ? null : media(focus),
+      media: track != null ? ProjectMedia(name: track.name, embedFrom: track.file) : focus == null ? null : media(focus),
       missingMedia: _missingMedia,
       takes: _unreadTakes != null
           ? {for (final MapEntry(key: id, value: path) in _unreadTakes!.entries) id: ProjectMedia(name: fileNameOf(path), embedFrom: path)}

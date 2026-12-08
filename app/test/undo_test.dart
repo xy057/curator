@@ -677,6 +677,10 @@ void main() {
         final flac = await MediaConverter.toFlac('${media.path}/rear.caf', '${media.path}/flac');
         expect(await AudioEngine.readEvenly(flac, sound.length), [for (final s in sound) closeTo(s / 32768 / 7, 1e-6)]);
       }
+      // One read as it is is linked beside its track as it is read: there still, whole, once the user moves it.
+      final kept = AudioEngine.linked('${media.path}/mono.wav', '${media.path}/kept.wav');
+      File('${media.path}/mono.wav').renameSync('${media.path}/moved.wav');
+      expect([kept, await AudioEngine.readEvenly('${media.path}/kept.wav', sound.length)], ['${media.path}/kept.wav', heard(32768)]);
       await media.delete(recursive: true);
     }
 
