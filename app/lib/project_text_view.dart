@@ -322,7 +322,7 @@ class _ProjectTextViewState extends State<ProjectTextView> {
       visualDensity: VisualDensity.compact,
       minimumSize: const WidgetStatePropertyAll(Size(0, 26)),
       padding: const WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 12)),
-      textStyle: const WidgetStatePropertyAll(TextStyle(fontSize: 12.5)),
+      textStyle: WidgetStatePropertyAll(colors.typeface(const TextStyle(fontSize: 12.5))),
     );
     return Container(
       height: 36,

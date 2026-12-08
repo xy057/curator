@@ -1202,7 +1202,7 @@ class AppColors extends ThemeExtension<AppColors> {
         tickMarkShape: SliderTickMarkShape.noTickMark,
         overlayColor: Colors.transparent,
         valueIndicatorColor: k.selectedInverse,
-        valueIndicatorTextStyle: TextStyle(fontSize: 12.5, color: k.textInverse),
+        valueIndicatorTextStyle: c.typeface(TextStyle(fontSize: 12.5, color: k.textInverse)),
       ),
       checkboxTheme: CheckboxThemeData(
         shape: const RoundedRectangleBorder(),
@@ -1270,7 +1270,8 @@ class AppColors extends ThemeExtension<AppColors> {
       // A notice: ink, its action lemon (in the dark the other way round, the action crimson).
       snackBarTheme: theme.snackBarTheme.copyWith(
         backgroundColor: k.selectedInverse,
-        contentTextStyle: TextStyle(fontSize: 14, color: k.textInverse),
+        // In place of the theme's (a notice's text is drawn in it alone): Jost given it.
+        contentTextStyle: c.typeface(TextStyle(fontSize: 14, color: k.textInverse)),
         actionTextColor: dark ? Qingkong.hover : Qingkong.lemon,
         shape: const RoundedRectangleBorder(),
         elevation: 0,
