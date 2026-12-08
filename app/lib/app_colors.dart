@@ -1106,11 +1106,12 @@ class AppColors extends ThemeExtension<AppColors> {
       iconColor: states(k.textPrimary, disabled: k.textDisabled),
       side: WidgetStateProperty.resolveWith((s) => BorderSide(color: s.contains(WidgetState.disabled) ? k.textDisabled : k.borderStrong)),
     );
-    // Text: the label alone, the tint under the pointer.
+    // Text: a link, the label alone, crimson on the tint under the pointer (in a dialog's footer
+    // outlined, DialogButtons).
     final text = button.copyWith(
       backgroundColor: states(Colors.transparent, hover: k.layerHover, press: k.backgroundActive),
-      foregroundColor: states(k.link, disabled: k.textDisabled),
-      iconColor: states(k.link, disabled: k.textDisabled),
+      foregroundColor: states(k.link, hover: k.linkHover, press: k.linkHover, disabled: k.textDisabled),
+      iconColor: states(k.link, hover: k.linkHover, press: k.linkHover, disabled: k.textDisabled),
       padding: const WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 8)),
     );
     // A menu: paper, edged in ink, no shadow.
