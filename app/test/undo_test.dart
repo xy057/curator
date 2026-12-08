@@ -1819,7 +1819,8 @@ convert-ly.py: warning: There was 1 error.
       {'a.ly': r'\version "2.26.0"', 'e.ly': '\\version "${LilyPond.version}"\nx'},
     ]);
     // The score chosen of a file's several, its file engraved again: by its name where that is its alone, else by its place
-    // where the file has as many scores, else (of several) asked for; a project's, as kept, by its name, else its place.
+    // where the file has as many scores, else (of several) asked for; a project's, as kept, by its name, else (of several) by
+    // the file's scores as it opened (the editor engraves them), the one at its place maybe another.
     LilyPondEntry s(int index, String piece, [String title = '']) => (index: index, title: title, piece: piece, parts: const [], bars: 1);
     final ab = [s(0, 'A'), s(1, 'B')], suite = [for (var i = 0; i < 3; i++) s(i, '', 'Suite')];
     expect([
@@ -1837,7 +1838,7 @@ convert-ly.py: warning: There was 1 error.
       followLilyPondScore([s(2, '', 'Suite')], suite, 2, whole: false),
       followLilyPondScore([s(1, 'B')], [s(0, 'B'), s(1, 'C')], 1, whole: false),
       followLilyPondScore([s(2, '')], ab, 2, whole: false),
-    ], [2, 1, 0, null, null, 2, 1, null, 1, 2, 2, 0, null]);
+    ], [2, 1, 0, null, null, 2, 1, null, 1, null, null, 0, null]);
     // A project engraved by an older LilyPond, or with older settings, is engraved again; by a newer one, not.
     expect([
       for (final (version, settings) in [('2.24.4', LilyPond.settingsVersion), ('2.26.0', LilyPond.settingsVersion), ('2.28.0', LilyPond.settingsVersion),

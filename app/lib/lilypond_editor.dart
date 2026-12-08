@@ -256,28 +256,27 @@ class _LilyPondEditorState extends State<LilyPondEditor> with DiscardGuard<LilyP
       if (got == null || !mounted) return;
       run = got;
     } else {
-      final cancel = _engraving = DownloadCancel();
-      setState(() {});
-      try {
-        run = await LilyPond.engrave(source, textFont: widget.textFont, cancel: cancel);
-      } on DownloadException {
-        return; // cancelled
-      } on Object catch (e) {
-        run = LilyPondRun(problems: [LilyProblem(describeError(e), error: true)]);
-      } finally {
-        if (_engraving == cancel) _engraving = null;
-        if (mounted) setState(() {});
-      }
-      if (!mounted || cancel.cancelled) return;
+      final got = await _engraveHere(source);
+      if (got == null || !mounted) return;
+      run = got;
     }
     final scores = run.book.scores;
+    var before = _drawn, whole = _drawnWhole;
+    if (!whole && scores.length > 1 && followLilyPondScore(before, scores, _score, whole: false) == null) {
+      // The project's kept score alone, as the editor opened on it, its name not telling which of
+      // several it is: the file's scores as it opened tell it, as each engraving's tell the next's
+      // (the text as it opened: these; else engraved as it was, a score added before it, say).
+      final opened = mapEquals(texts, _opened) ? run : (LilyPond.installed ? await _engraveHere(_source) : null);
+      if (!mounted) return;
+      if (opened != null && opened.book.scores.isNotEmpty) (before, whole) = (opened.book.scores, true);
+    }
     setState(() {
       _run = run;
       _runTexts = texts;
       _unreadable = null;
       _notes = const [];
       if (scores.isNotEmpty) {
-        final followed = followLilyPondScore(_drawn, scores, _score, whole: _drawnWhole);
+        final followed = followLilyPondScore(before, scores, _score, whole: whole);
         _lost = scores.length > 1 && (_lost || followed == null);
         _score = followed ?? _score;
         _drawn = scores;
@@ -285,6 +284,25 @@ class _LilyPondEditorState extends State<LilyPondEditor> with DiscardGuard<LilyP
       }
     });
     if (run.engraved) await _read(run);
+  }
+
+  /// [source] engraved by LilyPond here, Cancel stopping it ([_engraving]): what LilyPond said where
+  /// it failed; null where cancelled.
+  Future<LilyPondRun?> _engraveHere(LilySource source) async {
+    final cancel = _engraving = DownloadCancel();
+    setState(() {});
+    LilyPondRun run;
+    try {
+      run = await LilyPond.engrave(source, textFont: widget.textFont, cancel: cancel);
+    } on DownloadException {
+      return null; // cancelled
+    } on Object catch (e) {
+      run = LilyPondRun(problems: [LilyProblem(describeError(e), error: true)]);
+    } finally {
+      if (_engraving == cancel) _engraving = null;
+      if (mounted) setState(() {});
+    }
+    return cancel.cancelled ? null : run;
   }
 
   /// The scores of the latest engraving that drew any, [_score] one of them: from which the score
