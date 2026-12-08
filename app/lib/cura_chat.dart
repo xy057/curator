@@ -586,7 +586,8 @@ class CuraPromptField extends StatelessWidget {
         return KeyEventResult.handled;
       }
     }
-    if (enter && !composing) {
+    // Not from a button in the bar ([field] not focused): its own ↩ presses it.
+    if (enter && !composing && (field == null || field.hasPrimaryFocus)) {
       sendDraft(chat);
       return KeyEventResult.handled;
     }

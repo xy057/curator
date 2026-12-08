@@ -1408,6 +1408,8 @@ void main() {
       final bubble = FocusNode();
       expect(CuraPromptField.onKey(run, KeyDownEvent(physicalKey: PhysicalKeyboardKey.arrowDown, logicalKey: LogicalKeyboardKey.arrowDown, timeStamp: Duration.zero),
           field: bubble), KeyEventResult.ignored, reason: "the picker's keys the prompt's alone: text selected in the bar keeps ⇧↓");
+      expect([CuraPromptField.onKey(run, KeyDownEvent(physicalKey: PhysicalKeyboardKey.enter, logicalKey: LogicalKeyboardKey.enter, timeStamp: Duration.zero),
+          field: bubble), run.draft.text], [KeyEventResult.ignored, '/'], reason: "and ↩: a button focused in the bar pressed, nothing sent");
       bubble.dispose();
       run.draft.text = '/nope x';
       CuraPromptField.sendDraft(run);
