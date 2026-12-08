@@ -15,7 +15,7 @@ msgstr ""
 "X-Crowdin-File-ID: 21\n"
 "Language-Team: Japanese\n"
 "Language: ja_JP\n"
-"PO-Revision-Date: 2026-12-06 18:13\n"
+"PO-Revision-Date: 2026-12-08 12:36\n"
 
 #: lib/condensing_editor.dart lib/instrument_lanes/lane_header.dart
 msgid " and "
@@ -564,6 +564,9 @@ msgstr "GitHub に接続できません。インターネットにつながっ�
 
 msgid "Can’t find the recording to embed"
 msgstr "埋め込む録音が見つかりません"
+
+msgid "It changed as it was saved"
+msgstr ""
 
 #: assets/extensions/captions/src/lane.lua
 msgid "Caption"
@@ -2506,7 +2509,7 @@ msgstr "ト音記号 8vb"
 msgid "Tremolos"
 msgstr "トレモロ"
 
-#: lib/settings_dialog.dart lib/update_dialog.dart
+#: lib/main.dart lib/settings_dialog.dart lib/update_dialog.dart
 msgid "Try Again"
 msgstr "もう一度試す"
 
@@ -4599,12 +4602,6 @@ msgstr "リージョンまたは調を移動"
 msgid "Select in the lane above / below"
 msgstr "上 / 下のレーンを選択"
 
-msgid "Run Script"
-msgstr ""
-
-msgid "In the script."
-msgstr ""
-
 msgid "Apply Script"
 msgstr ""
 
@@ -5908,16 +5905,6 @@ msgstr ""
 msgid "Nothing changed"
 msgstr ""
 
-msgid "Write the lanes as a script"
-msgstr ""
-
-msgid "From Lanes"
-msgstr ""
-
-msgid "Script\n"
-"Curate by writing"
-msgstr ""
-
 #: lib/app_menus.dart
 msgid "Macros…"
 msgstr ""
@@ -6104,9 +6091,6 @@ msgstr ""
 
 #: lib/macros.dart
 msgid "Disconnect"
-msgstr ""
-
-msgid "Script: {problem}"
 msgstr ""
 
 #: lib/macros.dart lib/project_text_view.dart
@@ -7061,5 +7045,29 @@ msgstr ""
 
 #: lib/settings_dialog.dart
 msgid "New Address"
+msgstr ""
+
+#: lib/cura_chat.dart
+msgid "Stop Cura and Close “{name}”?"
+msgstr ""
+
+#: lib/cura_chat.dart
+msgid "Stop Cura on “{name}” and Quit?"
+msgstr ""
+
+#: lib/cura_chat.dart
+msgid "A note needs text."
+msgstr ""
+
+#: lib/cura_chat.dart
+msgid "/{name} needs text after it."
+msgstr ""
+
+#: lib/main.dart
+msgid "Couldn’t autosave “{name}”: it changed on disk."
+msgstr ""
+
+#: lib/main.dart
+msgid "Couldn’t autosave “{name}”: it was moved or deleted."
 msgstr ""
 
