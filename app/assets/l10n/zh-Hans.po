@@ -4616,12 +4616,6 @@ msgstr "移动区域或调性"
 msgid "Select in the lane above / below"
 msgstr "选择上方 / 下方轨道"
 
-msgid "Run Script"
-msgstr "运行脚本"
-
-msgid "In the script."
-msgstr "在脚本中。"
-
 msgid "Apply Script"
 msgstr "应用脚本"
 
@@ -5925,19 +5919,6 @@ msgstr "位置"
 msgid "Nothing changed"
 msgstr "没有变化"
 
-msgid "Write the lanes as a script"
-msgstr "把轨道写成脚本"
-
-msgid "From Lanes"
-msgstr "从轨道生成"
-
-msgid ""
-"Script\n"
-"Curate by writing"
-msgstr ""
-"脚本\n"
-"用文字编排"
-
 #: lib/app_menus.dart
 msgid "Macros…"
 msgstr "宏…"
@@ -6125,9 +6106,6 @@ msgstr "把“聆听录音”连到它前面"
 #: lib/macros.dart
 msgid "Disconnect"
 msgstr "断开"
-
-msgid "Script: {problem}"
-msgstr "脚本：{problem}"
 
 #: lib/macros.dart lib/project_text_view.dart
 msgctxt "status"

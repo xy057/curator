@@ -4616,12 +4616,6 @@ msgstr "リージョンまたは調を移動"
 msgid "Select in the lane above / below"
 msgstr "上 / 下のレーンを選択"
 
-msgid "Run Script"
-msgstr "スクリプトを実行"
-
-msgid "In the script."
-msgstr "スクリプト内。"
-
 msgid "Apply Script"
 msgstr "スクリプトを適用"
 
@@ -5925,19 +5919,6 @@ msgstr "位置"
 msgid "Nothing changed"
 msgstr "変更なし"
 
-msgid "Write the lanes as a script"
-msgstr "レーンをスクリプトとして書き出す"
-
-msgid "From Lanes"
-msgstr "レーンから作成"
-
-msgid ""
-"Script\n"
-"Curate by writing"
-msgstr ""
-"スクリプト\n"
-"書いてキュレート"
-
 #: lib/app_menus.dart
 msgid "Macros…"
 msgstr "マクロ…"
@@ -6125,9 +6106,6 @@ msgstr "「録音を聴く」をこの前につなぐ"
 #: lib/macros.dart
 msgid "Disconnect"
 msgstr "切断"
-
-msgid "Script: {problem}"
-msgstr "スクリプト：{problem}"
 
 #: lib/macros.dart lib/project_text_view.dart
 msgctxt "status"

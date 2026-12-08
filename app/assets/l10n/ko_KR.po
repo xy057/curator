@@ -4602,12 +4602,6 @@ msgstr ""
 msgid "Select in the lane above / below"
 msgstr ""
 
-msgid "Run Script"
-msgstr ""
-
-msgid "In the script."
-msgstr ""
-
 msgid "Apply Script"
 msgstr ""
 
@@ -5911,17 +5905,6 @@ msgstr ""
 msgid "Nothing changed"
 msgstr ""
 
-msgid "Write the lanes as a script"
-msgstr ""
-
-msgid "From Lanes"
-msgstr ""
-
-msgid ""
-"Script\n"
-"Curate by writing"
-msgstr ""
-
 #: lib/app_menus.dart
 msgid "Macros…"
 msgstr ""
@@ -6108,9 +6091,6 @@ msgstr ""
 
 #: lib/macros.dart
 msgid "Disconnect"
-msgstr ""
-
-msgid "Script: {problem}"
 msgstr ""
 
 #: lib/macros.dart lib/project_text_view.dart
