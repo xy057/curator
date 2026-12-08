@@ -279,13 +279,14 @@ abstract final class LilyPond {
   static const version = '2.26.0';
 
   /// The revision of Curator's settings ([settingsAsset]) a project's engraving was made with:
-  /// one older than this build's can be engraved again from its source. 7: the order it is played
+  /// one older than this build's can be engraved again from its source. 8: a line a score however
+  /// the score's own \paper breaks its pages; 7: the order it is played
   /// in written, as LilyPond unfolds it (a percent repeat's copy, a cadenza's bars, where a repeat
   /// is written too); 6: titles written; 5:
   /// hairpins written; 4: the score's form written (repeats' times, segni, codas, D.S., D.C. and
   /// Fine); 3: text set in the project's text font ([engrave]); 2 in Academico; 1 in the system's
   /// serif.
-  static const settingsVersion = 7;
+  static const settingsVersion = 8;
 
   /// [svg] and [data] (a run's, or a project's) read as a score on another isolate: a long
   /// score's takes a while. Static, so its closure takes nothing else along ([LilySource.readApart]).
