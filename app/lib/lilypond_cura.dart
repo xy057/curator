@@ -349,7 +349,7 @@ class _Gaps {
 /// even inside comments, and a `%` in a lyric is no comment), so each one in the text is read as
 /// Scheme wherever it is, as Guile reads it: what Cura adds there is only plain values and
 /// [curaScheme]'s words, token for token; what was there (the user's, whatever it is) may stay,
-/// move, or go. Of the rest Cura adds: an `\include` only of [files], nothing of [_reaching] (nor
+/// move, or go, but not out of a comment it is only in ([_comments]). Of the rest Cura adds: an `\include` only of [files], nothing of [_reaching] (nor
 /// another file for one of the user's), no value for a word of [curaScheme] that its Scheme could
 /// call ([_given]); and nothing at all while a file includes one, or names what one of
 /// [_reaching] reaches, by a variable, by Scheme or by another file, which any string could point
@@ -392,12 +392,15 @@ String? curaLilyPondGuard(String before, String after, {required String path, re
   // Scheme is read again for each # in it, so a score nested past any real one's depth is the user's.
   var left = 16 * (before.length + after.length) + (1 << 20);
   final deep = '$path: the score’s Scheme is too long or nested too deep to check, so changing it is the user’s';
-  final was = <String, int>{};
+  // ...and of it, how much is out of any comment ([_comments]): what is only in one stays there.
+  final was = <String, int>{}, wasOut = <String, int>{}, out = <String, List<int>>{};
+  final commentedBefore = _commented(of(before)), commentedAfter = _commented(of(after));
   for (final at in _sigils(before)) {
     final end = _end(before, at);
     if ((left -= end - at) < 0) return deep;
     final text = before.substring(at, end);
     was[text] = (was[text] ?? 0) + 1;
+    if (!commentedBefore(at)) wasOut[text] = (wasOut[text] ?? 0) + 1;
   }
   final bad = <String>{};
   var refused = 0;
@@ -412,6 +415,7 @@ String? curaLilyPondGuard(String before, String after, {required String path, re
     final n = was[text] ?? 0;
     if (n > 0) {
       was[text] = n - 1;
+      if (!commentedAfter(at)) (out[text] ??= []).add(at);
     } else {
       bad.add(word);
       if (++refused == 6) break; // enough to say; each more could be read to the text's end
@@ -421,6 +425,12 @@ String? curaLilyPondGuard(String before, String after, {required String path, re
     final listed = [for (final w in bad.take(6)) '"$w"'].join(', ');
     return '$path: the Scheme you add may use only plain values and the words docs/scheme lists, not $listed (a # or \$ '
         'anywhere, even in a string or a comment, is read as Scheme)';
+  }
+  for (final MapEntry(key: text, value: at) in out.entries) {
+    if (at.length <= (wasOut[text] ?? 0)) continue;
+    final shown = text.length > 24 ? '${CuraTools.clip(text, 24)}…' : text;
+    return '$path: the score has "$shown" only in a comment ($path line ${'\n'.allMatches(after.substring(0, at.last)).length + 1}), '
+        'so bringing it out of one is the user’s';
   }
   final reached = <(String, String), int>{};
   for (final r in _reached(of(before))) {
@@ -478,6 +488,46 @@ int _end(String s, int at) {
   if (r.i < s.length && s[r.i] == '@') r.i++; // $@ splices a list
   r._datum();
   return r.i.clamp(at + 1, s.length);
+}
+
+/// Where the comments of [gaps]' text are, as LilyPond's notes are read: from a `%` after a blank
+/// or at the text's start, past its line or its `%}` ([_Gaps._comment]); strings and Scheme read
+/// past. Not LilyPond's own reading in every mode (a `%` in a lyric's word is none), so what it
+/// finds makes the guard refuse more (Scheme only in a comment brought out of it), never less.
+List<(int, int)> _comments(_Gaps gaps) {
+  final s = gaps.s, out = <(int, int)>[];
+  var i = 0;
+  while (i < s.length) {
+    final c = s[i];
+    if (c == '%' && (i == 0 || ' \t\r\n\f'.contains(s[i - 1]))) {
+      final end = gaps._comment(i);
+      out.add((i, end));
+      i = end;
+    } else if (c == '"') {
+      i++;
+      while (i < s.length && s[i] != '"') {
+        i += s[i] == r'\' ? 2 : 1;
+      }
+      i++;
+    } else if (c == '#' || c == r'$') {
+      i = _end(s, i);
+    } else {
+      i += c == r'\' ? 2 : 1;
+    }
+  }
+  return out;
+}
+
+/// Whether a place of [gaps]' text is in one of its comments ([_comments]), asked in turn.
+bool Function(int at) _commented(_Gaps gaps) {
+  final comments = _comments(gaps);
+  var k = 0;
+  return (at) {
+    while (k < comments.length && comments[k].$2 <= at) {
+      k++;
+    }
+    return k < comments.length && comments[k].$1 <= at;
+  };
 }
 
 /// What in the Scheme after [s]'s `#` or `$` at [at] isn't Cura's to add ([bad]; null: none),

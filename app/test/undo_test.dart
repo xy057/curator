@@ -1680,6 +1680,24 @@ void main() {
           'main.ly: the score names the file $shown reaches by a variable, by Scheme or by another file (main.ly line 2), which any '
               'change could point elsewhere, so changing it is the user’s',
       ]);
+      // Scheme the score has only in a comment not brought out of it (its % taken away): kept there, moved, commented out,
+      // or out of one as often as it was
+      expect([
+        for (final (before, after) in [
+          ('% #(system "ls")\n{ c4 }\n', '#(system "ls")\n{ c4 }\n'),
+          ('{ c4 } %{ #(system "ls") %}\n', '{ c4 }\n\n#(system "ls")\n'),
+          ('% #(system "ls")\n{ c4 }\n', '\\lyricmode { la% #(system "ls") }\n'), // a % in a lyric's word: none
+          ('% #(system "ls")\n{ c4 }\n', '{ c4 d4 }\n  % #(system "ls")\n'),
+          ('#(system "ls")\n{ c4 }\n', '% #(system "ls")\n{ c4 }\n'),
+          ('% #(system "ls")\n#(system "ls")\n', '#(system "ls")\n{ c4 }\n'),
+        ])
+          curaLilyPondGuard(before, after, path: 'main.ly', files: {'main.ly'}),
+      ], [
+        for (final line in [1, 3, 1]) 'main.ly: the score has "#(system "ls")" only in a comment (main.ly line $line), so bringing it out of one is the user’s',
+        isNull,
+        isNull,
+        isNull,
+      ]);
       // what a name is given, not only that it is: the user's red = { c4 } not made red = \system, nor max = \system added
       // beside a comment's max = 3; Scheme Cura may add given
       expect([
