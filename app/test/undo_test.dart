@@ -1623,7 +1623,7 @@ void main() {
         '$plain "color"',
         '$plain "color"',
         '$plain "`"',
-        '\\epsfile reaches outside the score, so it is the user’s to add or point elsewhere',
+        '\\epsfile reaches outside the score (one in a comment counts too), so it is the user’s to add or point elsewhere',
         '$plain "define"',
         '$plain "#{", "{", "getenv", "}"',
         '$plain "#"',
@@ -1633,8 +1633,8 @@ void main() {
         '$plain "system"',
         '"list =" gives a word the Scheme you add may use a value of its own: name it otherwise',
         '$plain "markup", ":verbatim-file"',
-        '\\image reaches outside the score, so it is the user’s to add or point elsewhere',
-        'output-filename reaches outside the score, so it is the user’s to add or point elsewhere',
+        '\\image reaches outside the score (one in a comment counts too), so it is the user’s to add or point elsewhere',
+        'output-filename reaches outside the score (one in a comment counts too), so it is the user’s to add or point elsewhere',
         'the score includes a file by a variable or by Scheme (main.ly line 4; one in a comment counts too), which any change could '
             'point elsewhere, so changing it is the user’s',
         '$plain "t"',
@@ -1673,11 +1673,11 @@ void main() {
           curaLilyPondGuard(before, after, path: 'main.ly', files: {'main.ly'}),
       ], [
         for (final shown in ['\\verbatim-file', '\\bookOutputName', 'output-filename'])
-          'main.ly: $shown reaches outside the score, so it is the user’s to add or point elsewhere',
+          'main.ly: $shown reaches outside the score (one in a comment counts too), so it is the user’s to add or point elsewhere',
         isNull,
         isNull,
         for (final shown in ['\\verbatim-file', 'output-filename'])
-          'main.ly: the score names the file $shown reaches by a variable, by Scheme or by another file (main.ly line 2), which any '
+          'main.ly: the score names the file $shown reaches by a variable, by Scheme or by another file (main.ly line 2; one in a comment counts too), which any '
               'change could point elsewhere, so changing it is the user’s',
       ]);
       // Scheme the score has only in a comment not brought out of it (its % taken away): kept there, moved, commented out,

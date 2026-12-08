@@ -369,8 +369,8 @@ String? curaLilyPondGuard(String before, String after, {required String path, re
           'change could point elsewhere, so changing it is the user’s';
     }
     if (_reached(of(text)).where((r) => r.named).firstOrNull case final r?) {
-      return '$path: the score names the file ${r.shown} reaches by a variable, by Scheme or by another file (${where(r.at)}), which '
-          'any change could point elsewhere, so changing it is the user’s';
+      return '$path: the score names the file ${r.shown} reaches by a variable, by Scheme or by another file (${where(r.at)}; one in a '
+          'comment counts too), which any change could point elsewhere, so changing it is the user’s';
     }
     final unended = switch (includes.where((i) => i.name == null).firstOrNull) {
       final i? => (word: 'include', at: i.at),
@@ -438,7 +438,7 @@ String? curaLilyPondGuard(String before, String after, {required String path, re
   }
   for (final r in _reached(of(after))) {
     final n = reached[r.key] ?? 0;
-    if (n == 0) return '$path: ${r.shown} reaches outside the score, so it is the user’s to add or point elsewhere';
+    if (n == 0) return '$path: ${r.shown} reaches outside the score (one in a comment counts too), so it is the user’s to add or point elsewhere';
     reached[r.key] = n - 1;
   }
   final given = <(String, String), int>{};
