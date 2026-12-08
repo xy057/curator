@@ -378,6 +378,12 @@ abstract class CuraChat extends ChangeNotifier {
   }
 }
 
+/// Under the user's prompts and Cura's question: the accent's wash, which in the dark is the work
+/// area's, darker than the panels Cura is on (a dialog's, the chrome), so there the text's lightest
+/// touch lifts them off whichever it is.
+Color curaWash(BuildContext context) =>
+    Theme.of(context).brightness == Brightness.dark ? context.colors.text.withValues(alpha: 0.07) : context.colors.accentWash;
+
 /// [text]'s first line that says something, Markdown's marks taken out: a line of Cura's in
 /// short, where Markdown isn't drawn (the slim bar, under the tab).
 String curaPlain(String text) {
@@ -489,7 +495,7 @@ Widget curaLineView(BuildContext context, CuraLine line, {VoidCallback? onTap}) 
           child: Container(
             margin: const EdgeInsets.only(left: 48, top: 4, bottom: 2),
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-            decoration: BoxDecoration(color: colors.accentWash, borderRadius: BorderRadius.circular(AppStyle.of(context).isSky ? 0 : 8)),
+            decoration: BoxDecoration(color: curaWash(context), borderRadius: BorderRadius.circular(AppStyle.of(context).isSky ? 0 : 8)),
             child: SelectableText(line.text, style: TextStyle(fontSize: 13.5, color: colors.text)),
           ),
         ),
@@ -529,7 +535,7 @@ class CuraQuestionView extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.colors;
     return ColoredBox(
-      color: colors.accentWash,
+      color: curaWash(context),
       child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
