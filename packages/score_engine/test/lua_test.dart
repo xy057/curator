@@ -279,6 +279,14 @@ string]], [==[a]]b]==]'''), ['tab\tnew\\ AAHend', 'long\nstring', 'a]]b']);
         expect(() => lua.run('keep = {}\nlocal make = load("return {" .. $written .. "}")\nwhile true do keep[#keep + 1] = make() end', steps: 10000), throwsA(isA<LuaLimit>()), reason: written);
         expect(lua.run('return #keep').single, lessThan(100), reason: written);
       }
+      // What a library function goes through is paid for too, the values it moves, the characters
+      // it counts or compares: it goes through a list or text of 64,000 a few times, never thousands.
+      for (final work in ['table.insert(list, 1, 0)', 'table.remove(list, 1)', 'utf8.len(s)', 's:find(anchored)', 's:find("x*")']) {
+        final lua = Lua();
+        const start = 'local s = ("x"):rep(64000)\nlocal anchored = "^" .. s\nlocal list = {}\nfor i = 1, 64000 do list[i] = i end\ndone = 0\n';
+        expect(() => lua.run('${start}while true do $work done = done + 1 end', steps: 72000), throwsA(isA<LuaLimit>()), reason: work);
+        expect(lua.run('return done').single, lessThan(10), reason: work);
+      }
       // What the host makes for a script is paid for the same: a string by its length, a table a
       // step and what it holds in turn (one held twice, once).
       final lua = Lua()..steps = 1000;
