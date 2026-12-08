@@ -128,8 +128,9 @@ melody = \\relative c'' {
   static const maxUp = 3;
 
   /// [path]'s score with the files it includes (`\include "…"`, each found from the folder of
-  /// the file that includes it, as LilyPond does, and as far as they go: not on another drive,
-  /// nor more than [maxUp] folders up), rooted where the highest of them is.
+  /// the file that includes it, else from the main file's, as LilyPond does run from there, and as
+  /// [engrave] has it look; as far as they go: not on another drive, nor more than [maxUp] folders
+  /// up), rooted where the highest of them is.
   static LilySource read(String path) {
     final file = File(path).absolute;
     final origin = file.parent.path;
@@ -143,21 +144,25 @@ melody = \\relative c'' {
         if (full) return;
         final name = m.group(1)!.replaceAll(r'\', '/');
         if (name.startsWith('/') || name.contains(':')) continue; // a path of this computer's: LilyPond's own, or elsewhere
-        final segments = _resolved([...from, ...name.split('/')]);
-        final up = segments.takeWhile((s) => s == '..').length;
-        if (up > maxUp || up == segments.length) continue;
-        final relative = segments.join('/');
-        if (found.containsKey(relative)) continue;
-        final included = File([origin, ...segments].join(Platform.pathSeparator));
-        if (!included.existsSync()) continue; // LilyPond's own (english.ly…), or not there
-        final bytes = included.readAsBytesSync();
-        total += bytes.length;
-        if (total > LilyPondProject.maxIncluded || found.length >= LilyPondProject.maxFiles) {
-          full = true;
-          return;
+        // From the including file's folder, else from the main file's (an older score's way, as
+        // before LilyPond 2.24): the first that is there.
+        for (final segments in [_resolved([...from, ...name.split('/')]), if (from.isNotEmpty) _resolved(name.split('/'))]) {
+          final up = segments.takeWhile((s) => s == '..').length;
+          if (up > maxUp || up == segments.length) continue;
+          final relative = segments.join('/');
+          if (found.containsKey(relative)) break;
+          final included = File([origin, ...segments].join(Platform.pathSeparator));
+          if (!included.existsSync()) continue; // LilyPond's own (english.ly…), or not there
+          final bytes = included.readAsBytesSync();
+          total += bytes.length;
+          if (total > LilyPondProject.maxIncluded || found.length >= LilyPondProject.maxFiles) {
+            full = true;
+            return;
+          }
+          found[relative] = bytes;
+          include(utf8.decode(bytes, allowMalformed: true), segments.sublist(0, segments.length - 1));
+          break;
         }
-        found[relative] = bytes;
-        include(utf8.decode(bytes, allowMalformed: true), segments.sublist(0, segments.length - 1));
       }
     }
 
@@ -204,7 +209,7 @@ melody = \\relative c'' {
     return [...above.take(above.length - up), ...segments.skip(up)].join('/');
   }
 
-  static final _includes = RegExp(r'\\include\s+"([^"]+)"');
+  static final _includes = RegExp(r'\\include\s*"([^"]+)"');
 
   /// [read] on another isolate. Called from a static function, so its closure takes nothing else
   /// along: one made beside code that uses an object's state would take that too, which can't be
@@ -381,6 +386,9 @@ abstract final class LilyPond {
           '-dbackend=svg',
           '-fsvg',
           '-dinclude-settings=${settings.path}',
+          // What a file includes is looked for from its own folder, then from the main file's, as
+          // where LilyPond is run from it; first the score's own, as the project keeps them.
+          '--include=${main.parent.path}',
           if (origin != null && Directory(origin).existsSync()) '--include=$origin',
           '-o',
           output,
