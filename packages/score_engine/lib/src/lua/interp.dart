@@ -101,6 +101,8 @@ final class LuaClosure extends LuaFunction {
         slots[i] = captured[i] ? _Cell(v) : v;
       }
     }
+    // (its `...` a copy of what it was given past its parameters, paid for as a list made is)
+    if (code.isVararg && given > n) lua.spend(given - n);
     final f = _Frame(slots, _upvals, code.isVararg && given > n ? args.sublist(n) : _none);
     try {
       final s = code.body(f);
@@ -595,12 +597,16 @@ final class _Compiler {
     }
     final head = [?first, for (final e in exprs.take(exprs.length - 1)) expr(e)], h = head.length, tail = multi(last);
     if (h == 0 && lead == 0) return tail;
+    final lua = this.lua;
     return (f) {
       final out = List<Object?>.filled(h, null, growable: true);
       for (var i = 0; i < h; i++) {
         out[i] = head[i](f);
       }
-      out.addAll(tail(f));
+      // (the last's values copied after the rest, paid for as a list made is)
+      final rest = tail(f);
+      lua.spend(rest.length);
+      out.addAll(rest);
       return out;
     };
   }
@@ -729,7 +735,7 @@ final class _Compiler {
       if (tail != null) array.addAll(tail(f));
       // As many values as a call gave, or as are written out, in one step: paid for by their
       // number, as a list made any other way is.
-      if (long || tail != null) lua.steps -= (array.length + (later == null ? 0 : later.length >> 1)) >> 6;
+      if (long || tail != null) lua.spend(array.length + (later == null ? 0 : later.length >> 1));
       if (array.length > Lua.maxLength) throw lua._tooBig();
       t._trim();
       if (keyed && later != null) {
@@ -824,7 +830,7 @@ final class _Compiler {
           final x = a(f), y = b(f);
           if (x is String && y is String) {
             if (x.length + y.length > Lua.maxLength) throw lua._tooBig();
-            lua.steps -= (x.length + y.length) >> 6;
+            lua.spend(x.length + y.length);
             return x + y;
           }
           return lua._concat(x, y, at);

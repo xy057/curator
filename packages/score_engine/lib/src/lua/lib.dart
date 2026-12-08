@@ -52,7 +52,11 @@ void _openBase(Lua lua) {
     if (a.isEmpty) a.bad(0, 'pcall', 'value expected');
     final depth = lua._depth;
     try {
-      return [true, ...callValue(a[0], a.sublist(1))];
+      // (what it is given and what it gives back copied, paid for as lists made are)
+      lua.spend(a.length - 1);
+      final r = callValue(a[0], a.sublist(1));
+      lua.spend(r.length);
+      return [true, ...r];
     } on LuaLimit {
       rethrow;
     } on LuaError catch (e) {
@@ -72,7 +76,9 @@ void _openBase(Lua lua) {
     List<Object?> handled(Object? error) {
       lua._depth = depth;
       try {
-        return [false, ...handler.call([error])];
+        final r = handler.call([error]);
+        lua.spend(r.length);
+        return [false, ...r];
       } on LuaLimit {
         rethrow;
       } on LuaError {
@@ -82,7 +88,10 @@ void _openBase(Lua lua) {
     }
 
     try {
-      return [true, ...callValue(a[0], a.sublist(2))];
+      lua.spend(a.length - 2);
+      final r = callValue(a[0], a.sublist(2));
+      lua.spend(r.length);
+      return [true, ...r];
     } on LuaLimit {
       rethrow;
     } on LuaError catch (e) {
@@ -252,7 +261,7 @@ void _openTable(Lua lua) {
         out.write(Lua.show(v));
         if (out.length > Lua.maxLength) throw lua._tooBig();
       }
-      lua.steps -= out.length >> 6;
+      lua.spend(out.length);
       return [out.toString()];
     },
     'unpack': (a) => _unpack(lua, a, 'unpack'),

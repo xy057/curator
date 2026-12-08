@@ -19,7 +19,7 @@ void _openString(Lua lua) {
       if (n <= 0 || unit == 0) return const [''];
       // (Divided, not multiplied: the product of a large count wraps round, below the limit.)
       if (n > Lua.maxLength ~/ unit) throw lua._tooBig();
-      lua.steps -= (unit * n) >> 6;
+      lua.spend(unit * n);
       return [sep.isEmpty ? s * n : List.filled(n, s).join(sep)];
     },
     'reverse': (a) => [lua._made(String.fromCharCodes(a.string(0, 'reverse').codeUnits.reversed))],

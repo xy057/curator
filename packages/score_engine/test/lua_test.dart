@@ -299,6 +299,17 @@ string]], [==[a]]b]==]'''), ['tab\tnew\\ AAHend', 'long\nstring', 'a]]b']);
       final row = LuaTable.map({'text': 'x' * 640});
       lua.made(LuaTable.list([row, row, 'y' * 6400, 7]));
       expect(lua.steps, 1000 - 1 - (1 + 10) - 100);
+      // And it is stopped there and then, not at its next step: a table written with a hundred strings of 64,000 made in
+      // it stops at the one that spends what is left. Values copied are paid for as a list made is: a call's `...`,
+      // what pcall gives on and back.
+      final hundred = [for (var i = 1; i <= 100; i++) 's .. $i'].join(', ');
+      expect(() => lua.run('local s = ("x"):rep(64000) keep = {$hundred}', steps: 10000), throwsA(isA<LuaLimit>()));
+      expect(lua.steps, greaterThan(-1001));
+      lua.run('list = {} for i = 1, 64000 do list[i] = i end', steps: 100000);
+      for (final (copy, least) in [('(function(...) end)(table.unpack(list))', 2000), ('pcall(pcall, pcall, pcall, pcall, select, "#", table.unpack(list))', 6000)]) {
+        lua.run(copy, steps: 1000000);
+        expect(1000000 - lua.steps, greaterThanOrEqualTo(least), reason: copy);
+      }
     }
 
     // The host gives functions and modules, and reads what print writes.
