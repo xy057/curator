@@ -370,7 +370,17 @@ class ScoreForm {
       if (open.isEmpty) open.add(_Playing(i + 1, stretch: true));
     }
 
-    while (i < n && out.length < n * 32) {
+    // As long as every play its repeats and jumps make (their times multiplied, as if each were in
+    // all the others), and a form that would never end (a malformed one) stops there: 32 times its
+    // bars at least, a million plays at most.
+    var times = 1;
+    for (final b in bars) {
+      for (final t in [...b.repeatEnds, if (b.daCapo || b.dalSegno != null) (b.jumpTimes?.fold(1, math.max) ?? 1) + 1]) {
+        times = math.min(times * math.max(t, 1), 1 << 20);
+      }
+    }
+    final most = math.max(n * 32, math.min(n * times, 1 << 20));
+    while (i < n && out.length < most) {
       if (jumped && i > origin) jumped = false;
       final bar = bars[i];
       // The repeats it starts, but those being played already (gone back to it): the first of a

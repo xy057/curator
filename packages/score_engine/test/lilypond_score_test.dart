@@ -365,6 +365,10 @@ void main() {
         '. E1 e/DC E2 e .': [0, 1, 2, 0, 3, 4, 5],
       };
       expect({for (final bars in forms.keys) bars: played(bars)}, forms);
+      // A repeat played more than 32 times, and one of 50 in one of 40: as many times as they say (32 times the bars once the
+      // most, the rest left out).
+      expect([ScoreForm(const [BarForm(forward: true, backward: 40)]).playedOrder(), ScoreForm(const [BarForm(starting: 2), BarForm(ending: [50, 40])]).playedOrder()],
+          [List.filled(40, 0), [for (var k = 0; k < 2000; k++) ...[0, 1]]]);
       // A piano's dynamics on a line between its staves are its own.
       {
         final d = _dynamics(read('Piano Dynamics'));
