@@ -1515,9 +1515,12 @@ void main() {
           '$score\\include "parts/a.ily"\n#(set-default-paper-size "a4") \\markup \\with-color #(x11-color \'navy) #"x"',
           '$score{ \\override TextScript.stencil = #ly:text-interface::print \\override Stem.color = \\color }',
           '\\paper { #(set-paper-size "a5" \'landscape) }\n$score',
+          '\\version "2.26.0"\n$score',
+          'my-list = \\relative { c4 }\n$score',
+          '$score\\include "parts/a.ily"\n% voices in red',
         ])
           guard(after),
-      ], List.filled(7, isNull), reason: 'values, the user\'s own moved, an own file');
+      ], List.filled(10, isNull), reason: 'values, the user\'s own moved, an own file');
       const plain = 'the Scheme you add may use only plain values and the words docs/scheme lists, not';
       expect([
         for (final after in [
@@ -1558,6 +1561,23 @@ void main() {
           // a carriage return alone, which ends a % comment to LilyPond
           '$score\\include %x\r"/x.ly"',
           'list %x\r= \\system\n$score#(list "rm")',
+          // the pre-release check's: what LilyPond's lexer reads and gives its parser nothing of, between a name and its = or
+          // its value (a byte order mark, \version and \sourcefilename with their string, \sourcefileline with its number, a
+          // character in place of either, \maininput); a name after what isn't a letter (past the syntax error LilyPond takes
+          // list = …); a value given across files (an = first in a file or after an \include, one in an \include or at the end)
+          'list \uFEFF= \\system\n$score#(list "rm")',
+          'list = \uFEFF\\system\n$score#(list "rm")',
+          'list \\version "2.26.0" = \\system\n$score#(list "rm")',
+          'list \\sourcefilename "a.ly" = \\system\n$score#(list "rm")',
+          'list \\sourcefileline 3 = \\system\n$score#(list "rm")',
+          'list \\version %= \\system\n$score#(list "rm")',
+          'list \\maininput = \\system\n$score#(list "rm")',
+          '2list = \\system\n$score#(list "rm")',
+          '_list = \\system\n$score#(list "rm")',
+          'list \\include "parts/a.ily" = \\system\n$score#(list "rm")',
+          '= \\system\n$score',
+          'list = \\include "parts/a.ily"\n$score',
+          '${score}list =',
         ])
           guard(after)?.replaceFirst(RegExp(r'^main\.ly: '), '').replaceFirst(' (main.ly, parts/a.ily)', '')
               .replaceFirst(' (a # or \$ anywhere, even in a string or a comment, is read as Scheme)', ''),
@@ -1590,6 +1610,11 @@ void main() {
         '"list =" gives a word the Scheme you add may use a value of its own: name it otherwise',
         '\\include "/x.ly" names none of the score’s files',
         '"list =" gives a word the Scheme you add may use a value of its own: name it otherwise',
+        ...List.filled(9, '"list =" gives a word the Scheme you add may use a value of its own: name it otherwise'),
+        ...List.filled(2, 'the score has an = first in a file or after an \\include, which gives a name in another file a value, so '
+            'changing it is the user’s'),
+        ...List.filled(2, 'the score gives "list" a value from another file, which any change could make one the Scheme you add '
+            'calls, so changing it is the user’s'),
       ]);
       // what reaches outside the score by the file it names: one of the user's pointed elsewhere refused, moved or resized
       // taken; one named by a variable (here \notes, which a change could point elsewhere) stops every change
@@ -1601,6 +1626,8 @@ void main() {
           ('\\markup \\verbatim-file #"notes.txt"\n{ c4 }\n', '{ c4 }\n\\markup \\verbatim-file "notes.txt"\n'),
           ('\\markup \\epsfile #X #10 #"a.eps"\n', '\\markup \\epsfile #X #20 #"a.eps"\n'),
           ('notes = "a.txt"\n\\markup \\verbatim-file \\notes\n', 'notes = "/etc/hosts"\n\\markup \\verbatim-file \\notes\n'),
+          // one at a file's end, which the file including it gives its file or its =
+          ('{ c4 }\n\\paper { output-filename\n', '{ c4 d4 }\n\\paper { output-filename\n'),
         ])
           curaLilyPondGuard(before, after, path: 'main.ly', files: {'main.ly'}),
       ], [
@@ -1608,8 +1635,9 @@ void main() {
           'main.ly: $shown reaches outside the score, so it is the user’s to add or point elsewhere',
         isNull,
         isNull,
-        'main.ly: the score names the file \\verbatim-file reaches by a variable or by Scheme, which any change could point elsewhere, so '
-            'changing it is the user’s',
+        for (final shown in ['\\verbatim-file', 'output-filename'])
+          'main.ly: the score names the file $shown reaches by a variable, by Scheme or by another file, which any change could point '
+              'elsewhere, so changing it is the user’s',
       ]);
       // what a name is given, not only that it is: the user's red = { c4 } not made red = \system, nor max = \system added
       // beside a comment's max = 3; Scheme Cura may add given
@@ -1624,8 +1652,14 @@ void main() {
         for (final name in ['max', 'red']) 'main.ly: "$name =" gives a word the Scheme you add may use a value of its own: name it otherwise',
         isNull,
       ]);
-      expect(curaLilyPondGuard('x = "a"\n', 'x = "b"\n', path: 'parts/a.ily', files: {'main.ly', 'parts/a.ily'}, others: ['\\include \\x']),
-          startsWith('parts/a.ily: the score includes a file by a variable'), reason: 'what another file includes by a variable');
+      expect([
+        for (final other in ['\\include \\x', '\\include "parts/a.ily" \\version\n', 'list = \\include "parts/a.ily"\n'])
+          curaLilyPondGuard('x = "a"\n', 'x = "b"\n', path: 'parts/a.ily', files: {'main.ly', 'parts/a.ily'}, others: [other]),
+      ], [
+        startsWith('parts/a.ily: the score includes a file by a variable'),
+        startsWith('parts/a.ily: the score has a file ending before what \\version reads after it'),
+        startsWith('parts/a.ily: the score gives "list" a value from another file'),
+      ], reason: 'what another file includes by a variable, ends before what \\version reads, gives a value from another file');
       expect(curaLilyPondShape('{ c4 << d\n e >> }\n}\n{ "a'), [
         (line: 3, message: '} closes nothing'),
         (line: 4, message: 'a string is never ended'),
