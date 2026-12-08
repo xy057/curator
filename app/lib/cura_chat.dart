@@ -135,14 +135,16 @@ abstract class CuraChat extends ChangeNotifier {
         if (command.rest.isNotEmpty) unawaited(send(command.rest));
         return true;
       case 'remember':
-        if (command.rest.isEmpty) return false;
+        final note = CuraNotes.flat(command.rest);
         final refused = !settings.curaMemoryOn
             ? 'Memory is off.'.tr
-            : CuraNotes.flat(command.rest).length > CuraMemory.chars
-                ? 'A note is {n} characters at most.'.fill({'n': CuraMemory.chars})
-                : settings.keepCuraNote(null, command.rest) == null
-                    ? null
-                    : 'Memory is full.'.tr;
+            : note.isEmpty
+                ? 'A note needs text.'.tr
+                : note.length > CuraMemory.chars
+                    ? 'A note is {n} characters at most.'.fill({'n': CuraMemory.chars})
+                    : settings.keepCuraNote(null, command.rest) == null
+                        ? null
+                        : 'Memory is full.'.tr;
         if (refused != null) {
           _add(CuraLineKind.failed, refused);
           return false;
@@ -157,7 +159,10 @@ abstract class CuraChat extends ChangeNotifier {
       return false;
     }
     final prompt = CuraCommands.expand(own.text, command.rest);
-    if (prompt.trim().isEmpty) return false;
+    if (prompt.trim().isEmpty) {
+      _add(CuraLineKind.failed, '/{name} needs text after it.'.fill({'name': command.name}));
+      return false;
+    }
     unawaited(send(prompt, shown: typed));
     return true;
   }

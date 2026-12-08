@@ -7093,3 +7093,11 @@ msgstr "停止 Cura 並關閉「{name}」？"
 #: lib/cura_chat.dart
 msgid "Stop Cura on “{name}” and Quit?"
 msgstr "停止 Cura 對「{name}」的工作並結束？"
+
+#: lib/cura_chat.dart
+msgid "A note needs text."
+msgstr "筆記需要內容。"
+
+#: lib/cura_chat.dart
+msgid "/{name} needs text after it."
+msgstr "/{name} 後面需要內容。"

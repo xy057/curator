@@ -7075,3 +7075,11 @@ msgstr ""
 #: lib/cura_chat.dart
 msgid "Stop Cura on “{name}” and Quit?"
 msgstr ""
+
+#: lib/cura_chat.dart
+msgid "A note needs text."
+msgstr ""
+
+#: lib/cura_chat.dart
+msgid "/{name} needs text after it."
+msgstr ""

@@ -1415,6 +1415,9 @@ void main() {
       CuraPromptField.sendDraft(run);
       expect([run.draft.text, run.lines.last.text], ['/nope x', 'No command /nope.']);
       expect([run.submit('/remember  Strings first '), run.lines.last.text, settings.curaMemory.single.text], [true, 'Kept in memory.', 'Strings first']);
+      settings.curaCommands = [...settings.curaCommands, (name: 'ask', text: '{input}')];
+      expect([run.submit('/remember '), run.lines.last.text, run.submit('/ask'), run.lines.last.text], [false, 'A note needs text.', false, '/ask needs text after it.'],
+          reason: 'nothing to keep, nothing to send: said');
       settings.curaMemoryOn = false;
       expect([run.submit('/remember x'), run.lines.last.text, run.typing], [false, 'Memory is off.', isEmpty]);
       expect([run.submit('/clear'), run.lines], [true, isEmpty]);
