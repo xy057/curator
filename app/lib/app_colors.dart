@@ -430,10 +430,11 @@ class SkyColors extends ThemeExtension<SkyColors> {
   /// Text on a flat colour (the accent's, coral): ink, in the dark too.
   Color get onColor => Qingkong.ink;
 
-  /// 晴空's label (a field's name, a menu's heading, a group's): JetBrains Mono, set as capitals
-  /// and spaced (give the text upper case: [skyLabel]), in [textSecondary].
+  /// 晴空's label (a field's name, a menu's heading, a group's): JetBrains Mono (Regular, the one
+  /// bundled, whatever is around it), set as capitals and spaced (give the text upper case:
+  /// [skyLabel]), in [textSecondary].
   TextStyle get label => TextStyle(
-      fontFamily: AppColors.skyMono, fontSize: 11, height: 16 / 11, letterSpacing: 0.88, color: textSecondary);
+      fontFamily: AppColors.skyMono, fontSize: 11, fontWeight: FontWeight.w400, height: 16 / 11, letterSpacing: 0.88, color: textSecondary);
 
   @override
   SkyColors copyWith() => this;
