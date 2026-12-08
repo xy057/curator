@@ -54,7 +54,7 @@ const _reaching = <String, ({String shown, int before, bool assigned})>{
 /// of `\epsfile #X #10 #"a.eps"`; [named] where a variable, Scheme or another file names that
 /// (`\verbatim-file \notes`, `output-filename = #(string-append …)`, `\postscript \include "a.ly"`,
 /// `\postscript` at a file's end), which any change could point elsewhere.
-Iterable<({(String, String) key, String shown, bool named})> _reached(_Gaps gaps) sync* {
+Iterable<({(String, String) key, String shown, bool named, int at})> _reached(_Gaps gaps) sync* {
   final s = gaps.s, tokens = <int, ({_Kind kind, String text, int end})>{};
   ({_Kind kind, String text, int end}) token(int from) {
     final i = gaps.skip(from);
@@ -72,12 +72,12 @@ Iterable<({(String, String) key, String shown, bool named})> _reached(_Gaps gaps
       if (assigned) {
         if (file.kind != _Kind.equals) {
           // not given here: in Scheme, or in words; or by an = of another file's
-          yield (key: (w, file.text), shown: shown, named: file.kind == _Kind.elsewhere);
+          yield (key: (w, file.text), shown: shown, named: file.kind == _Kind.elsewhere, at: m.start);
           continue;
         }
         file = token(file.end);
       }
-      yield (key: (w, file.text), shown: shown, named: named || file.kind != _Kind.string && file.kind != _Kind.word);
+      yield (key: (w, file.text), shown: shown, named: named || file.kind != _Kind.string && file.kind != _Kind.word, at: m.start);
     }
   }
 }
@@ -136,7 +136,7 @@ String _alternatives(Iterable<String> words) => ([...words]..sort((a, b) => b.le
 /// `\include` (name ''), which gives a name in another file a value: what the file including this
 /// one has before it, or what the one included ends with. [elsewhere]: the value is another file's,
 /// an `\include` or the text's end following the `=`.
-Iterable<({String name, (String, String) given, bool calls, bool elsewhere})> _given(_Gaps gaps) sync* {
+Iterable<({String name, (String, String) given, bool calls, bool elsewhere, int at})> _given(_Gaps gaps) sync* {
   final s = gaps.s, read = <int, ({String given, bool calls, bool elsewhere})?>{};
   // What follows a name from [i]: read once, however many names are skipped to it.
   ({String given, bool calls, bool elsewhere})? assignment(int i) {
@@ -166,11 +166,11 @@ Iterable<({String name, (String, String) given, bool calls, bool elsewhere})> _g
   for (final m in _named.allMatches(s)) {
     final name = m[1] ?? m[2]!, i = gaps.skip(m.end);
     if (read.putIfAbsent(i, () => assignment(i)) case final a?) {
-      yield (name: name, given: (name, a.given), calls: a.calls, elsewhere: a.elsewhere);
+      yield (name: name, given: (name, a.given), calls: a.calls, elsewhere: a.elsewhere, at: m.start);
     }
   }
   for (final i in {gaps.skip(0), for (final file in gaps.includes) if (file.name != null) gaps.skip(file.end)}) {
-    if (read.putIfAbsent(i, () => assignment(i)) case final a?) yield (name: '', given: ('', a.given), calls: a.calls, elsewhere: a.elsewhere);
+    if (read.putIfAbsent(i, () => assignment(i)) case final a?) yield (name: '', given: ('', a.given), calls: a.calls, elsewhere: a.elsewhere, at: i);
   }
 }
 
@@ -197,20 +197,23 @@ String? _first(String s, int i) {
 
 final _include = RegExp(r'\\include(?![A-Za-z]|[-_][A-Za-z])');
 
-/// Each `\include` of [gaps]' text, wherever it is, its file past blanks and comments as LilyPond reads
-/// it ([_Gaps.including]): `"name"` its file ([name]; [end] past it), `\name`, `#…` or `$…` one named
-/// by a variable or by Scheme ([name] null).
-Iterable<({String? name, int end})> _includes(_Gaps gaps) sync* {
-  final s = gaps.s, files = <int, ({String? name, int end})?>{};
+/// Each `\include` of [gaps]' text, wherever it is ([at]), with what LilyPond's lexer reads for its
+/// file ([_Gaps.including]): `"name"` its file ([name]; [end] past it); `\name`, `#…` or `$…` one named
+/// by a variable or by Scheme ([name] null, [end] there); or the text's end, as the file including
+/// this one then names it with what follows ([name] null, [end] the text's length). A string never
+/// ended takes the rest of the text, which then includes nothing.
+Iterable<({String? name, int at, int end})> _includes(_Gaps gaps) sync* {
+  final s = gaps.s, files = <int, ({String name, int end})?>{};
   for (final m in _include.allMatches(s)) {
     final i = gaps.including(m.end);
-    if (i >= s.length) continue;
-    if (s[i] == '"') {
+    if (i >= s.length) {
+      yield (name: null, at: m.start, end: s.length);
+    } else if (s[i] == '"') {
       // read once, however many are skipped to it
       final file = files.putIfAbsent(i, () => switch (s.indexOf('"', i + 1)) { < 0 => null, final end => (name: s.substring(i + 1, end), end: end + 1) });
-      if (file != null) yield file;
-    } else if (r'\#$'.contains(s[i])) {
-      yield (name: null, end: i);
+      if (file != null) yield (name: file.name, at: m.start, end: file.end);
+    } else {
+      yield (name: null, at: m.start, end: i);
     }
   }
 }
@@ -312,8 +315,9 @@ class _Gaps {
     return s.codeUnitAt(at) < 0x80 ? at + 1 : at;
   }
 
-  /// From [i] on, as LilyPond's lexer reads for the file an `\include` names: past blanks and
-  /// comments.
+  /// From [i] on, as LilyPond's lexer reads for the file an `\include` names: past blanks, comments
+  /// and any character it can't read there, which it says and reads on past (`\include x "a.ly"`
+  /// includes a.ly), to a string, a `\`, `#` or `$`, or the text's end.
   int including(int i) {
     final passed = <int>[];
     while (i < s.length) {
@@ -325,10 +329,10 @@ class _Gaps {
       final c = s.codeUnitAt(i);
       if (c == 0x25) {
         i = _comment(i);
-      } else if (c == 0x20 || c == 0x09 || c == 0x0A || c == 0x0D || c == 0x0C) {
-        i++;
-      } else {
+      } else if (c == 0x22 || c == 0x5C || c == 0x23 || c == 0x24) {
         break;
+      } else {
+        i++; // a blank, or a character LilyPond can't read here
       }
     }
     for (final p in passed) {
@@ -351,30 +355,37 @@ class _Gaps {
 /// [_reaching] reaches, by a variable, by Scheme or by another file, which any string could point
 /// elsewhere; nor while a value is given across files (an `=` first in a file or after an
 /// `\include`, a value at a file's end or in an `\include`: LilyPond reads an included file's
-/// words in its place), or a file ends before what one of [_drop]'s words reads after it.
-String? curaLilyPondGuard(String before, String after, {required String path, required Set<String> files, Iterable<String> others = const []}) {
+/// words in its place), or a file ends before what `\include` or one of [_drop]'s words reads
+/// after it. Each of those says where, in the file of [path] or of [others] (by their paths).
+String? curaLilyPondGuard(String before, String after, {required String path, required Set<String> files, Map<String, String> others = const {}}) {
   // Each text's comments and blanks found once, for all that reads past them.
   final gaps = <String, _Gaps>{};
   _Gaps of(String text) => gaps.putIfAbsent(text, () => _Gaps(text));
-  for (final text in [before, after, ...others]) {
-    if (of(text).includes.any((i) => i.name == null)) {
-      return '$path: the score includes a file by a variable or by Scheme, which any change could point elsewhere, so '
-          'changing it is the user’s';
+  for (final (file, text) in [(path, before), (path, after), for (final MapEntry(:key, :value) in others.entries) (key, value)]) {
+    String where(int at) => '$file line ${'\n'.allMatches(text.substring(0, at)).length + 1}';
+    final includes = of(text).includes;
+    if (includes.where((i) => i.name == null && i.end < text.length).firstOrNull case final i?) {
+      return '$path: the score includes a file by a variable or by Scheme (${where(i.at)}; one in a comment counts too), which any '
+          'change could point elsewhere, so changing it is the user’s';
     }
     if (_reached(of(text)).where((r) => r.named).firstOrNull case final r?) {
-      return '$path: the score names the file ${r.shown} reaches by a variable, by Scheme or by another file, which any change '
-          'could point elsewhere, so changing it is the user’s';
+      return '$path: the score names the file ${r.shown} reaches by a variable, by Scheme or by another file (${where(r.at)}), which '
+          'any change could point elsewhere, so changing it is the user’s';
     }
-    if (_unended.firstMatch(text) case final m?) {
-      return '$path: the score has a file ending before what \\${m[1]} reads after it, which it then reads from the file '
-          'including that one, so changing it is the user’s';
+    final unended = switch (includes.where((i) => i.name == null).firstOrNull) {
+      final i? => (word: 'include', at: i.at),
+      null => switch (_unended.firstMatch(text)) { final m? => (word: m[1]!, at: m.start), null => null },
+    };
+    if (unended case (:final word, :final at)?) {
+      return '$path: the score has a file ending before what \\$word reads after it (${where(at)}), which it then reads from the '
+          'file including that one, so changing it is the user’s';
     }
     if (of(text).given.where((g) => g.elsewhere || g.name.isEmpty && g.calls).firstOrNull case final g?) {
       return g.name.isEmpty
-          ? '$path: the score has an = first in a file or after an \\include, which gives a name in another file a value, so '
-              'changing it is the user’s'
-          : '$path: the score gives "${g.name}" a value from another file, which any change could make one the Scheme you add '
-              'calls, so changing it is the user’s';
+          ? '$path: the score has an = first in a file or after an \\include (${where(g.at)}), which gives a name in another file a '
+              'value, so changing it is the user’s'
+          : '$path: the score gives "${g.name}" a value from another file (${where(g.at)}), which any change could make one the '
+              'Scheme you add calls, so changing it is the user’s';
     }
   }
   // How much of the Scheme is read, at most, each # and $ read to where its datum ends: Scheme in
@@ -433,12 +444,12 @@ String? curaLilyPondGuard(String before, String after, {required String path, re
     }
   }
   final wasIncluded = <String, int>{};
-  for (final (:name, end: _) in of(before).includes) {
-    wasIncluded[name!] = (wasIncluded[name] ?? 0) + 1;
+  for (final i in of(before).includes) {
+    wasIncluded[i.name!] = (wasIncluded[i.name] ?? 0) + 1;
   }
   final folder = path.contains('/') ? path.substring(0, path.lastIndexOf('/') + 1) : '';
-  for (final (name: i, end: _) in of(after).includes) {
-    final n = wasIncluded[i!] ?? 0;
+  for (final i in [for (final i in of(after).includes) i.name!]) {
+    final n = wasIncluded[i] ?? 0;
     if (n > 0) {
       wasIncluded[i] = n - 1;
       continue;
@@ -608,7 +619,8 @@ List<({String topic, String text})> curaLilyPondDocs(String settings) => [
             'output-filename and output-suffix are the user’s to add or point elsewhere. A score that includes a file, or names '
             'the file one of these reaches, by a variable, by Scheme or from another file is the user’s to change; so is one that '
             'gives a value across files (an = first in a file or after an \\include, a value at a file’s end or in an '
-            '\\include), or has a file ending before what \\version, \\sourcefilename or \\sourcefileline reads after it.\n',
+            '\\include), or has a file ending before what \\include, \\version, \\sourcefilename or \\sourcefileline reads after '
+            'it.\n',
       ),
       for (final (name, words) in [
         ('commands', LilyPondPrompts.commands),

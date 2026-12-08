@@ -1578,6 +1578,13 @@ void main() {
           '= \\system\n$score',
           'list = \\include "parts/a.ily"\n$score',
           '${score}list =',
+          // and an \include's file past what LilyPond can't read there (it says so and reads on), or at a file's end
+          '$score\\include x "/x.ly"',
+          '$score\\include@"/x.ly"',
+          '$score\\include\u000B"/x.ly"',
+          '$score\\include ﻿"/x.ly"',
+          '$score\\include\n{ c4 }\n"/x.ly"',
+          '$score\\include',
         ])
           guard(after)?.replaceFirst(RegExp(r'^main\.ly: '), '').replaceFirst(' (main.ly, parts/a.ily)', '')
               .replaceFirst(' (a # or \$ anywhere, even in a string or a comment, is read as Scheme)', ''),
@@ -1600,21 +1607,27 @@ void main() {
         '$plain "markup", ":verbatim-file"',
         '\\image reaches outside the score, so it is the user’s to add or point elsewhere',
         'output-filename reaches outside the score, so it is the user’s to add or point elsewhere',
-        'the score includes a file by a variable or by Scheme, which any change could point elsewhere, so changing it is the user’s',
+        'the score includes a file by a variable or by Scheme (main.ly line 4; one in a comment counts too), which any change could '
+            'point elsewhere, so changing it is the user’s',
         '$plain "t"',
         for (final name in ['true', 'ly:text-interface::print']) '"$name =" gives a word the Scheme you add may use a value of its own: name it otherwise',
         '$plain "set-paper-size \'(system "rm")"',
         '$plain "set-default-paper-size (list \'system "rm")"',
         '\\include "/x.ly" names none of the score’s files',
-        'the score includes a file by a variable or by Scheme, which any change could point elsewhere, so changing it is the user’s',
+        'the score includes a file by a variable or by Scheme (main.ly line 4; one in a comment counts too), which any change could '
+            'point elsewhere, so changing it is the user’s',
         '"list =" gives a word the Scheme you add may use a value of its own: name it otherwise',
         '\\include "/x.ly" names none of the score’s files',
         '"list =" gives a word the Scheme you add may use a value of its own: name it otherwise',
         ...List.filled(9, '"list =" gives a word the Scheme you add may use a value of its own: name it otherwise'),
-        ...List.filled(2, 'the score has an = first in a file or after an \\include, which gives a name in another file a value, so '
-            'changing it is the user’s'),
-        ...List.filled(2, 'the score gives "list" a value from another file, which any change could make one the Scheme you add '
-            'calls, so changing it is the user’s'),
+        ...List.filled(2, 'the score has an = first in a file or after an \\include (main.ly line 1), which gives a name in another '
+            'file a value, so changing it is the user’s'),
+        for (final line in [1, 4])
+          'the score gives "list" a value from another file (main.ly line $line), which any change could make one the Scheme you '
+              'add calls, so changing it is the user’s',
+        ...List.filled(5, '\\include "/x.ly" names none of the score’s files'),
+        'the score has a file ending before what \\include reads after it (main.ly line 4), which it then reads from the file '
+            'including that one, so changing it is the user’s',
       ]);
       // what reaches outside the score by the file it names: one of the user's pointed elsewhere refused, moved or resized
       // taken; one named by a variable (here \notes, which a change could point elsewhere) stops every change
@@ -1636,8 +1649,8 @@ void main() {
         isNull,
         isNull,
         for (final shown in ['\\verbatim-file', 'output-filename'])
-          'main.ly: the score names the file $shown reaches by a variable, by Scheme or by another file, which any change could point '
-              'elsewhere, so changing it is the user’s',
+          'main.ly: the score names the file $shown reaches by a variable, by Scheme or by another file (main.ly line 2), which any '
+              'change could point elsewhere, so changing it is the user’s',
       ]);
       // what a name is given, not only that it is: the user's red = { c4 } not made red = \system, nor max = \system added
       // beside a comment's max = 3; Scheme Cura may add given
@@ -1654,7 +1667,7 @@ void main() {
       ]);
       expect([
         for (final other in ['\\include \\x', '\\include "parts/a.ily" \\version\n', 'list = \\include "parts/a.ily"\n'])
-          curaLilyPondGuard('x = "a"\n', 'x = "b"\n', path: 'parts/a.ily', files: {'main.ly', 'parts/a.ily'}, others: [other]),
+          curaLilyPondGuard('x = "a"\n', 'x = "b"\n', path: 'parts/a.ily', files: {'main.ly', 'parts/a.ily'}, others: {'main.ly': other}),
       ], [
         startsWith('parts/a.ily: the score includes a file by a variable'),
         startsWith('parts/a.ily: the score has a file ending before what \\version reads after it'),
