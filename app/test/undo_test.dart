@@ -1839,6 +1839,11 @@ convert-ly.py: warning: There was 1 error.
       followLilyPondScore([s(1, 'B')], [s(0, 'B'), s(1, 'C')], 1, whole: false),
       followLilyPondScore([s(2, '')], ab, 2, whole: false),
     ], [2, 1, 0, null, null, 2, 1, null, 1, null, null, 0, null]);
+    // An engraving's data names the file each repeat is written in from the score's root, as its links do; one elsewhere by its
+    // name alone: no folder of this computer's kept.
+    expect(LilyPond.relativeData(r'{"t":"repeat","span":["C:\\Users\\me\\Temp\\lilypond-1\\sub\\..\\r.ly",3,11,3,71]}' '\n'
+        r'{"t":"repeat","span":["/opt/lilypond/ly/english.ly",1,1,1,2]}', r'c:\users\me\Temp\lilypond-1'),
+        '{"t":"repeat","span":["r.ly",3,11,3,71]}\n{"t":"repeat","span":["english.ly",1,1,1,2]}');
     // A project engraved by an older LilyPond, or with older settings, is engraved again; by a newer one, not.
     expect([
       for (final (version, settings) in [('2.24.4', LilyPond.settingsVersion), ('2.26.0', LilyPond.settingsVersion), ('2.28.0', LilyPond.settingsVersion),

@@ -417,7 +417,7 @@ abstract final class LilyPond {
       final engraved = pages.isNotEmpty && data != null;
       return LilyPondRun(
         pages: engraved ? [for (final page in pages) relativeLinks(page, work.path)] : const [],
-        data: engraved ? data : null,
+        data: engraved ? relativeData(data, work.path) : null,
         problems: problems,
         log: text.replaceAll('${work.path}${Platform.pathSeparator}', ''),
       );
@@ -459,6 +459,23 @@ abstract final class LilyPond {
     }
     // A file found through `..` is named so (`score/../global.ily`): named as it is.
     return out.replaceAllMapped(RegExp(r'textedit://([^":]+)'), (m) => 'textedit://${_normalized(m[1]!)}');
+  }
+
+  /// [data], what Curator's settings wrote beside an engraving in [workPath], with the file each
+  /// repeat is written in (its "span") named from the score's root, as its links are
+  /// ([relativeLinks]); one elsewhere (LilyPond's own, or an import's beyond what the project keeps)
+  /// by its name alone: a project keeps no folder of this computer's.
+  static String relativeData(String data, String workPath) {
+    final prefix = '${workPath.replaceAll(r'\', '/').toLowerCase()}/';
+    return data.replaceAllMapped(RegExp(r'"span":\["((?:[^"\\]|\\.)*)"'), (m) {
+      final file = (jsonDecode('"${m[1]}"') as String).replaceAll(r'\', '/');
+      final named = file.toLowerCase().startsWith(prefix)
+          ? _normalized(file.substring(prefix.length))
+          : file.startsWith('/') || RegExp('^[A-Za-z]:/').hasMatch(file)
+              ? file.split('/').last
+              : _normalized(file);
+      return '"span":[${jsonEncode(named)}';
+    });
   }
 
   /// [path] with its `.` and `..` folders taken out where they can be (a leading `/` kept).
