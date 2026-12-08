@@ -320,7 +320,12 @@ class _LilyPondEditorState extends State<LilyPondEditor> with DiscardGuard<LilyP
   /// [run]'s engraving read (on another isolate) and drawn, in place of the one before: the score
   /// chosen, or the first where the file no longer has it; why not where it can't be. Read again
   /// meanwhile (another chosen), the latest is drawn.
-  Future<void> _read(LilyPondRun run) async {
+  Future<void> _read(LilyPondRun run) => _reading = _readNow(run);
+
+  /// The latest reading ([_read]), which Done waits for.
+  Future<void>? _reading;
+
+  Future<void> _readNow(LilyPondRun run) async {
     final picked = run.score(_score);
     if (picked == null) return;
     _score = picked.index;
@@ -441,8 +446,8 @@ class _LilyPondEditorState extends State<LilyPondEditor> with DiscardGuard<LilyP
     // What it takes is the text as it is now: Cura's run stops (its errors may keep it open after).
     if (widget.cura case final cura? when cura.busy) cura.stop();
     if (!_edited && !_rechosen && !widget.outdated && !widget.changed && (widget.run?.engraved ?? false)) return leave();
+    final asked = questionsAsked;
     if (_stale) {
-      final asked = questionsAsked;
       await _engrave();
       // Cancel's question put meanwhile (or quitting's, the same), or left: its answer decides
       // (Done again takes it).
@@ -450,6 +455,10 @@ class _LilyPondEditorState extends State<LilyPondEditor> with DiscardGuard<LilyP
       // Engraved just now: its errors are seen before it is taken (Done again takes it).
       if (_stale || (_run?.problems.any((p) => p.error) ?? false)) return;
     }
+    // Its drawing read (⌘R's may still be): one Curator can't read isn't taken, why shown instead
+    // (only staves are read: chord names alone, say).
+    await _reading;
+    if (!undisturbed(asked) || _unreadable != null) return;
     // Which score of the file to keep couldn't be told at its latest engraving, now or by ⌘R
     // before: one is chosen in the Score menu first, as the problem list says.
     if (_lost) return;
