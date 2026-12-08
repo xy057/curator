@@ -2498,16 +2498,28 @@ class _AgentPortState extends State<_AgentPort> {
 
   @override
   void dispose() {
+    // Typed and gone with the keyboard still in it (another page chosen in the sidebar, which
+    // takes no focus): taken after the frame, a change told while the tree is being taken down
+    // reaching widgets that can't rebuild then.
+    if (_port case final port? when port != widget.settings.curaMcpPort) {
+      final settings = widget.settings;
+      WidgetsBinding.instance.addPostFrameCallback((_) => settings.curaMcpPort = port);
+    }
     _text.dispose();
     _focus.dispose();
     super.dispose();
   }
 
-  void _take() {
+  /// The port typed, where it may be one.
+  int? get _port {
     final port = int.tryParse(_text.text.trim()), ports = AppSettings.curaMcpPorts;
-    final ok = port != null && port >= ports.start && port <= ports.end;
-    setState(() => _bad = !ok);
-    if (ok) widget.settings.curaMcpPort = port;
+    return port != null && port >= ports.start && port <= ports.end ? port : null;
+  }
+
+  void _take() {
+    final port = _port;
+    setState(() => _bad = port == null);
+    if (port != null) widget.settings.curaMcpPort = port;
   }
 
   @override
