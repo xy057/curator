@@ -408,6 +408,19 @@ void main() {
       final long = '${dir.path}/${'a' * 240}.ccs';
       await ProjectFile.write(long, contents());
       expect([File(long).existsSync(), saving()], [true, []]);
+      // What saves cut off left beside it a day ago goes with the next save: not one being written, nor a file of another name.
+      final left = ['$path.123-abc.saving', '$path.saving', '${dir.path}/${'a' * 228}.7-f.saving', '$path.456-def.saving', '${dir.path}/safe.saving'];
+      for (final (i, f) in left.indexed) {
+        File(f)
+          ..writeAsBytesSync([1])
+          ..setLastModifiedSync(i == 3 ? DateTime.now() : DateTime(2001));
+      }
+      await ProjectFile.write(path, contents());
+      await ProjectFile.write(long, contents());
+      expect(saving(), unorderedEquals(left.sublist(3)));
+      for (final f in left.sublist(3)) {
+        File(f).deleteSync();
+      }
     }
 
     // Every recording travels in the project, each in a folder of its own.
