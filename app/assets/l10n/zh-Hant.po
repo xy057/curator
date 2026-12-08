@@ -7085,3 +7085,11 @@ msgstr "無法監聽：{error}"
 #: lib/settings_dialog.dart
 msgid "New Address"
 msgstr "新位址"
+
+#: lib/cura_chat.dart
+msgid "Stop Cura and Close “{name}”?"
+msgstr "停止 Cura 並關閉「{name}」？"
+
+#: lib/cura_chat.dart
+msgid "Stop Cura on “{name}” and Quit?"
+msgstr "停止 Cura 對「{name}」的工作並結束？"

@@ -348,10 +348,14 @@ abstract class CuraChat extends ChangeNotifier {
     return true;
   }
 
+  /// Stopped once quitting goes ahead ([QuitGuards.then]): a question after this one may keep the
+  /// app open, the run going on (changing no project meanwhile: [QuitGuards.asking]).
   Future<bool> _mayQuit() async {
     if (!_busy) return true;
     if (!await confirm(closing: false)) return false;
-    stop();
+    QuitGuards.then(() async {
+      if (!_disposed) stop();
+    });
     return true;
   }
 
@@ -379,12 +383,18 @@ String curaPlain(String text) {
   return line.replaceFirst(RegExp(r'^(#{1,6}\s+|[-*+]\s+|\d+[.)]\s+|>\s*)'), '').replaceAll(RegExp(r'\*\*|__|`'), '').replaceAllMapped(RegExp(r'\[([^\]]*)\]\([^)]*\)'), (m) => m[1]!);
 }
 
-/// Whether to stop Cura's run to quit, or to close what it is of ([closing]).
-Future<bool> confirmStopCura(BuildContext context, {required bool closing}) async =>
+/// Whether to stop Cura's run to quit, or to close what it is of ([closing]): a project, [name]d
+/// (which one, where several may be asked about), or an editor (on screen: no name).
+Future<bool> confirmStopCura(BuildContext context, {required bool closing, String? name}) async =>
     await showAppDialog<bool>(
       context: context,
       builder: (context) => AppDialog(
-        title: Text(closing ? 'Stop Cura and Close?'.tr : 'Stop Cura and Quit?'.tr),
+        title: Text(switch ((closing, name)) {
+          (true, null) => 'Stop Cura and Close?'.tr,
+          (false, null) => 'Stop Cura and Quit?'.tr,
+          (true, final name?) => 'Stop Cura and Close “{name}”?'.fill({'name': name}),
+          (false, final name?) => 'Stop Cura on “{name}” and Quit?'.fill({'name': name}),
+        }),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context), child: Text('Keep Working'.tr)),
           FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(closing ? 'Stop and Close'.tr : 'Stop and Quit'.tr)),

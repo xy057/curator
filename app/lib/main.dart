@@ -933,7 +933,11 @@ class _AppWindowState extends State<AppWindow> implements PluginWindow {
   /// Windows) waits for their answer, asking nothing twice (nor letting go of everything twice).
   Future<AppExitResponse>? _quitting;
 
-  Future<AppExitResponse> _exitRequested() => _quitting ??= _askToQuit().whenComplete(() => _quitting = null);
+  Future<AppExitResponse> _exitRequested() => _quitting ??= _askToQuit().then((response) {
+        // Kept open: what a question's yes would have stopped goes on ([QuitGuards.then]).
+        if (response == AppExitResponse.cancel) QuitGuards.stayed();
+        return response;
+      }).whenComplete(() => _quitting = null);
 
   Future<AppExitResponse> _askToQuit() async {
     try {
@@ -956,6 +960,8 @@ class _AppWindowState extends State<AppWindow> implements PluginWindow {
         if (free) _show(project);
         if (!await page._confirmDiscard()) return AppExitResponse.cancel;
       }
+      // Nothing more is asked: what a question's yes stops (Cura's run, an export) stops.
+      await QuitGuards.quitting();
       await _saves(); // one a question's Save started
     } catch (error) {
       // A question that failed keeps the app open, saying why: quitting would lose what it asked
@@ -1394,8 +1400,14 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
         settings: settings,
         title: () => document.title ?? '',
         commandOf: _curaCommand,
-        free: () => mounted && (ModalRoute.of(context)?.isCurrent ?? true),
-        confirmStop: ({required closing}) async => !mounted || await confirmStopCura(context, closing: closing),
+        free: () => _curaFree,
+        confirmStop: ({required closing}) async {
+          if (!mounted) return true;
+          // Asked about with its project showing, as its Save question is (not under a dialog:
+          // the dialog is the tab's showing), and named, quitting asking it of each.
+          if (!widget.showing && (ModalRoute.of(context)?.isCurrent ?? true)) widget.onShow();
+          return await confirmStopCura(context, closing: closing, name: document.title ?? widget.label.value.name);
+        },
         onAsked: () {
           // Shown (under a dialog that's up), the keyboard left where it is while a field or a dialog has it.
           if (mounted && widget.showing) CuraBar.show(_curaRun, focus: !textFieldFocused && (ModalRoute.of(context)?.isCurrent ?? true));
@@ -2080,8 +2092,12 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
   /// keys do it, a plugin's wrapping it too; null while it can't be done, a plugin hid it, a dialog
   /// is up over the tab, or another tab shows (a command acts on what the user sees, and some on
   /// the window's: its panels, the app's settings).
+  /// Whether Cura may change the project now: not under a dialog, whose own copy of what it edits
+  /// would put back what Cura changed, nor while quitting asks ([QuitGuards.asking]).
+  bool get _curaFree => mounted && !QuitGuards.asking && (ModalRoute.of(context)?.isCurrent ?? true);
+
   VoidCallback? _curaCommand(String id) {
-    if (!mounted || !widget.showing || !_hasScore.value || !(ModalRoute.of(context)?.isCurrent ?? true)) return null;
+    if (!_curaFree || !widget.showing || !_hasScore.value) return null;
     final plugins = widget.plugins, action = _curaAction(id);
     if (plugins == null) return action;
     return plugins.hides(id) ? null : plugins.wrapped(id, action);

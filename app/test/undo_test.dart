@@ -18,6 +18,7 @@ import 'package:curated_score/cura_host.dart';
 import 'package:curated_score/cura_skills.dart';
 import 'package:curated_score/daw_follow_dialog.dart' show attaccaMissing;
 import 'package:curated_score/daw_link.dart';
+import 'package:curated_score/dialog_kit.dart' show QuitGuards;
 import 'package:curated_score/editor_controller.dart';
 import 'package:curated_score/file_names.dart';
 import 'package:curated_score/l10n/l10n.dart';
@@ -1423,6 +1424,28 @@ void main() {
         ..curaCommands = const []
         ..curaModel = '';
       run.dispose();
+      // Quitting: what a guard's yes stops (Cura's run) stops once nothing more is asked, a later question kept open going on;
+      // meanwhile Cura changes no project (asking).
+      var stopped = 0, keep = true;
+      Future<bool> stops() async {
+        QuitGuards.then(() async => stopped++);
+        return true;
+      }
+
+      Future<bool> keeps() async => !keep;
+      QuitGuards.add(keeps);
+      QuitGuards.add(stops);
+      expect([await QuitGuards.mayQuit(), QuitGuards.asking], [false, true]);
+      QuitGuards.stayed();
+      expect([stopped, QuitGuards.asking], [0, false], reason: 'kept open: nothing stopped');
+      keep = false;
+      expect(await QuitGuards.mayQuit(), true);
+      await QuitGuards.quitting();
+      await QuitGuards.quitting();
+      expect(stopped, 1);
+      QuitGuards.remove(stops);
+      QuitGuards.remove(keeps);
+      QuitGuards.stayed();
 
       // Cura over code in an editor: an edit one step of the file's own Undo, the user's caret kept; their typing after it a step of its
       // own, on the line they were typing on too; an edit of text no longer there refused; nothing while no editor is open.

@@ -7081,3 +7081,11 @@ msgstr ""
 #: lib/settings_dialog.dart
 msgid "New Address"
 msgstr ""
+
+#: lib/cura_chat.dart
+msgid "Stop Cura and Close “{name}”?"
+msgstr ""
+
+#: lib/cura_chat.dart
+msgid "Stop Cura on “{name}” and Quit?"
+msgstr ""

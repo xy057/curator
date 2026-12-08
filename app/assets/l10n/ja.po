@@ -7085,3 +7085,11 @@ msgstr "待ち受けできません：{error}"
 #: lib/settings_dialog.dart
 msgid "New Address"
 msgstr "新しいアドレス"
+
+#: lib/cura_chat.dart
+msgid "Stop Cura and Close “{name}”?"
+msgstr "Cura を中止して「{name}」を閉じますか？"
+
+#: lib/cura_chat.dart
+msgid "Stop Cura on “{name}” and Quit?"
+msgstr "「{name}」の Cura を中止して終了しますか？"
