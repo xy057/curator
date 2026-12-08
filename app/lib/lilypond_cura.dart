@@ -60,27 +60,41 @@ Iterable<({(String, String) key, String shown, bool named, int at})> _reached(_G
     final i = gaps.skip(from);
     return tokens.putIfAbsent(i, () => _token(s, i)); // read once, however many words are skipped to it
   }
-  for (final MapEntry(key: w, value: (:shown, :before, :assigned)) in _reaching.entries) {
-    for (final m in w.allMatches(s)) {
-      var i = m.end, named = false;
-      for (var k = 0; k < before && !named; k++) {
-        final arg = token(i);
-        named = arg.kind == _Kind.other || arg.kind == _Kind.elsewhere;
-        i = arg.end;
-      }
-      var file = token(i);
-      if (assigned) {
-        if (file.kind != _Kind.equals) {
-          // not given here: in Scheme, or in words; or by an = of another file's
-          yield (key: (w, file.text), shown: shown, named: file.kind == _Kind.elsewhere, at: m.start);
-          continue;
-        }
-        file = token(file.end);
-      }
-      yield (key: (w, file.text), shown: shown, named: named || file.kind != _Kind.string && file.kind != _Kind.word, at: m.start);
+  for (var at = 0; at < s.length; at++) {
+    final words = _reachingFirst[s.codeUnitAt(at)];
+    if (words == null) continue;
+    String? found;
+    for (var k = 0; k < words.length && found == null; k++) {
+      if (s.startsWith(words[k], at)) found = words[k];
     }
+    if (found == null) continue;
+    final w = found;
+    final (:shown, :before, :assigned) = _reaching[w]!;
+    final start = at;
+    at += w.length - 1;
+    var i = start + w.length, named = false;
+    for (var k = 0; k < before && !named; k++) {
+      final arg = token(i);
+      named = arg.kind == _Kind.other || arg.kind == _Kind.elsewhere;
+      i = arg.end;
+    }
+    var file = token(i);
+    if (assigned) {
+      if (file.kind != _Kind.equals) {
+        // not given here: in Scheme, or in words; or by an = of another file's
+        yield (key: (w, file.text), shown: shown, named: file.kind == _Kind.elsewhere, at: start);
+        continue;
+      }
+      file = token(file.end);
+    }
+    yield (key: (w, file.text), shown: shown, named: named || file.kind != _Kind.string && file.kind != _Kind.word, at: start);
   }
 }
+
+/// [_reaching]'s words by what they start with.
+final _reachingFirst = <int, List<String>>{
+  for (final w in _reaching.keys) w.codeUnitAt(0): [for (final other in _reaching.keys) if (other.codeUnitAt(0) == w.codeUnitAt(0)) other],
+};
 
 enum _Kind { string, word, atom, equals, elsewhere, other }
 
@@ -113,11 +127,63 @@ enum _Kind { string, word, atom, equals, elsewhere, other }
 /// [curaScheme], a grob callback, or `t`, `f`, `true` and `false` (the second `#` of `##t` reads
 /// `t`, so those are taken after a `#` too). As LilyPond reads a name it gives a value: a string
 /// of it (`"list"`), or a word of letters it starts whatever is before it (`2list`, `_list`: past
-/// the syntax error LilyPond takes `list = …`), not one inside a longer word (`my-list`).
-final _named = RegExp('"(ly:[a-z][a-z0-9-]*::[a-z][a-z0-9-]*|${_alternatives(_names)})"'
-    '|(?<!$_letter)(?<!$_letter[-_])(${_alternatives(_names.where(_word.hasMatch))})');
+/// the syntax error LilyPond takes `list = …`), not one inside a longer word (`my-list`). Each of
+/// [s]'s, with where it is, in a time that grows with [s] alone: each word read once, whole (a name
+/// is one), each string to the next `"`.
+Iterable<({String name, int start, int end})> _named(String s) sync* {
+  var i = 0;
+  while (i < s.length) {
+    final c = s.codeUnitAt(i);
+    if (c == 0x22) {
+      final close = s.indexOf('"', i + 1);
+      if (close > i && close - i <= 257) {
+        final name = s.substring(i + 1, close);
+        if (_names.contains(name) || _callback.hasMatch(name)) {
+          yield (name: name, start: i, end: close + 1);
+          i = close + 1;
+          continue;
+        }
+      }
+      i++;
+    } else if (_Run._letter(c)) {
+      final end = _wordEnd(s, i);
+      if (_wordNames[(end - i) << 16 | c] case final names?) {
+        for (var k = 0; k < names.length; k++) {
+          if (s.startsWith(names[k], i)) {
+            yield (name: names[k], start: i, end: end);
+            break;
+          }
+        }
+      }
+      i = end;
+    } else {
+      i++;
+    }
+  }
+}
 
-const _names = [...curaScheme, ..._Strict._bare];
+const _names = {...curaScheme, ..._Strict._bare};
+
+/// Those of [_names] that are words, by their length and first character (`length << 16 | first`).
+final _wordNames = <int, List<String>>{
+  for (final name in _names)
+    if (_word.hasMatch(name)) name.length << 16 | name.codeUnitAt(0): [for (final other in _names) if (_word.hasMatch(other) && other.length == name.length && other.codeUnitAt(0) == name.codeUnitAt(0)) other],
+};
+
+/// Past the word of LilyPond's at [i]: its letters ([_Run._letter]), `-` or `_` only between them.
+int _wordEnd(String s, int i) {
+  while (i < s.length) {
+    final c = s.codeUnitAt(i);
+    if (_Run._letter(c)) {
+      i++;
+    } else if ((c == 0x2D || c == 0x5F) && i + 1 < s.length && _Run._letter(s.codeUnitAt(i + 1))) {
+      i += 2;
+    } else {
+      break;
+    }
+  }
+  return i;
+}
 
 /// A letter to LilyPond's lexer (which takes every byte of a character not ASCII for one), and
 /// what goes on with a word of its own past where it is (`\versions`, `\version-x`).
@@ -125,8 +191,6 @@ const _letter = r'[A-Za-z\u0080-￿]', _wordGoesOn = '$_letter|[-_]$_letter';
 
 /// A word of LilyPond's: letters, `-` or `_` only between them.
 final _word = RegExp(r'^[A-Za-z]+([-_][A-Za-z]+)*$');
-
-String _alternatives(Iterable<String> words) => ([...words]..sort((a, b) => b.length - a.length)).map(RegExp.escape).join('|');
 
 /// Each of [_named]'s names [gaps]' text gives a value, past what gives LilyPond's parser nothing
 /// ([_Gaps.skip]: `list = …`, `"list" %{ %} = …`, `list \version "2.26.0" = …`, `list.x = …`),
@@ -163,10 +227,10 @@ Iterable<({String name, (String, String) given, bool calls, bool elsewhere, int 
         ? (given: '…@$at', calls: true, elsewhere: false)
         : (given: '$path = $first', calls: _naming(s, at), elsewhere: false);
   }
-  for (final m in _named.allMatches(s)) {
-    final name = m[1] ?? m[2]!, i = gaps.skip(m.end);
+  for (final (:name, :start, :end) in _named(s)) {
+    final i = gaps.skip(end);
     if (read.putIfAbsent(i, () => assignment(i)) case final a?) {
-      yield (name: name, given: (name, a.given), calls: a.calls, elsewhere: a.elsewhere, at: m.start);
+      yield (name: name, given: (name, a.given), calls: a.calls, elsewhere: a.elsewhere, at: start);
     }
   }
   for (final i in {gaps.skip(0), for (final file in gaps.includes) if (file.name != null) gaps.skip(file.end)}) {
@@ -263,6 +327,9 @@ class _Gaps {
 
   /// Each name [s] gives a value, and each `=` giving one in another file ([_given]).
   late final given = _given(this).toList();
+
+  /// Each of [_reaching]'s words in [s] ([_reached]).
+  late final reached = _reached(this).toList();
 
   int skip(int i) {
     final passed = <int>[];
@@ -370,7 +437,7 @@ String? curaLilyPondGuard(String before, String after, {required String path, re
       return '$path: the score includes a file by a variable or by Scheme (${where(i.at)}; one in a comment counts too), which any '
           'change could point elsewhere, so changing it is the user’s';
     }
-    if (_reached(of(text)).where((r) => r.named).firstOrNull case final r?) {
+    if (of(text).reached.where((r) => r.named).firstOrNull case final r?) {
       return '$path: the score names the file ${r.shown} reaches by a variable, by Scheme or by another file (${where(r.at)}; one in a '
           'comment counts too), which any change could point elsewhere, so changing it is the user’s';
     }
@@ -453,11 +520,11 @@ String? curaLilyPondGuard(String before, String after, {required String path, re
   if (broughtOut(wasAt, kept, (text) => '"${text.length > 24 ? '${CuraTools.clip(text, 24)}…' : text}"', scheme: true) case final refused?) {
     return refused;
   }
-  final reached = <(String, String), int>{}, reachedAt = [for (final r in _reached(of(before))) (r.key, r.at)], reaching = <((String, String), int)>[];
+  final reached = <(String, String), int>{}, reachedAt = [for (final r in of(before).reached) (r.key, r.at)], reaching = <((String, String), int)>[];
   for (final (key, _) in reachedAt) {
     reached[key] = (reached[key] ?? 0) + 1;
   }
-  for (final r in _reached(of(after))) {
+  for (final r in of(after).reached) {
     final n = reached[r.key] ?? 0;
     if (n == 0) return '$path: ${r.shown} reaches outside the score (one in a comment counts too), so it is the user’s to add or point elsewhere';
     reached[r.key] = n - 1;
@@ -572,11 +639,7 @@ class _Run {
         }
         bound = d == 0x22 || d == 0x25 || d == 0x5C || _white(d) || d == 0x7B || d == 0x7D;
       } else {
-        var end = i + 2;
-        while (end < s.length && (_letter(s.codeUnitAt(end)) || (s.codeUnitAt(end) == 0x2D || s.codeUnitAt(end) == 0x5F) && end + 1 < s.length && _letter(s.codeUnitAt(end + 1)))) {
-          end++;
-        }
-        final word = s.substring(i + 1, end);
+        final end = _wordEnd(s, i + 1), word = s.substring(i + 1, end);
         i = end;
         bound = true;
         if (word == 'include' || word == 'version' || word == 'sourcefilename' || word == 'sourcefileline') {
