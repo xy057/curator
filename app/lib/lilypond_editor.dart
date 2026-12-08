@@ -424,10 +424,12 @@ class _LilyPondEditorState extends State<LilyPondEditor> with DiscardGuard<LilyP
       // Cancel's question put meanwhile (or quitting's, the same), or left: its answer decides
       // (Done again takes it).
       if (!undisturbed(asked)) return;
-      // Engraved just now: its errors are seen before it is taken, and another score of the file
-      // in the place of the one chosen, gone (Done again takes it).
-      if (_stale || _lost || (_run?.problems.any((p) => p.error) ?? false)) return;
+      // Engraved just now: its errors are seen before it is taken (Done again takes it).
+      if (_stale || (_run?.problems.any((p) => p.error) ?? false)) return;
     }
+    // Which score of the file to keep couldn't be told at its latest engraving, now or by ⌘R
+    // before: one is chosen in the Score menu first, as the problem list says.
+    if (_lost) return;
     final run = _run;
     if (run == null || !run.engraved) return; // LilyPond's errors say why
     leave((source: _current(), run: run, score: _score));
