@@ -7,6 +7,7 @@ import 'dart:typed_data';
 import 'package:archive/archive_io.dart';
 import 'package:score_engine/score_engine.dart' show CuraData, CuraDocument, CuraModule, Words, WordsFormatException, ZipEntries;
 
+import 'file_native.dart' if (dart.library.js_interop) 'file_native_web.dart';
 import 'legacy_project.dart';
 import 'project_modules.dart';
 import 'project_state.dart';
@@ -86,12 +87,14 @@ abstract final class ProjectArchive {
   /// written. When anything fails, each of those is let go on its own and the half-written file
   /// removed, and the failure thrown on. [over]: the file it replaces, as last read or written
   /// there; another found in its place as it is moved in (put there meanwhile, by another
-  /// Curator or a sync folder) is left, and [ChangedOnDisk] thrown. Returns the file written's
-  /// size and time, as it was moved in.
+  /// Curator or a sync folder) is left, and [ChangedOnDisk] thrown. What the file it replaces
+  /// keeps of its own is kept ([FileNative.keepMarks]), and a link to it stays one: the file it
+  /// leads to is written. Returns the file written's size and time, as it was moved in.
   static ({int size, DateTime modified}) writeFile(String path, void Function(ZipEncoder zip, List<InputFileStream> opened) body,
       {({int size, DateTime modified})? over}) {
-    _sweep(path);
-    final temp = File('${_savingStem(path)}.$pid-${Random.secure().nextInt(1 << 32).toRadixString(16)}.saving')..createSync(recursive: true, exclusive: true);
+    final to = _through(path);
+    _sweep(to);
+    final temp = File('${_savingStem(to)}.$pid-${Random.secure().nextInt(1 << 32).toRadixString(16)}.saving')..createSync(recursive: true, exclusive: true);
     final _Saving file;
     try {
       file = _Saving(temp.openSync(mode: FileMode.writeOnly));
@@ -115,13 +118,14 @@ abstract final class ProjectArchive {
         s.closeSync();
       }
       if (over != null) {
-        final there = FileStat.statSync(path);
+        final there = FileStat.statSync(to);
         if (there.type == FileSystemEntityType.file && (there.size != over.size || there.modified != over.modified)) throw const ChangedOnDisk();
       }
+      if (FileStat.statSync(to).type == FileSystemEntityType.file) FileNative.keepMarks(to, temp.path);
       // Not one gone meanwhile, nor another in its place.
       final wrote = FileStat.statSync(temp.path);
-      if (wrote.type != FileSystemEntityType.file || wrote.size != out.length) throw FileSystemException('It changed as it was saved', path);
-      temp.renameSync(path);
+      if (wrote.type != FileSystemEntityType.file || wrote.size != out.length) throw FileSystemException('It changed as it was saved', to);
+      temp.renameSync(to);
       return (size: wrote.size, modified: wrote.modified);
     } catch (_) {
       // Each let go on its own: closing a file that couldn't be written fails again (the bytes it
@@ -149,6 +153,15 @@ abstract final class ProjectArchive {
       kept--;
     }
     return folder + String.fromCharCodes(runes.take(kept));
+  }
+
+  /// The file [path] leads to where it is a link (one that leads nowhere: itself, made a file).
+  static String _through(String path) {
+    try {
+      return FileSystemEntity.isLinkSync(path) ? File(path).resolveSymbolicLinksSync() : path;
+    } on FileSystemException {
+      return path;
+    }
   }
 
   /// [path]'s folder as it is written there, with its separator ('' for none), and its name.

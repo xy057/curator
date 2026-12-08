@@ -429,6 +429,21 @@ void main() {
       for (final f in left.sublist(3)) {
         File(f).deleteSync();
       }
+      // Saved through a link, the link stays one and its file is written; what the file kept of its own (a Finder tag, who may
+      // write it), it keeps.
+      if (!Platform.isWindows) {
+        final link = Link('${dir.path}/link.ccs')..createSync(path);
+        if (Platform.isMacOS) {
+          await Process.run('xattr', ['-w', 'com.curator.test', 'kept', path]);
+          await Process.run('chmod', ['600', path]);
+        }
+        final wrote = await ProjectFile.write(link.path, contents(), over: (size: File(path).lengthSync(), modified: File(path).lastModifiedSync()));
+        expect([FileSystemEntity.isLinkSync(link.path), wrote.modified, saving()], [true, File(path).lastModifiedSync(), []]);
+        if (Platform.isMacOS) {
+          expect([(await Process.run('xattr', ['-p', 'com.curator.test', path])).stdout, File(path).statSync().mode & 0x1FF], ['kept\n', 0x180]);
+        }
+        link.deleteSync();
+      }
     }
 
     // Every recording travels in the project, each in a folder of its own.
