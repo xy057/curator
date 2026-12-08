@@ -989,6 +989,15 @@ void main() {
           ('agent', {'task': 'x'}),
         ]),
         said('Non.'),
+        using([
+          ('write', {'at': 'display', 'data': 'firstBar 7'}),
+          ('ask', {'question': 'Start at bar 7?', 'choices': ['Go ahead', 'Not now']}),
+          ('write', {'at': 'display', 'data': 'firstBar 7'}),
+        ]),
+        using([
+          ('write', {'at': 'display', 'data': 'firstBar 7'}),
+        ]),
+        said('Oui.'),
       ], plain));
       expect(await alone.send('Go'), (text: 'Non.', end: CuraEnd.done));
       expect([for (final t in plain[0]['tools'] as List) t['name']], ['read', 'write', 'run', 'plan', 'ask']);
@@ -1002,6 +1011,11 @@ void main() {
       expect(system, allOf(endsWith("- Ask only what is the user's to decide. Answer briefly, in the user's language: what changed, and what you couldn't do."),
           isNot(contains('Go ahead'))));
       expect(results(plain[1]).single['content'], 'there is no tool agent');
+      // Asked first: a change waits for the user's answer to a question, read in a turn before it.
+      expect(await alone.send('Start at bar 7'), (text: 'Oui.', end: CuraEnd.done));
+      expect([for (final r in [...results(plain[3]), ...results(plain[4])]) '${r['content']}'.split('.').first],
+          ["not done: the user's setting is to be asked first", 'answer: Strings', "not done: the user's setting is to be asked first", 'ok']);
+      expect((host.store['display'] as Map)['firstBar'], 7);
       // Instructions past the most cut there, a character of two UTF-16 units kept whole or not at all.
       expect(CuraSession(host, wire: CuraWire.anthropic, model: 'm', post: (_) async => null, instructions: '${'a' * 1998}😀x').system, endsWith('\n${'a' * 1998}…'));
       // The user's memory: its notes first in the brief, and read; the tool keeps, changes and takes one out (a line each, 300

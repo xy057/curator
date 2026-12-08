@@ -37,7 +37,8 @@ typedef CuraSkill = ({String name, String when, String text});
 
 /// How the user would have Cura answer and work (Settings ▸ Cura), fixed for a session (the system
 /// text says it): in [language] (its name in English; null: the user's own), in full where
-/// [detailed] (else briefly), and a change said and agreed before it is made where [askFirst].
+/// [detailed] (else briefly), and a change said and agreed before it is made where [askFirst] (the
+/// session refusing one before the user has answered).
 typedef CuraPrefs = ({String? language, bool detailed, bool askFirst});
 
 /// The user's memory: notes they keep for every conversation, in any project, given first with a

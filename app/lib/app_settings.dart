@@ -776,7 +776,7 @@ class AppSettings extends ChangeNotifier {
   }
 
   /// Settings ▸ Cura ▸ Ask before changing: Cura says what it will change and waits for the user's
-  /// go-ahead.
+  /// go-ahead, its tools refusing a prompt's changes until the user has answered one of its questions.
   bool get curaAskFirst => _curaAskFirst;
   bool _curaAskFirst;
   set curaAskFirst(bool value) {
