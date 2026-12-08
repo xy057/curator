@@ -100,14 +100,16 @@ class CuraSession {
   /// Requests a prompt may take: [steps], or [codeSteps] where Cura works on code alone.
   final int requests;
 
-  /// The characters a prompt's brief may take ([CuraTools.brief]): the budget's tokens as
-  /// characters (a quarter of them), [briefMost] at most.
+  /// The characters a prompt's brief may take ([CuraTools.brief]), weighed as a history's are
+  /// ([CuraTurn.weigh]): the budget's tokens as characters (a quarter of them), [briefMost] at
+  /// most.
   int get briefChars => math.min(budget, briefMost);
   static const briefMost = 60000;
 
   /// Requests a prompt may take, and one on code alone, and a helper; helpers a prompt, and at
-  /// once; calls a turn run; characters of a helper's report and of the plan; of the status line.
-  static const steps = 24, codeSteps = 40, helperSteps = 12, helpers = 6, together = 3, callsPerTurn = 8, report = 1500, planChars = 1000, statusChars = 200,
+  /// once; calls a turn run (as the system text says: [CuraTools.callsPerTurn]); characters of a
+  /// helper's report and of the plan; of the status line.
+  static const steps = 24, codeSteps = 40, helperSteps = 12, helpers = 6, together = 3, callsPerTurn = CuraTools.callsPerTurn, report = 1500, planChars = 1000, statusChars = 200,
       instructionsChars = 2000;
 
   /// What the model is asked to sum the conversation up with, after all of it ([_Agent.compact]):
@@ -438,7 +440,8 @@ class _Agent {
     try {
       r = await h.run(CuraSession.helperSteps);
     } on Object catch (e) {
-      throw FormatException('the helper failed: $e');
+      // What it changed before then said too: not to be done again.
+      throw FormatException("the helper failed: $e${h.changed.isEmpty ? '' : '\nchanged before it failed: ${h.changed.join(', ')}'}");
     }
     final report = '${r.end == CuraEnd.done ? '' : '[stopped: ${r.end.name}] '}${CuraSession._cut(r.text, CuraSession.report)}'
         '${h.changed.isEmpty ? '' : '\nchanged: ${h.changed.join(', ')}'}';

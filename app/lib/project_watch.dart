@@ -103,15 +103,18 @@ class ProjectWatch {
     final path = _path;
     if (path == null) return;
     try {
-      _events = File(path).parent.watch().listen((_) => soon(), onError: (Object _) => _lost(), onDone: _lost, cancelOnError: true);
-      _tries = 0;
+      _events = File(path).parent.watch().listen((_) {
+        _tries = 0; // working (its failure may come after listen, not from it): one later is watched again soon
+        soon();
+      }, onError: (Object _) => _lost(), onDone: _lost, cancelOnError: true);
     } on Object {
       _lost();
     }
   }
 
   /// The folder's watch ended (the folder moved or went, a Windows watch overflowed): watched
-  /// again a while later, the file looked at meanwhile.
+  /// again a while later, 1 s doubling to 30 s while it fails with nothing heard, the file looked
+  /// at meanwhile.
   void _lost() {
     unawaited(_events?.cancel());
     _events = null;
@@ -135,6 +138,7 @@ class ProjectWatch {
     }
     _settling = _again = _poll = null;
     _path = null;
+    _tries = 0;
   }
 
   void dispose() => _stop();

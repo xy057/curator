@@ -461,9 +461,17 @@ Future<bool> confirmStopExport(BuildContext context) async =>
 
 /// What quitting asks first: an editor open over the window that would lose what was done in it
 /// puts its question here while it is open (what its Cancel asks: [DiscardGuard]), and the app
-/// asks them, the newest first, before its projects (main.dart's `_exitRequested`).
+/// asks them, the newest first, before its projects (main.dart's `_exitRequested`). What a yes
+/// stops (Cura's run, an export) stops once nothing more is asked ([then]).
 abstract final class QuitGuards {
   static final _guards = <Future<bool> Function()>[];
+  static final _then = <Future<void> Function()>[];
+  static var _asking = false;
+
+  /// Whether quitting is asking, from the guards' first question until the app stays open
+  /// ([stayed]): what a yes is to stop goes on meanwhile, changing no project (Cura's writes
+  /// held: main.dart's `_curaFree`), so a project's Save keeps what the app quits with.
+  static bool get asking => _asking;
 
   /// How many are there now, told as it changes: while any is, quitting may ask.
   static final count = ValueNotifier(0);
@@ -481,10 +489,34 @@ abstract final class QuitGuards {
 
   /// Asks each, the newest first: false as soon as one keeps the app open.
   static Future<bool> mayQuit() async {
+    _then.clear();
+    _asking = true;
     for (final guard in _guards.reversed.toList()) {
       if (!await guard()) return false;
     }
     return true;
+  }
+
+  /// What a guard's yes stops, done once quitting goes ahead ([quitting]): a question after it
+  /// (another guard's, a project's Save) may keep the app open, and what was stopped then would
+  /// be lost for nothing.
+  static void then(Future<void> Function() action) => _then.add(action);
+
+  /// Nothing more is asked: what the guards' yes stops, stops, each in turn, whatever the others do.
+  static Future<void> quitting() async {
+    final actions = [..._then];
+    _then.clear();
+    for (final action in actions) {
+      try {
+        await action();
+      } catch (_) {}
+    }
+  }
+
+  /// The app stays open: what a yes would have stopped goes on.
+  static void stayed() {
+    _then.clear();
+    _asking = false;
   }
 }
 

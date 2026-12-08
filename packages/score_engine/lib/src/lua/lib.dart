@@ -179,7 +179,9 @@ void _openBase(Lua lua) {
   LuaCall loader(String fn) => (a) {
         final code = a.at(0);
         if (code is! String) return [null, "'$fn' takes the code as a string"];
-        lua.spend(code.length);
+        // A step a character, before it is read: made into code, it holds about 100 bytes for
+        // each, where a string holds 2 (a step for every 64 characters made).
+        if ((lua.steps -= code.length) < 0) throw lua._tooLong();
         try {
           return [lua.load(code, chunk: a.stringOr(1, fn) ?? 'loaded')];
         } on LuaError catch (e) {
@@ -209,6 +211,7 @@ void _openTable(Lua lua) {
       } else if (a.length == 3) {
         final pos = a.integer(1, 'insert');
         if (pos < 1 || pos > n + 1) a.bad(1, 'insert', 'position out of bounds');
+        lua.spend(n + 1 - pos); // the values moved up, as a list of them costs
         t.array.insert(pos - 1, a[2]);
         t._settle();
       } else {
@@ -233,6 +236,7 @@ void _openTable(Lua lua) {
         return [v];
       }
       if (pos < 1 || pos > n + 1) a.bad(1, 'remove', 'position out of bounds');
+      lua.spend(n - pos); // the values moved down
       final v = t.array.removeAt(pos - 1);
       t._settle();
       return [v];
@@ -497,7 +501,9 @@ void _openUtf8(Lua lua) {
     'len': (a) {
       final s = a.string(0, 'len');
       final i = _from(a.integerOr(1, 'len') ?? 1, s.length), j = _to(a.integerOr(2, 'len') ?? -1, s.length);
-      return [i > j ? 0 : s.substring(i - 1, j).runes.length];
+      if (i > j) return const [0];
+      lua.spend(j - i + 1); // the characters counted
+      return [s.substring(i - 1, j).runes.length];
     },
     'codepoint': (a) {
       final s = a.string(0, 'codepoint');
@@ -520,7 +526,7 @@ void _openUtf8(Lua lua) {
             return [at, 0x10000 + ((unit & 0x3FF) << 10) + (s.codeUnitAt(at) & 0x3FF)];
           }
           return [at, unit];
-        }),
+        }, [s]),
         s,
         0,
       ];

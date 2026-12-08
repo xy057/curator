@@ -48,6 +48,11 @@ abstract class LuaFunction {
 
   /// The values it keeps alive: a closure's upvalues, what a builtin was made over.
   Iterable<Object?> get held => const [];
+
+  /// The Lua it runs, for one written in Lua: the same for every function one piece of code
+  /// makes, and how many characters it is written in (made into code, it holds about 100 bytes
+  /// for each). Null: the host's.
+  ({Object code, int length})? get written => null;
 }
 
 /// A function the host gives Lua.

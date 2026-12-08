@@ -290,13 +290,18 @@ void main() {
 
       // Changed elsewhere (another window saves it): told by its folder's watch, and read again in place, the tab, the
       // playhead and the timeline's zoom kept; a document's own save, or the file written back the same, no change. With
-      // unsaved changes an autosave doesn't write over it, told once (again only when it changes again); set aside (Keep
-      // Mine), the next save does.
+      // unsaved changes an autosave doesn't write over it, told once (again only when it changes again), and said held
+      // back once, by an autosave after; set aside (Keep Mine), the next save does.
       final told = Completer<void>();
       var tellings = 0;
       doc2.onChangedOnDisk = () {
         tellings++;
         if (!told.isCompleted) told.complete();
+      };
+      final held = <bool>[]; // gone?
+      doc2.onAutosaveHeld = ({required gone}) {
+        held.add(gone);
+        return true;
       };
       expect(await doc2.checkDisk(), isFalse, reason: 'as it was opened');
       c2.tab = BottomTab.audio;
@@ -328,7 +333,8 @@ void main() {
       await doc2.autosave();
       await Future<void>.delayed(ProjectWatch.settle * 2); // (the folder's watch has looked too)
       await doc2.autosave();
-      expect([doc2.changedOnDisk, (module(path, 'instruments')['names'] as Map)[part.id], tellings - before], [true, ['Piccolo', 'Picc.'], 1]);
+      await doc2.autosave();
+      expect([doc2.changedOnDisk, (module(path, 'instruments')['names'] as Map)[part.id], tellings - before, held], [true, ['Piccolo', 'Picc.'], 1, [false]]);
       await doc2.keepMine();
       await doc2.autosave();
       expect([doc2.changedOnDisk, (module(path, 'instruments')['names'] as Map)[part.id]], [false, ['Mine', 'M.']]);
@@ -350,8 +356,17 @@ void main() {
       await expectLater(doc2.reload(c2.editRevision.value), throwsA(anything));
       c2.renamePart(part, name: 'After', abbreviation: 'A.');
       await doc2.autosave();
-      expect([doc2.changedOnDisk, doc2.reloadFailed, doc2.isDirty, c2.partName(part), File(path).readAsStringSync()],
-          [true, true, true, 'After', 'not a project']);
+      expect([doc2.changedOnDisk, doc2.reloadFailed, doc2.isDirty, c2.partName(part), File(path).readAsStringSync(), held],
+          [true, true, true, 'After', 'not a project', [false, false]]);
+      // Gone from where it was saved (moved, renamed or deleted elsewhere): an autosave doesn't make it again there, and
+      // says so once; Save does.
+      await doc2.keepMine();
+      File(path).deleteSync();
+      await doc2.autosave();
+      await doc2.autosave();
+      expect([File(path).existsSync(), held], [false, [false, false, true]]);
+      await doc2.save();
+      expect([File(path).existsSync(), doc2.isDirty], [true, false]);
     }
 
     // A failed save leaves the previous file untouched.
@@ -359,6 +374,7 @@ void main() {
       final path = '${dir.path}/safe.ccs';
       await ProjectFile.write(path, contents());
       final before = File(path).readAsBytesSync();
+      List<String> saving() => [for (final f in dir.listSync()) if (f.path.endsWith('.saving')) f.path];
 
       await expectLater(
         ProjectFile.write(path, contents(
@@ -366,14 +382,28 @@ void main() {
         )),
         throwsA(anything),
       );
-      expect(File(path).readAsBytesSync(), before);
-      expect(File('$path.saving').existsSync(), isFalse);
+      expect([File(path).readAsBytesSync(), saving()], [before, []]);
       // Nor one found changed on disk as it is moved in over it: that is left as it is.
       final there = File(path).statSync();
       await expectLater(ProjectFile.write(path, contents(), over: (size: there.size, modified: DateTime(2001))), throwsA(isA<ChangedOnDisk>()));
-      expect([File(path).readAsBytesSync(), File('$path.saving').existsSync()], [before, false]);
+      expect([File(path).readAsBytesSync(), saving()], [before, []]);
       final wrote = await ProjectFile.write(path, contents(), over: (size: there.size, modified: there.modified));
       expect([wrote.size, wrote.modified], [File(path).lengthSync(), File(path).lastModifiedSync()]);
+      // Nor one whose file went as it was written (a sync folder's doing, say): not moved in.
+      final saved = File(path).readAsBytesSync();
+      expect(() => ProjectArchive.writeFile(path, (zip, _) {
+        zip.add(ArchiveFile.bytes('a', [1]));
+        for (final f in saving()) {
+          File(f).deleteSync();
+        }
+      }), throwsA(isA<FileSystemException>()));
+      expect([File(path).readAsBytesSync(), saving()], [saved, []]);
+      // Two saves of it at once (two Curators on one project) each write their own: one failing leaves the other's whole.
+      final both = ProjectArchive.writeFile(path, (zip, _) {
+        expect(() => ProjectArchive.writeFile(path, (_, _) => throw const FormatException('Failed.')), throwsFormatException);
+        zip.add(ArchiveFile.bytes('a', [1]));
+      });
+      expect([both.size, ZipDecoder().decodeBytes(File(path).readAsBytesSync()).findFile('a')?.content, saving()], [File(path).lengthSync(), [1], []]);
     }
 
     // Every recording travels in the project, each in a folder of its own.

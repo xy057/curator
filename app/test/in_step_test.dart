@@ -252,6 +252,13 @@ void main() {
       expect(CuraNotes.read('[{"id":2,"text":"a\\nb"},{"id":2,"text":"c","on":false,"by":"cura"},{"text":" "},{"text":"d"},5]'),
           [(id: 2, text: 'a b', on: true, byCura: false), (id: 3, text: 'c', on: false, byCura: true), (id: 4, text: 'd', on: true, byCura: false)]);
       expect([CuraNotes.read('['), CuraNotes.read('{}'), CuraNotes.line('${'é' * 299}😀')], [isEmpty, isEmpty, 'é' * 299]);
+      // Written over what was kept, what this version can't read there kept as it was (a newer version's): a note's fields it
+      // doesn't know, an entry not a note as it reads one, a note past the most it keeps.
+      expect(CuraNotes.write([(id: 1, text: 'a2', on: true, byCura: true), (id: 3, text: 'c', on: true, byCura: false)],
+              over: '[{"id":1,"text":"a","on":false,"tags":["x"]},{"kind":"file"},{"id":2,"text":"b"}]'),
+          '[{"id":1,"text":"a2","by":"cura","tags":["x"]},{"id":3,"text":"c"},{"kind":"file"}]');
+      final past = '[${[for (var i = 1; i <= CuraMemory.most + 1; i++) '{"id":$i,"text":"n$i"}'].join(',')}]';
+      expect([CuraNotes.read(past).length, CuraNotes.write(CuraNotes.read(past), over: past)], [CuraMemory.most, past]);
       expect([cura.keepCuraNote(null, 'Strings first'), cura.keepCuraNote(null, 'Bars\nfrom 1', byCura: true), cura.keepCuraNote(null, ' ')],
           [null, null, 'a note needs text']);
       cura.setCuraNoteOn(1, false);
@@ -269,6 +276,8 @@ void main() {
       // start, a name then a space or nothing; what follows filling {input}, else after the prompt.
       expect(CuraCommands.read('[{"name":"tidy","text":" A "},{"name":"tidy","text":"B"},{"name":"clear","text":"C"},{"name":"Up","text":"D"},'
           '{"name":"x","text":" "},7]'), [(name: 'tidy', text: 'A')]);
+      expect(CuraCommands.write([(name: 'tidy', text: 'B'), (name: 'new', text: 'N')], over: '[{"name":"tidy","text":"A","model":"m"},{"name":"Up","text":"D"},{"name":"gone","text":"G"},7]'),
+          '[{"name":"tidy","text":"B","model":"m"},{"name":"new","text":"N"},{"name":"Up","text":"D"},7]', reason: 'a name not allowed here kept as it was');
       expect([CuraCommands.of('/Tidy  bars 3 '), CuraCommands.of('／clear'), CuraCommands.of(' /tidy'), CuraCommands.of('/Users/x'), CuraCommands.of('/tidy\nx')],
           [(name: 'tidy', rest: 'bars 3'), (name: 'clear', rest: ''), null, null, (name: 'tidy', rest: 'x')]);
       expect([CuraCommands.expand('Tidy {input} up.', 'bars 3'), CuraCommands.expand('Tidy up.', 'bars 3'), CuraCommands.expand('Tidy up.', '')],

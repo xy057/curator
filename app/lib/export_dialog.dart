@@ -183,14 +183,17 @@ class _ExportDialogState extends State<_ExportDialog> {
       _output = path;
       _progress = null;
     });
-    // Quitting meanwhile asks first; stopping lets the export end (FFmpeg stopped, what it wrote
-    // gone) before the app does.
+    // Quitting meanwhile asks first; stopping, once quitting goes ahead ([QuitGuards.then]), lets
+    // the export end (FFmpeg stopped, what it wrote gone) before the app does.
     final ended = Completer<void>();
     Future<bool> ask() async {
       if (!mounted || ended.isCompleted) return true;
       if (!await confirmStopExport(context)) return false;
-      _export.cancel();
-      await ended.future.timeout(const Duration(seconds: 5), onTimeout: () {});
+      QuitGuards.then(() async {
+        if (ended.isCompleted) return;
+        _export.cancel();
+        await ended.future.timeout(const Duration(seconds: 5), onTimeout: () {});
+      });
       return true;
     }
 

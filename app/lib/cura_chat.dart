@@ -135,14 +135,16 @@ abstract class CuraChat extends ChangeNotifier {
         if (command.rest.isNotEmpty) unawaited(send(command.rest));
         return true;
       case 'remember':
-        if (command.rest.isEmpty) return false;
+        final note = CuraNotes.flat(command.rest);
         final refused = !settings.curaMemoryOn
             ? 'Memory is off.'.tr
-            : CuraNotes.flat(command.rest).length > CuraMemory.chars
-                ? 'A note is {n} characters at most.'.fill({'n': CuraMemory.chars})
-                : settings.keepCuraNote(null, command.rest) == null
-                    ? null
-                    : 'Memory is full.'.tr;
+            : note.isEmpty
+                ? 'A note needs text.'.tr
+                : note.length > CuraMemory.chars
+                    ? 'A note is {n} characters at most.'.fill({'n': CuraMemory.chars})
+                    : settings.keepCuraNote(null, command.rest) == null
+                        ? null
+                        : 'Memory is full.'.tr;
         if (refused != null) {
           _add(CuraLineKind.failed, refused);
           return false;
@@ -157,7 +159,10 @@ abstract class CuraChat extends ChangeNotifier {
       return false;
     }
     final prompt = CuraCommands.expand(own.text, command.rest);
-    if (prompt.trim().isEmpty) return false;
+    if (prompt.trim().isEmpty) {
+      _add(CuraLineKind.failed, '/{name} needs text after it.'.fill({'name': command.name}));
+      return false;
+    }
     unawaited(send(prompt, shown: typed));
     return true;
   }
@@ -348,10 +353,14 @@ abstract class CuraChat extends ChangeNotifier {
     return true;
   }
 
+  /// Stopped once quitting goes ahead ([QuitGuards.then]): a question after this one may keep the
+  /// app open, the run going on (changing no project meanwhile: [QuitGuards.asking]).
   Future<bool> _mayQuit() async {
     if (!_busy) return true;
     if (!await confirm(closing: false)) return false;
-    stop();
+    QuitGuards.then(() async {
+      if (!_disposed) stop();
+    });
     return true;
   }
 
@@ -379,12 +388,18 @@ String curaPlain(String text) {
   return line.replaceFirst(RegExp(r'^(#{1,6}\s+|[-*+]\s+|\d+[.)]\s+|>\s*)'), '').replaceAll(RegExp(r'\*\*|__|`'), '').replaceAllMapped(RegExp(r'\[([^\]]*)\]\([^)]*\)'), (m) => m[1]!);
 }
 
-/// Whether to stop Cura's run to quit, or to close what it is of ([closing]).
-Future<bool> confirmStopCura(BuildContext context, {required bool closing}) async =>
+/// Whether to stop Cura's run to quit, or to close what it is of ([closing]): a project, [name]d
+/// (which one, where several may be asked about), or an editor (on screen: no name).
+Future<bool> confirmStopCura(BuildContext context, {required bool closing, String? name}) async =>
     await showAppDialog<bool>(
       context: context,
       builder: (context) => AppDialog(
-        title: Text(closing ? 'Stop Cura and Close?'.tr : 'Stop Cura and Quit?'.tr),
+        title: Text(switch ((closing, name)) {
+          (true, null) => 'Stop Cura and Close?'.tr,
+          (false, null) => 'Stop Cura and Quit?'.tr,
+          (true, final name?) => 'Stop Cura and Close “{name}”?'.fill({'name': name}),
+          (false, final name?) => 'Stop Cura on “{name}” and Quit?'.fill({'name': name}),
+        }),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context), child: Text('Keep Working'.tr)),
           FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(closing ? 'Stop and Close'.tr : 'Stop and Quit'.tr)),
@@ -576,7 +591,8 @@ class CuraPromptField extends StatelessWidget {
         return KeyEventResult.handled;
       }
     }
-    if (enter && !composing) {
+    // Not from a button in the bar ([field] not focused): its own ↩ presses it.
+    if (enter && !composing && (field == null || field.hasPrimaryFocus)) {
       sendDraft(chat);
       return KeyEventResult.handled;
     }
@@ -616,8 +632,10 @@ class CuraCommandList extends StatelessWidget {
         builder: (context, _) {
           final typing = chat.pick.value < 0 ? const <({String name, String about})>[] : chat.typing;
           if (typing.isEmpty) return const SizedBox.shrink();
-          final colors = context.colors, dark = Theme.of(context).brightness == Brightness.dark;
+          final colors = context.colors, dark = Theme.of(context).brightness == Brightness.dark, k = SkyColors.maybeOf(context);
           final at = chat.pick.value.clamp(0, typing.length - 1), first = (at - _rows + 1).clamp(0, math.max<int>(0, typing.length - _rows));
+          // A sidebar's chosen row: the accent's light tint, its text the accent (Sky: ink, its text white).
+          final chosen = k?.selectedInverse ?? colors.accentSoft, onChosen = k?.textInverse ?? colors.accentOn(colors.accentSoft, dark: dark);
           return TextFieldTapRegion(
             child: Padding(
               padding: const EdgeInsets.symmetric(vertical: 4),
@@ -630,13 +648,16 @@ class CuraCommandList extends StatelessWidget {
                       onTap: () => chat.complete(c.name),
                       child: Container(
                         height: _row,
-                        decoration: BoxDecoration(color: i == at ? colors.accentSoft : null, borderRadius: BorderRadius.circular(4)),
+                        decoration: BoxDecoration(color: i == at ? chosen : null, borderRadius: AppStyle.of(context).radius(4)),
                         padding: const EdgeInsets.symmetric(horizontal: 8),
                         child: Row(children: [
-                          Text('/${c.name}', style: monospace.copyWith(fontSize: 13, color: i == at ? colors.accentOn(colors.accentSoft, dark: dark) : colors.text)),
+                          Text('/${c.name}', style: monospace.copyWith(fontSize: 13, color: i == at ? onChosen : colors.text)),
                           const SizedBox(width: 12),
                           Expanded(
-                            child: Text(c.about, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, color: colors.textMuted)),
+                            child: Text(c.about,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(fontSize: 12.5, color: i == at && k != null ? onChosen.withValues(alpha: 0.75) : colors.textMuted)),
                           ),
                         ]),
                       ),

@@ -77,8 +77,9 @@ class _UpdateDialog extends StatelessWidget {
             if (release.prerelease) ...[const SizedBox(width: 10), _Tag('Pre-release'.tr)],
           ]),
           content: SizedBox(
-            // As wide as a dialog goes, less its padding; the notes as tall as there's room.
-            width: (size.width - 64 - (style.isSky ? 32 : 48)).clamp(420, 620),
+            // As wide as a dialog goes, less its padding (AppDialog's, 24 a side in either style);
+            // the notes as tall as there's room.
+            width: (size.width - 64 - 48).clamp(420, 620),
             child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               Text(release.published == null ? have : '${_day(release.published!)}  ·  $have', style: muted),
               const SizedBox(height: 10),

@@ -141,14 +141,16 @@ class _CodePromptListState extends State<CodePromptList> {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors, value = widget.notifier.value, dark = Theme.of(context).brightness == Brightness.dark;
+    final sky = SkyColors.maybeOf(context);
     return Container(
       width: widget.preferredSize.width,
       height: widget.preferredSize.height,
+      // Over the code as a menu is (Sky: edged in ink, no shadow).
       decoration: BoxDecoration(
         color: colors.surface,
-        border: Border.all(color: colors.line),
+        border: Border.all(color: sky?.borderStrong ?? colors.line),
         borderRadius: AppStyle.of(context).radius(6),
-        boxShadow: const [BoxShadow(color: Color(0x33000000), blurRadius: 12, offset: Offset(0, 4))],
+        boxShadow: sky == null ? const [BoxShadow(color: Color(0x33000000), blurRadius: 12, offset: Offset(0, 4))] : null,
       ),
       child: ListView.builder(
         controller: _scroll,
@@ -158,13 +160,14 @@ class _CodePromptListState extends State<CodePromptList> {
         itemBuilder: (context, i) {
           final prompt = value.prompts[i], chosen = i == value.index;
           final kind = widget.kindOf?.call(prompt);
-          // The chosen one in the accent's light tint, as a sidebar's chosen row.
-          final ink = chosen ? colors.accentOn(colors.accentSoft, dark: dark) : colors.text;
+          // The chosen one as a sidebar's chosen row: the accent's light tint, its text the accent
+          // (Sky: ink, its text white).
+          final ink = chosen ? sky?.textInverse ?? colors.accentOn(colors.accentSoft, dark: dark) : colors.text;
           return GestureDetector(
             behavior: HitTestBehavior.opaque,
             onTap: () => widget.onSelected(value.copyWith(index: i).autocomplete),
             child: Container(
-              decoration: BoxDecoration(color: chosen ? colors.accentSoft : null, borderRadius: BorderRadius.circular(4)),
+              decoration: BoxDecoration(color: chosen ? sky?.selectedInverse ?? colors.accentSoft : null, borderRadius: AppStyle.of(context).radius(4)),
               padding: const EdgeInsets.symmetric(horizontal: 8),
               child: Row(children: [
                 Expanded(child: Text(prompt.word, overflow: TextOverflow.ellipsis, style: monospace.copyWith(fontSize: 13, color: ink))),

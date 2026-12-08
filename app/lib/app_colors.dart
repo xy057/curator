@@ -430,10 +430,11 @@ class SkyColors extends ThemeExtension<SkyColors> {
   /// Text on a flat colour (the accent's, coral): ink, in the dark too.
   Color get onColor => Qingkong.ink;
 
-  /// 晴空's label (a field's name, a menu's heading, a group's): JetBrains Mono, set as capitals
-  /// and spaced (give the text upper case: [skyLabel]), in [textSecondary].
+  /// 晴空's label (a field's name, a menu's heading, a group's): JetBrains Mono (Regular, the one
+  /// bundled, whatever is around it), set as capitals and spaced (give the text upper case:
+  /// [skyLabel]), in [textSecondary].
   TextStyle get label => TextStyle(
-      fontFamily: AppColors.skyMono, fontSize: 11, height: 16 / 11, letterSpacing: 0.88, color: textSecondary);
+      fontFamily: AppColors.skyMono, fontSize: 11, fontWeight: FontWeight.w400, height: 16 / 11, letterSpacing: 0.88, color: textSecondary);
 
   @override
   SkyColors copyWith() => this;
@@ -1106,11 +1107,12 @@ class AppColors extends ThemeExtension<AppColors> {
       iconColor: states(k.textPrimary, disabled: k.textDisabled),
       side: WidgetStateProperty.resolveWith((s) => BorderSide(color: s.contains(WidgetState.disabled) ? k.textDisabled : k.borderStrong)),
     );
-    // Text: the label alone, the tint under the pointer.
+    // Text: a link, the label alone, crimson on the tint under the pointer (in a dialog's footer
+    // outlined, DialogButtons).
     final text = button.copyWith(
       backgroundColor: states(Colors.transparent, hover: k.layerHover, press: k.backgroundActive),
-      foregroundColor: states(k.link, disabled: k.textDisabled),
-      iconColor: states(k.link, disabled: k.textDisabled),
+      foregroundColor: states(k.link, hover: k.linkHover, press: k.linkHover, disabled: k.textDisabled),
+      iconColor: states(k.link, hover: k.linkHover, press: k.linkHover, disabled: k.textDisabled),
       padding: const WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 8)),
     );
     // A menu: paper, edged in ink, no shadow.
@@ -1202,7 +1204,7 @@ class AppColors extends ThemeExtension<AppColors> {
         tickMarkShape: SliderTickMarkShape.noTickMark,
         overlayColor: Colors.transparent,
         valueIndicatorColor: k.selectedInverse,
-        valueIndicatorTextStyle: TextStyle(fontSize: 12.5, color: k.textInverse),
+        valueIndicatorTextStyle: c.typeface(TextStyle(fontSize: 12.5, color: k.textInverse)),
       ),
       checkboxTheme: CheckboxThemeData(
         shape: const RoundedRectangleBorder(),
@@ -1270,7 +1272,8 @@ class AppColors extends ThemeExtension<AppColors> {
       // A notice: ink, its action lemon (in the dark the other way round, the action crimson).
       snackBarTheme: theme.snackBarTheme.copyWith(
         backgroundColor: k.selectedInverse,
-        contentTextStyle: TextStyle(fontSize: 14, color: k.textInverse),
+        // In place of the theme's (a notice's text is drawn in it alone): Jost given it.
+        contentTextStyle: c.typeface(TextStyle(fontSize: 14, color: k.textInverse)),
         actionTextColor: dark ? Qingkong.hover : Qingkong.lemon,
         shape: const RoundedRectangleBorder(),
         elevation: 0,

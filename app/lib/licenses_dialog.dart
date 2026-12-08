@@ -55,12 +55,12 @@ class _LicensesDialogState extends State<_LicensesDialog> {
   @override
   Widget build(BuildContext context) {
     final size = MediaQuery.sizeOf(context);
-    final sky = AppStyle.of(context).isSky;
     return AppDialog(
       title: Text('Licenses'.tr),
       content: SizedBox(
-        // The window as wide as a dialog goes, less its padding; the panes as tall as there's room.
-        width: (size.width - 64 - (sky ? 32 : 48)).clamp(420, 760),
+        // The window as wide as a dialog goes, less its padding (AppDialog's, 24 a side in either
+        // style); the panes as tall as there's room.
+        width: (size.width - 64 - 48).clamp(420, 760),
         height: (size.height - 240).clamp(240, 480),
         child: FutureBuilder(
           future: packageLicenses,

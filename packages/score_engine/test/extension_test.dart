@@ -698,7 +698,7 @@ void main() {
     // prompt with a plan, a helper and a question, room made, a stop, each wire's turns.
     {
       final host = CuraTestHost(), system = CuraTools.system(host);
-      expect(system, allOf(contains('- display*: transition'), contains('Also: pdf. '), isNot(contains('- pdf'))));
+      expect(system, allOf(contains('- display*: transition'), contains('Also: pdf. '), isNot(contains('- pdf')), contains('in one turn, 8 at most: ')));
       // The skills: listed in the system text, each read whole when it fits; counted as read skill.
       expect(system, contains('\n\nSkills, a recipe each for a kind of task (read skill <name>): read the one that fits before you begin.\n'
           '- tidy: tidying the display\n\nHow to work:'));
@@ -1061,6 +1061,24 @@ void main() {
       await careful.send('Go');
       expect((looking[0]['tools'] as List).firstWhere((t) => t['name'] == 'agent')['input_schema']['properties'], {'task': {'type': 'string'}});
       expect(jsonEncode(looking[1]['messages']), contains(' Change nothing.'));
+      // A helper whose request fails: what it changed before then told the agent, not to be done again.
+      var asked = 0;
+      final shakyReplies = scripted([
+        using([
+          ('agent', {'task': 'Fix it', 'writes': true}),
+        ]),
+        using([
+          ('write', {'at': 'display', 'data': 'firstBar 3'}),
+        ]),
+        said('Done.'),
+      ], []);
+      final shaky = CuraSession(host, wire: CuraWire.anthropic, model: 'claude-test', post: (body) async {
+        if (++asked == 3) throw StateError('the line dropped');
+        return shakyReplies(body);
+      });
+      await shaky.send('Go');
+      final failed = shaky.turns[2].results.single;
+      expect([failed.name, failed.error, failed.content], ['agent', true, allOf(startsWith('the helper failed: '), endsWith('\nchanged before it failed: display'))]);
 
       // Lua: what it gives cut short, its error first, what it keeps bounded; commands that would move a DAW refused while it is driven.
       final tools = CuraTools(host), me = Object();
@@ -1070,11 +1088,14 @@ void main() {
           throwsA(isA<FormatException>().having((e) => e.message.split('\n').first, 'first line', contains('the real reason'))));
       expect(await tools.run('lua', 'keep = {} for i = 1, 3 do keep[i] = string.rep("x" .. i, 1 << 21) end return #keep', owner: me), '(your globals held more than 4M characters: they were cleared)\n3');
       expect(await tools.run('lua', 'return keep', owner: me), 'nil');
-      // What a function keeps, and what strings' own table holds, are counted too.
-      for (final code in ['local s = string.rep("y", 5 << 20) f = function() return s end', 'string.big = string.rep("z", 5 << 20)']) {
-        expect(await tools.run('lua', code, owner: me), startsWith('(your globals held'));
+      // What a function keeps (its code too, an iterator its string), and what strings' own table holds, are counted too.
+      for (final code in [
+        'local s = string.rep("y", 5 << 20) f = function() return s end', 'string.big = string.rep("z", 5 << 20)', 'g = load(("local x = 1 "):rep(7000))',
+        'it = utf8.codes(string.rep("w", 5 << 20))',
+      ]) {
+        expect(await tools.run('lua', code, owner: me), startsWith('(your globals held'), reason: code);
       }
-      expect(await tools.run('lua', 'return f, string.big', owner: me), 'nil\nnil');
+      expect(await tools.run('lua', 'return f, string.big, g, it', owner: me), 'nil\nnil\nnil\nnil');
       host.daw = true;
       await expectLater(tools.run('cmd', 'metronome\nplayPause', owner: me), throwsA(isA<FormatException>().having((e) => e.message, 'message', "playPause would move the DAW's transport: not while Curator drives it")));
       host.daw = false;
@@ -1204,6 +1225,10 @@ void main() {
       briefed.texts['src/big.lua'] = 'y\n';
       expect(await briefing.brief(4000, shown, first: false),
           '[changed since you last saw it]\n=== files ===\nsrc/main.lua: 1 line\nsrc/big.lua: 1 line\nnew files: src/<name>.lua\n=== src/big.lua ===\ny', reason: 'and given whole once it fits');
+      // Weighed as a history is, a character past ASCII four (about a token, as Chinese or Japanese comes to): a file in them
+      // named only where one as long in ASCII would fit.
+      briefed.texts['src/big.lua'] = '-- ${'譜' * 1000}\n';
+      expect(await briefing.brief(4000, shown, first: false), '[changed since you last saw it]\nchanged, read them: src/big.lua (1 line)');
       // An edit by old and new over a file changed since it was given (the user typing as Cura works): given again with the
       // next prompt.
       final typing = CuraTestCode(), typed = <Map<String, dynamic>>[];

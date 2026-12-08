@@ -187,6 +187,21 @@ final class _Matcher {
     _depth = 0;
   }
 
+  /// What comparing the text with the pattern has cost since a step was last paid for it, in
+  /// 64ths of a step ([_compare]).
+  var _compared = 0;
+
+  /// Pays for comparing a character of the text with an item of the pattern [length] characters
+  /// long (a character, a class, a set): about a step for every 8 comparisons, and for every 64
+  /// characters of a set gone through, as a turn of a loop in Lua takes about as long as either.
+  /// The script is stopped once none are left, a long run of comparisons too.
+  void _compare(int length) {
+    if ((_compared += 8 + length) < 64) return;
+    lua.steps -= _compared >> 6;
+    _compared &= 63;
+    if (lua.steps < 0) throw lua._tooLong();
+  }
+
   int _p(int i) => i < pat.length ? pat.codeUnitAt(i) : -1;
 
   /// Where a match of the pattern from [p] on, starting at [s], ends; -1: there is none.
@@ -218,6 +233,8 @@ final class _Matcher {
             p += 2;
             if (_p(p) != 0x5B) throw LuaError("missing '[' after '%f' in pattern");
             final ep = _classEnd(p);
+            _compare(ep - p);
+            _compare(ep - p);
             final before = s == 0 ? 0 : src.codeUnitAt(s - 1), here = s < src.length ? src.codeUnitAt(s) : 0;
             if (!_set(before, p, ep - 1) && _set(here, p, ep - 1)) {
               p = ep;
@@ -233,6 +250,7 @@ final class _Matcher {
           }
         }
         final ep = _classEnd(p), next = _p(ep);
+        _compare(ep - p);
         final fits = s < src.length && _single(s, p, ep);
         if (next == 0x3F) {
           // ?
@@ -249,6 +267,7 @@ final class _Matcher {
           while (true) {
             final r = match(s, ep + 1);
             if (r != -1) return r;
+            _compare(ep - p);
             if (s < src.length && _single(s, p, ep)) {
               s++;
             } else {
@@ -268,6 +287,7 @@ final class _Matcher {
   int _most_(int s, int p, int ep) {
     var i = 0;
     while (s + i < src.length && _single(s + i, p, ep)) {
+      _compare(ep - p);
       i++;
     }
     while (i >= 0) {

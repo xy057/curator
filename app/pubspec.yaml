@@ -1,7 +1,7 @@
 name: curated_score
 description: "Curator: animated score videos, curated instrument by instrument."
 publish_to: 'none'
-version: 0.10.1114+1114
+version: 0.10.1148+1148
 
 environment:
   sdk: ^3.13.4
@@ -114,8 +114,6 @@ flutter:
     - family: JetBrains Mono
       fonts:
         - asset: assets/fonts/JetBrainsMono-Regular.ttf
-        - asset: assets/fonts/JetBrainsMono-Medium.ttf
-          weight: 500
     # The icons (AppIcon), one font per style, made by Tools/make_icon_fonts.py from Material Symbols
     # Rounded (Refined) and Sharp (Sky) (Apache 2.0, see assets/fonts/MaterialSymbols-LICENSE.txt).
     - family: Material Symbols Rounded

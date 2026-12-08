@@ -567,6 +567,9 @@ msgstr "連不上 GitHub。網路連線了嗎？"
 msgid "Can’t find the recording to embed"
 msgstr "找不到要嵌入的錄音"
 
+msgid "It changed as it was saved"
+msgstr "儲存過程中被更改"
+
 #: assets/extensions/captions/src/lane.lua
 msgid "Caption"
 msgstr "字幕"
@@ -2508,7 +2511,7 @@ msgstr "低八度高音譜號"
 msgid "Tremolos"
 msgstr "震音"
 
-#: lib/settings_dialog.dart lib/update_dialog.dart
+#: lib/main.dart lib/settings_dialog.dart lib/update_dialog.dart
 msgid "Try Again"
 msgstr "重試"
 
@@ -4613,12 +4616,6 @@ msgstr "移動區域或調性"
 msgid "Select in the lane above / below"
 msgstr "選取上方 / 下方軌道"
 
-msgid "Run Script"
-msgstr "執行腳本"
-
-msgid "In the script."
-msgstr "在腳本中。"
-
 msgid "Apply Script"
 msgstr "套用腳本"
 
@@ -5922,19 +5919,6 @@ msgstr "位置"
 msgid "Nothing changed"
 msgstr "沒有變化"
 
-msgid "Write the lanes as a script"
-msgstr "把軌道寫成腳本"
-
-msgid "From Lanes"
-msgstr "從軌道產生"
-
-msgid ""
-"Script\n"
-"Curate by writing"
-msgstr ""
-"腳本\n"
-"用文字編排"
-
 #: lib/app_menus.dart
 msgid "Macros…"
 msgstr "巨集…"
@@ -6122,9 +6106,6 @@ msgstr "把「聆聽錄音」連到它前面"
 #: lib/macros.dart
 msgid "Disconnect"
 msgstr "斷開"
-
-msgid "Script: {problem}"
-msgstr "腳本：{problem}"
 
 #: lib/macros.dart lib/project_text_view.dart
 msgctxt "status"
@@ -7082,3 +7063,27 @@ msgstr "無法監聽：{error}"
 #: lib/settings_dialog.dart
 msgid "New Address"
 msgstr "新位址"
+
+#: lib/cura_chat.dart
+msgid "Stop Cura and Close “{name}”?"
+msgstr "停止 Cura 並關閉「{name}」？"
+
+#: lib/cura_chat.dart
+msgid "Stop Cura on “{name}” and Quit?"
+msgstr "停止 Cura 對「{name}」的工作並結束？"
+
+#: lib/cura_chat.dart
+msgid "A note needs text."
+msgstr "筆記需要內容。"
+
+#: lib/cura_chat.dart
+msgid "/{name} needs text after it."
+msgstr "/{name} 後面需要內容。"
+
+#: lib/main.dart
+msgid "Couldn’t autosave “{name}”: it changed on disk."
+msgstr "無法自動儲存「{name}」：它在磁碟上已變更。"
+
+#: lib/main.dart
+msgid "Couldn’t autosave “{name}”: it was moved or deleted."
+msgstr "無法自動儲存「{name}」：它已被移動或刪除。"

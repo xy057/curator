@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' show Random;
 import 'dart:typed_data';
 
 import 'package:archive/archive_io.dart';
@@ -73,18 +74,28 @@ abstract final class ProjectArchive {
   static String _own(String id, String entry) =>
       entry.length > id.length + 1 && entry.startsWith('$id/') ? entry : throw StateError('The $id module’s file $entry is not under $id/.');
 
-  /// Writes a zip at [path] by [body], without ever leaving half a file there: into
-  /// `<path>.saving`, then moved in. [body] adds the entries, and the files it opens to read
-  /// go in the list it is given, to be closed once the zip is written. When anything fails,
-  /// each of those is let go on its own and the half-written file removed, and the failure
-  /// thrown on. [over]: the file it replaces, as last read or written there; another found in
-  /// its place as it is moved in (put there meanwhile, by another Curator or a sync folder) is
-  /// left, and [ChangedOnDisk] thrown. Returns the file written's size and time, as it was moved
-  /// in.
+  /// Writes a zip at [path] by [body], without ever leaving half a file there: into a file of
+  /// the save's own beside it (`<path>.<pid>-<random>.saving`, made for it alone), put on the
+  /// disk through the handle that wrote it, then moved in only as it was written. Two saves of
+  /// one file at once (two Curators on it, two computers on a shared folder) each write their
+  /// own: neither writes into the other's, nor removes it as it fails. [body] adds the entries,
+  /// and the files it opens to read go in the list it is given, to be closed once the zip is
+  /// written. When anything fails, each of those is let go on its own and the half-written file
+  /// removed, and the failure thrown on. [over]: the file it replaces, as last read or written
+  /// there; another found in its place as it is moved in (put there meanwhile, by another
+  /// Curator or a sync folder) is left, and [ChangedOnDisk] thrown. Returns the file written's
+  /// size and time, as it was moved in.
   static ({int size, DateTime modified}) writeFile(String path, void Function(ZipEncoder zip, List<InputFileStream> opened) body,
       {({int size, DateTime modified})? over}) {
-    final temp = '$path.saving';
-    final out = OutputFileStream(temp);
+    final temp = File('$path.$pid-${Random.secure().nextInt(1 << 32).toRadixString(16)}.saving')..createSync(recursive: true, exclusive: true);
+    final _Saving file;
+    try {
+      file = _Saving(temp.openSync(mode: FileMode.writeOnly));
+    } catch (_) {
+      _letGo(temp.deleteSync);
+      rethrow;
+    }
+    final out = OutputFileStream.withFileHandle(file);
     // zlib's default level: ZipEncoder's own (1) is no faster here and makes a score 60 % bigger;
     // the best (9) takes twice as long for a few percent.
     final zip = ZipEncoder()..startEncode(out, level: DeflateLevel.defaultCompression);
@@ -92,21 +103,21 @@ abstract final class ProjectArchive {
     try {
       body(zip, opened);
       zip.endEncode();
+      // On the disk before it takes the project's place: a power cut or a crash after the rename
+      // could otherwise leave the name on an empty or partly written file, the old one gone.
+      file.flush();
       out.closeSync();
       for (final s in opened) {
         s.closeSync();
       }
-      // On the disk before it takes the project's place: a power cut or a crash after the rename
-      // could otherwise leave the name on an empty or partly written file, the old one gone.
-      File(temp).openSync(mode: FileMode.append)
-        ..flushSync()
-        ..closeSync();
       if (over != null) {
         final there = FileStat.statSync(path);
         if (there.type == FileSystemEntityType.file && (there.size != over.size || there.modified != over.modified)) throw const ChangedOnDisk();
       }
-      final wrote = FileStat.statSync(temp);
-      File(temp).renameSync(path);
+      // Not one gone meanwhile, nor another in its place.
+      final wrote = FileStat.statSync(temp.path);
+      if (wrote.type != FileSystemEntityType.file || wrote.size != out.length) throw FileSystemException('It changed as it was saved', path);
+      temp.renameSync(path);
       return (size: wrote.size, modified: wrote.modified);
     } catch (_) {
       // Each let go on its own: closing a file that couldn't be written fails again (the bytes it
@@ -116,8 +127,7 @@ abstract final class ProjectArchive {
         _letGo(s.closeSync);
       }
       _letGo(() {
-        final f = File(temp);
-        if (f.existsSync()) f.deleteSync();
+        if (temp.existsSync()) temp.deleteSync();
       });
       rethrow;
     }
@@ -377,3 +387,51 @@ typedef _Listing = ({
   String? text,
   Map<String, ({int version, bool optional, Map<String, Object?>? data, ArchiveFile? file})> modules,
 });
+
+/// The file a save writes ([ProjectArchive.writeFile]), as [OutputFileStream] writes it: open on
+/// the handle the save made, which puts it on the disk ([flush]) before it is moved in. Another
+/// opened by its name could be a new, empty one, should this one be gone meanwhile.
+class _Saving extends AbstractFileHandle {
+  _Saving(this._file);
+
+  final RandomAccessFile _file;
+  var _open = true;
+  var _position = 0;
+
+  /// Puts what is written on the disk.
+  void flush() => _file.flushSync();
+
+  @override
+  int get position => _position;
+
+  @override
+  set position(int p) {
+    _file.setPositionSync(p);
+    _position = p;
+  }
+
+  @override
+  int get length => _file.lengthSync();
+
+  @override
+  bool get isOpen => _open;
+
+  @override
+  Future<void> close() async => closeSync();
+
+  @override
+  void closeSync() {
+    if (!_open) return;
+    _open = false;
+    _file.closeSync();
+  }
+
+  @override
+  int readInto(Uint8List buffer, [int? length]) => throw UnsupportedError('A save only writes.');
+
+  @override
+  void writeFromSync(List<int> buffer, [int start = 0, int? end]) {
+    _file.writeFromSync(buffer, start, end);
+    _position += (end ?? buffer.length) - start;
+  }
+}

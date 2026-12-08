@@ -652,6 +652,7 @@ class _AppWindowState extends State<AppWindow> implements PluginWindow {
     if (_newerAttaccaTold || !AttaccaPlugIns.newer()) return;
     _newerAttaccaTold = true;
     _messenger?.showSnackBar(SnackBar(
+      persist: false, // gone after its time: one with an action stays until it is pressed, the notices after it held up
       duration: const Duration(seconds: 10),
       content: Text('Attacca {installed} is newer than this Curator’s.'.fill({'installed': AttaccaPlugIns.installed() ?? ''})),
       action: SnackBarAction(label: 'Downgrade…'.tr, onPressed: _downgradeAttacca),
@@ -692,6 +693,7 @@ class _AppWindowState extends State<AppWindow> implements PluginWindow {
     updater.removeListener(_launchCheckAnswered);
     if (status is! UpdateAvailable || status.release.download == null || !mounted) return;
     _messenger?.showSnackBar(SnackBar(
+      persist: false, // gone after its time: one with an action stays until it is pressed, the notices after it held up
       duration: const Duration(seconds: 10),
       content: Text('Curator {version} is available! ☆'.fill({'version': status.release.version})),
       action: SnackBarAction(label: 'Update…'.tr, onPressed: () => _update(status.release)),
@@ -933,7 +935,11 @@ class _AppWindowState extends State<AppWindow> implements PluginWindow {
   /// Windows) waits for their answer, asking nothing twice (nor letting go of everything twice).
   Future<AppExitResponse>? _quitting;
 
-  Future<AppExitResponse> _exitRequested() => _quitting ??= _askToQuit().whenComplete(() => _quitting = null);
+  Future<AppExitResponse> _exitRequested() => _quitting ??= _askToQuit().then((response) {
+        // Kept open: what a question's yes would have stopped goes on ([QuitGuards.then]).
+        if (response == AppExitResponse.cancel) QuitGuards.stayed();
+        return response;
+      }).whenComplete(() => _quitting = null);
 
   Future<AppExitResponse> _askToQuit() async {
     try {
@@ -956,6 +962,8 @@ class _AppWindowState extends State<AppWindow> implements PluginWindow {
         if (free) _show(project);
         if (!await page._confirmDiscard()) return AppExitResponse.cancel;
       }
+      // Nothing more is asked: what a question's yes stops (Cura's run, an export) stops.
+      await QuitGuards.quitting();
       await _saves(); // one a question's Save started
     } catch (error) {
       // A question that failed keeps the app open, saying why: quitting would lose what it asked
@@ -1311,7 +1319,9 @@ class ProjectPage extends StatefulWidget {
 class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStateMixin {
   late final controller = EditorController(vsync: this);
   AppSettings get settings => widget.settings;
-  late final document = ProjectDocument(controller, settings)..onAutosaveError = _autosaveFailed;
+  late final document = ProjectDocument(controller, settings)
+    ..onAutosaveError = _autosaveFailed
+    ..onAutosaveHeld = _autosaveHeld;
 
   /// Cura's conversation over this tab's project (Edit ▸ Cura…, `\`), made with the page so the
   /// toolbar's button finds it ([CuraRun.of]).
@@ -1394,8 +1404,14 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
         settings: settings,
         title: () => document.title ?? '',
         commandOf: _curaCommand,
-        free: () => mounted && (ModalRoute.of(context)?.isCurrent ?? true),
-        confirmStop: ({required closing}) async => !mounted || await confirmStopCura(context, closing: closing),
+        free: () => _curaFree,
+        confirmStop: ({required closing}) async {
+          if (!mounted) return true;
+          // Asked about with its project showing, as its Save question is (not under a dialog:
+          // the dialog is the tab's showing), and named, quitting asking it of each.
+          if (!widget.showing && (ModalRoute.of(context)?.isCurrent ?? true)) widget.onShow();
+          return await confirmStopCura(context, closing: closing, name: document.title ?? widget.label.value.name);
+        },
         onAsked: () {
           // Shown (under a dialog that's up), the keyboard left where it is while a field or a dialog has it.
           if (mounted && widget.showing) CuraBar.show(_curaRun, focus: !textFieldFocused && (ModalRoute.of(context)?.isCurrent ?? true));
@@ -1434,6 +1450,9 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
         _keys.requestFocus();
         // Asked once its tab shows, after the build that shows it: a dialog isn't pushed in a build.
         if (document.changedOnDisk) unawaited(_changedOnDisk());
+        // Cura's question asked while it was hidden ([CuraRun]'s onAsked shows it only while seen),
+        // shown as it would have been then.
+        if (_curaRun.question != null) CuraBar.show(_curaRun, focus: ModalRoute.of(context)?.isCurrent ?? true);
       });
     }
   }
@@ -1637,8 +1656,20 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
   /// Looks again a second later while the project isn't the page's to read again ([_mayReload]).
   Timer? _diskLater;
 
-  /// Whether the change is being read or asked about.
-  var _diskAsked = false;
+  /// The change being asked about or read again, done once it is ([_handlingDisk]): Save waits for it.
+  Future<void>? _onDisk;
+
+  /// [job] as the change on disk's handling, one at a time ([_onDisk]).
+  Future<T> _handlingDisk<T>(Future<T> Function() job) async {
+    final done = Completer<void>();
+    _onDisk = done.future;
+    try {
+      return await job();
+    } finally {
+      _onDisk = null;
+      done.complete();
+    }
+  }
 
   /// Reload chosen before a save, to be done once it may be: over the edits as they were then
   /// ([EditorController.editRevision]); edited since, it is asked again.
@@ -1650,7 +1681,7 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
   /// The project's file changed elsewhere ([ProjectDocument.changedOnDisk]): read again in place
   /// when nothing here is unsaved, else asked; once its tab shows and it may be ([_mayReload]).
   Future<void> _changedOnDisk() async {
-    if (_diskAsked || !mounted || !document.changedOnDisk) return;
+    if (_onDisk != null || !mounted || !document.changedOnDisk) return;
     // Once its tab shows: what reading it again says (its notices, the extensions it uses) is said over it.
     if (!widget.showing) return;
     if (!_mayReload) {
@@ -1660,9 +1691,9 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
       });
       return;
     }
-    if (!document.isDirty && document.reloadFailed) return; // tried: again once it changes again
-    _diskAsked = true;
-    try {
+    // Tried, and it failed: again once it changes again, or Reload is chosen again (Save's question, Try Again).
+    if (!document.isDirty && document.reloadFailed && !_reloadAgreed) return;
+    await _handlingDisk(() async {
       // What may be replaced: what is unsaved as it is now, or as Reload was chosen.
       final revision = controller.editRevision.value;
       if (document.isDirty && !_reloadAgreed) {
@@ -1674,9 +1705,7 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
         }
       }
       await _reload(revision);
-    } finally {
-      _diskAsked = false;
-    }
+    });
   }
 
   /// Reload, or Keep Mine (null: neither yet), when the project's file has changed elsewhere and
@@ -1707,8 +1736,19 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
       return;
     } on Object catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Couldn’t reload “{name}”. {error}'.fill({'name': name, 'error': describeError(e)}))));
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text('Couldn’t reload “{name}”. {error}'.fill({'name': name, 'error': describeError(e)})),
+          // Tried again over the edits as they were (edited since: asked first). Gone by itself, not to
+          // hold up notices after it: Save asks again.
+          persist: false,
+          duration: const Duration(seconds: 12),
+          action: SnackBarAction(
+              label: 'Try Again'.tr,
+              onPressed: () {
+                _reloadChosen = revision;
+                unawaited(_changedOnDisk());
+              }),
+        ));
       }
       return;
     }
@@ -1873,6 +1913,7 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
   /// The project opened, but not its recording: says why, and offers to pick it.
   void _recordingProblem(String message) {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      persist: false, // gone after its time: one with an action stays until it is pressed, the notices after it held up
       duration: const Duration(seconds: 12),
       content: Text(message.tr),
       action: SnackBarAction(label: 'Locate…'.tr, onPressed: () => pickAudio(context, controller)),
@@ -1916,15 +1957,15 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
     if (!_canSave()) return false;
     // Changed elsewhere since (or being written there): asked before it is written over.
     if (document.path != null && await document.checkDisk(writing: true)) {
-      if (!mounted || _diskAsked) return false;
-      _diskAsked = true;
-      final revision = controller.editRevision.value;
-      final bool? reload;
-      try {
-        reload = await _askReload();
-      } finally {
-        _diskAsked = false;
+      if (!mounted) return false;
+      // Asked about (or read again) already, as quitting's or closing's Save is chosen over its
+      // question: its answer first, then saved as that leaves it.
+      if (_onDisk case final asked?) {
+        await asked;
+        return mounted && await _save();
       }
+      final revision = controller.editRevision.value;
+      final reload = await _handlingDisk(_askReload);
       if (!mounted || reload == null) return false;
       _reloadChosen = reload ? revision : null;
       if (reload) {
@@ -1985,6 +2026,19 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
   void _autosaveFailed(Object error) {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Couldn’t autosave. {error}'.fill({'error': describeError(error)}))));
+  }
+
+  /// Autosaves held back ([ProjectDocument.onAutosaveHeld]) by a change made elsewhere, or by the
+  /// file [gone] from where it was saved: said while the tab shows and the change isn't being asked
+  /// about or read again; else by a later autosave.
+  bool _autosaveHeld({required bool gone}) {
+    if (!mounted || !widget.showing || _onDisk != null) return false;
+    final name = {'name': document.title ?? ''};
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      duration: const Duration(seconds: 10),
+      content: Text(gone ? 'Couldn’t autosave “{name}”: it was moved or deleted.'.fill(name) : 'Couldn’t autosave “{name}”: it changed on disk.'.fill(name)),
+    ));
+    return true;
   }
 
   /// Before the project goes: offers to save unsaved changes. False: stay.
@@ -2068,6 +2122,8 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
     ScaffoldMessenger.maybeOf(context)
       ?..clearSnackBars()
       ..showSnackBar(SnackBar(
+        persist: false, // gone after its time: one with an action stays until it is pressed, the notices after it held up
+        duration: const Duration(seconds: 10),
         content: Text('Cura: {said}'.fill({'said': curaPlain(last.text)}), maxLines: 2, overflow: TextOverflow.ellipsis),
         action: SnackBarAction(label: 'Show'.tr, onPressed: () => mounted && widget.showing ? CuraBar.show(_curaRun) : null),
       ));
@@ -2077,8 +2133,12 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
   /// keys do it, a plugin's wrapping it too; null while it can't be done, a plugin hid it, a dialog
   /// is up over the tab, or another tab shows (a command acts on what the user sees, and some on
   /// the window's: its panels, the app's settings).
+  /// Whether Cura may change the project now: not under a dialog, whose own copy of what it edits
+  /// would put back what Cura changed, nor while quitting asks ([QuitGuards.asking]).
+  bool get _curaFree => mounted && !QuitGuards.asking && (ModalRoute.of(context)?.isCurrent ?? true);
+
   VoidCallback? _curaCommand(String id) {
-    if (!mounted || !widget.showing || !_hasScore.value || !(ModalRoute.of(context)?.isCurrent ?? true)) return null;
+    if (!_curaFree || !widget.showing || !_hasScore.value) return null;
     final plugins = widget.plugins, action = _curaAction(id);
     if (plugins == null) return action;
     return plugins.hides(id) ? null : plugins.wrapped(id, action);

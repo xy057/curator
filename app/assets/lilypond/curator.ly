@@ -240,6 +240,18 @@
               (force-output (current-output-port)) (force-output (current-error-port))
               (dup2 saved 1) (dup2 saved-err 2) (close-fdes saved) (close-fdes saved-err) (close-fdes null)))))))
 
+%% The most times anything of [m] is played, unfolded: its repeats' counts (volta, segno), those
+%% one in another multiplied. Past 32 it isn't unfolded (a repeat of 100 in one of 100, a million
+%% notes, slow to unfold): its order is then Curator's own, 32 times its bars at most.
+#(define (curator:most-played m)
+   (let loop ((in (let ((e (ly:music-property m 'element #f)) (es (ly:music-property m 'elements '())))
+                    (if (ly:music? e) (cons e es) es)))
+              (most 1))
+     (cond ((pair? in) (loop (cdr in) (max most (curator:most-played (car in)))))
+           ((memq (ly:music-property m 'name) '(VoltaRepeatedMusic SegnoRepeatedMusic))
+            (let ((n (ly:music-property m 'repeat-count 1))) (* (if (integer? n) (max 1 n) 1) most)))
+           (else most))))
+
 #(define (curator:unfold score)
    (curator:safely
     (let ((music (ly:score-music score)) (repeats #f))
@@ -249,7 +261,7 @@
              (if (memq (ly:music-property m 'name) '(VoltaRepeatedMusic SegnoRepeatedMusic)) (set! repeats #t))
              repeats)
            music))
-      (if repeats
+      (if (and repeats (<= (curator:most-played music) 32))
           (let ((run curator:runs) (copy #f))
             (set! curator:runs (1+ run))
             ;; (music shared with a score numbered before, #m in both, keeps its numbers: it is

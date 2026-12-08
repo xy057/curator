@@ -18,6 +18,7 @@ import 'package:curated_score/cura_host.dart';
 import 'package:curated_score/cura_skills.dart';
 import 'package:curated_score/daw_follow_dialog.dart' show attaccaMissing;
 import 'package:curated_score/daw_link.dart';
+import 'package:curated_score/dialog_kit.dart' show QuitGuards;
 import 'package:curated_score/editor_controller.dart';
 import 'package:curated_score/file_names.dart';
 import 'package:curated_score/l10n/l10n.dart';
@@ -1407,11 +1408,16 @@ void main() {
       final bubble = FocusNode();
       expect(CuraPromptField.onKey(run, KeyDownEvent(physicalKey: PhysicalKeyboardKey.arrowDown, logicalKey: LogicalKeyboardKey.arrowDown, timeStamp: Duration.zero),
           field: bubble), KeyEventResult.ignored, reason: "the picker's keys the prompt's alone: text selected in the bar keeps ⇧↓");
+      expect([CuraPromptField.onKey(run, KeyDownEvent(physicalKey: PhysicalKeyboardKey.enter, logicalKey: LogicalKeyboardKey.enter, timeStamp: Duration.zero),
+          field: bubble), run.draft.text], [KeyEventResult.ignored, '/'], reason: "and ↩: a button focused in the bar pressed, nothing sent");
       bubble.dispose();
       run.draft.text = '/nope x';
       CuraPromptField.sendDraft(run);
       expect([run.draft.text, run.lines.last.text], ['/nope x', 'No command /nope.']);
       expect([run.submit('/remember  Strings first '), run.lines.last.text, settings.curaMemory.single.text], [true, 'Kept in memory.', 'Strings first']);
+      settings.curaCommands = [...settings.curaCommands, (name: 'ask', text: '{input}')];
+      expect([run.submit('/remember '), run.lines.last.text, run.submit('/ask'), run.lines.last.text], [false, 'A note needs text.', false, '/ask needs text after it.'],
+          reason: 'nothing to keep, nothing to send: said');
       settings.curaMemoryOn = false;
       expect([run.submit('/remember x'), run.lines.last.text, run.typing], [false, 'Memory is off.', isEmpty]);
       expect([run.submit('/clear'), run.lines], [true, isEmpty]);
@@ -1423,6 +1429,28 @@ void main() {
         ..curaCommands = const []
         ..curaModel = '';
       run.dispose();
+      // Quitting: what a guard's yes stops (Cura's run) stops once nothing more is asked, a later question kept open going on;
+      // meanwhile Cura changes no project (asking).
+      var stopped = 0, keep = true;
+      Future<bool> stops() async {
+        QuitGuards.then(() async => stopped++);
+        return true;
+      }
+
+      Future<bool> keeps() async => !keep;
+      QuitGuards.add(keeps);
+      QuitGuards.add(stops);
+      expect([await QuitGuards.mayQuit(), QuitGuards.asking], [false, true]);
+      QuitGuards.stayed();
+      expect([stopped, QuitGuards.asking], [0, false], reason: 'kept open: nothing stopped');
+      keep = false;
+      expect(await QuitGuards.mayQuit(), true);
+      await QuitGuards.quitting();
+      await QuitGuards.quitting();
+      expect(stopped, 1);
+      QuitGuards.remove(stops);
+      QuitGuards.remove(keeps);
+      QuitGuards.stayed();
 
       // Cura over code in an editor: an edit one step of the file's own Undo, the user's caret kept; their typing after it a step of its
       // own, on the line they were typing on too; an edit of text no longer there refused; nothing while no editor is open.
@@ -1515,9 +1543,12 @@ void main() {
           '$score\\include "parts/a.ily"\n#(set-default-paper-size "a4") \\markup \\with-color #(x11-color \'navy) #"x"',
           '$score{ \\override TextScript.stencil = #ly:text-interface::print \\override Stem.color = \\color }',
           '\\paper { #(set-paper-size "a5" \'landscape) }\n$score',
+          '\\version "2.26.0"\n$score',
+          'my-list = \\relative { c4 }\n$score',
+          '$score\\include "parts/a.ily"\n% voices in red',
         ])
           guard(after),
-      ], List.filled(7, isNull), reason: 'values, the user\'s own moved, an own file');
+      ], List.filled(10, isNull), reason: 'values, the user\'s own moved, an own file');
       const plain = 'the Scheme you add may use only plain values and the words docs/scheme lists, not';
       expect([
         for (final after in [
@@ -1558,6 +1589,30 @@ void main() {
           // a carriage return alone, which ends a % comment to LilyPond
           '$score\\include %x\r"/x.ly"',
           'list %x\r= \\system\n$score#(list "rm")',
+          // the pre-release check's: what LilyPond's lexer reads and gives its parser nothing of, between a name and its = or
+          // its value (a byte order mark, \version and \sourcefilename with their string, \sourcefileline with its number, a
+          // character in place of either, \maininput); a name after what isn't a letter (past the syntax error LilyPond takes
+          // list = …); a value given across files (an = first in a file or after an \include, one in an \include or at the end)
+          'list \uFEFF= \\system\n$score#(list "rm")',
+          'list = \uFEFF\\system\n$score#(list "rm")',
+          'list \\version "2.26.0" = \\system\n$score#(list "rm")',
+          'list \\sourcefilename "a.ly" = \\system\n$score#(list "rm")',
+          'list \\sourcefileline 3 = \\system\n$score#(list "rm")',
+          'list \\version %= \\system\n$score#(list "rm")',
+          'list \\maininput = \\system\n$score#(list "rm")',
+          '2list = \\system\n$score#(list "rm")',
+          '_list = \\system\n$score#(list "rm")',
+          'list \\include "parts/a.ily" = \\system\n$score#(list "rm")',
+          '= \\system\n$score',
+          'list = \\include "parts/a.ily"\n$score',
+          '${score}list =',
+          // and an \include's file past what LilyPond can't read there (it says so and reads on), or at a file's end
+          '$score\\include x "/x.ly"',
+          '$score\\include@"/x.ly"',
+          '$score\\include\u000B"/x.ly"',
+          '$score\\include ﻿"/x.ly"',
+          '$score\\include\n{ c4 }\n"/x.ly"',
+          '$score\\include',
         ])
           guard(after)?.replaceFirst(RegExp(r'^main\.ly: '), '').replaceFirst(' (main.ly, parts/a.ily)', '')
               .replaceFirst(' (a # or \$ anywhere, even in a string or a comment, is read as Scheme)', ''),
@@ -1568,7 +1623,7 @@ void main() {
         '$plain "color"',
         '$plain "color"',
         '$plain "`"',
-        '\\epsfile reaches outside the score, so it is the user’s to add or point elsewhere',
+        '\\epsfile reaches outside the score (one in a comment counts too), so it is the user’s to add or point elsewhere',
         '$plain "define"',
         '$plain "#{", "{", "getenv", "}"',
         '$plain "#"',
@@ -1578,18 +1633,29 @@ void main() {
         '$plain "system"',
         '"list =" gives a word the Scheme you add may use a value of its own: name it otherwise',
         '$plain "markup", ":verbatim-file"',
-        '\\image reaches outside the score, so it is the user’s to add or point elsewhere',
-        'output-filename reaches outside the score, so it is the user’s to add or point elsewhere',
-        'the score includes a file by a variable or by Scheme, which any change could point elsewhere, so changing it is the user’s',
+        '\\image reaches outside the score (one in a comment counts too), so it is the user’s to add or point elsewhere',
+        'output-filename reaches outside the score (one in a comment counts too), so it is the user’s to add or point elsewhere',
+        'the score includes a file by a variable or by Scheme (main.ly line 4; one in a comment counts too), which any change could '
+            'point elsewhere, so changing it is the user’s',
         '$plain "t"',
         for (final name in ['true', 'ly:text-interface::print']) '"$name =" gives a word the Scheme you add may use a value of its own: name it otherwise',
         '$plain "set-paper-size \'(system "rm")"',
         '$plain "set-default-paper-size (list \'system "rm")"',
         '\\include "/x.ly" names none of the score’s files',
-        'the score includes a file by a variable or by Scheme, which any change could point elsewhere, so changing it is the user’s',
+        'the score includes a file by a variable or by Scheme (main.ly line 4; one in a comment counts too), which any change could '
+            'point elsewhere, so changing it is the user’s',
         '"list =" gives a word the Scheme you add may use a value of its own: name it otherwise',
         '\\include "/x.ly" names none of the score’s files',
         '"list =" gives a word the Scheme you add may use a value of its own: name it otherwise',
+        ...List.filled(9, '"list =" gives a word the Scheme you add may use a value of its own: name it otherwise'),
+        ...List.filled(2, 'the score has an = first in a file or after an \\include (main.ly line 1), which gives a name in another '
+            'file a value, so changing it is the user’s'),
+        for (final line in [1, 4])
+          'the score gives "list" a value from another file (main.ly line $line), which any change could make one the Scheme you '
+              'add calls, so changing it is the user’s',
+        ...List.filled(5, '\\include "/x.ly" names none of the score’s files'),
+        'the score has a file ending before what \\include reads after it (main.ly line 4), which it then reads from the file '
+            'including that one, so changing it is the user’s',
       ]);
       // what reaches outside the score by the file it names: one of the user's pointed elsewhere refused, moved or resized
       // taken; one named by a variable (here \notes, which a change could point elsewhere) stops every change
@@ -1601,15 +1667,36 @@ void main() {
           ('\\markup \\verbatim-file #"notes.txt"\n{ c4 }\n', '{ c4 }\n\\markup \\verbatim-file "notes.txt"\n'),
           ('\\markup \\epsfile #X #10 #"a.eps"\n', '\\markup \\epsfile #X #20 #"a.eps"\n'),
           ('notes = "a.txt"\n\\markup \\verbatim-file \\notes\n', 'notes = "/etc/hosts"\n\\markup \\verbatim-file \\notes\n'),
+          // one at a file's end, which the file including it gives its file or its =
+          ('{ c4 }\n\\paper { output-filename\n', '{ c4 d4 }\n\\paper { output-filename\n'),
         ])
           curaLilyPondGuard(before, after, path: 'main.ly', files: {'main.ly'}),
       ], [
         for (final shown in ['\\verbatim-file', '\\bookOutputName', 'output-filename'])
-          'main.ly: $shown reaches outside the score, so it is the user’s to add or point elsewhere',
+          'main.ly: $shown reaches outside the score (one in a comment counts too), so it is the user’s to add or point elsewhere',
         isNull,
         isNull,
-        'main.ly: the score names the file \\verbatim-file reaches by a variable or by Scheme, which any change could point elsewhere, so '
-            'changing it is the user’s',
+        for (final shown in ['\\verbatim-file', 'output-filename'])
+          'main.ly: the score names the file $shown reaches by a variable, by Scheme or by another file (main.ly line 2; one in a comment counts too), which any '
+              'change could point elsewhere, so changing it is the user’s',
+      ]);
+      // Scheme the score has only in a comment not brought out of it (its % taken away): kept there, moved, commented out,
+      // or out of one as often as it was
+      expect([
+        for (final (before, after) in [
+          ('% #(system "ls")\n{ c4 }\n', '#(system "ls")\n{ c4 }\n'),
+          ('{ c4 } %{ #(system "ls") %}\n', '{ c4 }\n\n#(system "ls")\n'),
+          ('% #(system "ls")\n{ c4 }\n', '\\lyricmode { la% #(system "ls") }\n'), // a % in a lyric's word: none
+          ('% #(system "ls")\n{ c4 }\n', '{ c4 d4 }\n  % #(system "ls")\n'),
+          ('#(system "ls")\n{ c4 }\n', '% #(system "ls")\n{ c4 }\n'),
+          ('% #(system "ls")\n#(system "ls")\n', '#(system "ls")\n{ c4 }\n'),
+        ])
+          curaLilyPondGuard(before, after, path: 'main.ly', files: {'main.ly'}),
+      ], [
+        for (final line in [1, 3, 1]) 'main.ly: the score has "#(system "ls")" only in a comment (main.ly line $line), so bringing it out of one is the user’s',
+        isNull,
+        isNull,
+        isNull,
       ]);
       // what a name is given, not only that it is: the user's red = { c4 } not made red = \system, nor max = \system added
       // beside a comment's max = 3; Scheme Cura may add given
@@ -1624,8 +1711,14 @@ void main() {
         for (final name in ['max', 'red']) 'main.ly: "$name =" gives a word the Scheme you add may use a value of its own: name it otherwise',
         isNull,
       ]);
-      expect(curaLilyPondGuard('x = "a"\n', 'x = "b"\n', path: 'parts/a.ily', files: {'main.ly', 'parts/a.ily'}, others: ['\\include \\x']),
-          startsWith('parts/a.ily: the score includes a file by a variable'), reason: 'what another file includes by a variable');
+      expect([
+        for (final other in ['\\include \\x', '\\include "parts/a.ily" \\version\n', 'list = \\include "parts/a.ily"\n'])
+          curaLilyPondGuard('x = "a"\n', 'x = "b"\n', path: 'parts/a.ily', files: {'main.ly', 'parts/a.ily'}, others: {'main.ly': other}),
+      ], [
+        startsWith('parts/a.ily: the score includes a file by a variable'),
+        startsWith('parts/a.ily: the score has a file ending before what \\version reads after it'),
+        startsWith('parts/a.ily: the score gives "list" a value from another file'),
+      ], reason: 'what another file includes by a variable, ends before what \\version reads, gives a value from another file');
       expect(curaLilyPondShape('{ c4 << d\n e >> }\n}\n{ "a'), [
         (line: 3, message: '} closes nothing'),
         (line: 4, message: 'a string is never ended'),
@@ -1672,9 +1765,10 @@ convert-ly.py: warning: There was 1 error.
       ('a.ly', true, "Invalid version string `2.19' Valid version strings consist of three numbers, separated by dots, e.g. `2.8.12'"),
     ]);
     // Which files it is offered for: none of a version it can't read (after any space), the first in the text, a comment's too;
-    // where it is run, those too, for what it says of them, and an included file with none, from the main file's: converted,
-    // its own written (this LilyPond's), so not converted again whatever comes of the main file's (left, typed in, undone);
-    // left where the main file is converted, the one it is from written, so offered again.
+    // where it is run, those too, for what it says of them, and an included file with none, from the main file's: converted
+    // (changed or not), its own written (this LilyPond's), so not converted again whatever comes of the main file's (left, typed
+    // in, undone); left (convert-ly stopped) where the main file is converted, the one it is from written, so offered again;
+    // one with its own unchanged, not taken.
     Map<String, String> converted(Map<String, String> texts, List<String?> results) =>
         LilyPond.convertedTexts(texts, 'a.ly', LilyPond.olderIn(texts, 'a.ly', unread: true), results);
     final kept = converted({'a.ly': r'\version "2.18.2"', 'e.ly': 'x'}, [r'\version "2.26.0"', null]);
@@ -1682,6 +1776,7 @@ convert-ly.py: warning: There was 1 error.
       LilyPond.olderIn({
         'a.ly': r'\version "2.18.2"', 'b.ly': r'\version "2.19"', 'c.ly': r'\version "2"', 'd.ly': '% \\version "2.19"\n\\version "2.18.2"',
         'e.ly': 'x', 'f.ly': r'\version "2.24"', 'g.ly': r'\version "2.26.0"', 'h.ly': '\\version\t"2.19"', 'i.ly': '\\version\n"2.18.2"',
+        'j.ly': '%{\n\\version "2.20.0"\n%}\n\\version "2.18.2"', 'k.ly': '% %{\n\\version "2.18.2"\n%}',
       }, 'a.ly'),
       LilyPond.olderIn({'a.ly': r'\version "2.19"', 'e.ly': 'x'}, 'a.ly'),
       LilyPond.olderIn({'a.ly': r'\version "2.18.2"', 'b.ly': r'\version "2.19"'}, 'a.ly', unread: true),
@@ -1692,11 +1787,13 @@ convert-ly.py: warning: There was 1 error.
       LilyPond.olderIn({'a.ly': r'\version "2.18.2"', ...converted({'a.ly': r'\version "2.18.2"', 'e.ly': 'x'}, ['w', 'y'])..remove('a.ly')}, 'a.ly'),
       kept,
       LilyPond.olderIn(kept, 'a.ly'),
+      converted({'a.ly': r'\version "2.18.2"', 'e.ly': 'x', 'f.ly': r'\version "2.18.2"'}, [r'\version "2.26.0"', 'x', r'\version "2.18.2"']),
     ], [
-      {'a.ly': '2.18.2', 'e.ly': '2.18.2', 'f.ly': '2.24', 'i.ly': '2.18.2'}, isEmpty, {'a.ly': '2.18.2', 'b.ly': '2.19'},
+      {'a.ly': '2.18.2', 'e.ly': '2.18.2', 'f.ly': '2.24', 'i.ly': '2.18.2', 'j.ly': '2.18.2', 'k.ly': '2.18.2'}, isEmpty, {'a.ly': '2.18.2', 'b.ly': '2.19'},
       {'a.ly': '2.19', 'e.ly': '2.19'}, {'e.ly': '\\version "${LilyPond.version}"\ny', 'f.ly': 'z'}, {'a.ly': '2.19.0'},
       {'a.ly': 'w', 'e.ly': '\\version "${LilyPond.version}"\ny'}, {'a.ly': '2.18.2'},
       {'a.ly': r'\version "2.26.0"', 'e.ly': '\\version "2.18.2"\nx'}, {'e.ly': '2.18.2'},
+      {'a.ly': r'\version "2.26.0"', 'e.ly': '\\version "${LilyPond.version}"\nx'},
     ]);
     // The score chosen of a file's several, its file engraved again: by its name where that is its alone, else by its place
     // where the file has as many scores, else (of several) asked for; a project's, as kept, by its name, else its place.

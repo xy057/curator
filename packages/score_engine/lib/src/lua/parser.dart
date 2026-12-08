@@ -269,6 +269,9 @@ final class _Proto {
   _Proto(this.chunk, this.line);
   final String chunk;
   final int line;
+
+  /// The characters it is written in, about.
+  int length = 0;
   String name = '?';
   final params = <_Var>[];
   bool isVararg = false;
@@ -516,7 +519,7 @@ final class _Parser {
     _fs = _FuncState(null, proto);
     proto.body = _block();
     if (_tok.type != 'eof') _fail("'<eof>' expected");
-    return proto;
+    return proto..length = _lexer.src.length;
   }
 
   // Tokens.
@@ -767,7 +770,7 @@ final class _Parser {
   /// `(params) block end`, the function keyword already read.
   _Proto _body(int line, {required String name, bool method = false}) {
     final proto = _Proto(chunk, line)..name = name;
-    final outer = _fs;
+    final from = _lexer.pos, outer = _fs;
     _fs = _FuncState(outer, proto);
     if (method) proto.params.add(_fs.declare('self'));
     _expect('(');
@@ -784,7 +787,7 @@ final class _Parser {
     proto.body = _block();
     _close('end', 'function', line);
     _fs = outer;
-    return proto;
+    return proto..length = _lexer.pos - from;
   }
 
   // Expressions.

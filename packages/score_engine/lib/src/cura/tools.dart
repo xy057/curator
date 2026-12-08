@@ -42,6 +42,10 @@ class CuraTools {
   /// may keep between runs.
   static const page = 400, luaSteps = 2000000, keep = 1 << 22;
 
+  /// Calls a model's turn runs, as the system text tells it: past them, each answered with a
+  /// request to make it again.
+  static const callsPerTurn = 8;
+
   /// The app's commands (PluginApi's ids) `run cmd` may ever run, the host then saying whether
   /// it does: the view, the MIDI view's look, playback, and edits of what the user selected. None
   /// that opens a file, a dialog or a window, reaches the clipboard, moves to another tab, or is
@@ -240,7 +244,7 @@ class CuraTools {
 ${_reference(host.areas, host.sources, code, host.skills)}
 How to work:
 - Your first prompt comes with the project as it is now, as read gives it, and each later one with what changed since: work from that at once, and read only what isn't there (more of it with from). run lua works things out over the score and the areas, and changes nothing.
-- Make every call you can in one turn: those that don't depend on each other together, and several changes at once.
+- Make every call you can in one turn, ${CuraTools.callsPerTurn} at most: those that don't depend on each other together, and several changes at once.
 - Each write,${code != null || sources.isNotEmpty ? ' edit,' : ''} lanes script and macro is all or nothing: a problem comes back by line and changes nothing. Commands run in order until one is refused.
 - With several steps, keep a plan, sent beside other calls.${helpers ? ' Hand a self-contained part to a helper (agent): it sees nothing of this conversation but the project as it is, so say all it needs.' : ''}
 ${host.memory == null ? '' : _remembers}- Settings and macros are the app's, the same in every project, kept at once: change them only when asked.
@@ -359,7 +363,7 @@ How to work:
 - Run it (run code) when the task needs it seen working, then read problems and log.''' : '''
 - It isn't yours to run: the user runs it. Say what to try.'''}
 - Asked about an error: read problems and log first, then the code they point at.
-- Make every call you can in one turn: those that don't depend on each other together, and several edits at once. With several steps, keep a plan, sent beside other calls.${helpers ? ' Hand a self-contained part to a helper (agent): it sees nothing of this conversation but the code as it is, so say all it needs.' : ''}
+- Make every call you can in one turn, ${CuraTools.callsPerTurn} at most: those that don't depend on each other together, and several edits at once. With several steps, keep a plan, sent beside other calls.${helpers ? ' Hand a self-contained part to a helper (agent): it sees nothing of this conversation but the code as it is, so say all it needs.' : ''}
 ${memory ? _remembers : ''}${prefs.askFirst ? _askFirst(kind.runs ? 'the code or run it' : 'the code', helpers: helpers) : ''}- Ask only what is the user's to decide. ${_answer(prefs)}: what changed and where, and what you couldn't do. Show code only when asked, or a few lines of it.''';
 
   /// [text]'s first [most] UTF-16 units at most, a character of two units kept whole or not at
@@ -806,8 +810,9 @@ ${memory ? _remembers : ''}${prefs.askFirst ? _askFirst(kind.runs ? 'the code or
     ];
   }
 
-  /// What a prompt is given of the host as it is now, [chars] characters at most, each block
-  /// whole or named only: [first] (a conversation's first prompt, or its first since room was
+  /// What a prompt is given of the host as it is now, [chars] characters at most, weighed as a
+  /// history's are ([CuraTurn.weigh]: one past ASCII four, about a token), each block whole or
+  /// named only: [first] (a conversation's first prompt, or its first since room was
   /// made), all that fits, the help topics with it; else what changed since [shown] had it, what
   /// is new and what is gone. [shown] then holds each block's text as given or named (one only
   /// named said again, named or whole, once it changes). Null: nothing to say.
@@ -818,10 +823,10 @@ ${memory ? _remembers : ''}${prefs.askFirst ? _askFirst(kind.runs ? 'the code or
     for (final (name, text) in blocks) {
       final was = shown[name], known = shown.containsKey(name);
       if (known && was == text) continue;
-      final block = '=== $name ===\n${text.trim().isEmpty ? '(empty)' : text.trimRight()}\n';
-      if (block.length <= left) {
+      final block = '=== $name ===\n${text.trim().isEmpty ? '(empty)' : text.trimRight()}\n', size = CuraTurn.weigh(block);
+      if (size <= left) {
         out.write(block);
-        left -= block.length;
+        left -= size;
         shown[name] = text;
       } else {
         (known ? changed : named).add('$name (${_count(_lines(text), 'line')})');
@@ -1189,8 +1194,9 @@ ${memory ? _remembers : ''}${prefs.askFirst ? _askFirst(kind.runs ? 'the code or
   }
 
   /// The characters and values [roots] hold, through tables and what functions keep (upvalues,
-  /// an iterator's string), each string, table and function once; counted no further than past
-  /// [keep].
+  /// an iterator's string, their code as 64 characters for each it is written in: made into code,
+  /// it holds as much as they would), each string, table, function and piece of code once;
+  /// counted no further than past [keep].
   static int _held(List<Object> roots) {
     final seen = Set<Object>.identity(), strings = Set<String>.identity(), left = [...roots];
     var n = 0;
@@ -1203,7 +1209,9 @@ ${memory ? _remembers : ''}${prefs.askFirst ? _askFirst(kind.runs ? 'the code or
         if (x.metatable case final meta?) left.add(meta);
         values = [...x.array, for (final k in x.hashKeys) ...[k, x[k]]];
       } else {
-        values = (x as LuaFunction).held;
+        final f = x as LuaFunction;
+        if (f.written case (:final code, :final length) when seen.add(code)) n += length << 6;
+        values = f.held;
       }
       for (final v in values) {
         if (v is String) {

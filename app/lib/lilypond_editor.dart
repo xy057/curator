@@ -126,8 +126,9 @@ class _LilyPondEditorState extends State<LilyPondEditor> with DiscardGuard<LilyP
   /// The engraving under way.
   DownloadCancel? _engraving;
 
-  /// Whether convert-ly is updating the syntax ([_updateSyntax]); what it said, until the score is
-  /// engraved again.
+  /// Whether convert-ly is updating the syntax ([_updateSyntax]): the files kept as they are
+  /// meanwhile (not typed in, undone or changed by Cura), each to take what it gives; what it
+  /// said, until the score is engraved again.
   bool _updating = false;
   late List<LilyProblem> _notes = widget.notes;
 
@@ -331,8 +332,10 @@ class _LilyPondEditorState extends State<LilyPondEditor> with DiscardGuard<LilyP
   int _reads = 0;
 
   /// Update Syntax: the files written for an older LilyPond updated to this one's by its convert-ly
-  /// ([LilyPond.convert]), each a step of its file's Undo (not one typed in meanwhile); then
-  /// engraved, what convert-ly said listed with what LilyPond says.
+  /// ([LilyPond.convert]), each a step of its file's Undo, none of them changed meanwhile (one
+  /// typed in would drop its conversion while the main file's went in, and an included file with
+  /// no \version of its own then took the new one, never offered again); then engraved, what
+  /// convert-ly said listed with what LilyPond says.
   Future<void> _updateSyntax() async {
     if (_updating || _engraving != null) return;
     final before = _texts();
@@ -424,10 +427,12 @@ class _LilyPondEditorState extends State<LilyPondEditor> with DiscardGuard<LilyP
       // Cancel's question put meanwhile (or quitting's, the same), or left: its answer decides
       // (Done again takes it).
       if (!undisturbed(asked)) return;
-      // Engraved just now: its errors are seen before it is taken, and another score of the file
-      // in the place of the one chosen, gone (Done again takes it).
-      if (_stale || _lost || (_run?.problems.any((p) => p.error) ?? false)) return;
+      // Engraved just now: its errors are seen before it is taken (Done again takes it).
+      if (_stale || (_run?.problems.any((p) => p.error) ?? false)) return;
     }
+    // Which score of the file to keep couldn't be told at its latest engraving, now or by ⌘R
+    // before: one is chosen in the Score menu first, as the problem list says.
+    if (_lost) return;
     final run = _run;
     if (run == null || !run.engraved) return; // LilyPond's errors say why
     leave((source: _current(), run: run, score: _score));
@@ -468,7 +473,8 @@ class _LilyPondEditorState extends State<LilyPondEditor> with DiscardGuard<LilyP
     final c = _code[path];
     if (c == null) return 'there is no file $path: a score’s files are its own (${_paths.join(', ')})';
     if (text == null) return '$path stays: the score is its files';
-    final others = [for (final p in _paths) if (p != path) _code[p]!.text];
+    if (_updating) return 'not while Update Syntax updates the score’s files: change $path once it is done';
+    final others = {for (final p in _paths) if (p != path) p: _code[p]!.text};
     if (curaLilyPondGuard(c.text, text, path: path, files: {..._paths}, others: others) case final refused?) return refused;
     _curaChanged[path] = putText(c, text) ?? _curaChanged[path] ?? 0;
     return null;
@@ -597,7 +603,7 @@ class _LilyPondEditorState extends State<LilyPondEditor> with DiscardGuard<LilyP
             ),
             const ToolbarDivider(),
           ],
-        ...undoRedoButtons(context, undo: c.canUndo ? c.undo : null, redo: c.canRedo ? c.redo : null),
+        ...undoRedoButtons(context, undo: c.canUndo && !_updating ? c.undo : null, redo: c.canRedo && !_updating ? c.redo : null),
         ToolbarButton(icon: AppIcon.search.of(context), tooltip: 'Find ({key})'.fill({'key': shortcut('⌘F')}), onPressed: _find),
         if (_cura != null)
           ToolbarButton(
@@ -663,6 +669,7 @@ class _LilyPondEditorState extends State<LilyPondEditor> with DiscardGuard<LilyP
         prompts: _prompts,
         kindOf: _kind,
         comments: lilyPondComments,
+        readOnly: _updating,
       ),
     );
   }
