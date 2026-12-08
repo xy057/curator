@@ -71,6 +71,9 @@ final class LuaClosure extends LuaFunction {
   @override
   Iterable<Object?> get held => [for (final c in _upvals) c.value];
 
+  @override
+  ({Object code, int length}) get written => (code: _code, length: _code.proto.length);
+
   /// The file it is written in, and the line it starts at.
   String get chunk => _code.proto.chunk;
   int get line => _code.proto.line;

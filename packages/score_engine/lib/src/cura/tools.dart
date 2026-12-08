@@ -1189,8 +1189,9 @@ ${memory ? _remembers : ''}${prefs.askFirst ? _askFirst(kind.runs ? 'the code or
   }
 
   /// The characters and values [roots] hold, through tables and what functions keep (upvalues,
-  /// an iterator's string), each string, table and function once; counted no further than past
-  /// [keep].
+  /// an iterator's string, their code as 64 characters for each it is written in: made into code,
+  /// it holds as much as they would), each string, table, function and piece of code once;
+  /// counted no further than past [keep].
   static int _held(List<Object> roots) {
     final seen = Set<Object>.identity(), strings = Set<String>.identity(), left = [...roots];
     var n = 0;
@@ -1203,7 +1204,9 @@ ${memory ? _remembers : ''}${prefs.askFirst ? _askFirst(kind.runs ? 'the code or
         if (x.metatable case final meta?) left.add(meta);
         values = [...x.array, for (final k in x.hashKeys) ...[k, x[k]]];
       } else {
-        values = (x as LuaFunction).held;
+        final f = x as LuaFunction;
+        if (f.written case (:final code, :final length) when seen.add(code)) n += length << 6;
+        values = f.held;
       }
       for (final v in values) {
         if (v is String) {

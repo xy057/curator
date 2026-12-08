@@ -1070,11 +1070,14 @@ void main() {
           throwsA(isA<FormatException>().having((e) => e.message.split('\n').first, 'first line', contains('the real reason'))));
       expect(await tools.run('lua', 'keep = {} for i = 1, 3 do keep[i] = string.rep("x" .. i, 1 << 21) end return #keep', owner: me), '(your globals held more than 4M characters: they were cleared)\n3');
       expect(await tools.run('lua', 'return keep', owner: me), 'nil');
-      // What a function keeps, and what strings' own table holds, are counted too.
-      for (final code in ['local s = string.rep("y", 5 << 20) f = function() return s end', 'string.big = string.rep("z", 5 << 20)']) {
-        expect(await tools.run('lua', code, owner: me), startsWith('(your globals held'));
+      // What a function keeps (its code too, an iterator its string), and what strings' own table holds, are counted too.
+      for (final code in [
+        'local s = string.rep("y", 5 << 20) f = function() return s end', 'string.big = string.rep("z", 5 << 20)', 'g = load(("local x = 1 "):rep(7000))',
+        'it = utf8.codes(string.rep("w", 5 << 20))',
+      ]) {
+        expect(await tools.run('lua', code, owner: me), startsWith('(your globals held'), reason: code);
       }
-      expect(await tools.run('lua', 'return f, string.big', owner: me), 'nil\nnil');
+      expect(await tools.run('lua', 'return f, string.big, g, it', owner: me), 'nil\nnil\nnil\nnil');
       host.daw = true;
       await expectLater(tools.run('cmd', 'metronome\nplayPause', owner: me), throwsA(isA<FormatException>().having((e) => e.message, 'message', "playPause would move the DAW's transport: not while Curator drives it")));
       host.daw = false;

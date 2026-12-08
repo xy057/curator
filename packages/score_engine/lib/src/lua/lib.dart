@@ -179,7 +179,9 @@ void _openBase(Lua lua) {
   LuaCall loader(String fn) => (a) {
         final code = a.at(0);
         if (code is! String) return [null, "'$fn' takes the code as a string"];
-        lua.spend(code.length);
+        // A step a character, before it is read: made into code, it holds about 100 bytes for
+        // each, where a string holds 2 (a step for every 64 characters made).
+        if ((lua.steps -= code.length) < 0) throw lua._tooLong();
         try {
           return [lua.load(code, chunk: a.stringOr(1, fn) ?? 'loaded')];
         } on LuaError catch (e) {
@@ -524,7 +526,7 @@ void _openUtf8(Lua lua) {
             return [at, 0x10000 + ((unit & 0x3FF) << 10) + (s.codeUnitAt(at) & 0x3FF)];
           }
           return [at, unit];
-        }),
+        }, [s]),
         s,
         0,
       ];
