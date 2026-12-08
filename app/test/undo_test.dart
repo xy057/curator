@@ -1719,9 +1719,10 @@ convert-ly.py: warning: There was 1 error.
       ('a.ly', true, "Invalid version string `2.19' Valid version strings consist of three numbers, separated by dots, e.g. `2.8.12'"),
     ]);
     // Which files it is offered for: none of a version it can't read (after any space), the first in the text, a comment's too;
-    // where it is run, those too, for what it says of them, and an included file with none, from the main file's: converted,
-    // its own written (this LilyPond's), so not converted again whatever comes of the main file's (left, typed in, undone);
-    // left where the main file is converted, the one it is from written, so offered again.
+    // where it is run, those too, for what it says of them, and an included file with none, from the main file's: converted
+    // (changed or not), its own written (this LilyPond's), so not converted again whatever comes of the main file's (left, typed
+    // in, undone); left (convert-ly stopped) where the main file is converted, the one it is from written, so offered again;
+    // one with its own unchanged, not taken.
     Map<String, String> converted(Map<String, String> texts, List<String?> results) =>
         LilyPond.convertedTexts(texts, 'a.ly', LilyPond.olderIn(texts, 'a.ly', unread: true), results);
     final kept = converted({'a.ly': r'\version "2.18.2"', 'e.ly': 'x'}, [r'\version "2.26.0"', null]);
@@ -1739,11 +1740,13 @@ convert-ly.py: warning: There was 1 error.
       LilyPond.olderIn({'a.ly': r'\version "2.18.2"', ...converted({'a.ly': r'\version "2.18.2"', 'e.ly': 'x'}, ['w', 'y'])..remove('a.ly')}, 'a.ly'),
       kept,
       LilyPond.olderIn(kept, 'a.ly'),
+      converted({'a.ly': r'\version "2.18.2"', 'e.ly': 'x', 'f.ly': r'\version "2.18.2"'}, [r'\version "2.26.0"', 'x', r'\version "2.18.2"']),
     ], [
       {'a.ly': '2.18.2', 'e.ly': '2.18.2', 'f.ly': '2.24', 'i.ly': '2.18.2'}, isEmpty, {'a.ly': '2.18.2', 'b.ly': '2.19'},
       {'a.ly': '2.19', 'e.ly': '2.19'}, {'e.ly': '\\version "${LilyPond.version}"\ny', 'f.ly': 'z'}, {'a.ly': '2.19.0'},
       {'a.ly': 'w', 'e.ly': '\\version "${LilyPond.version}"\ny'}, {'a.ly': '2.18.2'},
       {'a.ly': r'\version "2.26.0"', 'e.ly': '\\version "2.18.2"\nx'}, {'e.ly': '2.18.2'},
+      {'a.ly': r'\version "2.26.0"', 'e.ly': '\\version "${LilyPond.version}"\nx'},
     ]);
     // The score chosen of a file's several, its file engraved again: by its name where that is its alone, else by its place
     // where the file has as many scores, else (of several) asked for; a project's, as kept, by its name, else its place.

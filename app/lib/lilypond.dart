@@ -588,28 +588,29 @@ abstract final class LilyPond {
 
   /// Of [texts] (the main file at [main]), those [convert] changed: of the files it was run on
   /// ([older], [olderIn]'s, each with the version it is from), what convert-ly gave ([results], in
-  /// turn; null where one is left as it was). An included file with no `\version` (converted from
-  /// the main file's) gets its own, as convert-ly writes one: this LilyPond's where it is
-  /// converted, the one it is from where it is left and the main file isn't, so whatever comes
-  /// of the main file's (left, its conversion not put in, undone) it isn't converted again, nor
-  /// taken for converted.
+  /// turn: the text as it was where it changed nothing, null where it stopped). An included file
+  /// with no `\version` (converted from the main file's) gets its own, as convert-ly writes one:
+  /// this LilyPond's where it is converted (changed or not), the one it is from where it is left
+  /// and the main file isn't, so whatever comes of the main file's (left, its conversion not put
+  /// in, undone) it isn't converted again, nor taken for converted.
   @visibleForTesting
   static Map<String, String> convertedTexts(Map<String, String> texts, String main, Map<String, String> older, List<String?> results) {
     final files = older.entries.toList();
-    final mainConverted = files.indexed.any((f) => f.$2.key == main && results[f.$1] != null);
+    bool changed(int i) => results[i] != null && results[i] != texts[files[i].key];
+    final mainConverted = files.indexed.any((f) => f.$2.key == main && changed(f.$1));
     String? converted(int i) {
       final MapEntry(key: path, value: from) = files[i];
-      final text = results[i];
-      if (path == main || versionOf(texts[path] ?? '') != null) return text;
+      final text = results[i], was = texts[path] ?? '';
+      if (path == main || versionOf(was) != null) return changed(i) ? text : null;
       if (text != null) return '\\version "$version"\n$text';
-      return mainConverted ? '\\version "$from"\n${texts[path] ?? ''}' : null;
+      return mainConverted ? '\\version "$from"\n$was' : null;
     }
 
     return {for (final (i, f) in files.indexed) f.key: ?converted(i)};
   }
 
-  /// [text], the file at [path], updated by convert-ly ([command]) from LilyPond [from]: null where
-  /// it is as it was, or convert-ly stopped; what it said.
+  /// [text], the file at [path], updated by convert-ly ([command]) from LilyPond [from]: as it was
+  /// where convert-ly changed nothing, null where it stopped; what it said.
   static Future<({String? text, List<LilyProblem> problems})> _converted(List<String> command, String path, String text, String from) async {
     final process = await Process.start(
       command.first,
@@ -628,7 +629,7 @@ abstract final class LilyPond {
     final converted = (await out).replaceAll('\r\n', '\n');
     final problems = conversionProblems(await err, path);
     if (code != 0 && problems.every((p) => !p.error)) problems.add(LilyProblem('convert-ly stopped.', file: path, error: true));
-    return (text: code == 0 && converted.isNotEmpty && converted != text ? converted : null, problems: problems);
+    return (text: code == 0 && (converted.isNotEmpty || text.isEmpty) ? converted : null, problems: problems);
   }
 
   /// What convert-ly said of the file at [path] ([said]): what it can't convert, each with what
