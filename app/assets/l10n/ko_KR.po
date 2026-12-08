@@ -7075,3 +7075,7 @@ msgstr ""
 #: lib/cura_chat.dart
 msgid "The helper didn’t finish."
 msgstr ""
+
+#: lib/main.dart
+msgid "{key} is now {taker}’s shortcut, so {command} has none."
+msgstr ""

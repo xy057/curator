@@ -493,6 +493,10 @@ class _AppWindowState extends State<AppWindow> implements PluginWindow {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) plugins.start();
     });
+    // The user's shortcuts the app's own commands have now (a newer version's), told of once.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _tellKeysTaken();
+    });
     // An older Attacca installed is updated, a newer one told of, once the window can say so.
     if (widget.dawLink != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -522,6 +526,19 @@ class _AppWindowState extends State<AppWindow> implements PluginWindow {
       p.label.dispose();
     }
     super.dispose();
+  }
+
+  /// Each of the user's shortcuts that one of the app's own commands has come to have ([AppSettings.keysTaken]),
+  /// its command left with none: said until closed.
+  void _tellKeysTaken() {
+    String name(KeyCommand command) => command.label.tr.replaceFirst(RegExp(r'(…|\.\.\.)$'), '');
+    for (final (:command, :key, :by) in settings.keysTaken) {
+      _messenger?.showStanding(SnackBar(
+        persist: true,
+        showCloseIcon: true,
+        content: Text('{key} is now {taker}’s shortcut, so {command} has none.'.fill({'key': key.label, 'taker': name(by), 'command': name(command)})),
+      ));
+    }
   }
 
   /// Whether no dialog is over the window (its route is the one showing).

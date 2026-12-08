@@ -99,6 +99,9 @@ class AppSettings extends ChangeNotifier {
         _toolbars = {for (final kind in BarKind.values) kind: ToolbarLayout.read(kind, _prefs?.getString(_toolbarKey(kind)))} {
     // Classic is gone: it opens as Refined (UiStyle.named), and is saved so from now on.
     if (_prefs?.getString(_uiStyleKey) == 'classic') _prefs?.setString(_uiStyleKey, _uiStyle.name);
+    // A shortcut the app's own command has now: saved as left with none, told once ([keysTaken]).
+    keysTaken = _keys.taken;
+    if (keysTaken.isNotEmpty) _prefs?.setString(_keysKey, _keys.write());
     final custom = _customAccent;
     if (_prefs?.getString(_accentKey) == 'custom' && custom != null) _accent = AccentColor.custom(custom);
   }
@@ -1163,6 +1166,10 @@ class AppSettings extends ChangeNotifier {
   /// The keys the user gave the menus' and the editor's commands (Settings ▸ Shortcuts), the
   /// rest as they come.
   KeyMap get keys => _keys;
+
+  /// The user's shortcuts the app's own commands have come to have, as the settings were read
+  /// ([KeyMap.taken]): their commands left with none, and so saved; to be told of as the app starts.
+  late final List<({KeyCommand command, KeyChord key, KeyCommand by})> keysTaken;
   KeyMap _keys;
   set keys(KeyMap value) {
     if (value == _keys) return;

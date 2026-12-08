@@ -7091,3 +7091,7 @@ msgstr "「{name}」を自動保存できませんでした。移動または削
 #: lib/cura_chat.dart
 msgid "The helper didn’t finish."
 msgstr "ヘルパーは作業を終えられませんでした。"
+
+#: lib/main.dart
+msgid "{key} is now {taker}’s shortcut, so {command} has none."
+msgstr "{key} は{taker}のショートカットになったため、{command}のショートカットはなくなりました。"
