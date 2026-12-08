@@ -74,7 +74,10 @@ void _openString(Lua lua) {
           final whole = s.substring(at, e);
           Object? value;
           if (repl is String || repl is num) {
+            // (gone through at each match, paid for by its length, what it makes or not: %1 of
+            // an empty capture makes nothing)
             final text = Lua.show(repl), b = StringBuffer();
+            lua.spend(text.length);
             for (var i = 0; i < text.length; i++) {
               final c = text.codeUnitAt(i);
               if (c != 0x25) {
@@ -99,6 +102,8 @@ void _openString(Lua lua) {
             if (repl is LuaTable) {
               value = lua._index(repl, first, _library);
             } else {
+              // (a builtin's call a step, as a script's function's is)
+              if (repl is! LuaClosure && --lua.steps < 0) throw lua._tooLong();
               final r = (repl as LuaFunction).call(m.captures(at, e, true));
               value = r.isEmpty ? null : r[0];
             }

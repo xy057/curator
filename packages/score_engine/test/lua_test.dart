@@ -293,6 +293,21 @@ string]], [==[a]]b]==]'''), ['tab\tnew\\ AAHend', 'long\nstring', 'a]]b']);
         expect(() => lua.run('${start}while true do $work done = done + 1 end', steps: 72000), throwsA(isA<LuaLimit>()), reason: work);
         expect(lua.run('return done').single, lessThan(10), reason: work);
       }
+      // As are the values it goes past, making nothing of them: empty strings joined, the nils and keys before the next,
+      // a replacement gone through at each match, and each comparison, however many an order that contradicts itself takes.
+      const holes = 'holes = {} for i = 1, 64000 do holes[i] = i end for i = 1, 63999 do holes[i] = nil end';
+      for (final (work, start) in [
+        ('table.concat(empties)', 'empties = {} for i = 1, 64000 do empties[i] = "" end'),
+        ('next(holes)', holes),
+        ('for _ in pairs(holes) do end', holes),
+        ('next(keyed, "k64000")', 'keyed = {} for i = 1, 64000 do keyed["k" .. i] = i end'),
+        ('("x"):rep(100):gsub("(y*)", blank)', 'blank = ("%1"):rep(32000)'),
+        ('table.sort(few, math.max)', 'few = {} for i = 1, 200 do few[i] = i end'),
+      ]) {
+        final lua = Lua()..run(start, steps: 1000000);
+        expect(() => lua.run('done = 0 while true do $work done = done + 1 end', steps: 8000), throwsA(isA<LuaLimit>()), reason: work);
+        expect(lua.run('return done').single, lessThan(10), reason: work);
+      }
       // What the host makes for a script is paid for the same: a string by its length, a table a
       // step and what it holds in turn (one held twice, once).
       final lua = Lua()..steps = 1000;

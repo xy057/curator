@@ -499,9 +499,14 @@ final class _Compiler {
       // pairs and ipairs over a plain table, without a call a turn.
       if (state is LuaTable && control == null && identical(fn, lua._next)) {
         final array = state.array;
+        var passed = 0;
         for (var i = 0; i < array.length; i++) {
           final value = array[i];
-          if (value == null) continue;
+          if (value == null) {
+            // (the nils gone past paid for as a list's values are, as next pays)
+            if ((++passed & 63) == 0 && --lua.steps < 0) throw lua._tooLong();
+            continue;
+          }
           if (--lua.steps < 0) throw lua._tooLong();
           put(f, i + 1, value);
           final r = body(f);
@@ -511,7 +516,9 @@ final class _Compiler {
           }
         }
         if (state.hashLength > 0) {
-          // The keys as they are now: one set meanwhile isn't visited, one cleared is skipped.
+          // The keys as they are now: one set meanwhile isn't visited, one cleared is skipped
+          // (the copy of them paid for as a list made is).
+          lua.spend(state.hashLength);
           for (final key in state.hashKeys.toList(growable: false)) {
             final value = state[key];
             if (value == null) continue;
