@@ -2,4 +2,5 @@
 
 abstract final class FileNative {
   static void keepMarks(String from, String to) {}
+  static void putOnDisk(String path) {}
 }

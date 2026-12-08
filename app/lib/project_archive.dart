@@ -122,6 +122,7 @@ abstract final class ProjectArchive {
         if (there.type == FileSystemEntityType.file && (there.size != over.size || there.modified != over.modified)) throw const ChangedOnDisk();
       }
       if (FileStat.statSync(to).type == FileSystemEntityType.file) FileNative.keepMarks(to, temp.path);
+      FileNative.putOnDisk(temp.path); // past the drive's cache too, where macOS's fsync leaves it
       // Not one gone meanwhile, nor another in its place.
       final wrote = FileStat.statSync(temp.path);
       if (wrote.type != FileSystemEntityType.file || wrote.size != out.length) throw FileSystemException('It changed as it was saved', to);
