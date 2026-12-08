@@ -1758,6 +1758,7 @@ convert-ly.py: warning: There was 1 error.
       LilyPond.olderIn({
         'a.ly': r'\version "2.18.2"', 'b.ly': r'\version "2.19"', 'c.ly': r'\version "2"', 'd.ly': '% \\version "2.19"\n\\version "2.18.2"',
         'e.ly': 'x', 'f.ly': r'\version "2.24"', 'g.ly': r'\version "2.26.0"', 'h.ly': '\\version\t"2.19"', 'i.ly': '\\version\n"2.18.2"',
+        'j.ly': '%{\n\\version "2.20.0"\n%}\n\\version "2.18.2"', 'k.ly': '% %{\n\\version "2.18.2"\n%}',
       }, 'a.ly'),
       LilyPond.olderIn({'a.ly': r'\version "2.19"', 'e.ly': 'x'}, 'a.ly'),
       LilyPond.olderIn({'a.ly': r'\version "2.18.2"', 'b.ly': r'\version "2.19"'}, 'a.ly', unread: true),
@@ -1770,7 +1771,7 @@ convert-ly.py: warning: There was 1 error.
       LilyPond.olderIn(kept, 'a.ly'),
       converted({'a.ly': r'\version "2.18.2"', 'e.ly': 'x', 'f.ly': r'\version "2.18.2"'}, [r'\version "2.26.0"', 'x', r'\version "2.18.2"']),
     ], [
-      {'a.ly': '2.18.2', 'e.ly': '2.18.2', 'f.ly': '2.24', 'i.ly': '2.18.2'}, isEmpty, {'a.ly': '2.18.2', 'b.ly': '2.19'},
+      {'a.ly': '2.18.2', 'e.ly': '2.18.2', 'f.ly': '2.24', 'i.ly': '2.18.2', 'j.ly': '2.18.2', 'k.ly': '2.18.2'}, isEmpty, {'a.ly': '2.18.2', 'b.ly': '2.19'},
       {'a.ly': '2.19', 'e.ly': '2.19'}, {'e.ly': '\\version "${LilyPond.version}"\ny', 'f.ly': 'z'}, {'a.ly': '2.19.0'},
       {'a.ly': 'w', 'e.ly': '\\version "${LilyPond.version}"\ny'}, {'a.ly': '2.18.2'},
       {'a.ly': r'\version "2.26.0"', 'e.ly': '\\version "2.18.2"\nx'}, {'e.ly': '2.18.2'},

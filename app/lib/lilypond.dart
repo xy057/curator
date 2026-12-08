@@ -211,9 +211,11 @@ melody = \\relative c'' {
   /// sent.
   static Future<LilySource> readApart(String path) => Isolate.run(() => read(path));
 
-  /// [text] without its `%` comments (`%{ … %}` too), so an include commented out isn't kept.
-  static String _withoutComments(String text) =>
-      text.replaceAll(RegExp(r'%\{[\s\S]*?%\}'), '').replaceAll(RegExp(r'%[^\n]*'), '');
+  /// [text] without its `%` comments (`%{ … %}` too), so an include commented out isn't kept: read
+  /// from the start, as LilyPond does (a `%{` in a line's comment starts none).
+  static String _withoutComments(String text) => text.replaceAll(_comment, '');
+
+  static final _comment = RegExp(r'%\{[\s\S]*?%\}|%[^\n]*');
 }
 
 /// What a run of LilyPond gave: its SVG, a page for each score of the file, and the data file
@@ -500,14 +502,14 @@ abstract final class LilyPond {
 
   // MARK: Updating the syntax
 
-  /// [text]'s `\version` (`"2.18.2"` as `[2, 18, 2]`), on a line no comment takes; null where it
-  /// has none.
-  static List<int>? versionOf(String text) => switch (_version.firstMatch(text)) {
+  /// [text]'s `\version` (`"2.18.2"` as `[2, 18, 2]`), as LilyPond reads it: none a comment takes
+  /// (`% …`, `%{ … %}`); null where it has none.
+  static List<int>? versionOf(String text) => switch (_version.firstMatch(LilySource._withoutComments(text))) {
         final m? => [for (final n in m[1]!.split('.')) int.parse(n)],
         null => null,
       };
 
-  static final _version = RegExp(r'^[^%\n]*\\version\s*"(\d{1,4}(?:\.\d{1,4})*)"', multiLine: true);
+  static final _version = RegExp(r'\\version\s*"(\d{1,4}(?:\.\d{1,4})*)"');
 
   /// Whether LilyPond [version] (`2.24.4`) is older than this one; one that can't be read is.
   static bool isOlder(String version) {
