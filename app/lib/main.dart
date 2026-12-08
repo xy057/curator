@@ -46,6 +46,7 @@ import 'lilypond.dart';
 import 'lilypond_dialog.dart';
 import 'lilypond_editor.dart';
 import 'media_converter.dart';
+import 'notices.dart';
 import 'phrase_search_window.dart';
 import 'pdf_ai_model_dialog.dart';
 import 'player_map_view.dart';
@@ -736,11 +737,8 @@ class _AppWindowState extends State<AppWindow> implements PluginWindow {
   @override
   void open(String path) => _openPath(path);
   @override
-  void message(String text) => _messenger
-    // In place of the line showing, never waiting behind it: a command chosen again and again
-    // (Next Mark) says where it is now.
-    ?..clearSnackBars()
-    ..showSnackBar(SnackBar(content: Text(text)));
+  // In place of its own last line: a command chosen again and again (Next Mark) says where it is now.
+  void message(String text) => _messenger?.showInPlace(SnackBar(content: Text(text)), kind: #message);
 
   static PluginProject _asPlugins(_OpenProject project) => (name: project.label.value.name, path: project.label.value.path, edited: project.label.value.edited);
 
@@ -1197,7 +1195,7 @@ class _AppWindowState extends State<AppWindow> implements PluginWindow {
         offstage: !showing,
         child: TickerMode(
           enabled: showing,
-          child: ExcludeFocus(excluding: !showing, child: ScaffoldMessenger(key: messenger, child: child)),
+          child: ExcludeFocus(excluding: !showing, child: Notices(key: messenger, child: child)),
         ),
       );
 
@@ -1923,7 +1921,7 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
   /// The project's music font isn't embedded, nor installed here: Bravura stands in until it is
   /// closed (dismissed by the user).
   void _fontMissing(String name) {
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+    ScaffoldMessenger.of(context).showStanding(SnackBar(
       persist: true,
       showCloseIcon: true,
       content: Text('Can’t find the font “{name}”, so Bravura is filling in.'.fill({'name': name})),
@@ -1933,7 +1931,7 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
   /// The project was saved by Curator 0.11.0-beta1 or before: saving it here (an autosave too) updates
   /// it, and they can't open it then (dismissed by the user).
   void _olderFormat() {
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+    ScaffoldMessenger.of(context).showStanding(SnackBar(
       persist: true,
       showCloseIcon: true,
       content: Text('A project from an older Curator! Saving updates it, so older versions won’t open it after.'.tr),
@@ -1944,7 +1942,7 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
   /// show as nothing, and a save writes them back without changes made to them (dismissed by
   /// the user).
   void _newerModules() {
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+    ScaffoldMessenger.of(context).showStanding(SnackBar(
       persist: true,
       showCloseIcon: true,
       content: Text('A project from a newer Curator! Parts of it can’t be shown here, and changes to them won’t be saved. Update to edit them!'.tr),
@@ -2119,14 +2117,12 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
     // Cura turned off (the user's own agent taking its place stopped the run): nothing said of it
     // nor offered, its bar not to be shown.
     if (!mounted || !widget.showing || !RemoteAi.harness || CuraBar.shown.value == _curaRun || last == null) return;
-    ScaffoldMessenger.maybeOf(context)
-      ?..clearSnackBars()
-      ..showSnackBar(SnackBar(
-        persist: false, // gone after its time: one with an action stays until it is pressed, the notices after it held up
-        duration: const Duration(seconds: 10),
-        content: Text('Cura: {said}'.fill({'said': curaPlain(last.text)}), maxLines: 2, overflow: TextOverflow.ellipsis),
-        action: SnackBarAction(label: 'Show'.tr, onPressed: () => mounted && widget.showing ? CuraBar.show(_curaRun) : null),
-      ));
+    ScaffoldMessenger.maybeOf(context)?.showInPlace(SnackBar(
+      persist: false, // gone after its time: one with an action stays until it is pressed, the notices after it held up
+      duration: const Duration(seconds: 10),
+      content: Text('Cura: {said}'.fill({'said': curaPlain(last.text)}), maxLines: 2, overflow: TextOverflow.ellipsis),
+      action: SnackBarAction(label: 'Show'.tr, onPressed: () => mounted && widget.showing ? CuraBar.show(_curaRun) : null),
+    ), kind: #cura);
   }
 
   /// What app command [id] does now in this tab, for Cura ([CuraTools.commands]): as the menus and
