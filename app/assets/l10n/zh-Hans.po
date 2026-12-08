@@ -2511,7 +2511,7 @@ msgstr "低八度高音谱号"
 msgid "Tremolos"
 msgstr "震音"
 
-#: lib/settings_dialog.dart lib/update_dialog.dart
+#: lib/main.dart lib/settings_dialog.dart lib/update_dialog.dart
 msgid "Try Again"
 msgstr "重试"
 
@@ -7101,3 +7101,7 @@ msgstr "笔记需要内容。"
 #: lib/cura_chat.dart
 msgid "/{name} needs text after it."
 msgstr "/{name} 后面需要内容。"
+
+#: lib/main.dart
+msgid "Couldn’t autosave “{name}”: it changed on disk."
+msgstr "无法自动保存“{name}”：它在磁盘上已更改。"

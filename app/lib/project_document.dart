@@ -61,6 +61,11 @@ class ProjectDocument extends ChangeNotifier {
   /// Called when an autosave fails (a manual save reports its error to the caller).
   void Function(Object error)? onAutosaveError;
 
+  /// Called when autosaves are held back by a change made elsewhere, not yet reloaded or set aside
+  /// ([changedOnDisk]): once a change, from the autosave after the one that found it (asked about
+  /// then: the page's to ask). True: said; false: to be said by a later autosave.
+  bool Function()? onAutosaveHeld;
+
   /// Where the project is saved; null until it has been saved once. Watched while it is
   /// ([changedOnDisk]).
   String? get path => _path;
@@ -116,6 +121,9 @@ class ProjectDocument extends ChangeNotifier {
   /// The file as it was found changed elsewhere since, as last looked at ([changedOnDisk]); null:
   /// it hasn't been. [_failed]: as it was when reading it again failed ([reloadFailed]).
   FileMark? _seen, _failed;
+
+  /// The change autosaves were last said held back by ([onAutosaveHeld]): its digest, or its mark.
+  Object? _heldSaid;
 
   /// Whether a look is waiting.
   var _looking = false;
@@ -535,7 +543,14 @@ class ProjectDocument extends ChangeNotifier {
     // (the next autosave tries again).
     final news = await _look();
     if (news == true) onChangedOnDisk?.call();
-    if (news == null || changedOnDisk) return;
+    if (news == null) return;
+    if (changedOnDisk) {
+      // Off until it is reloaded or set aside: said, once a change.
+      final held = _seen?.print ?? _seen;
+      if (news != true && held != _heldSaid && (onAutosaveHeld?.call() ?? false)) _heldSaid = held;
+      return;
+    }
+    _heldSaid = null;
     try {
       await _save(null);
     } on ChangedOnDisk {

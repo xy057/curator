@@ -2511,7 +2511,7 @@ msgstr "ト音記号 8vb"
 msgid "Tremolos"
 msgstr "トレモロ"
 
-#: lib/settings_dialog.dart lib/update_dialog.dart
+#: lib/main.dart lib/settings_dialog.dart lib/update_dialog.dart
 msgid "Try Again"
 msgstr "もう一度試す"
 
@@ -7101,3 +7101,7 @@ msgstr "メモにはテキストが必要です。"
 #: lib/cura_chat.dart
 msgid "/{name} needs text after it."
 msgstr "/{name} の後にテキストが必要です。"
+
+#: lib/main.dart
+msgid "Couldn’t autosave “{name}”: it changed on disk."
+msgstr "「{name}」を自動保存できませんでした。ディスク上で変更されています。"

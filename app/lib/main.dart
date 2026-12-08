@@ -1319,7 +1319,9 @@ class ProjectPage extends StatefulWidget {
 class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStateMixin {
   late final controller = EditorController(vsync: this);
   AppSettings get settings => widget.settings;
-  late final document = ProjectDocument(controller, settings)..onAutosaveError = _autosaveFailed;
+  late final document = ProjectDocument(controller, settings)
+    ..onAutosaveError = _autosaveFailed
+    ..onAutosaveHeld = _autosaveHeld;
 
   /// Cura's conversation over this tab's project (Edit ▸ Cura…, `\`), made with the page so the
   /// toolbar's button finds it ([CuraRun.of]).
@@ -2024,6 +2026,17 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
   void _autosaveFailed(Object error) {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Couldn’t autosave. {error}'.fill({'error': describeError(error)}))));
+  }
+
+  /// Autosaves held back by a change made elsewhere ([ProjectDocument.onAutosaveHeld]): said while
+  /// the tab shows and the change isn't being asked about or read again; else by a later autosave.
+  bool _autosaveHeld() {
+    if (!mounted || !widget.showing || _onDisk != null) return false;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      duration: const Duration(seconds: 10),
+      content: Text('Couldn’t autosave “{name}”: it changed on disk.'.fill({'name': document.title ?? ''})),
+    ));
+    return true;
   }
 
   /// Before the project goes: offers to save unsaved changes. False: stay.

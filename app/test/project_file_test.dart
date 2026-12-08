@@ -290,13 +290,18 @@ void main() {
 
       // Changed elsewhere (another window saves it): told by its folder's watch, and read again in place, the tab, the
       // playhead and the timeline's zoom kept; a document's own save, or the file written back the same, no change. With
-      // unsaved changes an autosave doesn't write over it, told once (again only when it changes again); set aside (Keep
-      // Mine), the next save does.
+      // unsaved changes an autosave doesn't write over it, told once (again only when it changes again), and said held
+      // back once, by an autosave after; set aside (Keep Mine), the next save does.
       final told = Completer<void>();
       var tellings = 0;
       doc2.onChangedOnDisk = () {
         tellings++;
         if (!told.isCompleted) told.complete();
+      };
+      var held = 0;
+      doc2.onAutosaveHeld = () {
+        held++;
+        return true;
       };
       expect(await doc2.checkDisk(), isFalse, reason: 'as it was opened');
       c2.tab = BottomTab.audio;
@@ -328,7 +333,8 @@ void main() {
       await doc2.autosave();
       await Future<void>.delayed(ProjectWatch.settle * 2); // (the folder's watch has looked too)
       await doc2.autosave();
-      expect([doc2.changedOnDisk, (module(path, 'instruments')['names'] as Map)[part.id], tellings - before], [true, ['Piccolo', 'Picc.'], 1]);
+      await doc2.autosave();
+      expect([doc2.changedOnDisk, (module(path, 'instruments')['names'] as Map)[part.id], tellings - before, held], [true, ['Piccolo', 'Picc.'], 1, 1]);
       await doc2.keepMine();
       await doc2.autosave();
       expect([doc2.changedOnDisk, (module(path, 'instruments')['names'] as Map)[part.id]], [false, ['Mine', 'M.']]);
@@ -350,8 +356,8 @@ void main() {
       await expectLater(doc2.reload(c2.editRevision.value), throwsA(anything));
       c2.renamePart(part, name: 'After', abbreviation: 'A.');
       await doc2.autosave();
-      expect([doc2.changedOnDisk, doc2.reloadFailed, doc2.isDirty, c2.partName(part), File(path).readAsStringSync()],
-          [true, true, true, 'After', 'not a project']);
+      expect([doc2.changedOnDisk, doc2.reloadFailed, doc2.isDirty, c2.partName(part), File(path).readAsStringSync(), held],
+          [true, true, true, 'After', 'not a project', 2]);
     }
 
     // A failed save leaves the previous file untouched.
