@@ -294,6 +294,13 @@ abstract class CuraChat extends ChangeNotifier {
 
   void _event(CuraEvent e) {
     if (e.use case final use? when e.kind == CuraEventKind.called) AiUsage.shared.called(use);
+    if (e.kind == CuraEventKind.report) {
+      // A helper's report: what it said, and that it didn't finish (stopped by the user, the run's
+      // own line says so).
+      if (e.text.trim().isNotEmpty) _add(CuraLineKind.report, e.text, e.depth);
+      if (e.end case final end? when end != CuraEnd.done && end != CuraEnd.stopped) _add(CuraLineKind.ended, 'The helper didn’t finish.'.tr, e.depth);
+      return;
+    }
     final summed = e.kind == CuraEventKind.compacted;
     _add(switch (e.kind) {
       CuraEventKind.said => CuraLineKind.said,

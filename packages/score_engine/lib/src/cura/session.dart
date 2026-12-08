@@ -28,8 +28,9 @@ enum CuraEventKind { said, called, plan, asked, report, compacted }
 /// helper).
 ///
 /// A call's event also says the tool it used and on what ([use]): what the app counts as Cura's
-/// most used.
-typedef CuraEvent = ({CuraEventKind kind, String text, int depth, CuraUse? use});
+/// most used. A helper's report is what it said alone, with how its run ended ([end]: done, or
+/// why not); what it changed shows in its calls.
+typedef CuraEvent = ({CuraEventKind kind, String text, int depth, CuraUse? use, CuraEnd? end});
 
 /// How a session's requests ask their server to keep what they send for the next ([CuraCache]):
 /// cache marks ([marks]), those on what stays kept an hour ([hour]), and a prompt_cache_key
@@ -187,9 +188,9 @@ class CuraSession {
 
   /// Tells [onEvent]; what it throws is the zone's, never the run's, so that every call still has
   /// its result.
-  void _emit(CuraEventKind kind, String text, int depth, [CuraUse? use]) {
+  void _emit(CuraEventKind kind, String text, int depth, {CuraUse? use, CuraEnd? end}) {
     try {
-      onEvent?.call((kind: kind, text: text, depth: depth, use: use));
+      onEvent?.call((kind: kind, text: text, depth: depth, use: use, end: end));
     } catch (e, stack) {
       Zone.current.handleUncaughtError(e, stack);
     }
@@ -346,7 +347,7 @@ class _Agent {
 
     try {
       final offered = s.offered.any((t) => t.name == c.name);
-      s._emit(CuraEventKind.called, CuraSession.line(c), depth, offered ? s.tools.useOf(c) : null);
+      s._emit(CuraEventKind.called, CuraSession.line(c), depth, use: offered ? s.tools.useOf(c) : null);
       if (!offered) throw FormatException('there is no tool ${c.name}');
       switch (c.name) {
         case 'read':
@@ -443,10 +444,9 @@ class _Agent {
       // What it changed before then said too: not to be done again.
       throw FormatException("the helper failed: $e${h.changed.isEmpty ? '' : '\nchanged before it failed: ${h.changed.join(', ')}'}");
     }
-    final report = '${r.end == CuraEnd.done ? '' : '[stopped: ${r.end.name}] '}${CuraSession._cut(r.text, CuraSession.report)}'
-        '${h.changed.isEmpty ? '' : '\nchanged: ${h.changed.join(', ')}'}';
-    s._emit(CuraEventKind.report, report, 1);
-    return report;
+    final said = CuraSession._cut(r.text, CuraSession.report);
+    s._emit(CuraEventKind.report, said, 1, end: r.end);
+    return '${r.end == CuraEnd.done ? '' : '[stopped: ${r.end.name}] '}$said${h.changed.isEmpty ? '' : '\nchanged: ${h.changed.join(', ')}'}';
   }
 
   /// The conversation summed up by the model ([CuraSession.compactAsk]) in place of all of it, so

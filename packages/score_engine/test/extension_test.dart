@@ -824,7 +824,8 @@ void main() {
       expect(strip(bodies[5]['messages']), startsWith(strip(bodies[2]['messages']).replaceFirst(RegExp(r']$'), '')), reason: 'a run only adds');
       expect((host.begun, host.ended), (1, 1));
       expect({for (final e in events) e.kind}, containsAll([CuraEventKind.said, CuraEventKind.called, CuraEventKind.plan, CuraEventKind.asked, CuraEventKind.report]));
-      expect(events.firstWhere((e) => e.kind == CuraEventKind.report).depth, 1);
+      expect([for (final e in events) if (e.kind == CuraEventKind.report) (e.depth, e.text, e.end)], [(1, 'One lane.', CuraEnd.done)],
+          reason: "the report as the user reads it: the helper's words, how its run ended told apart");
       // What each call used, as the app counts Cura's most used: areas the host has, help, run's languages.
       expect({for (final e in events) if (e.use case (:final tool, :final area)) '$tool ${area ?? ''}'.trim()},
           {'read display', 'read help', 'plan', 'write display', 'write pdf', 'run lanes', 'run lua', 'run cmd', 'agent', 'ask'});

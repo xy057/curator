@@ -7087,3 +7087,7 @@ msgstr "无法自动保存“{name}”：它在磁盘上已更改。"
 #: lib/main.dart
 msgid "Couldn’t autosave “{name}”: it was moved or deleted."
 msgstr "无法自动保存“{name}”：它已被移动或删除。"
+
+#: lib/cura_chat.dart
+msgid "The helper didn’t finish."
+msgstr "助手没能完成任务。"
