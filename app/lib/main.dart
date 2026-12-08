@@ -652,6 +652,7 @@ class _AppWindowState extends State<AppWindow> implements PluginWindow {
     if (_newerAttaccaTold || !AttaccaPlugIns.newer()) return;
     _newerAttaccaTold = true;
     _messenger?.showSnackBar(SnackBar(
+      persist: false, // gone after its time: one with an action stays until it is pressed, the notices after it held up
       duration: const Duration(seconds: 10),
       content: Text('Attacca {installed} is newer than this Curator’s.'.fill({'installed': AttaccaPlugIns.installed() ?? ''})),
       action: SnackBarAction(label: 'Downgrade…'.tr, onPressed: _downgradeAttacca),
@@ -692,6 +693,7 @@ class _AppWindowState extends State<AppWindow> implements PluginWindow {
     updater.removeListener(_launchCheckAnswered);
     if (status is! UpdateAvailable || status.release.download == null || !mounted) return;
     _messenger?.showSnackBar(SnackBar(
+      persist: false, // gone after its time: one with an action stays until it is pressed, the notices after it held up
       duration: const Duration(seconds: 10),
       content: Text('Curator {version} is available! ☆'.fill({'version': status.release.version})),
       action: SnackBarAction(label: 'Update…'.tr, onPressed: () => _update(status.release)),
@@ -1909,6 +1911,7 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
   /// The project opened, but not its recording: says why, and offers to pick it.
   void _recordingProblem(String message) {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      persist: false, // gone after its time: one with an action stays until it is pressed, the notices after it held up
       duration: const Duration(seconds: 12),
       content: Text(message.tr),
       action: SnackBarAction(label: 'Locate…'.tr, onPressed: () => pickAudio(context, controller)),
@@ -2104,6 +2107,8 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
     ScaffoldMessenger.maybeOf(context)
       ?..clearSnackBars()
       ..showSnackBar(SnackBar(
+        persist: false, // gone after its time: one with an action stays until it is pressed, the notices after it held up
+        duration: const Duration(seconds: 10),
         content: Text('Cura: {said}'.fill({'said': curaPlain(last.text)}), maxLines: 2, overflow: TextOverflow.ellipsis),
         action: SnackBarAction(label: 'Show'.tr, onPressed: () => mounted && widget.showing ? CuraBar.show(_curaRun) : null),
       ));

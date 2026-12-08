@@ -959,6 +959,8 @@ void showMidiWarpsTaken(BuildContext context, EditorController c, MidiWarpsTaken
   final map = c.midiTempo;
   final warps = (taken.count == 1 ? '1 warp' : '{n} warps').fill({'n': taken.count});
   ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+    persist: false, // gone after its time: one with an action stays until it is pressed, the notices after it held up
+    duration: const Duration(seconds: 10),
     content: Text(switch (taken.from) {
       MidiWarpsFrom.file => 'Kept {warps} from {file}'.fill({'warps': warps, 'file': taken.file}),
       MidiWarpsFrom.anchors => 'Kept {warps} from the anchors'.fill({'warps': warps}),
