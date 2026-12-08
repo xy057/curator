@@ -15,7 +15,7 @@ msgstr ""
 "X-Crowdin-File-ID: 21\n"
 "Language-Team: Chinese Traditional\n"
 "Language: zh_TW\n"
-"PO-Revision-Date: 2026-12-08 12:36\n"
+"PO-Revision-Date: 2026-12-08 23:23\n"
 
 #: lib/condensing_editor.dart lib/instrument_lanes/lane_header.dart
 msgid " and "
@@ -7069,5 +7069,13 @@ msgstr ""
 
 #: lib/main.dart
 msgid "Couldn’t autosave “{name}”: it was moved or deleted."
+msgstr ""
+
+#: lib/cura_chat.dart
+msgid "The helper didn’t finish."
+msgstr ""
+
+#: lib/main.dart
+msgid "{key} is now {taker}’s shortcut, so {command} has none."
 msgstr ""
 
