@@ -93,14 +93,6 @@ class StemEditing {
     _editor._changed();
   }
 
-  /// Adds the audio file at [path] as a stem named [name] in time with the focus's recording
-  /// (from its start), playing [part]; for a stem from elsewhere than a DAW, and for tests.
-  @visibleForTesting
-  void debugAdd(String name, String path, {int? color, String? part}) {
-    final folder = ScratchSpace.folder('stem');
-    _put(Stem(_newId(), name, color: color, take: _editor._doc.focus, part: part), path, folder);
-  }
-
   /// Takes stem [id] out of the project, with its file.
   void remove(String id) {
     if (!list.any((s) => s.id == id)) return;

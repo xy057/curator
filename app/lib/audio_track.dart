@@ -485,13 +485,8 @@ class AudioEngine {
   Future<({AudioSource accent, AudioSource beat})>? _clicks;
   bool _clicksFailed = false;
 
-  /// Stands in for the sound in tests: called with each click instead.
-  @visibleForTesting
-  void Function({required bool accent})? debugClick;
-
   /// Loads the clicks ahead of the first beat, so it isn't late.
   void prepareClicks() {
-    if (debugClick != null) return;
     // Failed with the engine (no output device then): made again once it has started (with a
     // recording added), not tried at every beat meanwhile.
     if (_clicksFailed && SoLoud.instance.isInitialized) {
@@ -515,7 +510,6 @@ class AudioEngine {
 
   /// One click now, at full speed whatever the playback's; none while the clicks are loading.
   void click({required bool accent}) {
-    if (debugClick case final debug?) return debug(accent: accent);
     prepareClicks();
     unawaited(_clicks!.then((clicks) {
       SoLoud.instance.play(accent ? clicks.accent : clicks.beat, volume: 0.6);

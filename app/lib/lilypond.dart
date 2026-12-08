@@ -307,11 +307,7 @@ abstract final class LilyPond {
       };
 
   /// Where it is installed: `LilyPond/<version>` in the app's data folder.
-  static Directory get folder => debugFolder ?? Directory([AppFolders.data.path, 'LilyPond', version].join(Platform.pathSeparator));
-
-  /// Where a test has it installed, or not, in place of [folder].
-  @visibleForTesting
-  static Directory? debugFolder;
+  static Directory get folder => Directory([AppFolders.data.path, 'LilyPond', version].join(Platform.pathSeparator));
 
   /// Its program, when it is installed.
   static File? get executable {

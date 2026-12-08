@@ -490,15 +490,11 @@ class EditorController extends ChangeNotifier {
   /// (Bravura stands in, as for one not installed).
   Future<MusicFont?> findInstalledMusicFont(String name) async {
     try {
-      return await lookUpMusicFont(name);
+      return await MusicFont.findInstalled(name);
     } on Exception {
       return null;
     }
   }
-
-  /// How [findInstalledMusicFont] reads one: a test's stands in for a damaged font.
-  @visibleForTesting
-  Future<MusicFont?> Function(String name) lookUpMusicFont = MusicFont.findInstalled;
 
   /// Opens a saved project: the source score with its edits, then the recording at
   /// [mediaPath] (if any).
