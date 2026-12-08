@@ -810,8 +810,9 @@ ${memory ? _remembers : ''}${prefs.askFirst ? _askFirst(kind.runs ? 'the code or
     ];
   }
 
-  /// What a prompt is given of the host as it is now, [chars] characters at most, each block
-  /// whole or named only: [first] (a conversation's first prompt, or its first since room was
+  /// What a prompt is given of the host as it is now, [chars] characters at most, weighed as a
+  /// history's are ([CuraTurn.weigh]: one past ASCII four, about a token), each block whole or
+  /// named only: [first] (a conversation's first prompt, or its first since room was
   /// made), all that fits, the help topics with it; else what changed since [shown] had it, what
   /// is new and what is gone. [shown] then holds each block's text as given or named (one only
   /// named said again, named or whole, once it changes). Null: nothing to say.
@@ -822,10 +823,10 @@ ${memory ? _remembers : ''}${prefs.askFirst ? _askFirst(kind.runs ? 'the code or
     for (final (name, text) in blocks) {
       final was = shown[name], known = shown.containsKey(name);
       if (known && was == text) continue;
-      final block = '=== $name ===\n${text.trim().isEmpty ? '(empty)' : text.trimRight()}\n';
-      if (block.length <= left) {
+      final block = '=== $name ===\n${text.trim().isEmpty ? '(empty)' : text.trimRight()}\n', size = CuraTurn.weigh(block);
+      if (size <= left) {
         out.write(block);
-        left -= block.length;
+        left -= size;
         shown[name] = text;
       } else {
         (known ? changed : named).add('$name (${_count(_lines(text), 'line')})');

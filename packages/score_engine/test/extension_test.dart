@@ -1225,6 +1225,10 @@ void main() {
       briefed.texts['src/big.lua'] = 'y\n';
       expect(await briefing.brief(4000, shown, first: false),
           '[changed since you last saw it]\n=== files ===\nsrc/main.lua: 1 line\nsrc/big.lua: 1 line\nnew files: src/<name>.lua\n=== src/big.lua ===\ny', reason: 'and given whole once it fits');
+      // Weighed as a history is, a character past ASCII four (about a token, as Chinese or Japanese comes to): a file in them
+      // named only where one as long in ASCII would fit.
+      briefed.texts['src/big.lua'] = '-- ${'譜' * 1000}\n';
+      expect(await briefing.brief(4000, shown, first: false), '[changed since you last saw it]\nchanged, read them: src/big.lua (1 line)');
       // An edit by old and new over a file changed since it was given (the user typing as Cura works): given again with the
       // next prompt.
       final typing = CuraTestCode(), typed = <Map<String, dynamic>>[];

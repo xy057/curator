@@ -100,8 +100,9 @@ class CuraSession {
   /// Requests a prompt may take: [steps], or [codeSteps] where Cura works on code alone.
   final int requests;
 
-  /// The characters a prompt's brief may take ([CuraTools.brief]): the budget's tokens as
-  /// characters (a quarter of them), [briefMost] at most.
+  /// The characters a prompt's brief may take ([CuraTools.brief]), weighed as a history's are
+  /// ([CuraTurn.weigh]): the budget's tokens as characters (a quarter of them), [briefMost] at
+  /// most.
   int get briefChars => math.min(budget, briefMost);
   static const briefMost = 60000;
 

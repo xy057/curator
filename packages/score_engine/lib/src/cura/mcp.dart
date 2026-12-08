@@ -106,7 +106,7 @@ class CuraMcp {
   /// A call made, the tool and what it was on: what Settings ▸ Cura ▸ Statistics counts.
   final void Function(CuraUse use)? onUse;
 
-  /// Characters a result holds, and the brief.
+  /// Characters a result holds, and the brief (weighed as [CuraTools.brief] weighs them).
   final int most, briefChars;
 
   /// What the agent is told at initialize ([CuraTools.agent]).
