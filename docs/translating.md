@@ -71,7 +71,8 @@ make l10n
 
 This adds new texts to `curator.pot` and to each `.po` file (empty), refreshes the `#:`
 references, and drops texts no longer in the template. Text translated other than as a literal
-(an enum's label: `label.tr`) is added to `curator.pot` by hand. `make check` fails while a text
+(an enum's label: `label.tr`) is added to `curator.pot` by hand, and taken out of it by hand once
+nothing shows it (`make l10n` keeps whatever the template has). `make check` fails while a text
 is missing, or while Simplified Chinese, Traditional Chinese or Japanese has an untranslated text
 (one of a word at most may be empty: Crowdin writes a translation that is the English so).
 

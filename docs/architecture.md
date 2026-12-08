@@ -47,7 +47,7 @@ changing how a score is engraved, what a project stores, or how edits are made.
 | `spacers.dart` | Spacers (Attach Image): `VerticalSpacer`, an empty part of its own (`Spacers.write`), and `HorizontalSpacer`, a stretch of the score made wider (`Spacers.verovioOption`) |
 | `score_caption.dart` | Captions (`Caption`), their markup (`captionRuns`), when each shows (`captionSpans`) and the bar they show in (`CaptionBar`) |
 | `score_chapter.dart` | A video's or page's chapters (`ChapterCue`, which an extension gives) as the times a description takes (`chapterTimestamps`) and as FFmpeg reads them (`chapterMetadata`) |
-| `lua.dart`, `lua/` | Lua, run in Dart (`Lua`): the language extensions are written in. Lua 5.4 as written, read into a tree and turned into Dart closures; no io, os.execute or debug; a script is stopped past a number of steps (`LuaLimit`), and a string or a list made takes steps by its length, however it is made, and so do a search, a comparison or a `%b` scan by what they go through (`Lua.spend`; `print`'s line too, `Lua.line`; `Lua.made` for what a host hands a script, which `ExtensionRuntime.library` charges for every function it adds), so the steps bound what a script holds too. One kind of number, strings as text, no coroutines |
+| `lua.dart`, `lua/` | Lua, run in Dart (`Lua`): the language extensions are written in. Lua 5.4 as written, read into a tree and turned into Dart closures; no io, os.execute or debug; a script is stopped past a number of steps (`LuaLimit`), and a string or a list made takes steps by its length, however it is made, and so do a search, a comparison or a `%b` scan by what they go through, the pattern matcher by what it compares (a character with an item, about a step for every 8; a set, a step for every 64 of it gone through), `table.insert` and `table.remove` by what they shift, `utf8.len` by what it counts, and `load` by its code, a step a character, refused before it is read where too few are left (`Lua.spend`; `print`'s line too, `Lua.line`; `Lua.made` for what a host hands a script, which `ExtensionRuntime.library` charges for every function it adds), so the steps bound what a script holds too. One kind of number, strings as text, no coroutines |
 | `extension/package.dart` | `ExtensionPackage`: a `.cpe` (a zip: extension.json, connect.json, src/*.lua, locales/, assets/), read as it is and written back as it was, and its connector (`ConnectorGraph`: Curator's sockets as nodes, wired to functions of its files) |
 | `extension/runtime.dart` | `ExtensionRuntime`: one extension running over an `ExtensionHost` (the project and app it stands on): its files as modules, its wires called (`fire`, `ask`, `invoke`), what goes wrong listed, and the `curator`, `score` and `text` libraries its Lua gets |
 | `extension/api.dart` | `ExtensionApi`: every socket and function of the extension API with what it does and the level it came with; it only grows. `curator.has`, the extension editor's reference and docs are made from it |
@@ -111,7 +111,7 @@ changing how a score is engraved, what a project stores, or how edits are made.
 | `motion_settings.dart` | Project Settings ▸ Animation: the motion's rows (`MotionSetting.all`), a slider or a curve each, and the Custom Curve dialog; `SettingSlider`, a setting's slider set when let go, its number typed over in a `SliderValueField` (also Scroll follow's and Export's Score size) |
 | `typography_settings.dart` | Project Settings ▸ Engraving ▸ Typography: a row per property of each kind of text (`TypographySetting.all`), a slider or a style each |
 | `cura_host.dart`, `cura_skills.dart` | Curator as Cura reaches it in the app (`AppCuraHost`, over a tab's `EditorController`): the project in short (`project`), the lanes as a script (`lanes`, changed by `run lanes`), the project's modules as they are saved (`ProjectModules.toJson`: instruments, display, engraving, `video` (the Video tab's views, `automation`), sync, the player map, captions, chapters, tonality, texts, spacers, the MIDI view's look and extensions written, what a write leaves out taken away; stems, takes, fonts and a PDF's layout only read), each of them its source file, `<area>.cura` (`sources`; `note`: instruments.cura the score's own names by part id, engraving.cura where its options' defaults are), a write put in place by `EditorController.applyModule` (read as a project's module is, fitted to the score as an opened one is, `_fitted`, a transition left out the default, captions, chapters or tonality with nothing in them none; once no gesture lasts, what the gesture changed meanwhile kept field by field, a field both changed refused; all or nothing; what the user selected kept), nothing of the project changed while a dialog is over it (`free`: the dialog's own copy would put it back), the app's settings as plugins have them (`Plugins.settingsOf`, `setSettings`, all or nothing) and its macros (run by name, as ⌃1–9 runs one); app commands as the tab does them now (`commandOf`: only while it shows, as plugins have them, hidden or wrapped); what a prompt changes one Undo step (`begin`, `end`: `EditHistory.mark` and `join`, a full history's forgotten steps counted apart, only while every step since was Cura's, counted where it is recorded, `EditorController.countingSteps` (a zone of Cura's, its awaits in it): the user's own edits meanwhile, a drag ending while a write waits for it, an Undo, keep theirs), a call of the user's own agent's its own step apart from a prompt's (`beginCall`, `endCall`: its own mark, never ending a prompt, whose question it would let go; its steps counted apart, `_callSteps`, as `CuraMcp` makes each call in a zone of its own, `CuraHost.inCall`, `calling`, so that neither joins the other's), since one may come while a prompt is still under way as the switch turns; Stop counted, not a flag put back as the next begins (`stop`, `_stoppedSince`: what a lanes script or macro hearing the recording asks as it ends is whether a stop came since it began, so that what begins after doesn't start again what was stopped); and what the user selected, said in a few lines with a prompt (`curaSelection`: regions by lane and beats, lanes, anchors, a tempo change, a recording's region, a view, an image, a spacer); the project's file as code beside it (`ScriptCode`, `project.cura`: there, read, changed and applied only while the Script panel is open, `ScriptSite`, why it isn't said while the panel is closed, `missing`; find in no one file searches it alone, not the `<area>.cura` files it holds, `holdsSources`); Cura's skills, `CuraSkills` (a project's; each code kind's, `CuraSkills.of`) |
-| `cura_bar.dart` | Cura in a tab (Edit ▸ Cura…, `\` (a key with no ⌘, as Delete's: greyed out while a field has the keyboard, which types it), the button at the right end of the timeline's bar in every tab, `BarItem.cura`, lit while the bar shows or Cura works; all of it gone while AI is hidden, `ApiCommand.ai`): a tab's conversation (`CuraRun`, a `CuraChat`, made with the page, `CuraRun.of`: the session made at the first prompt with Settings ▸ Cura as it is then, and again at the next after they change, said in a line; a client of its own a prompt, `AiClient.post`, closed as it ends or is stopped; what is selected (`curaSelection`) sent with the prompt as `[selected]`; Cura's calls counted, `AiUsage.called`), run in the background: the bar closes (Esc) and the run goes on, a question back (`ask`) opening it on the tab showing, a run ended with the bar closed said under the tab (Show opens it), quitting (`QuitGuards`) and closing the tab (`_close`) asking first while it runs (`confirmStopCura`: Stop and Quit, Stop and Close), the run stopped then. The bar (`CuraBar`, over the editor, one at a time, closed as its tab stops showing; drawn through the page's `CuraBarPortal`, an `OverlayPortal`, so a dialog opened over the tab draws over it: an `OverlayEntry` of its own would be put back over every route as the Navigator rearranges): slim (Cura's icon, the prompt, ↩ sending and ⇧↩ a new line but while a character is composed, Stop while it runs, the commands being typed under it, the latest line under it, "With the selection" while something is), or opened out to the conversation (the prompts, the model's words as Markdown, each call a line, the plan in place of the one before, a helper's report indented, how a run ended short, what went wrong; New Conversation), Cura's question above the prompt with its choices as buttons; no model chosen, a line saying where and Settings… |
+| `cura_bar.dart` | Cura in a tab (Edit ▸ Cura…, `\` (a key with no ⌘, as Delete's: greyed out while a field has the keyboard, which types it), the button at the right end of the timeline's bar in every tab, `BarItem.cura`, lit while the bar shows or Cura works; all of it gone while AI is hidden, `ApiCommand.ai`): a tab's conversation (`CuraRun`, a `CuraChat`, made with the page, `CuraRun.of`: the session made at the first prompt with Settings ▸ Cura as it is then, and again at the next after they change, said in a line; a client of its own a prompt, `AiClient.post`, closed as it ends or is stopped; what is selected (`curaSelection`) sent with the prompt as `[selected]`; Cura's calls counted, `AiUsage.called`), run in the background: the bar closes (Esc) and the run goes on, a question back (`ask`) opening it on the tab showing, or as its tab shows again (the keyboard given to it, not under a dialog), a run ended with the bar closed said under the tab (Show opens it; gone after 10 s), quitting (`QuitGuards`) and closing the tab (`_close`) asking first while it runs, its project shown first where no dialog is over it and named (`confirmStopCura`: Stop Cura and Close “…”?, Stop Cura on “…” and Quit?), the run stopped then, a quit's once it asks nothing more (`QuitGuards.then`). The bar (`CuraBar`, over the editor, one at a time, closed as its tab stops showing; drawn through the page's `CuraBarPortal`, an `OverlayPortal`, so a dialog opened over the tab draws over it: an `OverlayEntry` of its own would be put back over every route as the Navigator rearranges): slim (Cura's icon, the prompt, ↩ sending (from the prompt: on a button in the bar it presses the button) and ⇧↩ a new line but while a character is composed, Stop while it runs, the commands being typed under it, the latest line under it, "With the selection" while something is), or opened out to the conversation (the prompts, the model's words as Markdown, each call a line, the plan in place of the one before, a helper's report indented, how a run ended short, what went wrong; New Conversation), Cura's question above the prompt with its choices as buttons; no model chosen, a line saying where and Settings… |
 | `cura_chat.dart`, `cura_code.dart` | A conversation with Cura apart from what shows it (`CuraChat`: the draft, the lines, the question, send, stop, clear, the quit guard, the commands typed, `submit`, `typing`, `pick`; `CuraLines`, `curaLineView`, `CuraQuestionView`, `CuraPromptField`, `CuraCommandList`), and Cura beside a code editor (see *Cura works on code beside its editor*): `CuraCodeRun` over `AppCodeHost`, kept by `CuraCodeRuns`, what an editor attaches (`CodeSite`), each kind (`CuraCodeKinds`), the panel (`CuraPanel`), how a change lands (`putText`, `CuraCodeController`) |
 | `cura_prefs.dart` | What the user keeps for Cura across conversations and projects (see *Cura remembers what the user asks it to*, *The prompt takes commands*): memory's notes (`CuraNote`, `CuraNotes`: read tidy, a line each, ids unique) and their own commands (`CuraCommand`, `CuraCommands`: names that may be theirs, read tidy, a prompt's command, `of`, its prompt filled, `expand`, those a name being typed begins, `matching`) |
 | `ai_usage.dart` | What remote AI took, since the last Reset (`AiUsage.shared`, Settings ▸ Cura ▸ Statistics): every request asking a model, told by `AiClient.onUse` (`add`), by what asked (`AiFeature`) and by model (its provider's name as it was then), and Cura's calls by tool and what on (`called`, a `CuraUse`); 64 models and 128 of Cura's at most, the least used going; kept as JSON in the preferences (`aiUsage`), apart from `AppSettings`, whose listeners are the whole app's: saved two seconds after a change and as the app quits (`flush`); what of it doesn't read is left out |
@@ -234,7 +234,8 @@ compared whole). With both, on an M5 Pro at 60 frames a second: H.264 375 frames
 engraver, so the page shows the score as the app engraved it: a folder, put on any web server as
 it is, holds the web player (`index.html` and its files: the app package built for the web from
 `lib/web_player/main.dart`, which `make web-player` builds and `tool/pack_web_player.dart` zips
-into `assets/web_player/player.zip`, an asset the app bundles; not in git) and `score/`: `page.json`
+into `assets/web_player/player.zip`, an asset the app bundles; not in git; less the fonts a page never
+draws, Sky's and the desktop's icons, its font manifest naming only what is there) and `score/`: `page.json`
 (`WebPage`), `engraving.bin` (`EngravingFile`), `project.ccs` (the project's modules, stored, not
 deflated: `ZipEntries` inflates with dart:io, which a page hasn't got) and `audio/<n>.m4a`. The
 project there is `EditorController.pageState`: every setting the app supplies made the project's
@@ -541,7 +542,7 @@ Warps that don't fit the score (a damaged project's) are left out from the first
 rest followed (`MidiTempoMap.arrivals`, as `SyncMap` would keep them); editing a warp lets them go.
 Reading a file keeps the warps the sync had: the old file's, or those set by hand
 (`MidiTempoMap.warpsOf`), so the form is set once; the window says where a file's warps came from
-(`showMidiWarpsTaken`, with Remove). With none, a file nearer the score's length
+(`showMidiWarpsTaken`, with Remove, for 10 s). With none, a file nearer the score's length
 played with its repeats than straight through (`MidiTempoMap.lengthOf`, to its last track's end)
 takes the score's own (`EditorController.scoreWarps`); the Audio tab's Warps from score button puts
 them in place of the map's at any time. They come from `ScoreForm` (`ScoreMetadata.form`): the
@@ -1379,7 +1380,11 @@ the question is up waits for its answer (asked last as the replacement goes in, 
 before it in the project's queue: `EditorController.replaceScore`'s `gone`, false then, its
 import's warnings not said), and once the work is
 in, the project's own question asks instead; closing its tab asks the same first), then each
-project in turn, and Keep Editing or Cancel keeps the app open, an editor kept as it was. Under a dialog
+project in turn, and Keep Editing or Cancel keeps the app open, an editor kept as it was. What a yes
+stops (Cura's run, an export) stops once nothing more is asked (`QuitGuards.then`, run by
+`QuitGuards.quitting` after the last question, dropped by `QuitGuards.stayed` as the app stays
+open), Cura changing no project meanwhile (`QuitGuards.asking`), so a project's Save keeps what the
+app quits with. Under a dialog
 still up once the editors are asked (Settings, the PDF import making its score; not an editor its
 Discard took away) the project asked about isn't shown (the dialog is its tab's): the question names it. One round of
 questions at a time: another request meanwhile waits for its answer. On macOS every quit is asked of
@@ -1413,8 +1418,9 @@ LilyPond as LilyPond engraved it) is that file, and starts saved, as a project o
 
 **A project changed on disk is read again in place** (another Curator's save, a sync folder's, a
 script's). Its file's folder is watched (`ProjectWatch`, `Directory.watch`: a save, Curator's
-too, renames a file over the project, which a watch of the file itself wouldn't outlive), each
-change said once they settle (400 ms), and the file looked at every 5 seconds anyway (a share
+too, renames a file over the project, which a watch of the file itself wouldn't outlive; one that
+fails made again a second later, doubling to 30 s while it hears nothing), each change said once
+they settle (400 ms), and the file looked at every 5 seconds anyway (a share
 whose changes the system doesn't tell) and as Curator comes to the front. A file is told apart by
 its size and time, then a SHA-256 of its zip's central directory (every entry's name, size and
 CRC; ZIP64 too: `FileMark`), so one written back the same (a sync client touching it) is no
@@ -1422,14 +1428,15 @@ change. The document (`ProjectDocument`) keeps the file as it last read or wrote
 and as it was found changed since (`_seen`), looked at in turn with opening and saving (its
 queue), so its own save, or autosave, is never taken for one; the page is told once
 (`onChangedOnDisk`), again only when it changes again. One still being written (its size or time
-moving as it settles, or gone and back) can't be told yet: looked at again, an autosave leaves
+moving over 250 ms, `ProjectDocument.settling`, or gone and back) can't be told yet: looked at again, an autosave leaves
 it, Save asks. Found changed, once its tab shows and nothing is over the project or under way
 (`_mayReload`: a dialog or an editor, Cura, an editor's work on its way, an align, recordings
 loading, a save, a DAW writing a file, the DAW followed playing, which a reload would stop and
 move back; looked at again each second), it is read again in place (`ProjectDocument.reload`):
 with nothing unsaved unasked, else asked Reload or Keep Mine (Esc: asked again as its tab shows
 again, Curator comes to the front, Save is pressed or it changes again; Keep Mine sets the file
-aside, the next save writing over it). The tab, the playhead, the score's and the timeline's zoom
+aside, the next save writing over it; a Save pressed while it is asked or read again, quitting's or
+closing's, waits for that, then saves as it leaves the project). The tab, the playhead, the score's and the timeline's zoom
 (within the piece as it now reads, `TimeViewport.keep`) and whether it plays are kept; its Undo
 history and what is selected go, as opening's do; its notices are said as opening's, and plugins
 told `project.opened`. A reload replaces only the edits it was decided over (`reload`'s revision:
@@ -1437,16 +1444,24 @@ nothing unsaved then, or Reload chosen then, Save's choice done once it may be):
 the gesture ends, as the file is read or engraved (`openProject`'s `installing`), it gives up,
 nothing replaced (`EditedMeanwhile`), and asks; an edit made as its recordings load is unsaved
 after (`installed`). One that doesn't read (a newer Curator's, a locked file) stays changed
-(`reloadFailed`: Couldn't reload said, not tried again until it changes again). Nothing is
-written over a change made elsewhere: an autosave doesn't, Save asks first, and a save looks again
-just before it moves its file in (`ProjectFile.write`'s `over`, the file as last read or
+(`reloadFailed`: Couldn't reload said, with Try Again, and Save's Reload reads it again; never by
+itself until it changes again). Nothing is
+written over a change made elsewhere: an autosave doesn't (held back, said once a change by the
+autosave after the one that found it, `onAutosaveHeld`, while its tab shows and no question is up),
+Save asks first, and a save looks again just before it moves its file in (`ProjectFile.write`'s `over`, the file as last read or
 written): one put there meanwhile is left (`ChangedOnDisk`, then told or asked; one only written
 back the same written over), and what it wrote is marked as it was moved in, so one put there
-after is a change. Its check is the project file test's (a change told by the folder's watch, the
+after is a change. Each save writes a file of its own beside the project
+(`<path>.<pid>-<random>.saving`), puts it on the disk through the handle that wrote it, and refuses
+one gone meanwhile or not the size it wrote (It changed as it was saved.), so two saves of one
+project at once (two Curators) never mix. Nor is a project moved or deleted while open made again
+where it was: autosaves are held while its file is gone, said once, and go on once it is back;
+Save writes it there, as asked. Its check is the project file test's (a change told by the folder's watch, the
 poll an hour off; read again with the tab, the playhead and the zoom kept; edited as it is read,
 given up; a document's own save and a file written back the same no change; an autosave over a
-change, or a file still being written, held back, told once; a file that doesn't read; a file
-changed as a save moves in left).
+change, or a file still being written, held back, told once, and said once by an autosave after;
+a file that doesn't read; a file changed as a save moves in left, one gone as it is written
+refused, two at once each whole; a file deleted, autosaves held and said, Save writing it).
 
 **A player map shows who plays** (the toolbar's Score / Player Map switch, View ▸ Show Player Map /
 Show Score, ⇧⌘M; `AppSettings.playerMap`, not an edit). In the score's place (the score kept offstage,
@@ -2132,7 +2147,7 @@ session of a build. What is open goes before each prompt instead (`[now]`, `Cura
 with a conversation's first the project as read gives it (`CuraTools.brief`, the brief: a
 project's `project` area and lanes, then each source file whole, the core areas' first, while they
 fit; code alone's files list, each file, the selected one first, its problems and the docs'
-topics; at most min(budget, 60,000) characters, what doesn't fit named, the help topics), so the
+topics; at most min(budget, 60,000) characters weighed as a history's are (`CuraTurn.weigh`), what doesn't fit named, the help topics), so the
 model edits at once instead of reading first; each later prompt only what changed since
 (`_Agent.shown`: each block's text as given or named; a block named only said again once it
 changes; a file Cura edited that reads as it wrote it known already, by old and new only over the
@@ -2170,13 +2185,13 @@ or a window, reaches the clipboard or is Undo's, and those that move the playbac
 own, with `curator`, `text`, `score` and `cura` (which reads the areas) and no `app`, `project` or
 `ui`, so it changes nothing; each agent has a world of its own, whose globals are kept for its next
 run while they hold no more than 4M characters (`CuraTools.keep`: what its tables, the strings'
-table and its functions keep, counted), else cleared, said first; and what a run prints or returns
-is kept to 4,000 characters as it is made, its error first. There is no tool for files, a shell, the network or a web address, and
+table and its functions keep, counted, a function's code once at 64 a character it is written in), else cleared, said first; and what a run prints or returns
+is kept to `CuraTools.most` characters as it is made, its error first. There is no tool for files, a shell, the network or a web address, and
 the host takes none from the model: the only way off the computer is the app's `AiClient`, to the
 provider the user chose. A plan is set whole (`plan`, an event for the window to show); a
 self-contained task goes to a helper (`agent`): a fresh history of one turn, the same tools but
 `agent` and `ask`, read only unless it `writes`, 12 requests, and only its report (1,500
-characters) and what it changed come back; helpers that only read run three at a time, anything
+characters) and what it changed come back (failing, its error and what it changed before); helpers that only read run three at a time, anything
 else one call after another, so there is never more than one writer. The user's settings are fixed for a session, as
 the cached text is: no helpers (`useHelpers`: no `agent` offered, nor its line in the system
 text), helpers that change nothing (`helpersWrite`: `agent` without `writes`), how Cura answers
@@ -2189,11 +2204,12 @@ before the instructions) and their own instructions at the system text's end (2,
 most): with none of them chosen the text is as it was before they were, byte for byte;
 `CuraTools.toolsFor`. Each
 call's event says the tool and what it was on (`CuraUse`, `CuraTools.useOf`: an area the host has,
-`help`, run's language; nothing the model made up), what the app counts as Cura's most used. `ask` waits for the user
+`help`, run's language; nothing the model made up), what the app counts as Cura's most used. A turn runs 8 calls at most, as the system text says
+(`CuraTools.callsPerTurn`; one past them is answered to be made again). `ask` waits for the user
 (`CuraHost.ask`), a helper can't. A run only adds to its history, so the cache stays warm and a
 model's thinking (Anthropic's blocks, Gemini's signatures, `CuraTurn.native`) goes back as it came;
 when a prompt starts past `CuraSession.budget` tokens, or a run passes an eighth again of it
-(once a run, never a helper's), the conversation is summed up (`_Agent.compact`, `compactAsk`):
+(within a run until summing up fails there; never a helper's), the conversation is summed up (`_Agent.compact`, `compactAsk`):
 the same model is asked, with the same system text, tools and history read from the cache and the
 ask after them (in the results turn's text within a run), for the user's asks, each change made and
 where, what was found that is still needed, the task under way and what is left, and the questions
@@ -2242,7 +2258,11 @@ so text Cura reads can't plant a note that would follow the user into every proj
 is a line in the bar (`remember "…"`, `forget m3`) and shows in Settings, where a note is read,
 switched off or deleted (one saved as it was stays whose it was; an empty one isn't saved; one
 Cura took out while it was being edited is kept again as a new one, and memory Cura filled
-meanwhile is said); `read memory` lists them. A change of memory isn't a prompt's Undo step.
+meanwhile is said); `read memory` lists them. A change of memory isn't a prompt's Undo step. Notes, and the commands
+below, are written over what was kept, what this version can't read of them kept as it was (a field
+it doesn't know, by the note's id or the command's name; an entry it doesn't read or a note past
+the 40, after them), as a project keeps a module it doesn't know; Forget All forgets every note
+(`AppSettings.forgetCuraMemory`).
 
 **The prompt takes commands.** A prompt beginning with `/` and a name (or the full-width `／`;
 `/Users/x`, or a space first, is none) is a command (`CuraCommands.of`, `cura_prefs.dart`):
@@ -2252,8 +2272,9 @@ name of a–z, 0–9 and -, 30 at most, typed as `CuraCommands.naming` takes it,
 kept for it, `CuraCommands.reserved`, and
 a prompt of 2,000 characters) are sent as their prompt, what follows the name in `{input}`'s place,
 else after it (`expand`), the conversation showing what was typed (`CuraChat.send`'s `shown`).
-`CuraChat.submit` decides before the draft is cleared, so one that went nowhere (no such command,
-said in a line; memory off or full) leaves what was typed; while Cura asks, what is typed is the
+`CuraChat.submit` decides before the draft is cleared, so one that went nowhere (no such command;
+memory off or full; a note with no text; a command whose prompt is only `{input}` with nothing
+after its name: each said in a line) leaves what was typed; while Cura asks, what is typed is the
 answer, as typed. As a name is typed, the commands it begins are listed (`CuraChat.typing`,
 `CuraCommandList`: under the bar's prompt, over the panel's), the one typed in full first, so ↩
 runs it, then Curator's: ↑ and ↓ move, ⇥
@@ -2332,19 +2353,29 @@ What each editor gives:
   of `##t` reads, only as all a `#` reads, never called; `set-paper-size` and
   `set-default-paper-size` only a string and a quoted word, LilyPond evaluating a pair given
   them); anything else only as text the user's had (a multiset of what Guile would read from
-  each, `_end`: the user's text, its Scheme with it, may stay, move or go). Beside that, wherever
-  it is in the text: an `\include` only of the score's own files (its file read past blanks and
-  comments, as LilyPond's lexer does, a `%` comment ending at a carriage return too: `_includes`);
+  each, `_end`: the user's text, its Scheme with it, may stay, move or go, but not out of a comment
+  it is only in: out of comments at most as often as it was, `_comments`, found as LilyPond's notes
+  are read, a `%` after a blank, so by them the guard only refuses more). Beside that, wherever
+  it is in the text: an `\include` only of the score's own files (its file the next string past blanks, comments
+  and whatever else the lexer says it can't read there, as LilyPond's lexer reads on, a `%`
+  comment ending at a carriage return too: `_includes`);
   `\epsfile`, `\image`, `\verbatim-file`, `\postscript`, `\bookOutputName`, `\bookOutputSuffix`,
   `output-filename` and `output-suffix` only as the user's text had them, with the file each names
   (or writes) read the same way (`_reached`, a multiset: one may stay, move or be resized, none
   added or pointed elsewhere); no name Cura's Scheme may use (a word of `curaScheme`, a grob callback, `t`,
   `f`, `true`, `false`) given what could be called (a `\name`, any of Guile's by its name, or
   Scheme not Cura's to add: `list = \system` would have Cura's `#(list …)` call it) unless the
-  user's text gave it the same (each assignment read past comments, with its value's first word,
-  `_given`); and no change at all while a file of the score includes one, or names the file one of
-  those reaches (`\verbatim-file \notes`), by a variable or by Scheme, which any string could
-  point elsewhere. The guard's time grows with the text, whatever it is: where each comment ends
+  user's text gave it the same (each assignment read as LilyPond's lexer and parser read one: past
+  comments and what the lexer drops, a byte order mark, `\version`, `\sourcefilename` and
+  `\sourcefileline` with what each reads, and `\maininput`; the name a string of it or a word of
+  letters it starts, whatever is before it; with its value's first word, `_given`); and no change
+  at all while a file of the score includes one, or names the file one of those reaches
+  (`\verbatim-file \notes`), by a variable or by Scheme, which any string could point elsewhere,
+  while a value is given across files (an `=` first in a file or after an `\include`, a value at a
+  file's end or in an `\include`), or while a file ends before what `\include`, `\version`,
+  `\sourcefilename`, `\sourcefileline` or a word reaching a file reads after it. A refusal of the
+  whole score says where (the file and its line); of an `\include` or a word reaching a file, that
+  one in a comment counts too. The guard's time grows with the text, whatever it is: where each comment ends
   found once per text (`_Gaps`), each place read once, words and depth capped, and at most 16
   times the text and 1 MB of Scheme read (Scheme in Scheme read again for each `#` in it), past
   which the score's Scheme is the user's. Check: braces, `<<` `>>`, strings and comments closed
@@ -2367,7 +2398,7 @@ What each editor gives:
 The score editor's MusicXML has none. Its check is a section of the extensions test (each host's
 tools and text, edit, find, read (the log's last page, every problem), run, the docs' topics),
 and the Undo test's Cura section (an edit a step and the caret kept, across two changes and past
-a fold; a question showing the panel; the LilyPond guard and the ways past it a review found;
+a fold; a question showing the panel; the LilyPond guard and the ways past it the reviews and the pre-release check found;
 `project.cura` there only while the Script panel shows, an edit a step of its Undo, find in it
 alone, `run code` one project step, a value that doesn't read refused before anything is put).
 
@@ -2424,7 +2455,8 @@ The server (`CuraMcpServer`, `cura_mcp.dart`) is made by main() alone, so a test
 port, and is attached to the window's tabs (`_agentProjects`: each tab's page, by the name its tab
 shows, over the host its own Cura has, `AppCuraHost`, so the agent's changes are made, refused
 while a dialog is over the project and undone as Cura's are). It listens while the switch is on
-and AI shown, on 127.0.0.1 only, on `curaMcpPort` (7731; 1024–49151, Settings ▸ Cura ▸ Port), at
+and AI shown, on 127.0.0.1 only, on `curaMcpPort` (7731; 1024–49151, Settings ▸ Cura ▸ Port: a port typed taken on Return, as its
+field loses the keyboard or as it goes), at
 `/mcp/<token>`, or `/mcp` with the token as a bearer's (`curaMcpToken`: 24 random bytes, made once,
 New Address a new one, the old one's sessions going with it). Settings gives Claude Code's command
 adding it for every folder, the entry an earlier address made removed first (`claude mcp add`
@@ -2608,7 +2640,9 @@ what it goes back to, how many times and which alternative it ends (none, a repe
 whole each time); D.C., Fine and jumps in words; each Hairpin and DynamicTextSpanner (cresc. and dim.
 in words) with where it ends; and each score's titles (its `\header`'s and the file's), from
 LilyPond's `score-title`, which it calls for every score it engraves whatever a `\bookpart` sets,
-one a score in turn; and, of a score with volta or segno repeats, the order LilyPond plays it in:
+one a score in turn; and, of a score with volta or segno repeats that play nothing more than 32 times (their counts,
+one in another, multiplied: `curator:most-played`; else its order is Curator's own, as a MusicXML
+score's), the order LilyPond plays it in:
 its notes and rests numbered (`curator-id`, a record's `i`), it is played unfolded (a copy,
 `\unfoldRepeats` of those repeats, run through `ly:run-translator` with a `Curator_unfolded`
 translator before it is engraved, unseen and unheard: each `\applyContext` in it left undone, the
@@ -2664,16 +2698,19 @@ engraved again as the same score; such a project is saved as `lilypond` module 2
 before refuses (it would engrave it again as the file's first), one of the first score as 1
 (`ProjectModule.versionOf`).
 
-**A score written for an older LilyPond** (its `\version`; an included file with none, the main
-file's; one convert-ly can't read, `"2.19"` or `"2"`, left as it is: `LilyPond.olderIn`) is updated
+**A score written for an older LilyPond** (its `\version`, the first outside comments, read as
+LilyPond reads them, a `%{` in a line's comment starting none: `LilyPond.versionOf`; an included file
+with none, the main file's; one convert-ly can't read, `"2.19"` or `"2"`, left as it is: `LilyPond.olderIn`) is updated
 to this one's syntax by LilyPond's convert-ly (`LilyPond.convert`: `bin/convert-ly`, on Windows
 `bin/python.exe bin/convert-ly.py`; each file through stdin from the version Curator read, a few at
 a time). The editor's Update Syntax (shown for such a score; one convert-ly can't read given to it
 too, which says why, an included file with none converted from the main file's and given its own,
-as convert-ly writes one: this LilyPond's where it is converted, the one it is from where it is left
-and the main file isn't, so whatever comes of the main file's it isn't converted again, nor taken
-for converted: `LilyPond.convertedTexts`) puts each file's
-update in as a step of its Undo, then engraves it, what convert-ly said it couldn't convert listed with LilyPond's
+as convert-ly writes one: this LilyPond's where convert-ly ran through it, whether or not it changed
+anything, the one it is from where convert-ly stopped there and changed the main file, so whatever
+comes of the main file's it isn't converted again, nor taken for converted:
+`LilyPond.convertedTexts`; one of its own `\version` that came back the same not taken as changed)
+puts each file's update in as a step of its Undo, the code read-only meanwhile (Undo and Redo too,
+Cura told to wait: a file changed would drop its conversion), then engraves it, what convert-ly said it couldn't convert listed with LilyPond's
 problems (`LilyPond.conversionProblems`; a click goes to where the term is first written). One
 imported, or put in place by Replace…, that engraves nothing is updated and kept so where that
 engraves, which is said; where convert-ly said anything of it, it is shown in the editor first,
@@ -3039,21 +3076,24 @@ The tokens beyond `AppColors` are in a `SkyColors` extension (only in a Sky them
 `borderStrong` the ink line, `selectedInverse`, `primary` and `onPrimaryHover`, `focus`, `link`,
 `error`, `overlay`). Jost on every text (bundled: Regular, Medium, Bold; Helvetica Neue and Arial
 for what it lacks), set a size up from the system font's since it sets small; small labels (a
-field's, a menu's heading, a Settings group's heading) in JetBrains Mono, upper case and spaced
+field's, a menu's heading, a Settings group's heading) in JetBrains Mono (Regular, the one bundled), upper case and spaced
 (`SkyColors.label`, `skyLabel`). Square corners, a circle only where something is a disc (a radio,
 the switch's knob, a slider's); no shadows (`floatingShape` / `floatingElevation` give the
 Refined ones or none); lines rather than cards. A `Text` takes Jost from the theme, but a
 `TextStyle` that stands in for the theme's would fall back to the platform's typeface: a painter's
-(a ruler's numbers, a lane's labels) and a button's `textStyle` go through `AppColors.typeface`
+(a ruler's numbers, a lane's labels), a button's `textStyle`, a notice's `contentTextStyle` and a
+slider's `valueIndicatorTextStyle` go through `AppColors.typeface`
 (`AppColors.font`, none in Refined), and a `DefaultTextStyle` is `.merge`d.
 Buttons: the default ink with a white label that turns lemon under the pointer (the play button
-too); an outlined one a hairline frame of ink; a text one its label alone; a hover the accent's soft
+too); an outlined one a hairline frame of ink; a text one its label alone, crimson under the pointer
+and pressed (`linkHover`; a dialog's footer buttons outlined in ink); a hover the accent's soft
 tint, a press a stronger one; the label medium and spaced 0.08 em, an icon after it, as 晴空's
 buttons carry an arrow. Fields white in a hairline frame of ink, 2 px of it focused
 (`SkyFieldBorder`); focus elsewhere a 2 px ink ring with 1 px of white inside it
 (`SkyFocusBorder`, so it shows on an ink button). What is chosen is ink with white on it: a toolbar
 button, a segment, a sidebar row in Settings and Export (the AI providers' list frames its chosen
-row in ink on the tint instead, so its On / Off chips keep their colours). The switch is a 32 × 16 frame, empty off
+row in ink on the tint instead, so its On / Off chips keep their colours), the chosen row of Cura's
+commands and of a code editor's completions (square; the completions edged in ink, no shadow). The switch is a 32 × 16 frame, empty off
 and the accent on, its disc ink (`_SkySwitchPainter`); a segmented control is framed and divided in
 ink; a slider is a line of ink for what is set and a rule for the rest, its disc ink (the accent while
 held); checkboxes
@@ -3140,6 +3180,10 @@ the dialog's widgets, which would not hear the key. A dialog a click outside mus
 (`barrierDismissible: false`: Export Video, Export to Web, the Captions sheet) doesn't close on
 Esc by itself either: it gives `onEscape` (Cancel's own action; the Captions sheet's asks first
 once something was changed, and nothing while an export writes).
+
+A notice with a button (a `SnackBar`'s `action`) says `persist: false` and its time (10 or 12 s):
+Flutter keeps one with an action until it is pressed otherwise (since 3.38), and notices show one
+at a time, every one after it waiting unseen.
 
 **Every key is a `KeyCommand`** (key_bindings.dart), listed in Settings ▸ Shortcuts under its
 menu, its window or the editor's tab: its name as the menu or tooltip says it, where it works
@@ -3502,7 +3546,8 @@ on Windows wherever the registry says that folder now is): it never replaces the
   `Strings.load` reads them all before the first frame (a test's `flutter_test_config.dart` too),
   so switching stays instant. One without an entry shows the English (a debug run prints it).
   A new `.tr` / `.fill` text goes into every file with `make l10n` (`tool/l10n.dart`; text
-  translated other than as a literal, an enum's label, is added to curator.pot by hand), and needs
+  translated other than as a literal, an enum's label, is added to curator.pot by hand, and one
+  nothing shows any more taken out of it by hand: `make l10n` keeps whatever it has), and needs
   its Simplified and Traditional Chinese and its Japanese, with the same placeholders
   (`test/in_step_test.dart` checks); another language Crowdin keeps may be partly translated
   (Spanish), or not yet at all, and then isn't offered (Korean). A new language is its file alone
