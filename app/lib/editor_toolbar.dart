@@ -249,7 +249,7 @@ class _EditorItems extends BarItems {
 
   Widget _sizeSlider(BuildContext context) => OverlaySemantics(
         child: SliderTheme(
-          data: SliderTheme.of(context).copyWith(valueIndicatorShape: const BelowValueIndicatorShape()),
+          data: SliderTheme.of(context).copyWith(valueIndicatorShape: BelowValueIndicatorShape(corner: AppStyle.of(context).corner(6))),
           child: Slider(
             value: controller.staffSpace,
             min: EditorController.minStaffSpace,
