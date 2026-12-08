@@ -348,3 +348,26 @@ sharedMusic = \relative c' { c1 \repeat volta 2 { d1 } \alternative { { e1 } { f
   \header { piece = "Percent Tied On" }
   \new Staff \relative c' { \repeat percent 2 { c2 d ~ } d1 }
 }
+
+% 26. LilyPond's al Fine (2.24 on), a Fine folded into the music of a repeat or a \repeat segno
+% (\volta 2 \fine), where its last time through stops: a repeat's, one's of three times, a
+% D.C. al Fine, a D.S. al Fine.
+\score {
+  \header { piece = "Volta Fine" }
+  \new Staff \relative c'' { \repeat volta 2 { c1 \volta 2 \fine \volta 1 d1 } }
+}
+
+\score {
+  \header { piece = "Volta Fine Three Times" }
+  \new Staff \relative c'' { \repeat volta 3 { c1 \volta 3 \fine \volta 1,2 d1 } }
+}
+
+\score {
+  \header { piece = "D.C. al Fine" }
+  \new Staff \relative c'' { \repeat segno 2 { c1 d1 \volta 2 \fine \volta 1 { e1 f1 } } }
+}
+
+\score {
+  \header { piece = "D.S. al Fine" }
+  \new Staff \relative c'' { c1 \repeat segno 2 { d1 \volta 2 \fine \volta 1 e1 } \section }
+}

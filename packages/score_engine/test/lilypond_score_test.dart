@@ -199,9 +199,10 @@ void main() {
         for (final f in Directory('test/lilypond').listSync())
           if (f is File && RegExp(r'^cases(-\d+)?\.svg$').hasMatch(f.uri.pathSegments.last)) f.readAsStringSync(),
       ], File('test/lilypond/cases.jsonl').readAsStringSync());
-      LilyPondScore read(String piece) {
+      // (read without the run of it LilyPond unfolded: as Curator plays it where that can't say)
+      LilyPondScore read(String piece, {bool unfolded = true}) {
         final kept = cases.pick(cases.scores.singleWhere((e) => e.piece == piece).index)!;
-        return LilyPondScore.read(kept.svg, kept.data);
+        return LilyPondScore.read(kept.svg, unfolded ? kept.data : kept.data.split('\n').where((l) => !l.contains('"t":"unfolded"')).join('\n'));
       }
 
       // Its page told by what is drawn on it, a ledger line's spanner first.
@@ -235,6 +236,17 @@ void main() {
       expect(ScoreMetadata.read(read('Last Ending Twice').musicXML).form.playedOrder(), [0, 1, 2, 1, 3, 1, 3, 4]);
       // A repeat in another: the outer one back to its own start (where nothing is drawn), the inner one whole each time.
       expect(ScoreMetadata.read(read('Nested').musicXML).form.playedOrder(), [0, 1, 2, 1, 2, 3, 0, 1, 2, 1, 2, 3, 4]);
+      // LilyPond's al Fine (\volta 2 \fine): the last time through stops at the Fine, as LilyPond unfolds it and as Curator
+      // plays it without that.
+      expect({
+        for (final piece in ['Volta Fine', 'Volta Fine Three Times', 'D.C. al Fine', 'D.S. al Fine'])
+          piece: [for (final unfolded in [true, false]) ScoreMetadata.read(read(piece, unfolded: unfolded).musicXML).form.playedOrder()],
+      }, {
+        'Volta Fine': [[0, 1, 0], [0, 1, 0]],
+        'Volta Fine Three Times': [[0, 1, 0, 1, 0], [0, 1, 0, 1, 0]],
+        'D.C. al Fine': [[0, 1, 2, 3, 0, 1], [0, 1, 2, 3, 0, 1]],
+        'D.S. al Fine': [[0, 1, 2, 1], [0, 1, 2, 1]],
+      });
       // Repeats in one another starting or ending together (the MusicXML's <identification> says how many at a bar), or both
       // (each staff's two, not four), one in each alternative, alternatives in another's, one played once before a
       // repeat starting inside a bar (with it), one heard several times (by stanzas, as a voice's parallel copies), and

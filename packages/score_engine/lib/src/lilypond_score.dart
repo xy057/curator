@@ -1008,10 +1008,13 @@ class _MusicXmlWriter {
   }();
 
   /// The jumps of the score's form, by bar: the segni and codas a bar starts with (by name), the
-  /// To Coda, D.S. (the segno's name) and D.C. at a bar's end, and the Fine a jump ends at; of a
-  /// D.S. or D.C. taken more than once (`\repeat segno 3`, "D.S. 2 V."), how many times, its
-  /// To Coda's taken the time after; and the bars a `\repeat segno` plays again (where it goes
-  /// back to, to its D.S. or D.C.), their repeats played each time, as LilyPond unfolds it.
+  /// To Coda, D.S. (the segno's name) and D.C. at a bar's end, and the Fine a jump ends at (one
+  /// folded into a repeat's music, `\volta 2 \fine`, LilyPond's al Fine, the time that repeat
+  /// plays it last: [fineTimes]); of a D.S. or D.C. taken more than once (`\repeat segno 3`,
+  /// "D.S. 2 V."), how many times, its To Coda's taken the time after; the bars a `\repeat segno`
+  /// plays again (where it goes back to, to its D.S. or D.C.), their repeats played each time, as
+  /// LilyPond unfolds it; and where playing may stop short of the end ([stops]: at a Fine, or
+  /// where a D.S. whose last alternative is `\fine` leaves).
   ///
   /// A `\repeat segno` says where it goes back to, and, of one with alternatives, a coda mark
   /// inside it is where its last time leaves for what follows them (the coda), or, when its last
@@ -1023,7 +1026,8 @@ class _MusicXmlWriter {
     final segnos = <int, Set<String>>{}, codas = <int, Set<String>>{};
     final toCoda = <int, String>{}, dalSegno = <int, String>{};
     final daCapo = <int>{}, fine = <int>{};
-    final times = <int, int>{}, codaTime = <int, int>{};
+    final times = <int, int>{}, codaTime = <int, int>{}, fineTimes = <int, int>{};
+    final stops = <Frac>{};
     final again = <(int, int)>[];
     List<_Rec> of(String kind) =>
         [for (final rec in r.form) if (rec['t'] == kind) rec]..sort((a, b) => _Reader._moment(a).compareTo(_Reader._moment(b)));
@@ -1061,6 +1065,7 @@ class _MusicXmlWriter {
       used.add(leave);
       if (fines.any((f) => f['folded'] == true && _Reader._moment(f) == at)) {
         fine.add(_endingAt(_Reader._moment(leave)));
+        stops.add(_Reader._moment(leave));
       } else if (at < finish) {
         final n = 'coda-ds${i + 1}';
         toCoda[_endingAt(_Reader._moment(leave))] = n;
@@ -1068,8 +1073,26 @@ class _MusicXmlWriter {
         codas.putIfAbsent(_bar(at), () => {}).add(n);
       }
     }
+    // A Fine; one folded into the music of a repeat or a \repeat segno (`\volta 2 \fine`), the
+    // innermost it is in, taken the last time that plays it (one at a D.S., its last alternative,
+    // is where the D.S.'s coda mark is: above).
+    final goingBack = [for (final rec in [...of('repeat'), ...of('ds')]) if (_whole(rec['from']) case final from?) (rec: rec, from: from, to: _Reader._moment(rec))];
     for (final f in fines) {
-      if (f['folded'] != true && _Reader._moment(f) > Frac.zero) fine.add(_endingAt(_Reader._moment(f)));
+      final at = _Reader._moment(f);
+      if (at <= Frac.zero) continue;
+      stops.add(at);
+      if (f['folded'] != true) {
+        fine.add(_endingAt(at));
+        continue;
+      }
+      ({_Rec rec, Frac from, Frac to})? inside;
+      for (final g in goingBack) {
+        if (g.from > at || at >= g.to) continue;
+        if (inside == null || g.from > inside.from || (g.from == inside.from && g.to < inside.to)) inside = g;
+      }
+      if (inside == null) continue;
+      fine.add(_endingAt(at));
+      fineTimes[_endingAt(at)] = switch (inside.rec['ret']) { final int n when n > 0 => n + 1, _ => 2 };
     }
     final byName = <String, List<_Rec>>{};
     for (final c in codaMarks) {
@@ -1093,7 +1116,7 @@ class _MusicXmlWriter {
     }
     return (
       segnos: segnos, codas: codas, toCoda: toCoda, dalSegno: dalSegno, daCapo: daCapo, fine: fine, times: times, codaTime: codaTime,
-      again: again,
+      fineTimes: fineTimes, again: again, stops: stops,
     );
   }();
 
@@ -1277,8 +1300,8 @@ class _MusicXmlWriter {
   /// unfolded, its notes and rests numbered: each heard where it is played); null where that
   /// can't say: no such run (a piece of no repeats), a jump in words (LilyPond doesn't take one),
   /// voices that don't keep together (a repeat in one, the music written once in another), a run
-  /// not starting where the piece does or not ending where it does, one going back where no repeat
-  /// or D.S. of the score goes back, or on where nothing of its form is.
+  /// not starting where the piece does or not ending where it does (or at a Fine), one going back
+  /// where no repeat or D.S. of the score goes back, or on where nothing of its form is.
   List<int>? _unfoldedOrder() {
     final end = r.end;
     if (end == null || r.unfolded.isEmpty || r.form.any((f) => f['t'] == 'jump')) return null;
@@ -1330,17 +1353,18 @@ class _MusicXmlWriter {
         if (heard.fold(0, (n, h) => n + h.$2.where(folded.containsKey).length) case final known when known > 0) (k, known),
     ]..sort((a, b) => b.$2.compareTo(a.$2));
     for (final (run, _) in runs) {
-      if (_followed(r.unfolded[run]!, r.unfoldedEnds[run], end, folded, lasts, {...marks, ...barlines}, likely) case final order?) {
+      if (_followed(r.unfolded[run]!, r.unfoldedEnds[run], {end, ..._form.stops}, folded, lasts, {...marks, ...barlines}, likely) case final order?) {
         return order;
       }
     }
     return null;
   }
 
-  /// The bars run [heard] (ending at [runEnd]) plays of a score ending at [end] whose notes are
-  /// [folded] (each heard [lasts] long), each place it goes elsewhere (from and to one of [places])
-  /// as [likely] as can be (0: it can't); null where it can't be followed.
-  List<int>? _followed(List<(Frac, List<int>)> heard, Frac? runEnd, Frac end, Map<int, List<Frac>> folded, Map<int, Frac> lasts,
+  /// The bars run [heard] (ending at [runEnd]) plays of a score whose notes are [folded] (each
+  /// heard [lasts] long), stopping at one of [ends] (its end, or a Fine), each place it goes
+  /// elsewhere (from and to one of [places]) as [likely] as can be (0: it can't); null where it
+  /// can't be followed.
+  List<int>? _followed(List<(Frac, List<int>)> heard, Frac? runEnd, Set<Frac> ends, Map<int, List<Frac>> folded, Map<int, Frac> lasts,
       Set<Frac> places, int Function(Frac from, Frac to) likely) {
     if (runEnd == null) return null;
     // Where playing goes on elsewhere in the score: the moment of the run, and how far the
@@ -1404,7 +1428,7 @@ class _MusicXmlWriter {
       }
       reach = u + lasting;
     }
-    if (moves.isEmpty || runEnd + moves.last.$2 != end) return null;
+    if (moves.isEmpty || !ends.contains(runEnd + moves.last.$2)) return null;
     // Its stretches' bars in turn (one going on in the bar the last left, past an ending in it:
     // that bar once).
     final order = <int>[];
@@ -1632,7 +1656,7 @@ class _MusicXmlWriter {
         if (_form.toCoda[bar] case final n?) {
           out.write('<sound tocoda="${xmlEscaped(n)}"${switch (_form.codaTime[bar]) { final t? => ' time-only="$t"', null => '' }}/>\n');
         }
-        if (_form.fine.contains(bar)) out.write('<sound fine="yes"/>\n');
+        if (_form.fine.contains(bar)) out.write('<sound fine="yes"${switch (_form.fineTimes[bar]) { final t? => ' time-only="$t"', null => '' }}/>\n');
         if (_form.dalSegno[bar] case final n?) out.write('<sound dalsegno="${xmlEscaped(n)}"$times/>\n');
         if (_form.daCapo.contains(bar)) out.write('<sound dacapo="yes"$times/>\n');
       }
