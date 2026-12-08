@@ -2064,10 +2064,14 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
     return true;
   }
 
-  /// Before the project goes: offers to save unsaved changes. False: stay. Its autosave waits for
-  /// the answer (one under way finished first: what it wrote isn't asked about), and is off from a
-  /// yes as the project goes ([ProjectDocument.holdAutosave]).
-  Future<bool> _confirmDiscard() async {
+  /// Before the project goes: offers to save unsaved changes. False: stay. Asked once at a time: a
+  /// close and a quit meanwhile (⌘Q in the menu bar) have the one question, and its answer. Its
+  /// autosave waits for the answer (one under way finished first: what it wrote isn't asked about),
+  /// and is off from a yes as the project goes ([ProjectDocument.holdAutosave]).
+  Future<bool> _confirmDiscard() => _discardAsked ??= _askDiscard().whenComplete(() => _discardAsked = null);
+  Future<bool>? _discardAsked;
+
+  Future<bool> _askDiscard() async {
     if (!document.isDirty) return true;
     document.holdAutosave(true);
     var goes = false;
