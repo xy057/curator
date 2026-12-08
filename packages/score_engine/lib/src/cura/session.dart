@@ -106,8 +106,9 @@ class CuraSession {
   static const briefMost = 60000;
 
   /// Requests a prompt may take, and one on code alone, and a helper; helpers a prompt, and at
-  /// once; calls a turn run; characters of a helper's report and of the plan; of the status line.
-  static const steps = 24, codeSteps = 40, helperSteps = 12, helpers = 6, together = 3, callsPerTurn = 8, report = 1500, planChars = 1000, statusChars = 200,
+  /// once; calls a turn run (as the system text says: [CuraTools.callsPerTurn]); characters of a
+  /// helper's report and of the plan; of the status line.
+  static const steps = 24, codeSteps = 40, helperSteps = 12, helpers = 6, together = 3, callsPerTurn = CuraTools.callsPerTurn, report = 1500, planChars = 1000, statusChars = 200,
       instructionsChars = 2000;
 
   /// What the model is asked to sum the conversation up with, after all of it ([_Agent.compact]):

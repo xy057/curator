@@ -42,6 +42,10 @@ class CuraTools {
   /// may keep between runs.
   static const page = 400, luaSteps = 2000000, keep = 1 << 22;
 
+  /// Calls a model's turn runs, as the system text tells it: past them, each answered with a
+  /// request to make it again.
+  static const callsPerTurn = 8;
+
   /// The app's commands (PluginApi's ids) `run cmd` may ever run, the host then saying whether
   /// it does: the view, the MIDI view's look, playback, and edits of what the user selected. None
   /// that opens a file, a dialog or a window, reaches the clipboard, moves to another tab, or is
@@ -240,7 +244,7 @@ class CuraTools {
 ${_reference(host.areas, host.sources, code, host.skills)}
 How to work:
 - Your first prompt comes with the project as it is now, as read gives it, and each later one with what changed since: work from that at once, and read only what isn't there (more of it with from). run lua works things out over the score and the areas, and changes nothing.
-- Make every call you can in one turn: those that don't depend on each other together, and several changes at once.
+- Make every call you can in one turn, ${CuraTools.callsPerTurn} at most: those that don't depend on each other together, and several changes at once.
 - Each write,${code != null || sources.isNotEmpty ? ' edit,' : ''} lanes script and macro is all or nothing: a problem comes back by line and changes nothing. Commands run in order until one is refused.
 - With several steps, keep a plan, sent beside other calls.${helpers ? ' Hand a self-contained part to a helper (agent): it sees nothing of this conversation but the project as it is, so say all it needs.' : ''}
 ${host.memory == null ? '' : _remembers}- Settings and macros are the app's, the same in every project, kept at once: change them only when asked.
@@ -359,7 +363,7 @@ How to work:
 - Run it (run code) when the task needs it seen working, then read problems and log.''' : '''
 - It isn't yours to run: the user runs it. Say what to try.'''}
 - Asked about an error: read problems and log first, then the code they point at.
-- Make every call you can in one turn: those that don't depend on each other together, and several edits at once. With several steps, keep a plan, sent beside other calls.${helpers ? ' Hand a self-contained part to a helper (agent): it sees nothing of this conversation but the code as it is, so say all it needs.' : ''}
+- Make every call you can in one turn, ${CuraTools.callsPerTurn} at most: those that don't depend on each other together, and several edits at once. With several steps, keep a plan, sent beside other calls.${helpers ? ' Hand a self-contained part to a helper (agent): it sees nothing of this conversation but the code as it is, so say all it needs.' : ''}
 ${memory ? _remembers : ''}${prefs.askFirst ? _askFirst(kind.runs ? 'the code or run it' : 'the code', helpers: helpers) : ''}- Ask only what is the user's to decide. ${_answer(prefs)}: what changed and where, and what you couldn't do. Show code only when asked, or a few lines of it.''';
 
   /// [text]'s first [most] UTF-16 units at most, a character of two units kept whole or not at

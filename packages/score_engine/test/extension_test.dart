@@ -698,7 +698,7 @@ void main() {
     // prompt with a plan, a helper and a question, room made, a stop, each wire's turns.
     {
       final host = CuraTestHost(), system = CuraTools.system(host);
-      expect(system, allOf(contains('- display*: transition'), contains('Also: pdf. '), isNot(contains('- pdf'))));
+      expect(system, allOf(contains('- display*: transition'), contains('Also: pdf. '), isNot(contains('- pdf')), contains('in one turn, 8 at most: ')));
       // The skills: listed in the system text, each read whole when it fits; counted as read skill.
       expect(system, contains('\n\nSkills, a recipe each for a kind of task (read skill <name>): read the one that fits before you begin.\n'
           '- tidy: tidying the display\n\nHow to work:'));
