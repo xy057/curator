@@ -60,27 +60,41 @@ Iterable<({(String, String) key, String shown, bool named, int at})> _reached(_G
     final i = gaps.skip(from);
     return tokens.putIfAbsent(i, () => _token(s, i)); // read once, however many words are skipped to it
   }
-  for (final MapEntry(key: w, value: (:shown, :before, :assigned)) in _reaching.entries) {
-    for (final m in w.allMatches(s)) {
-      var i = m.end, named = false;
-      for (var k = 0; k < before && !named; k++) {
-        final arg = token(i);
-        named = arg.kind == _Kind.other || arg.kind == _Kind.elsewhere;
-        i = arg.end;
-      }
-      var file = token(i);
-      if (assigned) {
-        if (file.kind != _Kind.equals) {
-          // not given here: in Scheme, or in words; or by an = of another file's
-          yield (key: (w, file.text), shown: shown, named: file.kind == _Kind.elsewhere, at: m.start);
-          continue;
-        }
-        file = token(file.end);
-      }
-      yield (key: (w, file.text), shown: shown, named: named || file.kind != _Kind.string && file.kind != _Kind.word, at: m.start);
+  for (var at = 0; at < s.length; at++) {
+    final words = _reachingFirst[s.codeUnitAt(at)];
+    if (words == null) continue;
+    String? found;
+    for (var k = 0; k < words.length && found == null; k++) {
+      if (s.startsWith(words[k], at)) found = words[k];
     }
+    if (found == null) continue;
+    final w = found;
+    final (:shown, :before, :assigned) = _reaching[w]!;
+    final start = at;
+    at += w.length - 1;
+    var i = start + w.length, named = false;
+    for (var k = 0; k < before && !named; k++) {
+      final arg = token(i);
+      named = arg.kind == _Kind.other || arg.kind == _Kind.elsewhere;
+      i = arg.end;
+    }
+    var file = token(i);
+    if (assigned) {
+      if (file.kind != _Kind.equals) {
+        // not given here: in Scheme, or in words; or by an = of another file's
+        yield (key: (w, file.text), shown: shown, named: file.kind == _Kind.elsewhere, at: start);
+        continue;
+      }
+      file = token(file.end);
+    }
+    yield (key: (w, file.text), shown: shown, named: named || file.kind != _Kind.string && file.kind != _Kind.word, at: start);
   }
 }
+
+/// [_reaching]'s words by what they start with.
+final _reachingFirst = <int, List<String>>{
+  for (final w in _reaching.keys) w.codeUnitAt(0): [for (final other in _reaching.keys) if (other.codeUnitAt(0) == w.codeUnitAt(0)) other],
+};
 
 enum _Kind { string, word, atom, equals, elsewhere, other }
 
@@ -113,11 +127,63 @@ enum _Kind { string, word, atom, equals, elsewhere, other }
 /// [curaScheme], a grob callback, or `t`, `f`, `true` and `false` (the second `#` of `##t` reads
 /// `t`, so those are taken after a `#` too). As LilyPond reads a name it gives a value: a string
 /// of it (`"list"`), or a word of letters it starts whatever is before it (`2list`, `_list`: past
-/// the syntax error LilyPond takes `list = …`), not one inside a longer word (`my-list`).
-final _named = RegExp('"(ly:[a-z][a-z0-9-]*::[a-z][a-z0-9-]*|${_alternatives(_names)})"'
-    '|(?<!$_letter)(?<!$_letter[-_])(${_alternatives(_names.where(_word.hasMatch))})');
+/// the syntax error LilyPond takes `list = …`), not one inside a longer word (`my-list`). Each of
+/// [s]'s, with where it is, in a time that grows with [s] alone: each word read once, whole (a name
+/// is one), each string to the next `"`.
+Iterable<({String name, int start, int end})> _named(String s) sync* {
+  var i = 0;
+  while (i < s.length) {
+    final c = s.codeUnitAt(i);
+    if (c == 0x22) {
+      final close = s.indexOf('"', i + 1);
+      if (close > i && close - i <= 257) {
+        final name = s.substring(i + 1, close);
+        if (_names.contains(name) || _callback.hasMatch(name)) {
+          yield (name: name, start: i, end: close + 1);
+          i = close + 1;
+          continue;
+        }
+      }
+      i++;
+    } else if (_Run._letter(c)) {
+      final end = _wordEnd(s, i);
+      if (_wordNames[(end - i) << 16 | c] case final names?) {
+        for (var k = 0; k < names.length; k++) {
+          if (s.startsWith(names[k], i)) {
+            yield (name: names[k], start: i, end: end);
+            break;
+          }
+        }
+      }
+      i = end;
+    } else {
+      i++;
+    }
+  }
+}
 
-const _names = [...curaScheme, ..._Strict._bare];
+const _names = {...curaScheme, ..._Strict._bare};
+
+/// Those of [_names] that are words, by their length and first character (`length << 16 | first`).
+final _wordNames = <int, List<String>>{
+  for (final name in _names)
+    if (_word.hasMatch(name)) name.length << 16 | name.codeUnitAt(0): [for (final other in _names) if (_word.hasMatch(other) && other.length == name.length && other.codeUnitAt(0) == name.codeUnitAt(0)) other],
+};
+
+/// Past the word of LilyPond's at [i]: its letters ([_Run._letter]), `-` or `_` only between them.
+int _wordEnd(String s, int i) {
+  while (i < s.length) {
+    final c = s.codeUnitAt(i);
+    if (_Run._letter(c)) {
+      i++;
+    } else if ((c == 0x2D || c == 0x5F) && i + 1 < s.length && _Run._letter(s.codeUnitAt(i + 1))) {
+      i += 2;
+    } else {
+      break;
+    }
+  }
+  return i;
+}
 
 /// A letter to LilyPond's lexer (which takes every byte of a character not ASCII for one), and
 /// what goes on with a word of its own past where it is (`\versions`, `\version-x`).
@@ -125,8 +191,6 @@ const _letter = r'[A-Za-z\u0080-￿]', _wordGoesOn = '$_letter|[-_]$_letter';
 
 /// A word of LilyPond's: letters, `-` or `_` only between them.
 final _word = RegExp(r'^[A-Za-z]+([-_][A-Za-z]+)*$');
-
-String _alternatives(Iterable<String> words) => ([...words]..sort((a, b) => b.length - a.length)).map(RegExp.escape).join('|');
 
 /// Each of [_named]'s names [gaps]' text gives a value, past what gives LilyPond's parser nothing
 /// ([_Gaps.skip]: `list = …`, `"list" %{ %} = …`, `list \version "2.26.0" = …`, `list.x = …`),
@@ -163,10 +227,10 @@ Iterable<({String name, (String, String) given, bool calls, bool elsewhere, int 
         ? (given: '…@$at', calls: true, elsewhere: false)
         : (given: '$path = $first', calls: _naming(s, at), elsewhere: false);
   }
-  for (final m in _named.allMatches(s)) {
-    final name = m[1] ?? m[2]!, i = gaps.skip(m.end);
+  for (final (:name, :start, :end) in _named(s)) {
+    final i = gaps.skip(end);
     if (read.putIfAbsent(i, () => assignment(i)) case final a?) {
-      yield (name: name, given: (name, a.given), calls: a.calls, elsewhere: a.elsewhere, at: m.start);
+      yield (name: name, given: (name, a.given), calls: a.calls, elsewhere: a.elsewhere, at: start);
     }
   }
   for (final i in {gaps.skip(0), for (final file in gaps.includes) if (file.name != null) gaps.skip(file.end)}) {
@@ -264,6 +328,9 @@ class _Gaps {
   /// Each name [s] gives a value, and each `=` giving one in another file ([_given]).
   late final given = _given(this).toList();
 
+  /// Each of [_reaching]'s words in [s] ([_reached]).
+  late final reached = _reached(this).toList();
+
   int skip(int i) {
     final passed = <int>[];
     while (i < s.length) {
@@ -349,9 +416,11 @@ class _Gaps {
 /// even inside comments, and a `%` in a lyric is no comment), so each one in the text is read as
 /// Scheme wherever it is, as Guile reads it: what Cura adds there is only plain values and
 /// [curaScheme]'s words, token for token; what was there (the user's, whatever it is) may stay,
-/// move, or go, but not out of a comment it is only in ([_comments]). Of the rest Cura adds: an `\include` only of [files], nothing of [_reaching] (nor
-/// another file for one of the user's), no value for a word of [curaScheme] that its Scheme could
-/// call ([_given]); and nothing at all while a file includes one, or names what one of
+/// move, or go, but what LilyPond ran none of (in a comment, a string or other Scheme) stays so: of
+/// each, it may run no more than it surely did ([_Run]). Of the rest Cura adds: an `\include` only of
+/// [files], nothing of [_reaching] (nor another file for one of the user's), no value for a word of
+/// [curaScheme] that its Scheme could call ([_given]); of the user's, as of Scheme, none more where
+/// LilyPond reads them than it surely did. And nothing at all while a file includes one, or names what one of
 /// [_reaching] reaches, by a variable, by Scheme or by another file, which any string could point
 /// elsewhere; nor while a value is given across files (an `=` first in a file or after an
 /// `\include`, a value at a file's end or in an `\include`: LilyPond reads an included file's
@@ -368,7 +437,7 @@ String? curaLilyPondGuard(String before, String after, {required String path, re
       return '$path: the score includes a file by a variable or by Scheme (${where(i.at)}; one in a comment counts too), which any '
           'change could point elsewhere, so changing it is the user’s';
     }
-    if (_reached(of(text)).where((r) => r.named).firstOrNull case final r?) {
+    if (of(text).reached.where((r) => r.named).firstOrNull case final r?) {
       return '$path: the score names the file ${r.shown} reaches by a variable, by Scheme or by another file (${where(r.at)}; one in a '
           'comment counts too), which any change could point elsewhere, so changing it is the user’s';
     }
@@ -392,15 +461,13 @@ String? curaLilyPondGuard(String before, String after, {required String path, re
   // Scheme is read again for each # in it, so a score nested past any real one's depth is the user's.
   var left = 16 * (before.length + after.length) + (1 << 20);
   final deep = '$path: the score’s Scheme is too long or nested too deep to check, so changing it is the user’s';
-  // ...and of it, how much is out of any comment ([_comments]): what is only in one stays there.
-  final was = <String, int>{}, wasOut = <String, int>{}, out = <String, List<int>>{};
-  final commentedBefore = _commented(of(before)), commentedAfter = _commented(of(after));
+  final was = <String, int>{}, wasAt = <(String, int)>[], kept = <(String, int)>[];
   for (final at in _sigils(before)) {
     final end = _end(before, at);
     if ((left -= end - at) < 0) return deep;
     final text = before.substring(at, end);
     was[text] = (was[text] ?? 0) + 1;
-    if (!commentedBefore(at)) wasOut[text] = (wasOut[text] ?? 0) + 1;
+    wasAt.add((text, at));
   }
   final bad = <String>{};
   var refused = 0;
@@ -415,7 +482,7 @@ String? curaLilyPondGuard(String before, String after, {required String path, re
     final n = was[text] ?? 0;
     if (n > 0) {
       was[text] = n - 1;
-      if (!commentedAfter(at)) (out[text] ??= []).add(at);
+      kept.add((text, at));
     } else {
       bad.add(word);
       if (++refused == 6) break; // enough to say; each more could be read to the text's end
@@ -426,48 +493,72 @@ String? curaLilyPondGuard(String before, String after, {required String path, re
     return '$path: the Scheme you add may use only plain values and the words docs/scheme lists, not $listed (a # or \$ '
         'anywhere, even in a string or a comment, is read as Scheme)';
   }
-  for (final MapEntry(key: text, value: at) in out.entries) {
-    if (at.length <= (wasOut[text] ?? 0)) continue;
-    final shown = text.length > 24 ? '${CuraTools.clip(text, 24)}…' : text;
-    return '$path: the score has "$shown" only in a comment ($path line ${'\n'.allMatches(after.substring(0, at.last)).length + 1}), '
-        'so bringing it out of one is the user’s';
+  // What of the user's LilyPond runs none of (in a comment, a string or other Scheme) stays so: of each of it kept,
+  // LilyPond may run no more now than it surely did ([_Run]).
+  final ran = _Run(of(before)), runs = _Run(of(after));
+  String line(String text, int at) => '$path line ${'\n'.allMatches(text.substring(0, at)).length + 1}';
+  String? broughtOut<K>(List<(K, int)> was, List<(K, int)> kept, String Function(K) shown, {required bool scheme}) {
+    final surely = <K, int>{}, unsure = <K>{}, may = <K, List<int>>{};
+    for (final (key, at) in was) {
+      if (scheme ? ran.runs(at) : ran.reads(at)) surely[key] = (surely[key] ?? 0) + 1;
+      if (at >= ran.known) unsure.add(key);
+    }
+    for (final (key, at) in kept) {
+      if (scheme ? runs.mayRun(at) : runs.mayRead(at)) (may[key] ??= []).add(at);
+    }
+    for (final MapEntry(:key, value: at) in may.entries) {
+      if (at.length <= (surely[key] ?? 0)) continue;
+      final where = at.last >= runs.known ? line(after, runs.known) : unsure.contains(key) ? line(before, ran.known) : null;
+      return where == null
+          ? '$path: the score has ${shown(key)} only where LilyPond runs none of it (in a comment, a string or other Scheme), so '
+              'bringing it out (${line(after, at.last)}) is the user’s'
+          : '$path: the score has text LilyPond reads one way in notes and another in lyrics or markup ($where), which leaves '
+              'unknown whether it runs ${shown(key)} after it, so changing it is the user’s';
+    }
+    return null;
   }
-  final reached = <(String, String), int>{};
-  for (final r in _reached(of(before))) {
-    reached[r.key] = (reached[r.key] ?? 0) + 1;
+  if (broughtOut(wasAt, kept, (text) => '"${text.length > 24 ? '${CuraTools.clip(text, 24)}…' : text}"', scheme: true) case final refused?) {
+    return refused;
   }
-  for (final r in _reached(of(after))) {
+  final reached = <(String, String), int>{}, reachedAt = [for (final r in of(before).reached) (r.key, r.at)], reaching = <((String, String), int)>[];
+  for (final (key, _) in reachedAt) {
+    reached[key] = (reached[key] ?? 0) + 1;
+  }
+  for (final r in of(after).reached) {
     final n = reached[r.key] ?? 0;
     if (n == 0) return '$path: ${r.shown} reaches outside the score (one in a comment counts too), so it is the user’s to add or point elsewhere';
     reached[r.key] = n - 1;
+    reaching.add((r.key, r.at));
   }
-  final given = <(String, String), int>{};
-  for (final g in of(before).given) {
-    given[g.given] = (given[g.given] ?? 0) + 1;
+  if (broughtOut(reachedAt, reaching, (key) => _reaching[key.$1]!.shown, scheme: false) case final refused?) return refused;
+  final given = <(String, String), int>{}, givenAt = [for (final g in of(before).given) (g.given, g.at)], giving = <((String, String), int)>[];
+  for (final (key, _) in givenAt) {
+    given[key] = (given[key] ?? 0) + 1;
   }
   for (final g in of(after).given) {
     final n = given[g.given] ?? 0;
     if (n > 0) {
       given[g.given] = n - 1;
+      if (g.calls) giving.add((g.given, g.at));
     } else if (g.calls) {
       return '$path: "${g.name} =" gives a word the Scheme you add may use a value of its own: name it otherwise';
     }
   }
-  final wasIncluded = <String, int>{};
-  for (final i in of(before).includes) {
-    wasIncluded[i.name!] = (wasIncluded[i.name] ?? 0) + 1;
+  if (broughtOut(givenAt, giving, (key) => '"${key.$1} ="', scheme: false) case final refused?) return refused;
+  final wasIncluded = <String, int>{}, includedAt = [for (final i in of(before).includes) (i.name!, i.at)], including = <(String, int)>[];
+  for (final (name, _) in includedAt) {
+    wasIncluded[name] = (wasIncluded[name] ?? 0) + 1;
   }
   final folder = path.contains('/') ? path.substring(0, path.lastIndexOf('/') + 1) : '';
-  for (final i in [for (final i in of(after).includes) i.name!]) {
-    final n = wasIncluded[i] ?? 0;
-    if (n > 0) {
-      wasIncluded[i] = n - 1;
-      continue;
-    }
+  for (final (name: i!, :at, end: _) in of(after).includes) {
     final own = !i.startsWith('/') && !i.contains('..') && !i.contains(r'\') && (files.contains(i) || files.contains('$folder$i'));
-    if (!own) return '$path: \\include "$i" names none of the score’s files (${files.join(', ')})';
+    if (own) continue;
+    final n = wasIncluded[i] ?? 0;
+    if (n == 0) return '$path: \\include "$i" names none of the score’s files (${files.join(', ')})';
+    wasIncluded[i] = n - 1;
+    including.add((i, at));
   }
-  return null;
+  return broughtOut(includedAt, including, (name) => '\\include "$name"', scheme: false);
 }
 
 /// Whether the value at [i] of [s] could be what a name holds that Cura's Scheme calls: a `\name`
@@ -490,44 +581,175 @@ int _end(String s, int at) {
   return r.i.clamp(at + 1, s.length);
 }
 
-/// Where the comments of [gaps]' text are, as LilyPond's notes are read: from a `%` after a blank
-/// or at the text's start, past its line or its `%}` ([_Gaps._comment]); strings and Scheme read
-/// past. Not LilyPond's own reading in every mode (a `%` in a lyric's word is none), so what it
-/// finds makes the guard refuse more (Scheme only in a comment brought out of it), never less.
-List<(int, int)> _comments(_Gaps gaps) {
-  final s = gaps.s, out = <(int, int)>[];
-  var i = 0;
-  while (i < s.length) {
-    final c = s[i];
-    if (c == '%' && (i == 0 || ' \t\r\n\f'.contains(s[i - 1]))) {
-      final end = gaps._comment(i);
-      out.add((i, end));
-      i = end;
-    } else if (c == '"') {
-      i++;
-      while (i < s.length && s[i] != '"') {
-        i += s[i] == r'\' ? 2 : 1;
+/// What of [gaps]' text LilyPond runs, as its lexer reads it in any mode (notes, lyrics, markup):
+/// each `#` and `$` it reads as Scheme of the text's own ([runs]: not one in a comment, a string or
+/// other Scheme), and each word it reads ([reads]: not one in a comment or a string, nor in Scheme's
+/// own), as far as [known]. Past [known] the modes read the text otherwise, so what is there may run
+/// or not: a `%` that is a comment in notes but part of a word in lyrics and markup (`la%`, and a
+/// `\%`, a word in notes) with a string, Scheme, a `\` or a `%{` after it on its line, or a `%{`
+/// itself; a `\#` or `\$` (Scheme in markup only); what isn't the string or number `\version`,
+/// `\sourcefilename`, `\sourcefileline` and `\include` read (a character LilyPond takes and says
+/// so, but not in markup), or a `\` in the file `\include` names, which ends it only there.
+class _Run {
+  _Run(_Gaps gaps)
+      : s = gaps.s,
+        known = gaps.s.length {
+    var i = 0, bound = true; // whether a % at i is a comment in every mode
+    while (i < s.length) {
+      final c = s.codeUnitAt(i);
+      if (_white(c) || c == 0x7B || c == 0x7D) {
+        i++;
+        bound = true;
+      } else if (c == 0x25) {
+        if (!bound && !_clean(i)) {
+          known = i;
+          return;
+        }
+        i = _note(i, gaps._comment(i));
+        bound = true;
+      } else if (c == 0x22) {
+        _strings.add(i);
+        i = _note(i, _stringEnd(i));
+        bound = true;
+      } else if (c == 0x23 || c == 0x24) {
+        _sigils.add(i);
+        final r = _Reader(s, dead: _dead)..i = i + 1;
+        if (r.i < s.length && s.codeUnitAt(r.i) == 0x40) r.i++; // $@ splices a list
+        r._datum();
+        i = math.max(r.i, i + 1);
+        bound = true;
+      } else if (c != 0x5C) {
+        i++;
+        bound = false;
+      } else if (i + 1 == s.length) {
+        i++;
+      } else if (s.codeUnitAt(i + 1) case final d when !_letter(d)) {
+        if (d == 0x23 || d == 0x24 || d == 0x25 && !_clean(i + 1)) {
+          known = i;
+          return;
+        }
+        if (d == 0x22) {
+          i = _note(i, _stringEnd(i + 1)); // \"…": a word in quotes
+        } else if (d == 0x25) {
+          i = _note(i, gaps._line[i]);
+        } else {
+          // \\, or \ and a character: a word of its own but in markup, where the \ is none and the character
+          // starts the next (in markup and elsewhere, what follows \\)
+          i += 2;
+        }
+        bound = d == 0x22 || d == 0x25 || d == 0x5C || _white(d) || d == 0x7B || d == 0x7D;
+      } else {
+        final end = _wordEnd(s, i + 1), word = s.substring(i + 1, end);
+        i = end;
+        bound = true;
+        if (word == 'include' || word == 'version' || word == 'sourcefilename' || word == 'sourcefileline') {
+          // what LilyPond reads after it: past blanks (and comments, after \include only), the file's name or its
+          // version, to the next " whatever is before it; the line's number
+          while (i < s.length && (_white(s.codeUnitAt(i)) || word == 'include' && s.codeUnitAt(i) == 0x25)) {
+            i = s.codeUnitAt(i) == 0x25 ? _note(i, gaps._comment(i)) : i + 1;
+          }
+          if (i == s.length) break;
+          final d = s.codeUnitAt(i);
+          if (word == 'sourcefileline') {
+            if (_lineNumber.matchAsPrefix(s, i) case final m?) {
+              i = m.end;
+              bound = false; // a word in markup, a % after it part of it
+              continue;
+            }
+          } else if (d == 0x22) {
+            final close = s.indexOf('"', i + 1), end = close < 0 ? s.length : close + 1;
+            if (!s.substring(i, end).contains(r'\')) {
+              i = _note(i, end);
+              continue;
+            }
+          } else if (word == 'include' && (d == 0x5C || d == 0x23 || d == 0x24)) {
+            continue; // a file named by a variable or by Scheme, which the guard refuses
+          }
+          known = i;
+          return;
+        }
       }
-      i++;
-    } else if (c == '#' || c == r'$') {
-      i = _end(s, i);
-    } else {
-      i += c == r'\' ? 2 : 1;
     }
   }
-  return out;
+
+  final String s;
+
+  /// How far the text reads the same in every mode.
+  int known;
+
+  /// Where each `#` and `$` of the text's own Scheme is, and each string; where nothing is read that runs, in
+  /// order and apart ([_deadSpan]).
+  final _sigils = <int>{}, _strings = <int>{};
+  final _dead = <(int, int)>[];
+
+  static bool _white(int c) => c == 0x20 || c == 0x09 || c == 0x0A || c == 0x0D || c == 0x0C;
+
+  /// A letter to LilyPond's lexer: ASCII's, and every byte of a character that isn't ASCII.
+  static bool _letter(int c) => c >= 0x41 && c <= 0x5A || c >= 0x61 && c <= 0x7A || c >= 0x80;
+
+  int _note(int from, int to) {
+    _deadSpan(_dead, from, to);
+    return to;
+  }
+
+  /// Past the string whose `"` is at [i] (to the text's end if it never ends).
+  int _stringEnd(int i) {
+    for (i++; i < s.length && s.codeUnitAt(i) != 0x22; i++) {
+      if (s.codeUnitAt(i) == 0x5C) i++;
+    }
+    return math.min(i + 1, s.length);
+  }
+
+  /// Whether the `%` at [p], a comment in notes but maybe part of a word in lyrics and markup, leaves
+  /// the text read alike either way: not a `%{`, with no string, Scheme, `\` or `%{` after it on its
+  /// line before a `%` after a blank or a brace, which is a comment either way.
+  bool _clean(int p) {
+    if (p + 1 < s.length && s.codeUnitAt(p + 1) == 0x7B) return false;
+    for (var k = p + 1; k < s.length; k++) {
+      switch (s.codeUnitAt(k)) {
+        case 0x0A || 0x0D:
+          return true;
+        case 0x22 || 0x5C || 0x23 || 0x24:
+          return false;
+        case 0x25:
+          if (k + 1 < s.length && s.codeUnitAt(k + 1) == 0x7B) return false;
+          final b = s.codeUnitAt(k - 1);
+          if (b == 0x20 || b == 0x09 || b == 0x0C || b == 0x7B || b == 0x7D) return true;
+      }
+    }
+    return true;
+  }
+
+  bool _inDead(int at) {
+    var lo = 0, hi = _dead.length; // spans starting at or before at
+    while (lo < hi) {
+      final mid = (lo + hi) >> 1;
+      if (_dead[mid].$1 <= at) {
+        lo = mid + 1;
+      } else {
+        hi = mid;
+      }
+    }
+    return lo > 0 && at < _dead[lo - 1].$2;
+  }
+
+  /// Whether LilyPond surely runs the Scheme at [at]'s `#` or `$`, and whether it may.
+  bool runs(int at) => at < known && _sigils.contains(at);
+  bool mayRun(int at) => at >= known || _sigils.contains(at);
+
+  /// Whether LilyPond surely reads the word at [at] (a string's `"` as the word it may be), and
+  /// whether it may.
+  bool reads(int at) => at < known && (_strings.contains(at) || !_inDead(at));
+  bool mayRead(int at) => at >= known || _strings.contains(at) || !_inDead(at);
 }
 
-/// Whether a place of [gaps]' text is in one of its comments ([_comments]), asked in turn.
-bool Function(int at) _commented(_Gaps gaps) {
-  final comments = _comments(gaps);
-  var k = 0;
-  return (at) {
-    while (k < comments.length && comments[k].$2 <= at) {
-      k++;
-    }
-    return k < comments.length && comments[k].$1 <= at;
-  };
+/// Notes [from]…[to] in [dead], kept in order and apart: a span holding those noted last (a datum
+/// left out, with its strings) takes their place.
+void _deadSpan(List<(int, int)> dead, int from, int to) {
+  while (dead.isNotEmpty && dead.last.$1 >= from) {
+    dead.removeLast();
+  }
+  if (to > from) dead.add((from, to));
 }
 
 /// What in the Scheme after [s]'s `#` or `$` at [at] isn't Cura's to add ([bad]; null: none),
@@ -664,7 +886,8 @@ List<({String topic, String text})> curaLilyPondDocs(String settings) => [
             'and \$ you add is read so, even in a string or a comment: write ♯ or \\sharp in text. No define, lambda, let, ` '
             'or ,; no markup in Scheme (write \\markup) and no variable of the score’s (write \\name); nothing that reads or '
             'writes files, runs programs or loads code; none of these words, a callback, t, f, true or false given a value '
-            '(list = …). The user’s own text, its Scheme with it, may stay where it is, move, or go. \\include names only the '
+            '(list = …). The user’s own text, its Scheme with it, may stay where it is, move, or go, but what of it LilyPond runs '
+            'none of (in a comment, a string or other Scheme) stays so. \\include names only the '
             'score’s own files; \\epsfile, \\image, \\verbatim-file, \\postscript, \\bookOutputName, \\bookOutputSuffix, '
             'output-filename and output-suffix are the user’s to add or point elsewhere. A score that includes a file, or names '
             'the file one of these reaches, by a variable, by Scheme or from another file is the user’s to change; so is one that '
@@ -689,9 +912,17 @@ List<({String topic, String text})> curaLilyPondDocs(String settings) => [
 /// Reads a score's text as LilyPond does as far as its shape goes (its comments, strings, braces
 /// and `<<`), its Scheme as Guile does: where a datum ends ([_datum]).
 class _Reader {
-  _Reader(this.s);
+  _Reader(this.s, {this.dead});
   final String s;
   var i = 0;
+
+  /// Where to note what of the Scheme read runs nothing ([_deadSpan]): its strings and comments, and
+  /// those of the LilyPond in it.
+  final List<(int, int)>? dead;
+
+  void _note(int from) {
+    if (dead case final dead?) _deadSpan(dead, from, i);
+  }
   final shape = <({int line, String message})>[];
 
   /// Where each line after the first starts.
@@ -761,6 +992,7 @@ class _Reader {
     }
     if (i >= s.length) shape.add((line: _line(from), message: 'a string is never ended'));
     i = i >= s.length ? s.length : i + 1;
+    _note(from);
   }
 
   /// Guile's: `'`, `` ` `` and `,` start a datum but end none.
@@ -774,8 +1006,10 @@ class _Reader {
 
   void _space() {
     while (i < s.length) {
+      final from = i;
       if (' \t\r\n\f'.contains(s[i])) {
         i++;
+        continue;
       } else if (s[i] == ';') {
         final nl = s.indexOf('\n', i);
         i = nl < 0 ? s.length : nl;
@@ -802,6 +1036,7 @@ class _Reader {
       } else {
         return;
       }
+      _note(from);
     }
   }
 
@@ -872,7 +1107,7 @@ class _Reader {
   void _embedded() {
     final from = i - 2;
     while (i < s.length) {
-      final c = s[i++];
+      final at = i, c = s[i++];
       if (c == '#' && i < s.length && s[i] == '}') {
         i++;
         return;
@@ -886,6 +1121,8 @@ class _Reader {
           if (d == '"') break;
           if (d == r'\') i++;
         }
+        i = math.min(i, s.length);
+        _note(at);
       } else if (c == '%' && i < s.length) {
         final d = s[i++];
         if (d == '{') {
@@ -894,6 +1131,8 @@ class _Reader {
         } else if (d != '\n') {
           while (i < s.length && s[i++] != '\n') {}
         }
+        i = math.min(i, s.length);
+        _note(at);
       }
     }
     i = s.length;

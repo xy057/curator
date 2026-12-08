@@ -52,7 +52,11 @@ void _openBase(Lua lua) {
     if (a.isEmpty) a.bad(0, 'pcall', 'value expected');
     final depth = lua._depth;
     try {
-      return [true, ...callValue(a[0], a.sublist(1))];
+      // (what it is given and what it gives back copied, paid for as lists made are)
+      lua.spend(a.length - 1);
+      final r = callValue(a[0], a.sublist(1));
+      lua.spend(r.length);
+      return [true, ...r];
     } on LuaLimit {
       rethrow;
     } on LuaError catch (e) {
@@ -72,7 +76,9 @@ void _openBase(Lua lua) {
     List<Object?> handled(Object? error) {
       lua._depth = depth;
       try {
-        return [false, ...handler.call([error])];
+        final r = handler.call([error]);
+        lua.spend(r.length);
+        return [false, ...r];
       } on LuaLimit {
         rethrow;
       } on LuaError {
@@ -82,7 +88,10 @@ void _openBase(Lua lua) {
     }
 
     try {
-      return [true, ...callValue(a[0], a.sublist(2))];
+      lua.spend(a.length - 2);
+      final r = callValue(a[0], a.sublist(2));
+      lua.spend(r.length);
+      return [true, ...r];
     } on LuaLimit {
       rethrow;
     } on LuaError catch (e) {
@@ -135,7 +144,7 @@ void _openBase(Lua lua) {
     return [mt?.field('__metatable') ?? mt];
   });
   lua._next = def('next', (a) {
-    final r = a.table(0, 'next').after(a.at(1));
+    final r = a.table(0, 'next').after(a.at(1), lua);
     return r == null ? const [null] : [r.$1, r.$2];
   });
   def('pairs', (a) {
@@ -244,6 +253,8 @@ void _openTable(Lua lua) {
     'concat': (a) {
       final t = a.table(0, 'concat'), sep = a.stringOr(1, 'concat') ?? '';
       final i = a.integerOr(2, 'concat') ?? 1, j = a.integerOr(3, 'concat') ?? t.length;
+      // (the values it goes through paid for first, as a list of them costs: empty ones too)
+      if (j >= i) lua.spend(j - i + 1);
       final out = StringBuffer();
       for (var k = i; k <= j; k++) {
         final v = t[k];
@@ -252,7 +263,7 @@ void _openTable(Lua lua) {
         out.write(Lua.show(v));
         if (out.length > Lua.maxLength) throw lua._tooBig();
       }
-      lua.steps -= out.length >> 6;
+      lua.spend(out.length);
       return [out.toString()];
     },
     'unpack': (a) => _unpack(lua, a, 'unpack'),
@@ -265,8 +276,16 @@ void _openTable(Lua lua) {
       final list = t.array;
       lua.steps -= list.length;
       if (lua.steps < 0) throw lua._tooLong();
+      // Each comparison paid for, however many the order it is given takes (one that contradicts
+      // itself, many): a builtin's call a step, as a script's function's is, Lua's own `<` one
+      // for every 64.
+      var compared = 0;
       bool before(Object? x, Object? y) {
-        if (by == null) return x is num && y is num ? x < y : less(x, y);
+        if (by == null) {
+          if ((++compared & 63) == 0 && --lua.steps < 0) throw lua._tooLong();
+          return x is num && y is num ? x < y : less(x, y);
+        }
+        if (by is! LuaClosure && --lua.steps < 0) throw lua._tooLong();
         final r = by.call([x, y]);
         return r.isNotEmpty && _truthy(r[0]);
       }

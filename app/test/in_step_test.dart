@@ -377,6 +377,10 @@ void main() {
       // Its key still its own, so not another's too once the switch is off.
       const backslash = KeyChord(LogicalKeyboardKey.backslash);
       expect([KeyMap.standard.takenBy(KeyCommand.metronome, backslash), KeyMap.standard.holderOf(backslash)], [KeyCommand.cura, KeyCommand.cura]);
+      // A user's own \ from before it was Cura's: their command left with none, told of, and so saved (told once).
+      final before = KeyMap.read(jsonEncode({KeyCommand.metronome.name: backslash.write()}));
+      expect([before.taken, before.keysOf(KeyCommand.metronome), KeyMap.read(before.write()).taken],
+          [[(command: KeyCommand.metronome, key: backslash, by: KeyCommand.cura)], isEmpty, isEmpty]);
       expect([for (final b in BarItem.values) if (b.leftOut) b], [BarItem.cura]);
       await settle((s) => s.port != null);
       final listening = CuraMcpServer.state.value;

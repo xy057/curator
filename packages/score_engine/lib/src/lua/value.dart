@@ -191,8 +191,9 @@ final class LuaTable {
 
   /// The key after [key] and its value as `next` gives them (the list's first, then the rest in
   /// the order set); null at the end. A loop of `next` goes through the keys once ([_walk]);
-  /// a key asked out of turn is looked for from the first.
-  (Object, Object?)? after(Object? key) {
+  /// a key asked out of turn is looked for from the first. What it goes past ([lua] pays: the
+  /// nils of the list, the keys before one asked out of turn) is paid for as a list's values are.
+  (Object, Object?)? after(Object? key, Lua lua) {
     var i = 0;
     if (key != null) {
       final at = key is num && key.isFinite && key == key.truncate() ? key.toInt() : 0; // (inf and nan have no int to truncate to)
@@ -204,15 +205,24 @@ final class LuaTable {
         var walk = _walk;
         if (walk == null || walk.current.key != key) {
           walk = hash.entries.iterator;
-          while (walk.moveNext() && walk.current.key != key) {}
+          var passed = 0;
+          while (walk.moveNext() && walk.current.key != key) {
+            passed++;
+          }
+          lua.spend(passed);
         }
         _walk = walk.moveNext() ? walk : null;
         return _walk == null ? null : (walk.current.key, walk.current.value);
       }
     }
+    final from = i;
     for (; i < array.length; i++) {
-      if (array[i] != null) return (i + 1, array[i]);
+      if (array[i] != null) {
+        lua.spend(i - from);
+        return (i + 1, array[i]);
+      }
     }
+    lua.spend(i - from);
     final hash = _hash;
     if (hash == null || hash.isEmpty) return null;
     final walk = _walk = hash.entries.iterator..moveNext();

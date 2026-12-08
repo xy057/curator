@@ -62,6 +62,9 @@ void main() {
       expect((rc.build, rc.label, last.isNewerThan(rc.version, rc.build)), (490, '9.3.0-rc1 (490)', true));
       expect(Release.newest([_release('v9.3.0', body: built(495)), _release('v9.3.0-rc1', body: built(490))])!.build, 495);
       expect(Release.fromJson(_release('v9.3.0', body: '<!-- build: 9 -->'))!.build, isNull, reason: 'only under the install line');
+      expect([for (final name in ['Curator 9.3.0 (495)', 'Curator 9.3.0 (495) again', 'Notes (3)']) Release.fromJson({..._release('v9.3.0'), 'name': name})!.build],
+          [495, null, null], reason: "the workflow's title when the description has lost its line");
+      expect(Release.fromJson({..._release('v9.3.0', body: built(495)), 'name': 'Curator 9.3.0 (7)'})!.build, 495, reason: "the description's first");
       expect(Release.fromJson(_release('v0.0.1', body: built(appBuild + 1)))!.isNewerThanThisApp, isTrue, reason: 'a later build, whatever its version');
       expect(Release.fromJson(_release('v99.0.0'))!.isNewerThanThisApp, isTrue, reason: 'no build: by version');
       expect([Version.tryParse('9.2'), Version.tryParse('v9.2.1+3'), Version.tryParse('9.2.1 b')], [null, null, null]);

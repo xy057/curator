@@ -438,9 +438,12 @@ class FadeSlideSwitcher extends StatelessWidget {
 }
 
 /// A slider's value bubble that hangs below the thumb, pointing up at it: for sliders in the
-/// top toolbar, where the usual bubble above would run off the top of the window.
+/// top toolbar, where the usual bubble above would run off the top of the window. Its [corner] the
+/// style's ([AppStyle.corner]: square in Sky).
 class BelowValueIndicatorShape extends SliderComponentShape {
-  const BelowValueIndicatorShape();
+  const BelowValueIndicatorShape({this.corner = 6});
+
+  final double corner;
 
   static const _padding = EdgeInsets.symmetric(horizontal: 8, vertical: 4);
   static const _gap = 17.0; // from the thumb's centre to the tip of the pointer, clear of its halo
@@ -478,7 +481,7 @@ class BelowValueIndicatorShape extends SliderComponentShape {
       label.height + _padding.vertical,
     );
     final bubble = Path()
-      ..addRRect(RRect.fromRectAndRadius(box, const Radius.circular(6)))
+      ..addRRect(RRect.fromRectAndRadius(box, Radius.circular(corner)))
       ..moveTo(tip.dx - _pointer, box.top + 0.5)
       ..lineTo(tip.dx, tip.dy)
       ..lineTo(tip.dx + _pointer, box.top + 0.5)

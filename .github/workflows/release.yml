@@ -9,7 +9,8 @@
 # (`make versions` checks pubspec.yaml and updater.dart agree, and so does this).
 # The release is titled with its build too ("Curator 0.9.1a (490)"), and its description carries
 # it under `<!-- install -->` as `<!-- build: 490 -->`: the app compares releases by that build
-# (a release's patch may have letters; a build only goes up), so keep that line.
+# (a release's patch may have letters; a build only goes up), so keep that line (the title's is
+# read without it).
 # A version that is already released stops the run before anything is built.
 #
 # A pre-release (the "Pre-release" box) is versioned as any other (0.9.1): only GitHub's mark on

@@ -367,6 +367,14 @@ void main() {
       expect([File(path).existsSync(), held], [false, [false, false, true]]);
       await doc2.save();
       expect([File(path).existsSync(), doc2.isDirty], [true, false]);
+      // Held while its Save? is asked, and from Don't Save as it goes: an autosave writes nothing; let go, it writes.
+      c2.renamePart(part, name: 'Asked', abbreviation: 'As.');
+      doc2.holdAutosave(true);
+      await doc2.autosave();
+      expect([doc2.isDirty, (module(path, 'instruments')['names'] as Map)[part.id]], [true, ['After', 'A.']]);
+      doc2.holdAutosave(false);
+      await doc2.autosave();
+      expect([doc2.isDirty, (module(path, 'instruments')['names'] as Map)[part.id]], [false, ['Asked', 'As.']]);
     }
 
     // A failed save leaves the previous file untouched.
@@ -404,6 +412,38 @@ void main() {
         zip.add(ArchiveFile.bytes('a', [1]));
       });
       expect([both.size, ZipDecoder().decodeBytes(File(path).readAsBytesSync()).findFile('a')?.content, saving()], [File(path).lengthSync(), [1], []]);
+      // A name as long as a name may be is saved all the same, its save's own file named shorter.
+      final long = '${dir.path}/${'a' * 240}.ccs';
+      await ProjectFile.write(long, contents());
+      expect([File(long).existsSync(), saving()], [true, []]);
+      // What saves cut off left beside it a day ago goes with the next save: not one being written, nor a file of another name.
+      final left = ['$path.123-abc.saving', '$path.saving', '${dir.path}/${'a' * 228}.7-f.saving', '$path.456-def.saving', '${dir.path}/safe.saving'];
+      for (final (i, f) in left.indexed) {
+        File(f)
+          ..writeAsBytesSync([1])
+          ..setLastModifiedSync(i == 3 ? DateTime.now() : DateTime(2001));
+      }
+      await ProjectFile.write(path, contents());
+      await ProjectFile.write(long, contents());
+      expect(saving(), unorderedEquals(left.sublist(3)));
+      for (final f in left.sublist(3)) {
+        File(f).deleteSync();
+      }
+      // Saved through a link, the link stays one and its file is written; what the file kept of its own (a Finder tag, who may
+      // write it), it keeps.
+      if (!Platform.isWindows) {
+        final link = Link('${dir.path}/link.ccs')..createSync(path);
+        if (Platform.isMacOS) {
+          await Process.run('xattr', ['-w', 'com.curator.test', 'kept', path]);
+          await Process.run('chmod', ['600', path]);
+        }
+        final wrote = await ProjectFile.write(link.path, contents(), over: (size: File(path).lengthSync(), modified: File(path).lastModifiedSync()));
+        expect([FileSystemEntity.isLinkSync(link.path), wrote.modified, saving()], [true, File(path).lastModifiedSync(), []]);
+        if (Platform.isMacOS) {
+          expect([(await Process.run('xattr', ['-p', 'com.curator.test', path])).stdout, File(path).statSync().mode & 0x1FF], ['kept\n', 0x180]);
+        }
+        link.deleteSync();
+      }
     }
 
     // Every recording travels in the project, each in a folder of its own.

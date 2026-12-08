@@ -46,6 +46,7 @@ import 'lilypond.dart';
 import 'lilypond_dialog.dart';
 import 'lilypond_editor.dart';
 import 'media_converter.dart';
+import 'notices.dart';
 import 'phrase_search_window.dart';
 import 'pdf_ai_model_dialog.dart';
 import 'player_map_view.dart';
@@ -492,6 +493,10 @@ class _AppWindowState extends State<AppWindow> implements PluginWindow {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) plugins.start();
     });
+    // The user's shortcuts the app's own commands have now (a newer version's), told of once.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _tellKeysTaken();
+    });
     // An older Attacca installed is updated, a newer one told of, once the window can say so.
     if (widget.dawLink != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -521,6 +526,19 @@ class _AppWindowState extends State<AppWindow> implements PluginWindow {
       p.label.dispose();
     }
     super.dispose();
+  }
+
+  /// Each of the user's shortcuts that one of the app's own commands has come to have ([AppSettings.keysTaken]),
+  /// its command left with none: said until closed.
+  void _tellKeysTaken() {
+    String name(KeyCommand command) => command.label.tr.replaceFirst(RegExp(r'(…|\.\.\.)$'), '');
+    for (final (:command, :key, :by) in settings.keysTaken) {
+      _messenger?.showStanding(SnackBar(
+        persist: true,
+        showCloseIcon: true,
+        content: Text('{key} is now {taker}’s shortcut, so {command} has none.'.fill({'key': key.label, 'taker': name(by), 'command': name(command)})),
+      ));
+    }
   }
 
   /// Whether no dialog is over the window (its route is the one showing).
@@ -736,11 +754,8 @@ class _AppWindowState extends State<AppWindow> implements PluginWindow {
   @override
   void open(String path) => _openPath(path);
   @override
-  void message(String text) => _messenger
-    // In place of the line showing, never waiting behind it: a command chosen again and again
-    // (Next Mark) says where it is now.
-    ?..clearSnackBars()
-    ..showSnackBar(SnackBar(content: Text(text)));
+  // In place of its own last line: a command chosen again and again (Next Mark) says where it is now.
+  void message(String text) => _messenger?.showInPlace(SnackBar(content: Text(text)), kind: #message);
 
   static PluginProject _asPlugins(_OpenProject project) => (name: project.label.value.name, path: project.label.value.path, edited: project.label.value.edited);
 
@@ -893,7 +908,7 @@ class _AppWindowState extends State<AppWindow> implements PluginWindow {
       for (final way in [if (asking) ...?page?._ways.reversed, if (asking) ?page?._unapplied]) {
         if (!await way.ask() || !mounted || project.closing) return false;
       }
-      // Cura working on it: asked to stop first.
+      // Cura working on it: asked to stop first, stopped once it goes (Save?'s Cancel keeps it going).
       if (asking && page != null && (!await page._curaRun.mayClose() || !mounted || project.closing)) return false;
       if (asking && page != null && page.document.isDirty) {
         _show(project);
@@ -917,6 +932,8 @@ class _AppWindowState extends State<AppWindow> implements PluginWindow {
       }
     }
     if (!goes) return;
+    // Cura's run on it stops now, nothing more asked (its yes above, or let go already).
+    if (page != null && page._curaRun.busy) page._curaRun.stop();
     final tabs = _tabs, at = tabs.indexOf(project), closed = _asPlugins(project);
     tabs.remove(project);
     setState(() => project.closing = true); // its page drops the editor now
@@ -936,8 +953,14 @@ class _AppWindowState extends State<AppWindow> implements PluginWindow {
   Future<AppExitResponse>? _quitting;
 
   Future<AppExitResponse> _exitRequested() => _quitting ??= _askToQuit().then((response) {
-        // Kept open: what a question's yes would have stopped goes on ([QuitGuards.then]).
-        if (response == AppExitResponse.cancel) QuitGuards.stayed();
+        // Kept open: what a question's yes would have stopped goes on ([QuitGuards.then]), and so
+        // does the autosave of a project whose Save? was answered.
+        if (response == AppExitResponse.cancel) {
+          QuitGuards.stayed();
+          for (final project in _projects) {
+            if (!project.closing) project.page?.document.holdAutosave(false);
+          }
+        }
         return response;
       }).whenComplete(() => _quitting = null);
 
@@ -1197,7 +1220,7 @@ class _AppWindowState extends State<AppWindow> implements PluginWindow {
         offstage: !showing,
         child: TickerMode(
           enabled: showing,
-          child: ExcludeFocus(excluding: !showing, child: ScaffoldMessenger(key: messenger, child: child)),
+          child: ExcludeFocus(excluding: !showing, child: Notices(key: messenger, child: child)),
         ),
       );
 
@@ -1923,7 +1946,7 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
   /// The project's music font isn't embedded, nor installed here: Bravura stands in until it is
   /// closed (dismissed by the user).
   void _fontMissing(String name) {
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+    ScaffoldMessenger.of(context).showStanding(SnackBar(
       persist: true,
       showCloseIcon: true,
       content: Text('Can’t find the font “{name}”, so Bravura is filling in.'.fill({'name': name})),
@@ -1933,7 +1956,7 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
   /// The project was saved by Curator 0.11.0-beta1 or before: saving it here (an autosave too) updates
   /// it, and they can't open it then (dismissed by the user).
   void _olderFormat() {
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+    ScaffoldMessenger.of(context).showStanding(SnackBar(
       persist: true,
       showCloseIcon: true,
       content: Text('A project from an older Curator! Saving updates it, so older versions won’t open it after.'.tr),
@@ -1944,7 +1967,7 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
   /// show as nothing, and a save writes them back without changes made to them (dismissed by
   /// the user).
   void _newerModules() {
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+    ScaffoldMessenger.of(context).showStanding(SnackBar(
       persist: true,
       showCloseIcon: true,
       content: Text('A project from a newer Curator! Parts of it can’t be shown here, and changes to them won’t be saved. Update to edit them!'.tr),
@@ -2041,22 +2064,36 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
     return true;
   }
 
-  /// Before the project goes: offers to save unsaved changes. False: stay.
-  Future<bool> _confirmDiscard() async {
+  /// Before the project goes: offers to save unsaved changes. False: stay. Asked once at a time: a
+  /// close and a quit meanwhile (⌘Q in the menu bar) have the one question, and its answer. Its
+  /// autosave waits for the answer (one under way finished first: what it wrote isn't asked about),
+  /// and is off from a yes as the project goes ([ProjectDocument.holdAutosave]).
+  Future<bool> _confirmDiscard() => _discardAsked ??= _askDiscard().whenComplete(() => _discardAsked = null);
+  Future<bool>? _discardAsked;
+
+  Future<bool> _askDiscard() async {
     if (!document.isDirty) return true;
-    final choice = await showAppDialog<String>(
-      context: context,
-      builder: (context) => AppDialog(
-        title: Text('Save your changes to “{name}” first?'.fill({'name': document.title})),
-        content: Text('If you don’t, they’ll be lost.'.tr),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context, 'discard'), child: Text('Don’t Save'.tr)),
-          TextButton(onPressed: () => Navigator.pop(context), child: Text('Cancel'.tr)),
-          FilledButton(onPressed: () => Navigator.pop(context, 'save'), child: Text((document.path == null ? 'Save…' : 'Save').tr)),
-        ],
-      ),
-    );
-    return switch (choice) { 'discard' => true, 'save' => await _save(), _ => false };
+    document.holdAutosave(true);
+    var goes = false;
+    try {
+      await document.saved;
+      if (!mounted || !document.isDirty) return goes = true; // (gone: its autosave too)
+      final choice = await showAppDialog<String>(
+        context: context,
+        builder: (context) => AppDialog(
+          title: Text('Save your changes to “{name}” first?'.fill({'name': document.title})),
+          content: Text('If you don’t, they’ll be lost.'.tr),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context, 'discard'), child: Text('Don’t Save'.tr)),
+            TextButton(onPressed: () => Navigator.pop(context), child: Text('Cancel'.tr)),
+            FilledButton(onPressed: () => Navigator.pop(context, 'save'), child: Text((document.path == null ? 'Save…' : 'Save').tr)),
+          ],
+        ),
+      );
+      return goes = switch (choice) { 'discard' => true, 'save' => await _save(), _ => false };
+    } finally {
+      if (!goes) document.holdAutosave(false);
+    }
   }
 
   Future<void> _guard(Future<void> Function() action, {String? title}) async {
@@ -2119,14 +2156,12 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
     // Cura turned off (the user's own agent taking its place stopped the run): nothing said of it
     // nor offered, its bar not to be shown.
     if (!mounted || !widget.showing || !RemoteAi.harness || CuraBar.shown.value == _curaRun || last == null) return;
-    ScaffoldMessenger.maybeOf(context)
-      ?..clearSnackBars()
-      ..showSnackBar(SnackBar(
-        persist: false, // gone after its time: one with an action stays until it is pressed, the notices after it held up
-        duration: const Duration(seconds: 10),
-        content: Text('Cura: {said}'.fill({'said': curaPlain(last.text)}), maxLines: 2, overflow: TextOverflow.ellipsis),
-        action: SnackBarAction(label: 'Show'.tr, onPressed: () => mounted && widget.showing ? CuraBar.show(_curaRun) : null),
-      ));
+    ScaffoldMessenger.maybeOf(context)?.showInPlace(SnackBar(
+      persist: false, // gone after its time: one with an action stays until it is pressed, the notices after it held up
+      duration: const Duration(seconds: 10),
+      content: Text('Cura: {said}'.fill({'said': curaPlain(last.text)}), maxLines: 2, overflow: TextOverflow.ellipsis),
+      action: SnackBarAction(label: 'Show'.tr, onPressed: () => mounted && widget.showing ? CuraBar.show(_curaRun) : null),
+    ), kind: #cura);
   }
 
   /// What app command [id] does now in this tab, for Cura ([CuraTools.commands]): as the menus and

@@ -393,10 +393,12 @@ class CuraCodeRun extends CuraChat {
     notifyListeners();
   }
 
-  /// [site] closed (its Cancel or Done asked [mayClose] first).
+  /// [site] closed (its Cancel or Done asked [mayClose] first, or quitting did): the run under way
+  /// stops, reaching nothing now.
   void detach(CodeSite site) {
     if (host.code.site != site) return;
     host.code.site = null;
+    if (busy) stop();
     if (_ending) return dispose();
     if (!_disposed) notifyListeners();
   }

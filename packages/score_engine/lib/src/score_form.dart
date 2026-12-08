@@ -26,6 +26,7 @@ class BarForm {
     this.jumpTimes,
     this.codaTimes,
     this.fine = false,
+    this.fineTimes,
   });
 
   /// A forward repeat at its start.
@@ -71,10 +72,11 @@ class BarForm {
   final String? dalSegno, toCoda;
   final bool fine;
 
-  /// The times it is reached on which its D.C. or D.S. ([jumpTimes]) and its To Coda
-  /// ([codaTimes]) are taken (`time-only`: a D.S. taken twice, "D.S. 2 V."); null: a D.C. or D.S.
-  /// the first time, a To Coda the first time after one.
-  final Set<int>? jumpTimes, codaTimes;
+  /// The times it is reached on which its D.C. or D.S. ([jumpTimes]), its To Coda ([codaTimes])
+  /// and its Fine ([fineTimes]) are taken (`time-only`: a D.S. taken twice, "D.S. 2 V."; a Fine
+  /// on a repeat's last time, LilyPond's `\volta 2 \fine`); null: a D.C. or D.S. the first time, a
+  /// To Coda the first time after one, a Fine after one.
+  final Set<int>? jumpTimes, codaTimes, fineTimes;
 
   bool get jumps => repeatStarts > 0 || repeatEnds.isNotEmpty || endings != null || daCapo || dalSegno != null;
 }
@@ -140,6 +142,7 @@ class ScoreForm {
     final daCapo = List.filled(measures.length, false), fine = List.filled(measures.length, false);
     final dalSegno = List<String?>.filled(measures.length, null), toCoda = List<String?>.filled(measures.length, null);
     final jumpTimes = List<Set<int>?>.filled(measures.length, null), codaTimes = List<Set<int>?>.filled(measures.length, null);
+    final fineTimes = List<Set<int>?>.filled(measures.length, null);
     for (final part in parts) {
       for (final (i, measure) in part.findElements('measure').take(measures.length).indexed) {
         for (final sound in measure.findAllElements('sound')) {
@@ -159,7 +162,10 @@ class ScoreForm {
             toCoda[i] = name;
             codaTimes[i] = times;
           }
-          if (value('fine') != null) fine[i] = true;
+          if (value('fine') != null) {
+            fine[i] = true;
+            fineTimes[i] = times;
+          }
         }
         for (final type in measure.findAllElements('direction-type')) {
           if (type.findElements('segno').isNotEmpty && segnos[i].isEmpty) segnos[i].add('');
@@ -271,6 +277,7 @@ class ScoreForm {
           jumpTimes: jumpTimes[i],
           codaTimes: codaTimes[i],
           fine: fine[i],
+          fineTimes: fineTimes[i],
         ),
     ]));
   }
@@ -294,7 +301,7 @@ class ScoreForm {
   /// forward repeat, else where the stretch began) as many times as it says, an ending is played
   /// on its times through, D.C. and D.S. are taken once (or the times they say), and after one
   /// repeats are left out (unless `after-jump`), the last ending is played, To Coda jumps on and
-  /// Fine stops. A repeat in another (or in an ending) is played whole each time through that
+  /// Fine stops (one taken only some times, `time-only`, on those, a D.C. or D.S. or not). A repeat in another (or in an ending) is played whole each time through that
   /// one, as are two that start or end at one bar ([BarForm.repeatStarts], [BarForm.repeatEnds]).
   List<int> playedOrder() {
     if (order case final order?) return [...order];
@@ -363,7 +370,17 @@ class ScoreForm {
       if (open.isEmpty) open.add(_Playing(i + 1, stretch: true));
     }
 
-    while (i < n && out.length < n * 32) {
+    // As long as every play its repeats and jumps make (their times multiplied, as if each were in
+    // all the others), and a form that would never end (a malformed one) stops there: 32 times its
+    // bars at least, a million plays at most.
+    var times = 1;
+    for (final b in bars) {
+      for (final t in [...b.repeatEnds, if (b.daCapo || b.dalSegno != null) (b.jumpTimes?.fold(1, math.max) ?? 1) + 1]) {
+        times = math.min(times * math.max(t, 1), 1 << 20);
+      }
+    }
+    final most = math.max(n * 32, math.min(n * times, 1 << 20));
+    while (i < n && out.length < most) {
       if (jumped && i > origin) jumped = false;
       final bar = bars[i];
       // The repeats it starts, but those being played already (gone back to it): the first of a
@@ -444,7 +461,7 @@ class ScoreForm {
       out.add(i);
       final time = reached[i] = (reached[i] ?? 0) + 1;
 
-      if (jumped && bar.fine) break;
+      if (bar.fine && (bar.fineTimes?.contains(time) ?? jumped)) break;
       if (bar.toCoda != null && (bar.codaTimes?.contains(time) ?? (jumped && taken.add(-i - 1)))) {
         final coda = marker((b) => b.codas, bar.toCoda!, (j) => j > i);
         if (coda != null) {

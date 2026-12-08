@@ -3,7 +3,9 @@
 // page never loads stays out: the renderers a JavaScript build doesn't use, debug symbols, and
 // the app's own assets (the sample project, the player itself, the translations, Align's model,
 // the desktop's sound engine, the licences of the desktop's libraries, Curator's own a second time,
-// the desktop's Sky typefaces and its icons, which the font manifest then names none of).
+// the desktop's Sky typefaces and its icons, which the font manifest then names none of, and what
+// only the desktop reads: Attacca, the AI exam, the app's icon, the help, the Lua plugins, LilyPond's
+// settings, the web plugins, a page carrying its own of each it has).
 // Run from app/: `dart run tool/pack_web_player.dart` (`make web-player` does).
 import 'dart:convert';
 import 'dart:io';
@@ -15,6 +17,7 @@ const _left = [
   r'^canvaskit/(skwasm|wimp)',
   r'^canvaskit/webparagraph/',
   r'^assets/assets/(demo|web_player|l10n|basic_pitch)/', // (the player is in English)
+  r'^assets/assets/(daw_link|exam|icon|help|plugins|lilypond|licenses|web_plugins)/', // the desktop's alone
   r'^assets/packages/flutter_soloud/',
   r'^assets/packages/score_engine/assets/licenses/', // Verovio's and PDFium's: neither is in a page
   r'^assets/assets/LICENSE\.txt$', // Curator's: a page has it once, as LICENSE.txt (below)

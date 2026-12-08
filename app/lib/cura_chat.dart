@@ -294,6 +294,13 @@ abstract class CuraChat extends ChangeNotifier {
 
   void _event(CuraEvent e) {
     if (e.use case final use? when e.kind == CuraEventKind.called) AiUsage.shared.called(use);
+    if (e.kind == CuraEventKind.report) {
+      // A helper's report: what it said, and that it didn't finish (stopped by the user, the run's
+      // own line says so).
+      if (e.text.trim().isNotEmpty) _add(CuraLineKind.report, e.text, e.depth);
+      if (e.end case final end? when end != CuraEnd.done && end != CuraEnd.stopped) _add(CuraLineKind.ended, 'The helper didn’t finish.'.tr, e.depth);
+      return;
+    }
     final summed = e.kind == CuraEventKind.compacted;
     _add(switch (e.kind) {
       CuraEventKind.said => CuraLineKind.said,
@@ -345,13 +352,10 @@ abstract class CuraChat extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Whether what it is of may close: asked first while a run is under way, then stopped.
-  Future<bool> mayClose() async {
-    if (!_busy) return true;
-    if (!await confirm(closing: true)) return false;
-    stop();
-    return true;
-  }
+  /// Whether what it is of may close: asked first while a run is under way, which goes on until it
+  /// closes, stopped by what closes it ([stop]): a question after this one (Save?, Discard?) may keep
+  /// it open.
+  Future<bool> mayClose() async => !_busy || await confirm(closing: true);
 
   /// Stopped once quitting goes ahead ([QuitGuards.then]): a question after this one may keep the
   /// app open, the run going on (changing no project meanwhile: [QuitGuards.asking]).
@@ -380,6 +384,12 @@ abstract class CuraChat extends ChangeNotifier {
     super.dispose();
   }
 }
+
+/// Under the user's prompts and Cura's question: the accent's wash, which in the dark is the work
+/// area's, darker than the panels Cura is on (a dialog's, the chrome), so there the text's lightest
+/// touch lifts them off whichever it is.
+Color curaWash(BuildContext context) =>
+    Theme.of(context).brightness == Brightness.dark ? context.colors.text.withValues(alpha: 0.07) : context.colors.accentWash;
 
 /// [text]'s first line that says something, Markdown's marks taken out: a line of Cura's in
 /// short, where Markdown isn't drawn (the slim bar, under the tab).
@@ -492,7 +502,7 @@ Widget curaLineView(BuildContext context, CuraLine line, {VoidCallback? onTap}) 
           child: Container(
             margin: const EdgeInsets.only(left: 48, top: 4, bottom: 2),
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-            decoration: BoxDecoration(color: colors.accentWash, borderRadius: BorderRadius.circular(AppStyle.of(context).isSky ? 0 : 8)),
+            decoration: BoxDecoration(color: curaWash(context), borderRadius: BorderRadius.circular(AppStyle.of(context).isSky ? 0 : 8)),
             child: SelectableText(line.text, style: TextStyle(fontSize: 13.5, color: colors.text)),
           ),
         ),
@@ -532,7 +542,7 @@ class CuraQuestionView extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.colors;
     return ColoredBox(
-      color: colors.accentWash,
+      color: curaWash(context),
       child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [

@@ -16,6 +16,7 @@ import 'editor_controller.dart';
 import 'key_bindings.dart';
 import 'l10n/l10n.dart';
 import 'menu_kit.dart';
+import 'notices.dart';
 import 'toolbar_layout.dart';
 import 'ui_kit.dart';
 
@@ -160,9 +161,7 @@ Future<void> playMacro(BuildContext context, EditorController controller, LaneMa
   final messenger = ScaffoldMessenger.maybeOf(context);
   final text = (await _run(context, controller, macro))?.text;
   if (text == null) return;
-  messenger
-    ?..clearSnackBars()
-    ..showSnackBar(SnackBar(content: Text('{macro}: {said}'.fill({'macro': _nameOf(macro), 'said': text}))));
+  messenger?.showInPlace(SnackBar(content: Text('{macro}: {said}'.fill({'macro': _nameOf(macro), 'said': text}))), kind: #macro);
 }
 
 /// Edit ▸ Macros…: the app's macros ([AppSettings.macros]), tried on [controller]'s project.

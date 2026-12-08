@@ -1,7 +1,7 @@
 name: curated_score
 description: "Curator: animated score videos, curated instrument by instrument."
 publish_to: 'none'
-version: 0.11.1149+1149
+version: 0.11.1179+1179
 
 environment:
   sdk: ^3.13.4
@@ -25,6 +25,7 @@ dependencies:
   ffi: ^2.2.0 # a buffer of our own to read a recording's samples into (Align)
   web: ^1.1.2 # the web player (lib/web_player/): fetching the page's files, its <audio>
   shared_preferences: ^2.5.6 # Settings and Open Recent
+  path_provider: ^2.1.6 # where Windows keeps them: a file a cut write left unreadable set aside (app_settings.dart)
   flutter_svg: ^2.5.1
   vector_graphics_compiler: ^1.3.8 # what an SVG with no size of its own draws (Attach Image)
   pasteboard: ^0.6.2

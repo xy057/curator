@@ -128,8 +128,9 @@ melody = \\relative c'' {
   static const maxUp = 3;
 
   /// [path]'s score with the files it includes (`\include "…"`, each found from the folder of
-  /// the file that includes it, as LilyPond does, and as far as they go: not on another drive,
-  /// nor more than [maxUp] folders up), rooted where the highest of them is.
+  /// the file that includes it, else from the main file's, as LilyPond does run from there, and as
+  /// [engrave] has it look; as far as they go: not on another drive, nor more than [maxUp] folders
+  /// up), rooted where the highest of them is.
   static LilySource read(String path) {
     final file = File(path).absolute;
     final origin = file.parent.path;
@@ -143,21 +144,25 @@ melody = \\relative c'' {
         if (full) return;
         final name = m.group(1)!.replaceAll(r'\', '/');
         if (name.startsWith('/') || name.contains(':')) continue; // a path of this computer's: LilyPond's own, or elsewhere
-        final segments = _resolved([...from, ...name.split('/')]);
-        final up = segments.takeWhile((s) => s == '..').length;
-        if (up > maxUp || up == segments.length) continue;
-        final relative = segments.join('/');
-        if (found.containsKey(relative)) continue;
-        final included = File([origin, ...segments].join(Platform.pathSeparator));
-        if (!included.existsSync()) continue; // LilyPond's own (english.ly…), or not there
-        final bytes = included.readAsBytesSync();
-        total += bytes.length;
-        if (total > LilyPondProject.maxIncluded || found.length >= LilyPondProject.maxFiles) {
-          full = true;
-          return;
+        // From the including file's folder, else from the main file's (an older score's way, as
+        // before LilyPond 2.24): the first that is there.
+        for (final segments in [_resolved([...from, ...name.split('/')]), if (from.isNotEmpty) _resolved(name.split('/'))]) {
+          final up = segments.takeWhile((s) => s == '..').length;
+          if (up > maxUp || up == segments.length) continue;
+          final relative = segments.join('/');
+          if (found.containsKey(relative)) break;
+          final included = File([origin, ...segments].join(Platform.pathSeparator));
+          if (!included.existsSync()) continue; // LilyPond's own (english.ly…), or not there
+          final bytes = included.readAsBytesSync();
+          total += bytes.length;
+          if (total > LilyPondProject.maxIncluded || found.length >= LilyPondProject.maxFiles) {
+            full = true;
+            return;
+          }
+          found[relative] = bytes;
+          include(utf8.decode(bytes, allowMalformed: true), segments.sublist(0, segments.length - 1));
+          break;
         }
-        found[relative] = bytes;
-        include(utf8.decode(bytes, allowMalformed: true), segments.sublist(0, segments.length - 1));
       }
     }
 
@@ -204,7 +209,7 @@ melody = \\relative c'' {
     return [...above.take(above.length - up), ...segments.skip(up)].join('/');
   }
 
-  static final _includes = RegExp(r'\\include\s+"([^"]+)"');
+  static final _includes = RegExp(r'\\include\s*"([^"]+)"');
 
   /// [read] on another isolate. Called from a static function, so its closure takes nothing else
   /// along: one made beside code that uses an object's state would take that too, which can't be
@@ -274,13 +279,14 @@ abstract final class LilyPond {
   static const version = '2.26.0';
 
   /// The revision of Curator's settings ([settingsAsset]) a project's engraving was made with:
-  /// one older than this build's can be engraved again from its source. 7: the order it is played
+  /// one older than this build's can be engraved again from its source. 8: a line a score however
+  /// the score's own \paper breaks its pages; 7: the order it is played
   /// in written, as LilyPond unfolds it (a percent repeat's copy, a cadenza's bars, where a repeat
   /// is written too); 6: titles written; 5:
   /// hairpins written; 4: the score's form written (repeats' times, segni, codas, D.S., D.C. and
   /// Fine); 3: text set in the project's text font ([engrave]); 2 in Academico; 1 in the system's
   /// serif.
-  static const settingsVersion = 7;
+  static const settingsVersion = 8;
 
   /// [svg] and [data] (a run's, or a project's) read as a score on another isolate: a long
   /// score's takes a while. Static, so its closure takes nothing else along ([LilySource.readApart]).
@@ -301,11 +307,7 @@ abstract final class LilyPond {
       };
 
   /// Where it is installed: `LilyPond/<version>` in the app's data folder.
-  static Directory get folder => debugFolder ?? Directory([AppFolders.data.path, 'LilyPond', version].join(Platform.pathSeparator));
-
-  /// Where a test has it installed, or not, in place of [folder].
-  @visibleForTesting
-  static Directory? debugFolder;
+  static Directory get folder => Directory([AppFolders.data.path, 'LilyPond', version].join(Platform.pathSeparator));
 
   /// Its program, when it is installed.
   static File? get executable {
@@ -381,6 +383,9 @@ abstract final class LilyPond {
           '-dbackend=svg',
           '-fsvg',
           '-dinclude-settings=${settings.path}',
+          // What a file includes is looked for from its own folder, then from the main file's, as
+          // where LilyPond is run from it; first the score's own, as the project keeps them.
+          '--include=${main.parent.path}',
           if (origin != null && Directory(origin).existsSync()) '--include=$origin',
           '-o',
           output,
@@ -408,7 +413,7 @@ abstract final class LilyPond {
       final engraved = pages.isNotEmpty && data != null;
       return LilyPondRun(
         pages: engraved ? [for (final page in pages) relativeLinks(page, work.path)] : const [],
-        data: engraved ? data : null,
+        data: engraved ? relativeData(data, work.path) : null,
         problems: problems,
         log: text.replaceAll('${work.path}${Platform.pathSeparator}', ''),
       );
@@ -450,6 +455,23 @@ abstract final class LilyPond {
     }
     // A file found through `..` is named so (`score/../global.ily`): named as it is.
     return out.replaceAllMapped(RegExp(r'textedit://([^":]+)'), (m) => 'textedit://${_normalized(m[1]!)}');
+  }
+
+  /// [data], what Curator's settings wrote beside an engraving in [workPath], with the file each
+  /// repeat is written in (its "span") named from the score's root, as its links are
+  /// ([relativeLinks]); one elsewhere (LilyPond's own, or an import's beyond what the project keeps)
+  /// by its name alone: a project keeps no folder of this computer's.
+  static String relativeData(String data, String workPath) {
+    final prefix = '${workPath.replaceAll(r'\', '/').toLowerCase()}/';
+    return data.replaceAllMapped(RegExp(r'"span":\["((?:[^"\\]|\\.)*)"'), (m) {
+      final file = (jsonDecode('"${m[1]}"') as String).replaceAll(r'\', '/');
+      final named = file.toLowerCase().startsWith(prefix)
+          ? _normalized(file.substring(prefix.length))
+          : file.startsWith('/') || RegExp('^[A-Za-z]:/').hasMatch(file)
+              ? file.split('/').last
+              : _normalized(file);
+      return '"span":[${jsonEncode(named)}';
+    });
   }
 
   /// [path] with its `.` and `..` folders taken out where they can be (a leading `/` kept).

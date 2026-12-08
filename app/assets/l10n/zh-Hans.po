@@ -7087,3 +7087,11 @@ msgstr "无法自动保存“{name}”：它在磁盘上已更改。"
 #: lib/main.dart
 msgid "Couldn’t autosave “{name}”: it was moved or deleted."
 msgstr "无法自动保存“{name}”：它已被移动或删除。"
+
+#: lib/cura_chat.dart
+msgid "The helper didn’t finish."
+msgstr "助手没能完成任务。"
+
+#: lib/main.dart
+msgid "{key} is now {taker}’s shortcut, so {command} has none."
+msgstr "{key} 现在是{taker}的快捷键，因此{command}不再有快捷键。"

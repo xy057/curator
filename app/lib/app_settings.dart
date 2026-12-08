@@ -1,10 +1,12 @@
 import 'dart:convert';
+import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart' show Color, ThemeMode;
 import 'package:score_engine/score_engine.dart'
     show CuraMemory, CuraPrefs, CuraSession, CuraWire, EngravingOptions, LaneMacro, MusicFont, PdfAiExamResult, ScoreMotion, ScoreTypography, TextDynamics, TextFonts;
+import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'ai_providers.dart';
@@ -97,6 +99,9 @@ class AppSettings extends ChangeNotifier {
         _toolbars = {for (final kind in BarKind.values) kind: ToolbarLayout.read(kind, _prefs?.getString(_toolbarKey(kind)))} {
     // Classic is gone: it opens as Refined (UiStyle.named), and is saved so from now on.
     if (_prefs?.getString(_uiStyleKey) == 'classic') _prefs?.setString(_uiStyleKey, _uiStyle.name);
+    // A shortcut the app's own command has now: saved as left with none, told once ([keysTaken]).
+    keysTaken = _keys.taken;
+    if (keysTaken.isNotEmpty) _prefs?.setString(_keysKey, _keys.write());
     final custom = _customAccent;
     if (_prefs?.getString(_accentKey) == 'custom' && custom != null) _accent = AccentColor.custom(custom);
   }
@@ -106,13 +111,29 @@ class AppSettings extends ChangeNotifier {
 
   static Future<AppSettings> load() async {
     try {
-      final prefs = await SharedPreferences.getInstance();
+      final prefs = await _store();
       // Before the keys are read: whether a command that asks a remote model is there (and has
       // its key) is this run's, the same while they are read as after.
       RemoteAi.hidden = prefs.getBool(_hideAiKey) ?? false;
       return AppSettings._(prefs);
     } catch (_) {
       return AppSettings.memory();
+    }
+  }
+
+  /// The preferences store. On Windows it is a JSON file written over whole at each change: one
+  /// that can't be read (cut off as it was written: the app quit by force, the power gone) is set
+  /// aside (`shared_preferences.json.damaged`) and the store begins again, the settings as they
+  /// first were, kept again from then on.
+  static Future<SharedPreferences> _store() async {
+    try {
+      return await SharedPreferences.getInstance();
+    } on FormatException {
+      if (!Platform.isWindows) rethrow;
+      final file = File('${(await getApplicationSupportDirectory()).path}${Platform.pathSeparator}shared_preferences.json');
+      if (!file.existsSync()) rethrow;
+      file.renameSync('${file.path}.damaged');
+      return SharedPreferences.getInstance();
     }
   }
 
@@ -776,7 +797,7 @@ class AppSettings extends ChangeNotifier {
   }
 
   /// Settings ▸ Cura ▸ Ask before changing: Cura says what it will change and waits for the user's
-  /// go-ahead.
+  /// go-ahead, its tools refusing a prompt's changes until the user has answered one of its questions.
   bool get curaAskFirst => _curaAskFirst;
   bool _curaAskFirst;
   set curaAskFirst(bool value) {
@@ -1145,6 +1166,10 @@ class AppSettings extends ChangeNotifier {
   /// The keys the user gave the menus' and the editor's commands (Settings ▸ Shortcuts), the
   /// rest as they come.
   KeyMap get keys => _keys;
+
+  /// The user's shortcuts the app's own commands have come to have, as the settings were read
+  /// ([KeyMap.taken]): their commands left with none, and so saved; to be told of as the app starts.
+  late final List<({KeyCommand command, KeyChord key, KeyCommand by})> keysTaken;
   KeyMap _keys;
   set keys(KeyMap value) {
     if (value == _keys) return;

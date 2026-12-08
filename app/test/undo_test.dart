@@ -677,6 +677,10 @@ void main() {
         final flac = await MediaConverter.toFlac('${media.path}/rear.caf', '${media.path}/flac');
         expect(await AudioEngine.readEvenly(flac, sound.length), [for (final s in sound) closeTo(s / 32768 / 7, 1e-6)]);
       }
+      // One read as it is is linked beside its track as it is read: there still, whole, once the user moves it.
+      final kept = AudioEngine.linked('${media.path}/mono.wav', '${media.path}/kept.wav');
+      File('${media.path}/mono.wav').renameSync('${media.path}/moved.wav');
+      expect([kept, await AudioEngine.readEvenly('${media.path}/kept.wav', sound.length)], ['${media.path}/kept.wav', heard(32768)]);
       await media.delete(recursive: true);
     }
 
@@ -1680,23 +1684,46 @@ void main() {
           'main.ly: the score names the file $shown reaches by a variable, by Scheme or by another file (main.ly line 2; one in a comment counts too), which any '
               'change could point elsewhere, so changing it is the user’s',
       ]);
-      // Scheme the score has only in a comment not brought out of it (its % taken away): kept there, moved, commented out,
-      // or out of one as often as it was
+      // What of the user's LilyPond runs none of (in a comment, a string or other Scheme) not brought out of there: kept
+      // there, moved, commented out, or out of one as often as it was; nothing surely as it was past text LilyPond reads one
+      // way in notes and another in lyrics or markup (a % before Scheme on its line, \#, a character \version takes)
       expect([
         for (final (before, after) in [
           ('% #(system "ls")\n{ c4 }\n', '#(system "ls")\n{ c4 }\n'),
           ('{ c4 } %{ #(system "ls") %}\n', '{ c4 }\n\n#(system "ls")\n'),
+          ('{%#(system "ls")\n c4 }\n', '{ #(system "ls")\n c4 }\n'), // a % after a brace: a comment in every mode
+          ('\\header { title = "#(system ls)" }\n', '\\header { title = "x" }\n#(system ls)\n'),
+          ("#(list '#((system ls)))\n", '#(list 1)\n#((system ls))\n'),
+          ('% #(system ls)\n', '\\"a" #(system ls) "b"\n'), // \"a", a word in quotes
+          ('% \\include "/x.ly"\n', '\\include "/x.ly"\n'),
+          ('#(define x #{ % \\include "/x.ly"\n #})\n', '\\include "/x.ly"\n'),
+          ('% \\markup \\verbatim-file "a.txt"\n', '\\markup \\verbatim-file "a.txt"\n'),
+          ('#(define x "\\\\markup \\\\verbatim-file a.txt")\n', '\\markup \\verbatim-file a.txt\n'),
+          ('% list = \\display\n', 'list = \\display\n'),
           ('% #(system "ls")\n{ c4 }\n', '\\lyricmode { la% #(system "ls") }\n'), // a % in a lyric's word: none
+          ('{ c4 d e f%#(system "ls") g1 }\n', '{ c4 d e f #(system "ls") g1 }\n'), // and after a note one
+          ('% #(system ls)\n', '\\version %#(system ls)\n'),
+          ('% #(system ls)\n', '\\markup { \\#(system ls) }\n'),
           ('% #(system "ls")\n{ c4 }\n', '{ c4 d4 }\n  % #(system "ls")\n'),
           ('#(system "ls")\n{ c4 }\n', '% #(system "ls")\n{ c4 }\n'),
           ('% #(system "ls")\n#(system "ls")\n', '#(system "ls")\n{ c4 }\n'),
+          ('"a"%#(system ls)\n{ c4 }\n', '"a"%#(system ls)\n{ c4 d4 }\n'),
+          ('{ c4%rit. % "x" #(y)\n }\n#(system ls)\n', '{ c4%rit. % "x" #(y)\n d4 }\n#(system ls)\n'),
+          ('"list" = \\display\n', '"list" = \\display\n{ c4 }\n'),
         ])
-          curaLilyPondGuard(before, after, path: 'main.ly', files: {'main.ly'}),
+          curaLilyPondGuard(before, after, path: 'main.ly', files: {'main.ly'})?.replaceFirst('main.ly: ', ''),
       ], [
-        for (final line in [1, 3, 1]) 'main.ly: the score has "#(system "ls")" only in a comment (main.ly line $line), so bringing it out of one is the user’s',
-        isNull,
-        isNull,
-        isNull,
+        for (final (shown, line) in [
+          ('"#(system "ls")"', 1), ('"#(system "ls")"', 3), ('"#(system "ls")"', 1), ('"#(system ls)"', 2), ('"#((system ls))"', 2),
+          ('"#(system ls)"', 1), ('\\include "/x.ly"', 1), ('\\include "/x.ly"', 1), ('\\verbatim-file', 1), ('\\verbatim-file', 1),
+          ('"list ="', 1),
+        ])
+          'the score has $shown only where LilyPond runs none of it (in a comment, a string or other Scheme), so bringing it out '
+              '(main.ly line $line) is the user’s',
+        for (final shown in ['"#(system "ls")"', '"#(system "ls")"', '"#(system ls)"', '"#(system ls)"'])
+          'the score has text LilyPond reads one way in notes and another in lyrics or markup (main.ly line 1), which leaves '
+              'unknown whether it runs $shown after it, so changing it is the user’s',
+        ...List.filled(6, isNull),
       ]);
       // what a name is given, not only that it is: the user's red = { c4 } not made red = \system, nor max = \system added
       // beside a comment's max = 3; Scheme Cura may add given
@@ -1796,7 +1823,8 @@ convert-ly.py: warning: There was 1 error.
       {'a.ly': r'\version "2.26.0"', 'e.ly': '\\version "${LilyPond.version}"\nx'},
     ]);
     // The score chosen of a file's several, its file engraved again: by its name where that is its alone, else by its place
-    // where the file has as many scores, else (of several) asked for; a project's, as kept, by its name, else its place.
+    // where the file has as many scores, else (of several) asked for; a project's, as kept, by its name, else (of several) by
+    // the file's scores as it opened (the editor engraves them), the one at its place maybe another.
     LilyPondEntry s(int index, String piece, [String title = '']) => (index: index, title: title, piece: piece, parts: const [], bars: 1);
     final ab = [s(0, 'A'), s(1, 'B')], suite = [for (var i = 0; i < 3; i++) s(i, '', 'Suite')];
     expect([
@@ -1814,7 +1842,12 @@ convert-ly.py: warning: There was 1 error.
       followLilyPondScore([s(2, '', 'Suite')], suite, 2, whole: false),
       followLilyPondScore([s(1, 'B')], [s(0, 'B'), s(1, 'C')], 1, whole: false),
       followLilyPondScore([s(2, '')], ab, 2, whole: false),
-    ], [2, 1, 0, null, null, 2, 1, null, 1, 2, 2, 0, null]);
+    ], [2, 1, 0, null, null, 2, 1, null, 1, null, null, 0, null]);
+    // An engraving's data names the file each repeat is written in from the score's root, as its links do; one elsewhere by its
+    // name alone: no folder of this computer's kept.
+    expect(LilyPond.relativeData(r'{"t":"repeat","span":["C:\\Users\\me\\Temp\\lilypond-1\\sub\\..\\r.ly",3,11,3,71]}' '\n'
+        r'{"t":"repeat","span":["/opt/lilypond/ly/english.ly",1,1,1,2]}', r'c:\users\me\Temp\lilypond-1'),
+        '{"t":"repeat","span":["r.ly",3,11,3,71]}\n{"t":"repeat","span":["english.ly",1,1,1,2]}');
     // A project engraved by an older LilyPond, or with older settings, is engraved again; by a newer one, not.
     expect([
       for (final (version, settings) in [('2.24.4', LilyPond.settingsVersion), ('2.26.0', LilyPond.settingsVersion), ('2.28.0', LilyPond.settingsVersion),

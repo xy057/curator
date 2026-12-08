@@ -171,7 +171,8 @@ String lilyPondScoreName(LilyPondEntry score) => switch ((score.piece, score.tit
 /// else the one at its place, where the file has as many as before (renamed, or edited in place),
 /// or none were before; else, of several, null (only the user knows which). Where [before] is a
 /// project's kept score alone (not [whole]), its file's others unknown: the one of its name, where
-/// that names one, else the one at its place, where there is one.
+/// that names one; else, of several, null (the one at its place may be another, one added or
+/// taken out before it: the file's scores as the project's was engraved tell, [whole]).
 int? followLilyPondScore(List<LilyPondEntry> before, List<LilyPondEntry> after, int chosen, {bool whole = true}) {
   String? name(LilyPondEntry e) => e.piece.isEmpty && e.title.isEmpty ? null : lilyPondScoreName(e);
   if (before.where((e) => e.index == chosen).firstOrNull case final was? when name(was) != null) {
@@ -179,7 +180,7 @@ int? followLilyPondScore(List<LilyPondEntry> before, List<LilyPondEntry> after, 
     if (named.length == 1 && (!whole || before.where((e) => name(e) == name(was)).length == 1)) return named.single;
   }
   final placed = after.any((e) => e.index == chosen);
-  if (after.length > 1 && (whole ? before.isNotEmpty && after.length != before.length : !placed)) return null;
+  if (after.length > 1 && (!whole || before.isNotEmpty && after.length != before.length)) return null;
   return placed ? chosen : after.first.index;
 }
 

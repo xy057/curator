@@ -28,8 +28,9 @@ enum CuraEventKind { said, called, plan, asked, report, compacted }
 /// helper).
 ///
 /// A call's event also says the tool it used and on what ([use]): what the app counts as Cura's
-/// most used.
-typedef CuraEvent = ({CuraEventKind kind, String text, int depth, CuraUse? use});
+/// most used. A helper's report is what it said alone, with how its run ended ([end]: done, or
+/// why not); what it changed shows in its calls.
+typedef CuraEvent = ({CuraEventKind kind, String text, int depth, CuraUse? use, CuraEnd? end});
 
 /// How a session's requests ask their server to keep what they send for the next ([CuraCache]):
 /// cache marks ([marks]), those on what stays kept an hour ([hour]), and a prompt_cache_key
@@ -52,6 +53,7 @@ class CuraSession {
       this.caching,
       this.onEvent})
       : tools = CuraTools(host, most: CuraTools.forBudget(budget)),
+        askFirst = prefs.askFirst,
         offered = CuraTools.toolsFor(helpers: useHelpers, helpersWrite: helpersWrite, project: host.project, code: host.code != null, source: host.project && host.sources.isNotEmpty, memory: host.memory != null),
         system = CuraTools.system(host,
             helpers: useHelpers, instructions: _cut(instructions.trim(), instructionsChars), about: _cut(about.trim(), instructionsChars), prefs: prefs),
@@ -88,6 +90,11 @@ class CuraSession {
   /// tools are cached).
   final bool useHelpers, helpersWrite;
 
+  /// Whether a prompt's changes wait for the user's answer to a question of Cura's (Settings ▸
+  /// Cura ▸ Ask before changing): the system text asks for one, and the tools refuse a change, a
+  /// helper handed one to make among them, until the model has had an answer in a turn before.
+  final bool askFirst;
+
   final CuraTools tools;
 
   /// The tools sent, the same in every request.
@@ -123,6 +130,9 @@ class CuraSession {
 
   late var _main = _Agent(this);
   var _busy = false, _helpers = 0;
+
+  /// Whether the user has answered a question of the prompt's ([askFirst]).
+  var _answered = false;
   Completer<void>? _halt;
   CuraUsage _used = (input: 0, cached: 0, output: 0);
 
@@ -146,6 +156,7 @@ class CuraSession {
     if (_busy) throw StateError('Cura is busy');
     _busy = true;
     _helpers = 0;
+    _answered = false;
     _halt = Completer();
     try {
       // A run that ended early may have told the model it had a request or two left: not this one.
@@ -187,9 +198,9 @@ class CuraSession {
 
   /// Tells [onEvent]; what it throws is the zone's, never the run's, so that every call still has
   /// its result.
-  void _emit(CuraEventKind kind, String text, int depth, [CuraUse? use]) {
+  void _emit(CuraEventKind kind, String text, int depth, {CuraUse? use, CuraEnd? end}) {
     try {
-      onEvent?.call((kind: kind, text: text, depth: depth, use: use));
+      onEvent?.call((kind: kind, text: text, depth: depth, use: use, end: end));
     } catch (e, stack) {
       Zone.current.handleUncaughtError(e, stack);
     }
@@ -229,6 +240,10 @@ class _Agent {
 
   /// Whether it may change anything: a helper not asked to may only read.
   final bool writes;
+
+  /// Whether the user had answered a question of the prompt's when the turn under way was made:
+  /// where [CuraSession.askFirst], Cura's changes wait for it (an answer it has read).
+  var _agreed = false;
 
   final turns = <CuraTurn>[];
 
@@ -312,6 +327,7 @@ class _Agent {
   /// [calls] run, each given its result in order: one at a time, so that there is never more
   /// than one writer, but for helpers that only read, [CuraSession.together] at once.
   Future<List<CuraResult>> _dispatch(List<CuraCall> calls) async {
+    _agreed = session._answered; // an answer in this turn isn't read before its changes
     final results = <CuraResult>[];
     for (var i = 0; i < calls.length;) {
       var j = i;
@@ -342,11 +358,15 @@ class _Agent {
     T? may<T>(String name, String type) => a[name] == null ? null : need<T>(name, type);
     void mayChange() {
       if (!writes) throw const FormatException('this helper changes nothing: report what to change');
+      if (!helper && s.askFirst && !_agreed) {
+        throw const FormatException("not done: the user's setting is to be asked first. Say what you will change and ask; change it in a turn after "
+            'their answer, if they agree');
+      }
     }
 
     try {
       final offered = s.offered.any((t) => t.name == c.name);
-      s._emit(CuraEventKind.called, CuraSession.line(c), depth, offered ? s.tools.useOf(c) : null);
+      s._emit(CuraEventKind.called, CuraSession.line(c), depth, use: offered ? s.tools.useOf(c) : null);
       if (!offered) throw FormatException('there is no tool ${c.name}');
       switch (c.name) {
         case 'read':
@@ -389,6 +409,7 @@ class _Agent {
           return _result(c, 'ok', false);
         case 'agent' when s.useHelpers:
           final writes = s.helpersWrite && (may<bool>('writes', 'true or false') ?? false);
+          if (writes) mayChange();
           return _result(c, await _helper(need<String>('task', 'text'), writes), false);
         case 'memory':
           if (helper) throw const FormatException("a helper can't change the memory: put it in your report");
@@ -408,7 +429,9 @@ class _Agent {
           final question = need<String>('question', 'text'), choices = [for (final x in may<List>('choices', 'a list of texts') ?? const []) '$x'];
           s._emit(CuraEventKind.asked, question, depth);
           final answer = await s._unlessHalted(s.host.ask(question, choices));
-          return _result(c, answer == null || answer.trim().isEmpty ? 'no answer' : 'answer: $answer', false);
+          if (answer == null || answer.trim().isEmpty) return _result(c, 'no answer', false);
+          s._answered = true;
+          return _result(c, 'answer: $answer', false);
       }
       throw FormatException('there is no tool ${c.name}');
     } on FormatException catch (e) {
@@ -443,10 +466,9 @@ class _Agent {
       // What it changed before then said too: not to be done again.
       throw FormatException("the helper failed: $e${h.changed.isEmpty ? '' : '\nchanged before it failed: ${h.changed.join(', ')}'}");
     }
-    final report = '${r.end == CuraEnd.done ? '' : '[stopped: ${r.end.name}] '}${CuraSession._cut(r.text, CuraSession.report)}'
-        '${h.changed.isEmpty ? '' : '\nchanged: ${h.changed.join(', ')}'}';
-    s._emit(CuraEventKind.report, report, 1);
-    return report;
+    final said = CuraSession._cut(r.text, CuraSession.report);
+    s._emit(CuraEventKind.report, said, 1, end: r.end);
+    return '${r.end == CuraEnd.done ? '' : '[stopped: ${r.end.name}] '}$said${h.changed.isEmpty ? '' : '\nchanged: ${h.changed.join(', ')}'}';
   }
 
   /// The conversation summed up by the model ([CuraSession.compactAsk]) in place of all of it, so

@@ -1,11 +1,13 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math show max;
 import 'dart:math' show Random;
 import 'dart:typed_data';
 
 import 'package:archive/archive_io.dart';
 import 'package:score_engine/score_engine.dart' show CuraData, CuraDocument, CuraModule, Words, WordsFormatException, ZipEntries;
 
+import 'file_native.dart' if (dart.library.js_interop) 'file_native_web.dart';
 import 'legacy_project.dart';
 import 'project_modules.dart';
 import 'project_state.dart';
@@ -75,7 +77,9 @@ abstract final class ProjectArchive {
       entry.length > id.length + 1 && entry.startsWith('$id/') ? entry : throw StateError('The $id module’s file $entry is not under $id/.');
 
   /// Writes a zip at [path] by [body], without ever leaving half a file there: into a file of
-  /// the save's own beside it (`<path>.<pid>-<random>.saving`, made for it alone), put on the
+  /// the save's own beside it (`<path>.<pid>-<random>.saving`, made for it alone, the name cut
+  /// short where the whole would be longer than a name may be: [_savingStem]; those that saves
+  /// cut off left there a day ago removed first: [_sweep]), put on the
   /// disk through the handle that wrote it, then moved in only as it was written. Two saves of
   /// one file at once (two Curators on it, two computers on a shared folder) each write their
   /// own: neither writes into the other's, nor removes it as it fails. [body] adds the entries,
@@ -83,11 +87,14 @@ abstract final class ProjectArchive {
   /// written. When anything fails, each of those is let go on its own and the half-written file
   /// removed, and the failure thrown on. [over]: the file it replaces, as last read or written
   /// there; another found in its place as it is moved in (put there meanwhile, by another
-  /// Curator or a sync folder) is left, and [ChangedOnDisk] thrown. Returns the file written's
-  /// size and time, as it was moved in.
+  /// Curator or a sync folder) is left, and [ChangedOnDisk] thrown. What the file it replaces
+  /// keeps of its own is kept ([FileNative.keepMarks]), and a link to it stays one: the file it
+  /// leads to is written. Returns the file written's size and time, as it was moved in.
   static ({int size, DateTime modified}) writeFile(String path, void Function(ZipEncoder zip, List<InputFileStream> opened) body,
       {({int size, DateTime modified})? over}) {
-    final temp = File('$path.$pid-${Random.secure().nextInt(1 << 32).toRadixString(16)}.saving')..createSync(recursive: true, exclusive: true);
+    final to = _through(path);
+    _sweep(to);
+    final temp = File('${_savingStem(to)}.$pid-${Random.secure().nextInt(1 << 32).toRadixString(16)}.saving')..createSync(recursive: true, exclusive: true);
     final _Saving file;
     try {
       file = _Saving(temp.openSync(mode: FileMode.writeOnly));
@@ -111,13 +118,15 @@ abstract final class ProjectArchive {
         s.closeSync();
       }
       if (over != null) {
-        final there = FileStat.statSync(path);
+        final there = FileStat.statSync(to);
         if (there.type == FileSystemEntityType.file && (there.size != over.size || there.modified != over.modified)) throw const ChangedOnDisk();
       }
+      if (FileStat.statSync(to).type == FileSystemEntityType.file) FileNative.keepMarks(to, temp.path);
+      FileNative.putOnDisk(temp.path); // past the drive's cache too, where macOS's fsync leaves it
       // Not one gone meanwhile, nor another in its place.
       final wrote = FileStat.statSync(temp.path);
-      if (wrote.type != FileSystemEntityType.file || wrote.size != out.length) throw FileSystemException('It changed as it was saved', path);
-      temp.renameSync(path);
+      if (wrote.type != FileSystemEntityType.file || wrote.size != out.length) throw FileSystemException('It changed as it was saved', to);
+      temp.renameSync(to);
       return (size: wrote.size, modified: wrote.modified);
     } catch (_) {
       // Each let go on its own: closing a file that couldn't be written fails again (the bytes it
@@ -132,6 +141,47 @@ abstract final class ProjectArchive {
       rethrow;
     }
   }
+
+  /// [path] as the name of a save's own file beside it begins ([writeFile]): its name cut, where
+  /// it must be, to leave room for what follows (`.<pid>-<random>.saving`, 27 characters at most)
+  /// in 255 bytes of UTF-8, as long as a name may be on Linux (on macOS and Windows 255 characters,
+  /// never more than its bytes).
+  static String _savingStem(String path) {
+    final (folder, name) = _split(path);
+    final runes = name.runes.toList();
+    var kept = runes.length;
+    while (kept > 0 && utf8.encode(String.fromCharCodes(runes.take(kept))).length > 255 - 27) {
+      kept--;
+    }
+    return folder + String.fromCharCodes(runes.take(kept));
+  }
+
+  /// The file [path] leads to where it is a link (one that leads nowhere: itself, made a file).
+  static String _through(String path) {
+    try {
+      return FileSystemEntity.isLinkSync(path) ? File(path).resolveSymbolicLinksSync() : path;
+    } on FileSystemException {
+      return path;
+    }
+  }
+
+  /// [path]'s folder as it is written there, with its separator ('' for none), and its name.
+  static (String, String) _split(String path) {
+    final cut = math.max(path.lastIndexOf('/'), Platform.isWindows ? path.lastIndexOf(r'\') : -1) + 1;
+    return (path.substring(0, cut), path.substring(cut));
+  }
+
+  /// Removes what saves of [path] cut off (a crash, the app quit by force, the power gone) left
+  /// beside it: their own files ([writeFile]; `<path>.saving` before 0.11) untouched for a day. One
+  /// a save is writing is written to all along; a file of any other name is left.
+  static void _sweep(String path) => _letGo(() {
+        final (folder, name) = _split(path);
+        final ours = RegExp('^${RegExp.escape(_split(_savingStem(path)).$2)}\\.\\d+-[0-9a-f]+\\.saving\$'), dayAgo = DateTime.now().subtract(const Duration(days: 1));
+        for (final file in Directory(folder.isEmpty ? '.' : folder).listSync(followLinks: false).whereType<File>()) {
+          final (_, left) = _split(file.path);
+          if ((ours.hasMatch(left) || left == '$name.saving') && file.statSync().modified.isBefore(dayAgo)) _letGo(file.deleteSync);
+        }
+      });
 
   /// Does [step] of a clean-up after a failure, which may fail too: the failure first met is the
   /// one to tell.

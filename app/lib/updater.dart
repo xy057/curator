@@ -12,7 +12,7 @@ import 'l10n/l10n.dart';
 const _majorMinor = '0.11';
 
 /// This build's number: what follows `+` in pubspec.yaml's `version`, and its patch too.
-const appBuild = 1149;
+const appBuild = 1179;
 
 /// The patch of the release this build is (or comes after): kept apart from the build, and
 /// may have letters (`1`, `1a`, `2-rc1`). Bumped only for a release.
@@ -123,6 +123,10 @@ class Release {
   /// (`<!-- build: 481 -->`). Releases from before builds were written there have none.
   static final _buildLine = RegExp(r'<!--\s*build:?\s*(\d+)\s*-->');
 
+  /// The release's title as the Release workflow gives it, the build last ("Curator 0.9.1a (490)"):
+  /// read when a description edited by hand has lost [_buildLine].
+  static final _buildTitle = RegExp(r'^Curator\s+v?[0-9A-Za-z.-]+\s+\((\d+)\)$');
+
   /// The most of a description that is kept (GitHub's own limit is 125 000).
   static const _notesLimit = 60000;
 
@@ -178,7 +182,8 @@ class Release {
     final published = json['published_at'];
     // Only under the install line: what is new above it is anyone's text.
     final cut = body is String ? body.indexOf(installMarker) : -1;
-    final build = cut < 0 ? null : int.tryParse(_buildLine.firstMatch((body as String).substring(cut))?[1] ?? '');
+    final build = (cut < 0 ? null : int.tryParse(_buildLine.firstMatch((body as String).substring(cut))?[1] ?? '')) ??
+        int.tryParse(_buildTitle.firstMatch('${json['name']}'.trim())?[1] ?? '');
     return Release(
       version: version,
       pageUrl: '${trusted(json['html_url']) ?? '$repositoryUrl/releases'}',
@@ -215,7 +220,8 @@ class Release {
   /// When it was published.
   final DateTime? published;
 
-  /// The build released, as the description says under [installMarker]; null when it doesn't.
+  /// The build released, as the description says under [installMarker], else as the title does;
+  /// null when neither does.
   final int? build;
 
   /// The download's own name when it is a plain one (`Curator-1.2.3-macos.zip`); otherwise

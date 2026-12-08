@@ -21,6 +21,15 @@
                (if files (string-split files #\newline) '()))
      (or family "serif")))
 
+%% Every score on a line of its own, a page apiece, as Curator reads them: also where the score's own
+%% \paper (its file's, a \book's or a \bookpart's) breaks its pages otherwise, each way LilyPond
+%% has of breaking them, named, being this one here.
+#(define ly:optimal-breaking ly:one-line-breaking)
+#(define ly:minimal-breaking ly:one-line-breaking)
+#(define ly:page-turn-breaking ly:one-line-breaking)
+#(define ly:one-page-breaking ly:one-line-breaking)
+#(define ly:one-line-auto-height-breaking ly:one-line-breaking)
+
 \paper {
   property-defaults.fonts.serif = #curator:serif
   page-breaking = #ly:one-line-breaking

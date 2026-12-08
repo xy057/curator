@@ -7,8 +7,10 @@
 /// units, not bytes), bitwise operators work on 32 bits, and there are no coroutines and no
 /// `<close>` variables. A script is stopped past a number of steps ([Lua.steps]), past a depth
 /// of calls and past a size of string or list, by a [LuaLimit] that `pcall` doesn't catch. A
-/// string or a list made takes steps by its length ([Lua.spend]), however it is made, so the
-/// steps bound what a script can hold as well as how long it runs.
+/// string or a list made, or values copied, take steps by their length ([Lua.spend]), however
+/// they are made, and the script is stopped as soon as none are left (before what would overspend
+/// them is made, where its length is known first), so the steps bound what a script can hold as
+/// well as how long it runs.
 library;
 
 import 'dart:math' as math;
@@ -212,21 +214,22 @@ final class Lua {
   }
 
   /// Takes the steps that making a string of [length] characters, or a list of as many values,
-  /// costs: one for every 64. The script is stopped at its next step when none are left. A length
+  /// costs: one for every 64. The script is stopped there and then when none are left. A length
   /// below 0 (one that wrapped round) costs nothing: steps are never given back.
   void spend(int length) {
-    if (length > 0) steps -= length >> 6;
+    if (length > 0 && (steps -= length >> 6) < 0) throw _tooLong();
   }
 
   /// [text], just made, paid for by its length ([spend]).
   String _made(String text) {
-    steps -= text.length >> 6;
+    spend(text.length);
     return text;
   }
 
   /// Takes the steps that [value], made by the host for a script, costs: a string by its length
   /// ([spend]), a table a step and what it holds in turn, as a script making it would spend.
-  /// What a script is handed it pays for as it does for what it makes.
+  /// What a script is handed it pays for as it does for what it makes, and it is stopped once
+  /// none are left.
   void made(Object? value) {
     if (value is String) return spend(value.length);
     if (value is! LuaTable) return;
@@ -243,6 +246,7 @@ final class Lua {
         }
       }
     }
+    if (steps < 0) throw _tooLong();
   }
 
   /// [values] as `print` writes them: each as `tostring` gives it, a tab between, paid for by
@@ -410,10 +414,10 @@ final class Lua {
 
   Object? _concat(Object? x, Object? y, _Site at) {
     if ((x is String || x is num) && (y is String || y is num)) {
-      final s = show(x) + show(y);
-      if (s.length > maxLength) throw _tooBig();
-      steps -= s.length >> 6;
-      return s;
+      final a = show(x), b = show(y);
+      if (a.length + b.length > maxLength) throw _tooBig();
+      spend(a.length + b.length);
+      return a + b;
     }
     final h = _meta(x, '__concat') ?? _meta(y, '__concat');
     if (h is LuaFunction) {

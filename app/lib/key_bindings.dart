@@ -436,13 +436,17 @@ String keysText(String text) => _mac ? text : windowsKeys(text.replaceAll('↩',
 /// command's keys are with those.
 @immutable
 class KeyMap {
-  const KeyMap([this._chosen = const {}]);
+  const KeyMap([this._chosen = const {}, this.taken = const []]);
 
   /// Every command with its own keys.
   static const standard = KeyMap();
 
   /// A command's key (null: none), where the user chose one.
   final Map<KeyCommand, KeyChord?> _chosen;
+
+  /// The commands [read] left with no key, theirs as saved being one of the app's own commands'
+  /// now ([by]'s): to be told of.
+  final List<({KeyCommand command, KeyChord key, KeyCommand by})> taken;
 
   /// The keys as set where [context] is ([KeyMapScope]); as the app comes outside one.
   static KeyMap of(BuildContext context) => context.dependOnInheritedWidgetOfExactType<KeyMapScope>()?.keys ?? standard;
@@ -507,8 +511,8 @@ class KeyMap {
 
   /// What [write] wrote; what can't be read (a command no longer there, or no longer the user's
   /// to change) left out; the standard map from nothing. A key saved for a command that one of
-  /// the app's own commands has since come to have where it works (⌃1–9 a macro's) is the
-  /// app's now: that command is left with none, as a key given twice would run both.
+  /// the app's own commands has since come to have where it works (⌃1–9 a macro's, \ Cura's) is
+  /// the app's now: that command is left with none, as a key given twice would run both ([taken]).
   static KeyMap read(String? json) {
     if (json == null) return standard;
     try {
@@ -527,10 +531,10 @@ class KeyMap {
       final read = KeyMap(Map.unmodifiable(chosen));
       final taken = [
         for (final MapEntry(:key, :value) in chosen.entries)
-          if (value == null ? null : read.takenBy(key, value) case final other? when !chosen.containsKey(other)) key,
+          if (value == null ? null : read.takenBy(key, value) case final other? when !chosen.containsKey(other)) (command: key, key: value!, by: other),
       ];
       if (taken.isEmpty) return read;
-      return KeyMap(Map.unmodifiable({...chosen, for (final command in taken) command: null}));
+      return KeyMap(Map.unmodifiable({...chosen, for (final t in taken) t.command: null}), List.unmodifiable(taken));
     } catch (_) {
       return standard; // not a map: damaged, or a newer version's
     }

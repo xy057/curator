@@ -293,12 +293,38 @@ string]], [==[a]]b]==]'''), ['tab\tnew\\ AAHend', 'long\nstring', 'a]]b']);
         expect(() => lua.run('${start}while true do $work done = done + 1 end', steps: 72000), throwsA(isA<LuaLimit>()), reason: work);
         expect(lua.run('return done').single, lessThan(10), reason: work);
       }
+      // As are the values it goes past, making nothing of them: empty strings joined, the nils and keys before the next,
+      // a replacement gone through at each match, and each comparison, however many an order that contradicts itself takes.
+      const holes = 'holes = {} for i = 1, 64000 do holes[i] = i end for i = 1, 63999 do holes[i] = nil end';
+      for (final (work, start) in [
+        ('table.concat(empties)', 'empties = {} for i = 1, 64000 do empties[i] = "" end'),
+        ('next(holes)', holes),
+        ('for _ in pairs(holes) do end', holes),
+        ('next(keyed, "k64000")', 'keyed = {} for i = 1, 64000 do keyed["k" .. i] = i end'),
+        ('("x"):rep(100):gsub("(y*)", blank)', 'blank = ("%1"):rep(32000)'),
+        ('table.sort(few, math.max)', 'few = {} for i = 1, 200 do few[i] = i end'),
+      ]) {
+        final lua = Lua()..run(start, steps: 1000000);
+        expect(() => lua.run('done = 0 while true do $work done = done + 1 end', steps: 8000), throwsA(isA<LuaLimit>()), reason: work);
+        expect(lua.run('return done').single, lessThan(10), reason: work);
+      }
       // What the host makes for a script is paid for the same: a string by its length, a table a
       // step and what it holds in turn (one held twice, once).
       final lua = Lua()..steps = 1000;
       final row = LuaTable.map({'text': 'x' * 640});
       lua.made(LuaTable.list([row, row, 'y' * 6400, 7]));
       expect(lua.steps, 1000 - 1 - (1 + 10) - 100);
+      // And it is stopped there and then, not at its next step: a table written with a hundred strings of 64,000 made in
+      // it stops at the one that spends what is left. Values copied are paid for as a list made is: a call's `...`,
+      // what pcall gives on and back.
+      final hundred = [for (var i = 1; i <= 100; i++) 's .. $i'].join(', ');
+      expect(() => lua.run('local s = ("x"):rep(64000) keep = {$hundred}', steps: 10000), throwsA(isA<LuaLimit>()));
+      expect(lua.steps, greaterThan(-1001));
+      lua.run('list = {} for i = 1, 64000 do list[i] = i end', steps: 100000);
+      for (final (copy, least) in [('(function(...) end)(table.unpack(list))', 2000), ('pcall(pcall, pcall, pcall, pcall, select, "#", table.unpack(list))', 6000)]) {
+        lua.run(copy, steps: 1000000);
+        expect(1000000 - lua.steps, greaterThanOrEqualTo(least), reason: copy);
+      }
     }
 
     // The host gives functions and modules, and reads what print writes.

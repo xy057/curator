@@ -172,8 +172,8 @@ class _LilyPondEditorState extends State<LilyPondEditor> with DiscardGuard<LilyP
   @override
   void dispose() {
     widget.cura
-      ?..detach(_site)
-      ..removeListener(_curaFollowed);
+      ?..removeListener(_curaFollowed)
+      ..detach(_site);
     _engraving?.cancel();
     for (final f in _findControllers.values) {
       f.dispose();
@@ -256,28 +256,27 @@ class _LilyPondEditorState extends State<LilyPondEditor> with DiscardGuard<LilyP
       if (got == null || !mounted) return;
       run = got;
     } else {
-      final cancel = _engraving = DownloadCancel();
-      setState(() {});
-      try {
-        run = await LilyPond.engrave(source, textFont: widget.textFont, cancel: cancel);
-      } on DownloadException {
-        return; // cancelled
-      } on Object catch (e) {
-        run = LilyPondRun(problems: [LilyProblem(describeError(e), error: true)]);
-      } finally {
-        if (_engraving == cancel) _engraving = null;
-        if (mounted) setState(() {});
-      }
-      if (!mounted || cancel.cancelled) return;
+      final got = await _engraveHere(source);
+      if (got == null || !mounted) return;
+      run = got;
     }
     final scores = run.book.scores;
+    var before = _drawn, whole = _drawnWhole;
+    if (!whole && scores.length > 1 && followLilyPondScore(before, scores, _score, whole: false) == null) {
+      // The project's kept score alone, as the editor opened on it, its name not telling which of
+      // several it is: the file's scores as it opened tell it, as each engraving's tell the next's
+      // (the text as it opened: these; else engraved as it was, a score added before it, say).
+      final opened = mapEquals(texts, _opened) ? run : (LilyPond.installed ? await _engraveHere(_source) : null);
+      if (!mounted) return;
+      if (opened != null && opened.book.scores.isNotEmpty) (before, whole) = (opened.book.scores, true);
+    }
     setState(() {
       _run = run;
       _runTexts = texts;
       _unreadable = null;
       _notes = const [];
       if (scores.isNotEmpty) {
-        final followed = followLilyPondScore(_drawn, scores, _score, whole: _drawnWhole);
+        final followed = followLilyPondScore(before, scores, _score, whole: whole);
         _lost = scores.length > 1 && (_lost || followed == null);
         _score = followed ?? _score;
         _drawn = scores;
@@ -285,6 +284,25 @@ class _LilyPondEditorState extends State<LilyPondEditor> with DiscardGuard<LilyP
       }
     });
     if (run.engraved) await _read(run);
+  }
+
+  /// [source] engraved by LilyPond here, Cancel stopping it ([_engraving]): what LilyPond said where
+  /// it failed; null where cancelled.
+  Future<LilyPondRun?> _engraveHere(LilySource source) async {
+    final cancel = _engraving = DownloadCancel();
+    setState(() {});
+    LilyPondRun run;
+    try {
+      run = await LilyPond.engrave(source, textFont: widget.textFont, cancel: cancel);
+    } on DownloadException {
+      return null; // cancelled
+    } on Object catch (e) {
+      run = LilyPondRun(problems: [LilyProblem(describeError(e), error: true)]);
+    } finally {
+      if (_engraving == cancel) _engraving = null;
+      if (mounted) setState(() {});
+    }
+    return cancel.cancelled ? null : run;
   }
 
   /// The scores of the latest engraving that drew any, [_score] one of them: from which the score
@@ -302,7 +320,12 @@ class _LilyPondEditorState extends State<LilyPondEditor> with DiscardGuard<LilyP
   /// [run]'s engraving read (on another isolate) and drawn, in place of the one before: the score
   /// chosen, or the first where the file no longer has it; why not where it can't be. Read again
   /// meanwhile (another chosen), the latest is drawn.
-  Future<void> _read(LilyPondRun run) async {
+  Future<void> _read(LilyPondRun run) => _reading = _readNow(run);
+
+  /// The latest reading ([_read]), which Done waits for.
+  Future<void>? _reading;
+
+  Future<void> _readNow(LilyPondRun run) async {
     final picked = run.score(_score);
     if (picked == null) return;
     _score = picked.index;
@@ -420,9 +443,11 @@ class _LilyPondEditorState extends State<LilyPondEditor> with DiscardGuard<LilyP
 
   Future<void> _done() async {
     if (left || !await _curaMayClose()) return;
+    // What it takes is the text as it is now: Cura's run stops (its errors may keep it open after).
+    if (widget.cura case final cura? when cura.busy) cura.stop();
     if (!_edited && !_rechosen && !widget.outdated && !widget.changed && (widget.run?.engraved ?? false)) return leave();
+    final asked = questionsAsked;
     if (_stale) {
-      final asked = questionsAsked;
       await _engrave();
       // Cancel's question put meanwhile (or quitting's, the same), or left: its answer decides
       // (Done again takes it).
@@ -430,6 +455,10 @@ class _LilyPondEditorState extends State<LilyPondEditor> with DiscardGuard<LilyP
       // Engraved just now: its errors are seen before it is taken (Done again takes it).
       if (_stale || (_run?.problems.any((p) => p.error) ?? false)) return;
     }
+    // Its drawing read (⌘R's may still be): one Curator can't read isn't taken, why shown instead
+    // (only staves are read: chord names alone, say).
+    await _reading;
+    if (!undisturbed(asked) || _unreadable != null) return;
     // Which score of the file to keep couldn't be told at its latest engraving, now or by ⌘R
     // before: one is chosen in the Score menu first, as the problem list says.
     if (_lost) return;
@@ -456,8 +485,17 @@ class _LilyPondEditorState extends State<LilyPondEditor> with DiscardGuard<LilyP
 
   // MARK: Cura
 
-  /// Cura's run asked to stop first, while there is one.
+  /// Cura's run asked to stop first, while there is one: it goes on until the editor leaves, or Done
+  /// begins.
   Future<bool> _curaMayClose() async => await widget.cura?.mayClose() ?? true;
+
+  /// Leaving (Done, Discard, quitting's too) stops Cura's run under way: what it changed after would
+  /// be lost.
+  @override
+  void leave([Object? result]) {
+    if (widget.cura case final cura? when cura.busy) cura.stop();
+    super.leave(result);
+  }
 
   late final _site = _LilyPondSite(this);
 

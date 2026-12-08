@@ -13,6 +13,7 @@ import 'cura_code.dart' show codeText, putText;
 import 'cura_host.dart' show ScriptCode, ScriptSite;
 import 'curascript_language.dart';
 import 'editor_controller.dart';
+import 'error_text.dart';
 import 'key_bindings.dart' show KeyCommand;
 import 'l10n/l10n.dart';
 import 'remote_ai.dart' show RemoteAi;
@@ -188,7 +189,7 @@ class _ProjectTextViewState extends State<ProjectTextView> {
       _unwritten = null;
       return now;
     } catch (e) {
-      _unwritten = '$e';
+      _unwritten = describeError(e);
       return null;
     }
   }
