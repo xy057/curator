@@ -404,6 +404,10 @@ void main() {
         zip.add(ArchiveFile.bytes('a', [1]));
       });
       expect([both.size, ZipDecoder().decodeBytes(File(path).readAsBytesSync()).findFile('a')?.content, saving()], [File(path).lengthSync(), [1], []]);
+      // A name as long as a name may be is saved all the same, its save's own file named shorter.
+      final long = '${dir.path}/${'a' * 240}.ccs';
+      await ProjectFile.write(long, contents());
+      expect([File(long).existsSync(), saving()], [true, []]);
     }
 
     // Every recording travels in the project, each in a folder of its own.

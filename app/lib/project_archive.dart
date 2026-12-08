@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math show max;
 import 'dart:math' show Random;
 import 'dart:typed_data';
 
@@ -75,7 +76,8 @@ abstract final class ProjectArchive {
       entry.length > id.length + 1 && entry.startsWith('$id/') ? entry : throw StateError('The $id module’s file $entry is not under $id/.');
 
   /// Writes a zip at [path] by [body], without ever leaving half a file there: into a file of
-  /// the save's own beside it (`<path>.<pid>-<random>.saving`, made for it alone), put on the
+  /// the save's own beside it (`<path>.<pid>-<random>.saving`, made for it alone, the name cut
+  /// short where the whole would be longer than a name may be: [_savingStem]), put on the
   /// disk through the handle that wrote it, then moved in only as it was written. Two saves of
   /// one file at once (two Curators on it, two computers on a shared folder) each write their
   /// own: neither writes into the other's, nor removes it as it fails. [body] adds the entries,
@@ -87,7 +89,7 @@ abstract final class ProjectArchive {
   /// size and time, as it was moved in.
   static ({int size, DateTime modified}) writeFile(String path, void Function(ZipEncoder zip, List<InputFileStream> opened) body,
       {({int size, DateTime modified})? over}) {
-    final temp = File('$path.$pid-${Random.secure().nextInt(1 << 32).toRadixString(16)}.saving')..createSync(recursive: true, exclusive: true);
+    final temp = File('${_savingStem(path)}.$pid-${Random.secure().nextInt(1 << 32).toRadixString(16)}.saving')..createSync(recursive: true, exclusive: true);
     final _Saving file;
     try {
       file = _Saving(temp.openSync(mode: FileMode.writeOnly));
@@ -131,6 +133,20 @@ abstract final class ProjectArchive {
       });
       rethrow;
     }
+  }
+
+  /// [path] as the name of a save's own file beside it begins ([writeFile]): its name cut, where
+  /// it must be, to leave room for what follows (`.<pid>-<random>.saving`, 27 characters at most)
+  /// in 255 bytes of UTF-8, as long as a name may be on Linux (on macOS and Windows 255 characters,
+  /// never more than its bytes).
+  static String _savingStem(String path) {
+    final cut = math.max(path.lastIndexOf('/'), Platform.isWindows ? path.lastIndexOf(r'\') : -1) + 1;
+    final name = path.substring(cut).runes.toList();
+    var kept = name.length;
+    while (kept > 0 && utf8.encode(String.fromCharCodes(name.take(kept))).length > 255 - 27) {
+      kept--;
+    }
+    return path.substring(0, cut) + String.fromCharCodes(name.take(kept));
   }
 
   /// Does [step] of a clean-up after a failure, which may fail too: the failure first met is the
