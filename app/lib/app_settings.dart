@@ -1,10 +1,12 @@
 import 'dart:convert';
+import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart' show Color, ThemeMode;
 import 'package:score_engine/score_engine.dart'
     show CuraMemory, CuraPrefs, CuraSession, CuraWire, EngravingOptions, LaneMacro, MusicFont, PdfAiExamResult, ScoreMotion, ScoreTypography, TextDynamics, TextFonts;
+import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'ai_providers.dart';
@@ -106,13 +108,29 @@ class AppSettings extends ChangeNotifier {
 
   static Future<AppSettings> load() async {
     try {
-      final prefs = await SharedPreferences.getInstance();
+      final prefs = await _store();
       // Before the keys are read: whether a command that asks a remote model is there (and has
       // its key) is this run's, the same while they are read as after.
       RemoteAi.hidden = prefs.getBool(_hideAiKey) ?? false;
       return AppSettings._(prefs);
     } catch (_) {
       return AppSettings.memory();
+    }
+  }
+
+  /// The preferences store. On Windows it is a JSON file written over whole at each change: one
+  /// that can't be read (cut off as it was written: the app quit by force, the power gone) is set
+  /// aside (`shared_preferences.json.damaged`) and the store begins again, the settings as they
+  /// first were, kept again from then on.
+  static Future<SharedPreferences> _store() async {
+    try {
+      return await SharedPreferences.getInstance();
+    } on FormatException {
+      if (!Platform.isWindows) rethrow;
+      final file = File('${(await getApplicationSupportDirectory()).path}${Platform.pathSeparator}shared_preferences.json');
+      if (!file.existsSync()) rethrow;
+      file.renameSync('${file.path}.damaged');
+      return SharedPreferences.getInstance();
     }
   }
 
