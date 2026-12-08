@@ -1652,8 +1652,20 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
   /// Looks again a second later while the project isn't the page's to read again ([_mayReload]).
   Timer? _diskLater;
 
-  /// Whether the change is being read or asked about.
-  var _diskAsked = false;
+  /// The change being asked about or read again, done once it is ([_handlingDisk]): Save waits for it.
+  Future<void>? _onDisk;
+
+  /// [job] as the change on disk's handling, one at a time ([_onDisk]).
+  Future<T> _handlingDisk<T>(Future<T> Function() job) async {
+    final done = Completer<void>();
+    _onDisk = done.future;
+    try {
+      return await job();
+    } finally {
+      _onDisk = null;
+      done.complete();
+    }
+  }
 
   /// Reload chosen before a save, to be done once it may be: over the edits as they were then
   /// ([EditorController.editRevision]); edited since, it is asked again.
@@ -1665,7 +1677,7 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
   /// The project's file changed elsewhere ([ProjectDocument.changedOnDisk]): read again in place
   /// when nothing here is unsaved, else asked; once its tab shows and it may be ([_mayReload]).
   Future<void> _changedOnDisk() async {
-    if (_diskAsked || !mounted || !document.changedOnDisk) return;
+    if (_onDisk != null || !mounted || !document.changedOnDisk) return;
     // Once its tab shows: what reading it again says (its notices, the extensions it uses) is said over it.
     if (!widget.showing) return;
     if (!_mayReload) {
@@ -1677,8 +1689,7 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
     }
     // Tried, and it failed: again once it changes again, or Reload is chosen again (Save's question, Try Again).
     if (!document.isDirty && document.reloadFailed && !_reloadAgreed) return;
-    _diskAsked = true;
-    try {
+    await _handlingDisk(() async {
       // What may be replaced: what is unsaved as it is now, or as Reload was chosen.
       final revision = controller.editRevision.value;
       if (document.isDirty && !_reloadAgreed) {
@@ -1690,9 +1701,7 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
         }
       }
       await _reload(revision);
-    } finally {
-      _diskAsked = false;
-    }
+    });
   }
 
   /// Reload, or Keep Mine (null: neither yet), when the project's file has changed elsewhere and
@@ -1943,15 +1952,15 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
     if (!_canSave()) return false;
     // Changed elsewhere since (or being written there): asked before it is written over.
     if (document.path != null && await document.checkDisk(writing: true)) {
-      if (!mounted || _diskAsked) return false;
-      _diskAsked = true;
-      final revision = controller.editRevision.value;
-      final bool? reload;
-      try {
-        reload = await _askReload();
-      } finally {
-        _diskAsked = false;
+      if (!mounted) return false;
+      // Asked about (or read again) already, as quitting's or closing's Save is chosen over its
+      // question: its answer first, then saved as that leaves it.
+      if (_onDisk case final asked?) {
+        await asked;
+        return mounted && await _save();
       }
+      final revision = controller.editRevision.value;
+      final reload = await _handlingDisk(_askReload);
       if (!mounted || reload == null) return false;
       _reloadChosen = reload ? revision : null;
       if (reload) {
