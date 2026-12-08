@@ -526,6 +526,18 @@ class ProjectDocument extends ChangeNotifier {
   Timer? _autosaveTimer;
   Duration? _autosaveInterval;
 
+  /// Whether autosave waits ([holdAutosave]).
+  bool _autosaveHeld = false;
+
+  /// Holds autosave, or lets it go on: held while the project's Save? is asked, its Don't Save
+  /// the project as last saved, and from its answer as the project goes (closed, the app quit),
+  /// what was let go not saved on the way out. An autosave already under way finishes ([saved]).
+  void holdAutosave(bool hold) {
+    if (hold == _autosaveHeld || _disposed) return;
+    _autosaveHeld = hold;
+    _restartAutosave();
+  }
+
   void _settingsChanged() {
     if (settings.autosave != _autosaveInterval) _restartAutosave();
   }
@@ -533,7 +545,7 @@ class ProjectDocument extends ChangeNotifier {
   void _restartAutosave() {
     _autosaveInterval = settings.autosave;
     _autosaveTimer?.cancel();
-    _autosaveTimer = settings.autosave > Duration.zero ? Timer.periodic(settings.autosave, (_) => autosave()) : null;
+    _autosaveTimer = settings.autosave > Duration.zero && !_autosaveHeld ? Timer.periodic(settings.autosave, (_) => autosave()) : null;
   }
 
   /// Saves if the project has a file and unsaved changes. An untitled project is left alone:
@@ -542,7 +554,7 @@ class ProjectDocument extends ChangeNotifier {
   Future<void> autosave() => _oneAtATime(() async {
     // Asked after whatever ran before it: an open may have changed the answers.
     final path = _path;
-    if (path == null || !_dirty || _isSample) return;
+    if (path == null || !_dirty || _isSample || _autosaveHeld) return;
     // Never over a change made elsewhere (that is asked first), nor a file still being written
     // (the next autosave tries again).
     final news = await _look();
@@ -557,6 +569,7 @@ class ProjectDocument extends ChangeNotifier {
       return;
     }
     _heldSaid = null;
+    if (_autosaveHeld) return; // asked about meanwhile
     try {
       await _save(null);
     } on ChangedOnDisk {
@@ -584,8 +597,11 @@ class ProjectDocument extends ChangeNotifier {
   MissingMedia? _missingMedia;
 
 
+  var _disposed = false;
+
   @override
   void dispose() {
+    _disposed = true;
     _watch.dispose();
     _autosaveTimer?.cancel();
     controller.editRevision.removeListener(_edited);

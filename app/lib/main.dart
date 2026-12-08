@@ -936,8 +936,14 @@ class _AppWindowState extends State<AppWindow> implements PluginWindow {
   Future<AppExitResponse>? _quitting;
 
   Future<AppExitResponse> _exitRequested() => _quitting ??= _askToQuit().then((response) {
-        // Kept open: what a question's yes would have stopped goes on ([QuitGuards.then]).
-        if (response == AppExitResponse.cancel) QuitGuards.stayed();
+        // Kept open: what a question's yes would have stopped goes on ([QuitGuards.then]), and so
+        // does the autosave of a project whose Save? was answered.
+        if (response == AppExitResponse.cancel) {
+          QuitGuards.stayed();
+          for (final project in _projects) {
+            if (!project.closing) project.page?.document.holdAutosave(false);
+          }
+        }
         return response;
       }).whenComplete(() => _quitting = null);
 
@@ -2041,22 +2047,32 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
     return true;
   }
 
-  /// Before the project goes: offers to save unsaved changes. False: stay.
+  /// Before the project goes: offers to save unsaved changes. False: stay. Its autosave waits for
+  /// the answer (one under way finished first: what it wrote isn't asked about), and is off from a
+  /// yes as the project goes ([ProjectDocument.holdAutosave]).
   Future<bool> _confirmDiscard() async {
     if (!document.isDirty) return true;
-    final choice = await showAppDialog<String>(
-      context: context,
-      builder: (context) => AppDialog(
-        title: Text('Save your changes to “{name}” first?'.fill({'name': document.title})),
-        content: Text('If you don’t, they’ll be lost.'.tr),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context, 'discard'), child: Text('Don’t Save'.tr)),
-          TextButton(onPressed: () => Navigator.pop(context), child: Text('Cancel'.tr)),
-          FilledButton(onPressed: () => Navigator.pop(context, 'save'), child: Text((document.path == null ? 'Save…' : 'Save').tr)),
-        ],
-      ),
-    );
-    return switch (choice) { 'discard' => true, 'save' => await _save(), _ => false };
+    document.holdAutosave(true);
+    var goes = false;
+    try {
+      await document.saved;
+      if (!mounted || !document.isDirty) return goes = true; // (gone: its autosave too)
+      final choice = await showAppDialog<String>(
+        context: context,
+        builder: (context) => AppDialog(
+          title: Text('Save your changes to “{name}” first?'.fill({'name': document.title})),
+          content: Text('If you don’t, they’ll be lost.'.tr),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context, 'discard'), child: Text('Don’t Save'.tr)),
+            TextButton(onPressed: () => Navigator.pop(context), child: Text('Cancel'.tr)),
+            FilledButton(onPressed: () => Navigator.pop(context, 'save'), child: Text((document.path == null ? 'Save…' : 'Save').tr)),
+          ],
+        ),
+      );
+      return goes = switch (choice) { 'discard' => true, 'save' => await _save(), _ => false };
+    } finally {
+      if (!goes) document.holdAutosave(false);
+    }
   }
 
   Future<void> _guard(Future<void> Function() action, {String? title}) async {

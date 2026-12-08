@@ -367,6 +367,14 @@ void main() {
       expect([File(path).existsSync(), held], [false, [false, false, true]]);
       await doc2.save();
       expect([File(path).existsSync(), doc2.isDirty], [true, false]);
+      // Held while its Save? is asked, and from Don't Save as it goes: an autosave writes nothing; let go, it writes.
+      c2.renamePart(part, name: 'Asked', abbreviation: 'As.');
+      doc2.holdAutosave(true);
+      await doc2.autosave();
+      expect([doc2.isDirty, (module(path, 'instruments')['names'] as Map)[part.id]], [true, ['After', 'A.']]);
+      doc2.holdAutosave(false);
+      await doc2.autosave();
+      expect([doc2.isDirty, (module(path, 'instruments')['names'] as Map)[part.id]], [false, ['Asked', 'As.']]);
     }
 
     // A failed save leaves the previous file untouched.
