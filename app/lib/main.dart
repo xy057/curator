@@ -1675,7 +1675,8 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
       });
       return;
     }
-    if (!document.isDirty && document.reloadFailed) return; // tried: again once it changes again
+    // Tried, and it failed: again once it changes again, or Reload is chosen again (Save's question, Try Again).
+    if (!document.isDirty && document.reloadFailed && !_reloadAgreed) return;
     _diskAsked = true;
     try {
       // What may be replaced: what is unsaved as it is now, or as Reload was chosen.
@@ -1722,8 +1723,19 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
       return;
     } on Object catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Couldn’t reload “{name}”. {error}'.fill({'name': name, 'error': describeError(e)}))));
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text('Couldn’t reload “{name}”. {error}'.fill({'name': name, 'error': describeError(e)})),
+          // Tried again over the edits as they were (edited since: asked first). Gone by itself, not to
+          // hold up notices after it: Save asks again.
+          persist: false,
+          duration: const Duration(seconds: 12),
+          action: SnackBarAction(
+              label: 'Try Again'.tr,
+              onPressed: () {
+                _reloadChosen = revision;
+                unawaited(_changedOnDisk());
+              }),
+        ));
       }
       return;
     }
