@@ -345,13 +345,10 @@ abstract class CuraChat extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Whether what it is of may close: asked first while a run is under way, then stopped.
-  Future<bool> mayClose() async {
-    if (!_busy) return true;
-    if (!await confirm(closing: true)) return false;
-    stop();
-    return true;
-  }
+  /// Whether what it is of may close: asked first while a run is under way, which goes on until it
+  /// closes, stopped by what closes it ([stop]): a question after this one (Save?, Discard?) may keep
+  /// it open.
+  Future<bool> mayClose() async => !_busy || await confirm(closing: true);
 
   /// Stopped once quitting goes ahead ([QuitGuards.then]): a question after this one may keep the
   /// app open, the run going on (changing no project meanwhile: [QuitGuards.asking]).

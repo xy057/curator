@@ -182,8 +182,8 @@ abstract class ScriptEditorState<W extends ScriptEditor<P>, P extends PackageMan
   @override
   void dispose() {
     widget.cura
-      ?..detach(_site)
-      ..removeListener(_curaFollowed);
+      ?..removeListener(_curaFollowed)
+      ..detach(_site);
     _checking?.cancel();
     ranProblems?.removeListener(_repaint);
     log?.removeListener(_repaint);
@@ -250,8 +250,16 @@ abstract class ScriptEditorState<W extends ScriptEditor<P>, P extends PackageMan
     if (!left && await _curaMayClose()) leave(_edited ? package : null);
   }
 
-  /// Cura's run asked to stop first, while there is one.
+  /// Cura's run asked to stop first, while there is one: it goes on until the editor leaves.
   Future<bool> _curaMayClose() async => await widget.cura?.mayClose() ?? true;
+
+  /// Leaving (Done, Discard, quitting's too) stops Cura's run under way: what it changed after would
+  /// be lost.
+  @override
+  void leave([Object? result]) {
+    if (widget.cura case final cura? when cura.busy) cura.stop();
+    super.leave(result);
+  }
 
   void _run() {
     if (readOnly) return;

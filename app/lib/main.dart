@@ -891,7 +891,7 @@ class _AppWindowState extends State<AppWindow> implements PluginWindow {
       for (final way in [if (asking) ...?page?._ways.reversed, if (asking) ?page?._unapplied]) {
         if (!await way.ask() || !mounted || project.closing) return false;
       }
-      // Cura working on it: asked to stop first.
+      // Cura working on it: asked to stop first, stopped once it goes (Save?'s Cancel keeps it going).
       if (asking && page != null && (!await page._curaRun.mayClose() || !mounted || project.closing)) return false;
       if (asking && page != null && page.document.isDirty) {
         _show(project);
@@ -915,6 +915,8 @@ class _AppWindowState extends State<AppWindow> implements PluginWindow {
       }
     }
     if (!goes) return;
+    // Cura's run on it stops now, nothing more asked (its yes above, or let go already).
+    if (page != null && page._curaRun.busy) page._curaRun.stop();
     final tabs = _tabs, at = tabs.indexOf(project), closed = _asPlugins(project);
     tabs.remove(project);
     setState(() => project.closing = true); // its page drops the editor now

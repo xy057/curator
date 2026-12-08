@@ -172,8 +172,8 @@ class _LilyPondEditorState extends State<LilyPondEditor> with DiscardGuard<LilyP
   @override
   void dispose() {
     widget.cura
-      ?..detach(_site)
-      ..removeListener(_curaFollowed);
+      ?..removeListener(_curaFollowed)
+      ..detach(_site);
     _engraving?.cancel();
     for (final f in _findControllers.values) {
       f.dispose();
@@ -420,6 +420,8 @@ class _LilyPondEditorState extends State<LilyPondEditor> with DiscardGuard<LilyP
 
   Future<void> _done() async {
     if (left || !await _curaMayClose()) return;
+    // What it takes is the text as it is now: Cura's run stops (its errors may keep it open after).
+    if (widget.cura case final cura? when cura.busy) cura.stop();
     if (!_edited && !_rechosen && !widget.outdated && !widget.changed && (widget.run?.engraved ?? false)) return leave();
     if (_stale) {
       final asked = questionsAsked;
@@ -456,8 +458,17 @@ class _LilyPondEditorState extends State<LilyPondEditor> with DiscardGuard<LilyP
 
   // MARK: Cura
 
-  /// Cura's run asked to stop first, while there is one.
+  /// Cura's run asked to stop first, while there is one: it goes on until the editor leaves, or Done
+  /// begins.
   Future<bool> _curaMayClose() async => await widget.cura?.mayClose() ?? true;
+
+  /// Leaving (Done, Discard, quitting's too) stops Cura's run under way: what it changed after would
+  /// be lost.
+  @override
+  void leave([Object? result]) {
+    if (widget.cura case final cura? when cura.busy) cura.stop();
+    super.leave(result);
+  }
 
   late final _site = _LilyPondSite(this);
 
