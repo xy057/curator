@@ -2851,7 +2851,7 @@ class _ForgetNotes extends StatelessWidget {
                   confirmsOnReturn: false,
                 ),
               );
-              if (forget == true) settings.curaMemory = const [];
+              if (forget == true) settings.forgetCuraMemory();
             },
             child: Text('Forget All…'.tr),
           ),

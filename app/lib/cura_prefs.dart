@@ -7,6 +7,25 @@ import 'dart:convert';
 import 'package:flutter/services.dart' show TextEditingValue, TextSelection;
 import 'package:score_engine/score_engine.dart' show CuraMemory, CuraSession;
 
+/// What [json] keeps (the settings' notes or commands): its entries; none where it is damaged, or
+/// isn't a list.
+List<Object?> _entries(String? json) {
+  if (json == null || json.isEmpty) return const [];
+  try {
+    final list = jsonDecode(json);
+    return list is List ? list : const [];
+  } on FormatException {
+    return const [];
+  }
+}
+
+/// [entry]'s fields but the [known] ones: a newer version's, kept as they were.
+Map<String, Object?> _unknown(Map? entry, Set<String> known) => {
+      if (entry != null)
+        for (final MapEntry(:key, :value) in entry.entries)
+          if (key is String && !known.contains(key)) key: value,
+    };
+
 /// A note in the user's memory for Cura (Settings ▸ Cura ▸ Memory): its [id] (kept while it is
 /// there), its [text] (a line), whether it is [on] (given to Cura), and whether Cura kept it
 /// ([byCura]; one the user writes or changes is theirs).
@@ -28,23 +47,36 @@ abstract final class CuraNotes {
   /// [CuraMemory.chars] where it is refused rather than cut.
   static String flat(String text) => text.replaceAll(RegExp('[\r\n  ]+'), ' ').trim();
 
-  /// The notes [json] keeps ([write]); none where it is damaged, or a newer version's.
-  static List<CuraNote> read(String? json) {
-    if (json == null || json.isEmpty) return const [];
-    try {
-      final list = jsonDecode(json);
-      if (list is! List) return const [];
-      return tidy([
-        for (final x in list)
+  /// The notes [json] keeps ([write]); none where it is damaged.
+  static List<CuraNote> read(String? json) => tidy([
+        for (final x in _entries(json))
           if (x is Map && x['text'] is String) (id: x['id'] is int ? x['id'] as int : 0, text: x['text'] as String, on: x['on'] != false, byCura: x['by'] == 'cura'),
       ]);
-    } on FormatException {
-      return const [];
-    }
-  }
 
-  static String write(List<CuraNote> notes) =>
-      jsonEncode([for (final n in notes) {'id': n.id, 'text': n.text, if (!n.on) 'on': false, if (n.byCura) 'by': 'cura'}]);
+  /// [notes] as the settings keep them, over what they kept ([over]), what this version can't read
+  /// there kept as it was (a newer version's): a note's fields it doesn't know, by the note's id;
+  /// after the notes, an entry that isn't a note as it reads one, and a note past the most it keeps.
+  static String write(List<CuraNote> notes, {String? over}) {
+    final had = <Object?, Map>{}, kept = <Object?>[];
+    var taken = 0;
+    for (final x in _entries(over)) {
+      if (x is Map && x['text'] is String) {
+        if (line(x['text'] as String).isEmpty) continue; // no note in any version
+        if (taken++ < CuraMemory.most) {
+          had.putIfAbsent(x['id'], () => x);
+        } else {
+          kept.add(x);
+        }
+      } else {
+        kept.add(x);
+      }
+    }
+    return jsonEncode([
+      for (final n in notes)
+        {'id': n.id, 'text': n.text, if (!n.on) 'on': false, if (n.byCura) 'by': 'cura', ..._unknown(had[n.id], const {'id', 'text', 'on', 'by'})},
+      ...kept,
+    ]);
+  }
 
   /// [notes] as they may be kept: each a [line], none empty, [CuraMemory.most] at most, ids unique
   /// and above 0 (one taken or missing given the next past them all).
@@ -84,19 +116,28 @@ abstract final class CuraCommands {
   /// hyphens, [nameChars] at most, not [reserved].
   static bool valid(String name) => _name.hasMatch(name) && !reserved.contains(name);
 
-  /// The commands [json] keeps ([write]); none where it is damaged, or a newer version's.
-  static List<CuraCommand> read(String? json) {
-    if (json == null || json.isEmpty) return const [];
-    try {
-      final list = jsonDecode(json);
-      if (list is! List) return const [];
-      return tidy([for (final x in list) if (x is Map && x['name'] is String && x['text'] is String) (name: x['name'] as String, text: x['text'] as String)]);
-    } on FormatException {
-      return const [];
-    }
-  }
+  /// The commands [json] keeps ([write]); none where it is damaged.
+  static List<CuraCommand> read(String? json) =>
+      tidy([for (final x in _entries(json)) if (x is Map && x['name'] is String && x['text'] is String) (name: x['name'] as String, text: x['text'] as String)]);
 
-  static String write(List<CuraCommand> commands) => jsonEncode([for (final c in commands) {'name': c.name, 'text': c.text}]);
+  /// [commands] as the settings keep them, over what they kept ([over]), what this version can't
+  /// read there kept as it was (a newer version's): a command's fields it doesn't know, by its
+  /// name; after the commands, an entry that isn't a command as it reads one (a name it doesn't
+  /// allow).
+  static String write(List<CuraCommand> commands, {String? over}) {
+    final had = <String, Map>{}, kept = <Object?>[];
+    for (final x in _entries(over)) {
+      if (x is Map && x['name'] is String && x['text'] is String && valid(x['name'] as String)) {
+        had.putIfAbsent(x['name'] as String, () => x);
+      } else {
+        kept.add(x);
+      }
+    }
+    return jsonEncode([
+      for (final c in commands) {'name': c.name, 'text': c.text, ..._unknown(had[c.name], const {'name', 'text'})},
+      ...kept,
+    ]);
+  }
 
   /// A command's name as [after] is typed over [before] (Settings ▸ Cura ▸ Commands' Name): lower
   /// case, a space a hyphen, a leading / gone, the rest dropped, the caret where it was among what

@@ -812,7 +812,14 @@ class AppSettings extends ChangeNotifier {
     value = List.unmodifiable(CuraNotes.tidy(value));
     if (listEquals(value, _curaMemory)) return;
     _curaMemory = value;
-    _prefs?.setString(_curaMemoryKey, CuraNotes.write(value));
+    _prefs?.setString(_curaMemoryKey, CuraNotes.write(value, over: _prefs.getString(_curaMemoryKey)));
+    notifyListeners();
+  }
+
+  /// Settings ▸ Cura ▸ Memory's Forget All: every note, those this version can't read too.
+  void forgetCuraMemory() {
+    _curaMemory = const [];
+    _prefs?.setString(_curaMemoryKey, CuraNotes.write(const []));
     notifyListeners();
   }
 
@@ -852,7 +859,7 @@ class AppSettings extends ChangeNotifier {
     value = List.unmodifiable(CuraCommands.tidy(value));
     if (listEquals(value, _curaCommands)) return;
     _curaCommands = value;
-    _prefs?.setString(_curaCommandsKey, CuraCommands.write(value));
+    _prefs?.setString(_curaCommandsKey, CuraCommands.write(value, over: _prefs.getString(_curaCommandsKey)));
     notifyListeners();
   }
 
