@@ -438,7 +438,8 @@ class _Agent {
     try {
       r = await h.run(CuraSession.helperSteps);
     } on Object catch (e) {
-      throw FormatException('the helper failed: $e');
+      // What it changed before then said too: not to be done again.
+      throw FormatException("the helper failed: $e${h.changed.isEmpty ? '' : '\nchanged before it failed: ${h.changed.join(', ')}'}");
     }
     final report = '${r.end == CuraEnd.done ? '' : '[stopped: ${r.end.name}] '}${CuraSession._cut(r.text, CuraSession.report)}'
         '${h.changed.isEmpty ? '' : '\nchanged: ${h.changed.join(', ')}'}';

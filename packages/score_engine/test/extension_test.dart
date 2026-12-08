@@ -1061,6 +1061,24 @@ void main() {
       await careful.send('Go');
       expect((looking[0]['tools'] as List).firstWhere((t) => t['name'] == 'agent')['input_schema']['properties'], {'task': {'type': 'string'}});
       expect(jsonEncode(looking[1]['messages']), contains(' Change nothing.'));
+      // A helper whose request fails: what it changed before then told the agent, not to be done again.
+      var asked = 0;
+      final shakyReplies = scripted([
+        using([
+          ('agent', {'task': 'Fix it', 'writes': true}),
+        ]),
+        using([
+          ('write', {'at': 'display', 'data': 'firstBar 3'}),
+        ]),
+        said('Done.'),
+      ], []);
+      final shaky = CuraSession(host, wire: CuraWire.anthropic, model: 'claude-test', post: (body) async {
+        if (++asked == 3) throw StateError('the line dropped');
+        return shakyReplies(body);
+      });
+      await shaky.send('Go');
+      final failed = shaky.turns[2].results.single;
+      expect([failed.name, failed.error, failed.content], ['agent', true, allOf(startsWith('the helper failed: '), endsWith('\nchanged before it failed: display'))]);
 
       // Lua: what it gives cut short, its error first, what it keeps bounded; commands that would move a DAW refused while it is driven.
       final tools = CuraTools(host), me = Object();
