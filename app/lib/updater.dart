@@ -12,11 +12,11 @@ import 'l10n/l10n.dart';
 const _majorMinor = '0.11';
 
 /// This build's number: what follows `+` in pubspec.yaml's `version`, and its patch too.
-const appBuild = 1179;
+const appBuild = 1180;
 
 /// The patch of the release this build is (or comes after): kept apart from the build, and
 /// may have letters (`1`, `1a`, `2-rc1`). Bumped only for a release.
-const appReleasePatch = '0-beta3';
+const appReleasePatch = '0';
 
 /// This build's version: major.minor.build, as pubspec.yaml says (`0.9.480+480`) and macOS and
 /// Windows show it.
