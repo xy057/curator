@@ -646,7 +646,7 @@ msgstr ""
 msgid "Clefs"
 msgstr ""
 
-#: lib/app_menus.dart lib/code_view.dart lib/cura_bar.dart lib/cura_code.dart lib/export_dialog.dart lib/phrase_search_window.dart lib/script_editor.dart lib/settings_dialog.dart lib/update_dialog.dart lib/web_export_dialog.dart
+#: lib/app_menus.dart lib/code_view.dart lib/cura_bar.dart lib/cura_code.dart lib/export_dialog.dart lib/phrase_search_window.dart lib/script_editor.dart lib/settings_dialog.dart lib/update_dialog.dart lib/web_export_dialog.dart lib/web_player/player.dart
 msgid "Close"
 msgstr ""
 
@@ -1652,6 +1652,7 @@ msgstr ""
 msgid "Paste"
 msgstr ""
 
+#: lib/web_player/player_controls.dart
 msgid "Pause (Space)"
 msgstr ""
 
@@ -1674,6 +1675,7 @@ msgstr ""
 msgid "Pinned"
 msgstr ""
 
+#: lib/web_player/player_controls.dart
 msgid "Play (Space)"
 msgstr ""
 
@@ -4553,6 +4555,7 @@ msgstr ""
 msgid "Minimize"
 msgstr ""
 
+#: lib/web_player/player.dart
 msgid "Enter Full Screen"
 msgstr ""
 
@@ -5635,7 +5638,7 @@ msgctxt "transition"
 msgid "Cut"
 msgstr ""
 
-#: lib/video_panel.dart
+#: lib/video_panel.dart lib/web_player/player.dart
 msgctxt "video"
 msgid "View"
 msgstr ""
@@ -7069,4 +7072,20 @@ msgstr ""
 
 #: lib/main.dart
 msgid "{key} is now {taker}’s shortcut, so {command} has none."
+msgstr ""
+
+#: lib/web_player/player.dart
+msgid "Exit Full Screen"
+msgstr ""
+
+#: lib/web_player/player_controls.dart
+msgid "Unmute"
+msgstr ""
+
+#: lib/web_player/player_controls.dart
+msgid "Mute"
+msgstr ""
+
+#: lib/web_player/player_controls.dart
+msgid "Volume"
 msgstr ""

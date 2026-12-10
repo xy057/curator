@@ -7,9 +7,11 @@ import 'dart:ui_web' as ui_web;
 import 'package:material_ui/material_ui.dart';
 import 'package:web/web.dart' as web;
 
+import '../app_colors.dart';
 import '../l10n/l10n.dart';
 import '../web_page.dart';
 import 'html_audio.dart';
+import 'html_fullscreen.dart';
 import 'page_audio.dart';
 import 'page_loader.dart';
 import 'player.dart';
@@ -37,20 +39,26 @@ class _PageApp extends StatefulWidget {
 }
 
 class _PageAppState extends State<_PageApp> {
+  late final _fullscreen = HtmlFullscreen();
   late final Future<LoadedPage> _page = LoadedPage.load(_fetch).then((p) {
     web.document.title = p.page.title;
     return p;
   });
 
   @override
+  void dispose() {
+    _fullscreen.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    ThemeData theme(Brightness b) => ThemeData(
+    ThemeData theme(Brightness b) => AppColors.theme(
+          accent: AccentColor.sky,
           brightness: b,
-          colorSchemeSeed: const Color(0xFF3B6FD4),
+          style: UiStyle.refined,
           fontFamily: 'IBM Plex Sans',
-          // Plex has no ♭ ♮ ♯ ("B♭ Clarinet"), and a page has no system fonts to find them in.
           fontFamilyFallback: const ['packages/score_engine/Academico'],
-          sliderTheme: const SliderThemeData(trackHeight: 3, overlayShape: RoundSliderOverlayShape(overlayRadius: 14)),
         );
     return MaterialApp(
       title: 'Curator',
@@ -59,18 +67,54 @@ class _PageAppState extends State<_PageApp> {
       darkTheme: theme(Brightness.dark),
       home: FutureBuilder(
         future: _page,
-        builder: (context, page) => switch (page) {
-          AsyncSnapshot(:final data?) =>
-            PagePlayer(data, audioFor: (file) => file == null ? SilentAudio() : HtmlAudio('${WebPage.folder}/$file'), plugins: startPagePlugins),
-          AsyncSnapshot(:final error?) => Scaffold(
-              body: Center(
-                child: Padding(
-                  padding: const EdgeInsets.all(24),
-                  child: Text(error is FormatException ? error.message : '$error', textAlign: TextAlign.center),
+        builder: (context, page) {
+          final brightness = Theme.of(context).brightness;
+          final colors = context.colors;
+          final paper = ScorePaper.paper(brightness);
+          return AnimatedSwitcher(
+            duration: const Duration(milliseconds: 220),
+            switchInCurve: Curves.easeOutCubic,
+            child: switch (page) {
+              AsyncSnapshot(:final data?) => PagePlayer(
+                  data,
+                  key: const ValueKey('player'),
+                  audioFor: (file) => file == null ? SilentAudio() : HtmlAudio('${WebPage.folder}/$file'),
+                  fullscreen: _fullscreen,
+                  plugins: startPagePlugins,
                 ),
-              ),
-            ),
-          _ => const Scaffold(body: Center(child: SizedBox.square(dimension: 28, child: CircularProgressIndicator(strokeWidth: 2.5)))),
+              AsyncSnapshot(:final error?) => Scaffold(
+                  key: const ValueKey('error'),
+                  backgroundColor: paper,
+                  body: Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 380),
+                      child: Padding(
+                        padding: const EdgeInsets.all(24),
+                        child: Column(mainAxisSize: MainAxisSize.min, children: [
+                          Icon(Icons.error_outline_rounded, size: 28, color: colors.textMuted),
+                          const SizedBox(height: 12),
+                          Text(
+                            error is FormatException ? error.message : '$error',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(fontSize: 14, height: 1.45, color: colors.text),
+                          ),
+                        ]),
+                      ),
+                    ),
+                  ),
+                ),
+              _ => Scaffold(
+                  key: const ValueKey('loading'),
+                  backgroundColor: paper,
+                  body: Center(
+                    child: SizedBox.square(
+                      dimension: 24,
+                      child: CircularProgressIndicator(strokeWidth: 2, color: colors.textMuted.withValues(alpha: 0.65)),
+                    ),
+                  ),
+                ),
+            },
+          );
         },
       ),
     );

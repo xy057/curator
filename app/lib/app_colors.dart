@@ -772,6 +772,8 @@ class AppColors extends ThemeExtension<AppColors> {
     UiStyle style = UiStyle.refined,
     UiDensity density = UiDensity.standard,
     bool still = false,
+    String? fontFamily,
+    List<String>? fontFamilyFallback,
   }) {
     final c = AppColors.of(accent, brightness, style);
     final measures = AppStyle.forStyle(style, density: density, still: still);
@@ -796,8 +798,8 @@ class AppColors extends ThemeExtension<AppColors> {
     final theme = ThemeData(
       colorScheme: scheme,
       brightness: brightness,
-      fontFamily: sky == null ? null : skyFont,
-      fontFamilyFallback: sky == null ? null : skyFontFallback,
+      fontFamily: fontFamily ?? (sky == null ? null : skyFont),
+      fontFamilyFallback: fontFamilyFallback ?? (sky == null ? null : skyFontFallback),
       scaffoldBackgroundColor: c.surface,
       canvasColor: c.surface,
       dividerColor: c.line,
