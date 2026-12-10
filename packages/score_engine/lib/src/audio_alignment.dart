@@ -8,8 +8,8 @@ import 'sync_map.dart';
 
 /// What Align hears of a recording: [BasicPitch]'s notes and onsets, [frameRate] frames a second,
 /// frame `a` centred on second `a / frameRate`: for each, [values] numbers, how likely each of
-/// the 88 keys is to be sounding (the mean of four of Basic Pitch's frames), then to be starting
-/// (the most of the four), then the mean square of the samples.
+/// the 88 keys is to be sounding (the mean of two of Basic Pitch's frames), then to be starting
+/// (the most of the two), then the mean square of the samples.
 ///
 /// A recording is heard a chunk at a time ([chunk], [chunkFrames] frames each), each on its own
 /// from the samples about it ([sourceRange]), so the chunks can be heard in any order, at once.
@@ -17,13 +17,13 @@ import 'sync_map.dart';
 /// each keeping its frames away from its edges (as the release keeps them, but without its
 /// windows' drift of half a percent), so every frame is on one grid.
 abstract final class AudioNotes {
-  /// Frames a second (about 21.5): one for every four of Basic Pitch's.
+  /// Frames a second (about 43.1): one for every two of Basic Pitch's.
   static const frameRate = BasicPitch.framesPerSecond / _pool;
 
   /// The numbers a frame has.
   static const values = 2 * BasicPitch.keys + 1;
 
-  static const _pool = 4;
+  static const _pool = 2;
 
   /// Basic Pitch's windows in a chunk, the frames each keeps, and those left at its start (as
   /// many at its end).
@@ -38,7 +38,7 @@ abstract final class AudioNotes {
 
   /// Where chunk [index]'s first window starts, in samples at Basic Pitch's rate from the
   /// recording's start. Basic Pitch's frame `g` is centred 1.5 hops before `g` hops in, so the
-  /// four in frame `a` are centred on `a / frameRate`.
+  /// pooled frames in `a` are centred on `a / frameRate`.
   static int _start(int index) => (index * _windows * _kept - _trim) * BasicPitch.hop - (_pool - 1) * BasicPitch.hop ~/ 2;
 
   /// How many chunks a recording [seconds] long takes.
@@ -147,15 +147,9 @@ final class _Resampler {
 
 /// Lines a recording up with the score (Align, the Audio tab): the score's notes are laid out
 /// as played ([passes], the repeats taken) and made into what [AudioNotes] would hear of them,
-/// both are matched frame by frame by multiscale dynamic time warping, and the path is thinned
-/// into a [SyncMap]'s anchors: one at a bar where the tempo changes, a warp where a pass ends, one
-/// at the end.
-///
-/// What sounds (each key's likelihood, against how many of the score's notes hold it) finds the
-/// way through the piece; onsets (which keys start) place it within a harmony held or repeated,
-/// where what sounds alone can't tell one bar from the next. Both count at every frame rate the
-/// warping is solved at: a bar misplaced at a coarse one is further off than the finer ones' band
-/// reaches.
+/// both are matched frame by frame by multiscale dynamic time warping, refined at note-attack
+/// barlines, and fitted into a [SyncMap]'s anchors: one at a bar where the tempo changes, a warp
+/// where a pass ends, one at the end.
 abstract final class AudioAlignment {
   /// The anchors for [audio] ([AudioNotes]' frames) against [notes], in a score of
   /// [measureStarts] (the end of the last bar included) played as [passes]. Bars whose times a
@@ -173,92 +167,121 @@ abstract final class AudioAlignment {
     final played = passes.fold(0.0, (sum, p) => sum + p.end - p.start);
     if (frames < 8 || played <= 0 || notes.isEmpty) return const [];
 
-    // Where the music sounds: the recording's silence (or noise, 40 dB under its loud frames)
-    // either side is left out.
-    final loudness = Float64List.fromList([for (var f = 0; f < frames; f++) audio[f * v + v - 1]]);
-    final loud = _percentile(loudness, 0.95);
-    if (loud <= 0) return const [];
-    var first = 0, last = frames - 1;
-    while (first < last && loudness[first] < loud * 1e-4) {
-      first++;
-    }
-    while (last > first && loudness[last] < loud * 1e-4) {
-      last--;
-    }
+    // Musical-activity boundary detection: separate silence and broadband noise (applause)
+    // from pitched music, while keeping quiet ppp passages (-60 dB).
+    final bounds = _activeBounds(audio, frames);
+    if (bounds == null) return const [];
+    final (:first, :last) = bounds;
     final heard = last - first + 1;
     if (heard < 8) return const [];
-    final sounding = Float32List(heard * keys), starting = Float32List(heard * keys);
+
+    var sounding = Float32List(heard * keys), starting = Float32List(heard * keys);
     for (var f = 0; f < heard; f++) {
       final at = (first + f) * v;
       sounding.setRange(f * keys, (f + 1) * keys, audio, at);
       starting.setRange(f * keys, (f + 1) * keys, audio, at + keys);
     }
 
-    // The score as many frames as the music heard, so the path runs about diagonally.
-    final perFrame = played / heard;
-    final score = _scoreFrames(notes, passes, perFrame, heard);
-    final path = _Warping.path(_unit(score.sounding, heard), _unit(sounding, heard), heard, heard,
-        onsets: (_onsets(_compressed(score.onsets, heard), heard), _onsets(starting, heard)));
+    // Leading / trailing rests in the score: trim before pass 0's first note and after the
+    // last pass's final note so rests aren't pinned to the first/last sound.
+    final (leadTrim, trailTrim) = _scoreRestTrim(notes, passes);
+    final activePlayed = played - leadTrim - trailTrim;
+    if (activePlayed <= 1e-6) return const [];
 
-    // When each score frame sounds: the mean of the recording's frames the path pairs it with,
-    // smoothed over half a second, less at the ends (so they stay where they are heard). Both
-    // keep the times in order.
+    final perFrame = activePlayed / heard;
+    final score = _scoreFrames(notes, passes, perFrame, heard, leadTrim: leadTrim);
+    final scoreUnit = _unit(score.sounding, heard);
+    final scoreOnsets = _onsets(_compressed(score.onsets, heard), heard);
+
+    // Detect global pitch shift / tuning offset (e.g. Baroque A=415 Hz = -1 st) in [-6, +6].
+    final shift = _detectShift(sounding, starting, heard, scoreUnit, scoreOnsets, score.sounding);
+    if (shift != 0) {
+      sounding = _shiftKeys(sounding, heard, -shift);
+      starting = _shiftKeys(starting, heard, -shift);
+    }
+
+    final path = _Warping.path(
+      scoreUnit,
+      _unit(sounding, heard),
+      heard,
+      heard,
+      onsets: (scoreOnsets, _onsets(starting, heard)),
+      minSkip: (0.8 * frameRate).round(),
+    );
+
+    // When each active score frame sounds, smoothed gently (±3 frames ≈ ±70 ms) to remove
+    // quantization jitter without smearing tempo corners or fermatas.
     final sum = Float64List(heard), count = Int32List(heard);
     for (var k = 0; k < path.length; k += 2) {
       sum[path[k]] += path[k + 1];
       count[path[k]]++;
     }
-    final raw = Float64List.fromList([for (var i = 0; i < heard; i++) sum[i] / count[i]]);
-    final reach = math.max(1, (frameRate / 4).round());
+    final raw = Float64List(heard);
+    for (var i = 0; i < heard; i++) {
+      raw[i] = count[i] > 0 ? sum[i] / count[i] : (i > 0 ? raw[i - 1] : 0.0);
+    }
+    final reach = math.max(1, (frameRate / 10).round());
     final times = Float64List(heard);
     for (var i = 0; i < heard; i++) {
       final r = math.min(reach, math.min(i, heard - 1 - i));
-      var s = 0.0;
+      var s = 0.0, wSum = 0.0;
       for (var k = i - r; k <= i + r; k++) {
-        s += raw[k];
+        final w = (r + 1 - (k - i).abs()).toDouble();
+        s += w * raw[k];
+        wSum += w;
       }
-      times[i] = (first + s / (2 * r + 1)) / frameRate;
+      times[i] = (first + s / wSum) / frameRate;
     }
+
+    final openReach = math.min(8.0, activePlayed);
+    final openAt0 = times[0];
+    final openI = (openReach / perFrame).clamp(0.0, heard - 1.0);
+    final openDt = times[openI.floor()] + (openI - openI.floor()) * (times[math.min(heard - 1, openI.floor() + 1)] - times[openI.floor()]) - openAt0;
+    final openRate = openReach > 0 && openDt > 0.05 ? openReach / openDt : 100 / 60;
+
+    final closeReach = math.min(8.0, activePlayed);
+    final closeAtEnd = times[heard - 1];
+    final closeI = ((activePlayed - closeReach) / perFrame).clamp(0.0, heard - 1.0);
+    final closeDt = closeAtEnd - (times[closeI.floor()] + (closeI - closeI.floor()) * (times[math.min(heard - 1, closeI.floor() + 1)] - times[closeI.floor()]));
+    final closeRate = closeReach > 0 && closeDt > 0.05 ? closeReach / closeDt : 100 / 60;
+
     double secondsAt(double performed) {
-      final i = (performed / perFrame).clamp(0.0, heard - 1.0);
+      if (performed <= leadTrim) {
+        return math.max(0.0, openAt0 - (leadTrim - performed) / openRate);
+      }
+      if (performed >= played - trailTrim) {
+        return closeAtEnd + (performed - (played - trailTrim)) / closeRate;
+      }
+      final i = ((performed - leadTrim) / perFrame).clamp(0.0, heard - 1.0);
       final lo = i.floor(), hi = math.min(heard - 1, lo + 1);
       return times[lo] + (i - lo) * (times[hi] - times[lo]);
     }
 
-    // Every bar as played; the first of a pass after the first is the warp that leads to it.
+    // Build per-barline points and map non-tied note attack keys for refinement.
+    final attackMap = _barlineAttacks(notes);
     final points = <_Point>[];
     var offset = 0.0;
     for (final (k, pass) in passes.indexed) {
       for (final start in measureStarts) {
         if (start < pass.start - 1e-9 || start >= pass.end - 1e-9 || (k > 0 && start <= pass.start + 1e-9)) continue;
         final p = offset + start - pass.start;
-        points.add(_Point(p, SyncAnchor(start, secondsAt(p))));
+        final attackKeys = _shiftedAttackKeys(attackMap, start, shift);
+        points.add(_Point(p, SyncAnchor(start, secondsAt(p)), hasAttack: attackKeys.isNotEmpty, attackKeys: attackKeys));
       }
       offset += pass.end - pass.start;
       final next = k + 1 < passes.length ? passes[k + 1].start : null;
-      // The final barline is where the music stops (a last chord held as long as the player
-      // likes is still the last bar's).
-      final seconds = next == null ? math.max(secondsAt(offset), (last + 0.5) / frameRate) : secondsAt(offset);
-      points.add(_Point(offset, SyncAnchor(pass.end, seconds, jumpTo: next), keep: true));
+      final seconds = secondsAt(offset);
+      final attackKeys = next != null ? _shiftedAttackKeys(attackMap, next, shift) : const <int>[];
+      points.add(_Point(offset, SyncAnchor(pass.end, seconds, jumpTo: next), keep: true, hasAttack: attackKeys.isNotEmpty, attackKeys: attackKeys));
     }
     points.first.keep = true;
 
-    // Thinned: a bar keeps its anchor when leaving it out would put a bar between the anchors
-    // either side further than [tolerance] from where the alignment heard it.
-    final kept = <_Point>[points.first];
-    var from = 0; // the last kept
-    for (var e = 1; e < points.length; e++) {
-      final a = points[from], b = points[e].keep ? points[e] : points[e + 1];
-      bool fits(_Point m) {
-        final t = a.anchor.seconds + (m.performed - a.performed) / (b.performed - a.performed) * (b.anchor.seconds - a.anchor.seconds);
-        return (t - m.anchor.seconds).abs() <= tolerance;
-      }
+    // Pitch-aware sub-frame barline refinement against Basic Pitch onsets & note rises.
+    _refineBarlines(points, sounding, starting, first, heard, frameRate);
 
-      if (points[e].keep || !points.sublist(from + 1, e + 1).every(fits)) {
-        kept.add(points[e]);
-        from = e;
-      }
-    }
+    // Top-down Douglas-Peucker breakpoint selection + tridiagonal weighted least-squares
+    // refitting within each pass.
+    final kept = _fitPasses(points, tolerance);
 
     // Strictly later each time, as a sync map keeps them.
     final out = <SyncAnchor>[];
@@ -269,10 +292,404 @@ abstract final class AudioAlignment {
     return out;
   }
 
-  /// At each of [frames] score frames, [perFrame] played quarters apart: how many notes hold each
-  /// key (`sounding`), and how many start on it (`onsets`, a tie's carrying on not one). Notes
-  /// beyond the piano's keys are left out: Basic Pitch hears none there.
-  static ({Float32List sounding, Float32List onsets}) _scoreFrames(List<SoundingNote> notes, List<ScorePass> passes, double perFrame, int frames) {
+  /// Active musical bounds `[first, last]` in [audio], rejecting silence and broadband noise
+  /// (applause) via smoothed Basic Pitch peak-to-mean tonality while keeping quiet ppp openings.
+  static ({int first, int last})? _activeBounds(Float32List audio, int frames) {
+    const v = AudioNotes.values, keys = BasicPitch.keys, frameRate = AudioNotes.frameRate;
+    final loudness = Float64List(frames);
+    final maxNote = Float64List(frames);
+    final meanNote = Float64List(frames);
+    for (var f = 0; f < frames; f++) {
+      final at = f * v;
+      loudness[f] = audio[at + v - 1];
+      var m = 0.0, sum = 0.0;
+      for (var k = 0; k < keys; k++) {
+        final val = audio[at + k];
+        if (val > m) m = val;
+        sum += val;
+      }
+      maxNote[f] = m;
+      meanNote[f] = sum / keys;
+    }
+    final loud = _percentile(loudness, 0.95);
+    if (loud <= 0) return null;
+
+    final smoothHalf = math.max(1, (0.075 * frameRate).round());
+    final smoothMax = Float64List(frames);
+    final smoothMean = Float64List(frames);
+    for (var f = 0; f < frames; f++) {
+      final a = math.max(0, f - smoothHalf), b = math.min(frames - 1, f + smoothHalf);
+      var sMax = 0.0, sMean = 0.0;
+      for (var k = a; k <= b; k++) {
+        sMax += maxNote[k];
+        sMean += meanNote[k];
+      }
+      final n = b - a + 1;
+      smoothMax[f] = sMax / n;
+      smoothMean[f] = sMean / n;
+    }
+
+    bool isMusical(int f) =>
+        loudness[f] >= loud * 1e-8 && smoothMax[f] >= 0.35 && (smoothMax[f] - 2.5 * smoothMean[f]) >= 0.12;
+    final win = math.max(2, (0.25 * frameRate).round());
+    // Forward window at start and backward window at end avoid pulling bounds inward.
+    bool sustainedFrom(int f) {
+      final b = math.min(frames - 1, f + win);
+      var hits = 0;
+      for (var k = f; k <= b; k++) {
+        if (isMusical(k)) hits++;
+      }
+      return hits * 10 >= (b - f + 1) * 7;
+    }
+
+    bool sustainedTo(int f) {
+      final a = math.max(0, f - win);
+      var hits = 0;
+      for (var k = a; k <= f; k++) {
+        if (isMusical(k)) hits++;
+      }
+      return hits * 10 >= (f - a + 1) * 7;
+    }
+
+    var first = 0, last = frames - 1;
+    while (first <= last && !sustainedFrom(first)) {
+      first++;
+    }
+    while (last >= first && !sustainedTo(last)) {
+      last--;
+    }
+    while (first <= last && !isMusical(first)) {
+      first++;
+    }
+    while (last >= first && !isMusical(last)) {
+      last--;
+    }
+    if (first > last) {
+      // Fallback to -50 dB energy gate if pitched activations are unusually low.
+      first = 0;
+      last = frames - 1;
+      while (first < last && loudness[first] < loud * 1e-5) {
+        first++;
+      }
+      while (last > first && loudness[last] < loud * 1e-5) {
+        last--;
+      }
+      if (loudness[first] < loud * 1e-5 && loudness[last] < loud * 1e-5) return null;
+    }
+
+    final pad = (0.025 * frameRate).round();
+    first = math.max(0, first - pad);
+    while (first < last && loudness[first] < loud * 1e-8) {
+      first++;
+    }
+    while (last > first && loudness[last] < loud * 1e-5) {
+      last--;
+    }
+    return (first: first, last: last);
+  }
+
+  /// Leading rest in pass 0 and trailing rest in the last pass, in score quarters.
+  static (double lead, double trail) _scoreRestTrim(List<SoundingNote> notes, List<ScorePass> passes) {
+    final firstPass = passes.first, lastPass = passes.last;
+    var firstStart = firstPass.end;
+    for (final n in notes) {
+      final s = math.max(n.start, firstPass.start), e = math.min(n.end, firstPass.end);
+      if (e > s && s < firstStart) firstStart = s;
+    }
+    var lastEnd = lastPass.start;
+    for (final n in notes) {
+      final s = math.max(n.start, lastPass.start), e = math.min(n.end, lastPass.end);
+      if (e > s && e > lastEnd) lastEnd = e;
+    }
+    final lead = math.max(0.0, firstStart - firstPass.start);
+    final trail = math.max(0.0, lastPass.end - lastEnd);
+    return (lead, trail);
+  }
+
+  /// Detects a global semitone shift in `[-6, +6]` (e.g. Baroque A=415 = -1 st) by key
+  /// histogram correlation confirmed by coarse DTW cost reduction.
+  static int _detectShift(
+    Float32List audioSounding,
+    Float32List audioStarting,
+    int frames,
+    Float32List scoreUnit,
+    Float32List scoreOnsets,
+    Float32List scoreRaw,
+  ) {
+    const keys = BasicPitch.keys;
+    final aHist = Float64List(keys), sHist = Float64List(keys);
+    for (var f = 0; f < frames; f++) {
+      for (var k = 0; k < keys; k++) {
+        aHist[k] += audioSounding[f * keys + k];
+        sHist[k] += scoreRaw[f * keys + k];
+      }
+    }
+    double norm(Float64List h) {
+      var s = 0.0;
+      for (final x in h) {
+        s += x * x;
+      }
+      s = math.sqrt(s);
+      if (s > 0) {
+        for (var i = 0; i < h.length; i++) {
+          h[i] /= s;
+        }
+      }
+      return s;
+    }
+
+    if (norm(aHist) == 0 || norm(sHist) == 0) return 0;
+
+    double simAt(int s) {
+      var dot = 0.0;
+      for (var k = 0; k < keys; k++) {
+        final ak = k + s;
+        if (ak >= 0 && ak < keys) dot += aHist[ak] * sHist[k];
+      }
+      return dot;
+    }
+
+    final sim0 = simAt(0);
+    var bestS = 0, bestSim = sim0;
+    for (var s = -6; s <= 6; s++) {
+      if (s == 0) continue;
+      final sim = simAt(s);
+      if (sim > bestSim) {
+        bestSim = sim;
+        bestS = s;
+      }
+    }
+    if (bestS == 0 || bestSim <= sim0 * 1.15 || bestSim <= 0.35) return 0;
+
+    final c0 = _Warping.coarseCost(scoreUnit, _unit(audioSounding, frames), frames, frames,
+        onsets: (scoreOnsets, _onsets(audioStarting, frames)));
+    final shiftedSounding = _shiftKeys(audioSounding, frames, -bestS);
+    final shiftedStarting = _shiftKeys(audioStarting, frames, -bestS);
+    final cS = _Warping.coarseCost(scoreUnit, _unit(shiftedSounding, frames), frames, frames,
+        onsets: (scoreOnsets, _onsets(shiftedStarting, frames)));
+    return cS < c0 * 0.90 ? bestS : 0;
+  }
+
+  /// Shifts every frame's 88 keys by [delta] semitones (key `k` gets key `k - delta`).
+  static Float32List _shiftKeys(Float32List values, int frames, int delta) {
+    if (delta == 0) return values;
+    const keys = BasicPitch.keys;
+    final out = Float32List(values.length);
+    for (var f = 0; f < frames; f++) {
+      final base = f * keys;
+      for (var k = 0; k < keys; k++) {
+        final src = k - delta;
+        if (src >= 0 && src < keys) out[base + k] = values[base + src];
+      }
+    }
+    return out;
+  }
+
+  /// Maps each barline start quarter (quantized to 1e-4 q) to its non-tied MIDI keys.
+  static Map<int, Set<int>> _barlineAttacks(List<SoundingNote> notes) {
+    final map = <int, Set<int>>{};
+    for (final n in notes) {
+      if (n.tied) continue;
+      final key = n.midi - BasicPitch.lowestKey;
+      if (key < 0 || key >= BasicPitch.keys) continue;
+      map.putIfAbsent((n.start * 1e4).round(), () => {}).add(key);
+    }
+    return map;
+  }
+
+  static List<int> _shiftedAttackKeys(Map<int, Set<int>> map, double quarter, int shift) {
+    final raw = map[(quarter * 1e4).round()];
+    if (raw == null || raw.isEmpty) return const [];
+    return [for (final k in raw) if (k + shift >= 0 && k + shift < BasicPitch.keys) k + shift];
+  }
+
+  /// Refines each non-final note-attack barline within ±45 ms using matched Basic Pitch
+  /// onset prominence and parabolic sub-frame interpolation.
+  static void _refineBarlines(
+    List<_Point> points,
+    Float32List sounding,
+    Float32List starting,
+    int first,
+    int heard,
+    double frameRate,
+  ) {
+    const keys = BasicPitch.keys;
+    final maxStep = (0.045 * frameRate).round();
+    const minGap = 0.015;
+    for (var i = 0; i < points.length - 1; i++) {
+      final p = points[i];
+      if (!p.hasAttack || p.attackKeys.isEmpty) continue;
+      final tDtw = p.anchor.seconds;
+      final loSec = i > 0 ? math.max(tDtw - 0.045, (points[i - 1].anchor.seconds + tDtw) * 0.5 + minGap) : math.max(0.0, tDtw - 0.045);
+      final hiSec = math.min(tDtw + 0.045, (tDtw + points[i + 1].anchor.seconds) * 0.5 - minGap);
+      if (hiSec <= loSec) continue;
+      final fCenter = (tDtw * frameRate - first).round().clamp(0, heard - 1);
+      final fLo = math.max(0, math.max(fCenter - maxStep, (loSec * frameRate - first).ceil()));
+      final fHi = math.min(heard - 1, math.min(fCenter + maxStep, (hiSec * frameRate - first).floor()));
+      if (fLo > fHi) continue;
+
+      double salienceAt(int f) {
+        var sum = 0.0, best = 0.0;
+        for (final k in p.attackKeys) {
+          final onset = starting[f * keys + k];
+          final rise = f > 0 ? math.max(0.0, sounding[f * keys + k] - sounding[(f - 1) * keys + k]) : sounding[f * keys + k];
+          final v = onset + 0.15 * rise;
+          sum += v;
+          if (v > best) best = v;
+        }
+        return 0.5 * best + 0.5 * (sum / p.attackKeys.length);
+      }
+
+      var bestF = fCenter;
+      var bestScore = -1.0;
+      var bestSalience = 0.0;
+      var salSum = 0.0;
+      final salCenter = salienceAt(fCenter);
+      for (var f = fLo; f <= fHi; f++) {
+        final sal = salienceAt(f);
+        salSum += sal;
+        final dt = (first + f) / frameRate - tDtw;
+        final prior = math.exp(-0.5 * (dt / 0.025) * (dt / 0.025));
+        final score = sal * prior;
+        if (score > bestScore) {
+          bestScore = score;
+          bestF = f;
+          bestSalience = sal;
+        }
+      }
+
+      final salMean = salSum / (fHi - fLo + 1);
+      if (bestSalience < 0.12 || bestSalience <= salMean * 1.10) continue;
+      if (bestF != fCenter && bestSalience <= salCenter * 1.05 && (bestF - fCenter).abs() > 1) continue;
+
+      var frac = 0.0;
+      if (bestF > fLo && bestF < fHi) {
+        final sL = salienceAt(bestF - 1), sM = bestSalience, sR = salienceAt(bestF + 1);
+        if (sM >= sL && sM >= sR) {
+          final denom = sL - 2 * sM + sR;
+          if (denom < -1e-9) frac = (0.5 * (sL - sR) / denom).clamp(-0.5, 0.5);
+        }
+      }
+      final refined = ((first + bestF + frac) / frameRate).clamp(loSec, hiSec);
+      p.anchor = p.anchor.at(refined);
+    }
+  }
+
+  /// Selects breakpoints via top-down Douglas-Peucker within each pass (between forced [keep]
+  /// anchors) and refits their times via tridiagonal weighted least squares.
+  static List<_Point> _fitPasses(List<_Point> points, double tolerance) {
+    final kept = <_Point>[points.first];
+    var start = 0;
+    while (start < points.length - 1) {
+      var end = start + 1;
+      while (end < points.length - 1 && !points[end].keep) {
+        end++;
+      }
+      final indices = <int>{start, end};
+      void split(int a, int b) {
+        if (b - a <= 1) return;
+        final pa = points[a].performed, pb = points[b].performed;
+        final ta = points[a].anchor.seconds, tb = points[b].anchor.seconds;
+        var worst = -1, worstErr = 0.0;
+        for (var m = a + 1; m < b; m++) {
+          final tLin = ta + (points[m].performed - pa) / (pb - pa) * (tb - ta);
+          final err = (tLin - points[m].anchor.seconds).abs();
+          if (err > worstErr) {
+            worstErr = err;
+            worst = m;
+          }
+        }
+        if (worst >= 0 && worstErr > tolerance) {
+          indices.add(worst);
+          split(a, worst);
+          split(worst, b);
+        }
+      }
+
+      split(start, end);
+      final sorted = indices.toList()..sort();
+      final fixEnd = end == points.length - 1;
+      _refitPass(points, sorted, fixEnd: fixEnd);
+      for (var k = 1; k < sorted.length; k++) {
+        kept.add(points[sorted[k]]);
+      }
+      start = end;
+    }
+    return kept;
+  }
+
+  /// Solves the tridiagonal weighted least-squares normal equations for the piecewise-linear
+  /// anchor times at [idx] within one pass. Falls back if monotonicity would be broken.
+  static void _refitPass(List<_Point> points, List<int> idx, {required bool fixEnd}) {
+    final n = idx.length;
+    if (n < 2) return;
+    final m = fixEnd ? n - 1 : n;
+    if (m <= 0) return;
+
+    final d = Float64List(m), u = Float64List(math.max(0, m - 1)), l = Float64List(math.max(0, m - 1)), b = Float64List(m);
+    for (var k = 0; k < m; k++) {
+      d[k] = 1e-6;
+      b[k] = 1e-6 * points[idx[k]].anchor.seconds;
+    }
+
+    final tEnd = points[idx.last].anchor.seconds;
+    for (var seg = 0; seg < n - 1; seg++) {
+      final a = idx[seg], z = idx[seg + 1];
+      final pa = points[a].performed, span = points[z].performed - pa;
+      if (span <= 1e-9) continue;
+      for (var r = a; r <= z; r++) {
+        if (r == z && seg < n - 2) continue; // avoid double-counting interior knots
+        final w = points[r].hasAttack ? 1.0 : 0.25;
+        final frac = ((points[r].performed - pa) / span).clamp(0.0, 1.0);
+        final c0 = 1.0 - frac, c1 = frac;
+        final tr = points[r].anchor.seconds;
+        d[seg] += w * c0 * c0;
+        b[seg] += w * c0 * tr;
+        if (seg + 1 < m) {
+          d[seg + 1] += w * c1 * c1;
+          b[seg + 1] += w * c1 * tr;
+          u[seg] += w * c0 * c1;
+          l[seg] += w * c0 * c1;
+        } else {
+          // seg + 1 == n - 1 and fixEnd == true: t_{n-1} is fixed at tEnd.
+          b[seg] -= w * c0 * c1 * tEnd;
+        }
+      }
+    }
+
+    // Thomas algorithm for symmetric positive-definite tridiagonal system.
+    for (var k = 1; k < m; k++) {
+      final factor = l[k - 1] / d[k - 1];
+      d[k] -= factor * u[k - 1];
+      b[k] -= factor * b[k - 1];
+    }
+    final solved = Float64List(m);
+    solved[m - 1] = b[m - 1] / d[m - 1];
+    for (var k = m - 2; k >= 0; k--) {
+      solved[k] = (b[k] - u[k] * solved[k + 1]) / d[k];
+    }
+
+    // Verify bounds and strict monotonicity before applying.
+    if (solved[0] < 0) solved[0] = 0;
+    for (var k = 1; k < m; k++) {
+      if (!solved[k].isFinite || solved[k] <= solved[k - 1] + 0.015) return;
+    }
+    if (fixEnd && tEnd <= solved[m - 1] + 0.015) return;
+    for (var k = 0; k < m; k++) {
+      points[idx[k]].anchor = points[idx[k]].anchor.at(solved[k]);
+    }
+  }
+
+  /// At each of [frames] score frames, [perFrame] played quarters apart (starting after
+  /// [leadTrim]): fractional key overlap (`sounding`), and linearly split note starts (`onsets`,
+  /// a tie's carrying on not one). Notes beyond the piano's keys are left out.
+  static ({Float32List sounding, Float32List onsets}) _scoreFrames(
+    List<SoundingNote> notes,
+    List<ScorePass> passes,
+    double perFrame,
+    int frames, {
+    double leadTrim = 0,
+  }) {
     const keys = BasicPitch.keys;
     final sounding = Float32List(frames * keys), onsets = Float32List(frames * keys);
     var offset = 0.0;
@@ -281,13 +698,19 @@ abstract final class AudioAlignment {
         final key = n.midi - BasicPitch.lowestKey;
         final start = math.max(n.start, pass.start), end = math.min(n.end, pass.end);
         if (key < 0 || key >= keys || end <= start) continue;
-        final from = ((offset + start - pass.start) / perFrame).ceil();
-        final to = math.min(frames - 1, ((offset + end - pass.start) / perFrame).ceil() - 1);
-        for (var f = math.max(0, from); f <= to; f++) {
-          sounding[f * keys + key]++;
+        final p0 = (offset + start - pass.start - leadTrim) / perFrame;
+        final p1 = (offset + end - pass.start - leadTrim) / perFrame;
+        if (p1 <= -0.5 || p0 >= frames - 0.5) continue;
+        final f0 = math.max(0, (p0 - 0.5).floor()), f1 = math.min(frames - 1, (p1 + 0.5).floor());
+        for (var f = f0; f <= f1; f++) {
+          final overlap = math.min(f + 0.5, p1) - math.max(f - 0.5, p0);
+          if (overlap > 0) sounding[f * keys + key] += overlap;
         }
-        final onset = ((offset + start - pass.start) / perFrame).round();
-        if (!n.tied && start == n.start && onset < frames) onsets[onset * keys + key]++;
+        if (!n.tied && start == n.start && p0 >= -0.5 && p0 < frames - 0.5) {
+          final lo = p0.floor(), frac = p0 - lo;
+          if (lo >= 0 && lo < frames) onsets[lo * keys + key] += 1 - frac;
+          if (lo + 1 >= 0 && lo + 1 < frames) onsets[(lo + 1) * keys + key] += frac;
+        }
       }
       offset += pass.end - pass.start;
     }
@@ -325,23 +748,38 @@ abstract final class AudioAlignment {
     return out;
   }
 
-  /// Onset features from [onsets]: each dying away over four frames (so an onset a frame early
-  /// or late still meets its own), scaled by the largest within a second and a half either side
-  /// (a soft passage's onsets count as a loud one's), never by less than a fifth of a loud
-  /// frame's.
+  /// Onset features from [onsets]: zero-phase triangular smoothing over ±6 frames (~±140 ms)
+  /// via two fast boxcar passes, scaled by the largest within 1.5 s either side, never by less
+  /// than a fifth of a loud frame.
   static Float32List _onsets(Float32List onsets, int frames) {
-    const keys = BasicPitch.keys, decay = [1.0, 0.87, 0.71, 0.5];
+    const keys = BasicPitch.keys, half = 3;
+    final box = Float32List(frames * keys);
+    final col = Float64List(frames + 1);
+    for (var k = 0; k < keys; k++) {
+      for (var f = 0; f < frames; f++) {
+        col[f + 1] = col[f] + onsets[f * keys + k];
+      }
+      for (var f = 0; f < frames; f++) {
+        final a = math.max(0, f - half), b = math.min(frames - 1, f + half);
+        box[f * keys + k] = (col[b + 1] - col[a]) / (2 * half + 1);
+      }
+    }
     final held = Float32List(frames * keys);
+    for (var k = 0; k < keys; k++) {
+      for (var f = 0; f < frames; f++) {
+        col[f + 1] = col[f] + box[f * keys + k];
+      }
+      for (var f = 0; f < frames; f++) {
+        final a = math.max(0, f - half), b = math.min(frames - 1, f + half);
+        held[f * keys + k] = (col[b + 1] - col[a]) / (2 * half + 1);
+      }
+    }
     final norms = Float64List(frames);
     for (var f = 0; f < frames; f++) {
       var norm = 0.0;
       for (var k = 0; k < keys; k++) {
-        var s = 0.0;
-        for (var d = 0; d < decay.length && d <= f; d++) {
-          s += decay[d] * onsets[(f - d) * keys + k];
-        }
-        held[f * keys + k] = s;
-        norm += s * s;
+        final v = held[f * keys + k];
+        norm += v * v;
       }
       norms[f] = math.sqrt(norm);
     }
@@ -366,31 +804,59 @@ abstract final class AudioAlignment {
 }
 
 class _Point {
-  _Point(this.performed, this.anchor, {this.keep = false});
+  _Point(this.performed, this.anchor, {this.keep = false, this.hasAttack = false, this.attackKeys = const []});
 
   /// Played quarters from the start.
   final double performed;
-  final SyncAnchor anchor;
+  SyncAnchor anchor;
   bool keep;
+  final bool hasAttack;
+  final List<int> attackKeys;
 }
 
 /// Dynamic time warping of two feature sequences, solved coarse to fine (multiscale DTW): a full
 /// table at a frame rate low enough to afford, then at each finer one only a band around the
 /// path the coarser found.
 abstract final class _Warping {
-  static const _factor = 4, _coarsest = 2500, _radius = 6, _keys = BasicPitch.keys;
+  static const _factor = 4, _coarsest = 2000, _radius = 24, _keys = BasicPitch.keys, _skipCost = 1.45;
 
-  /// The path from (0, 0) to (n - 1, m - 1) pairing [x]'s [n] frames with [y]'s [m] (unit
-  /// vectors, a value a key each), as (i, j) pairs in order. With [onsets] (one sequence of a
-  /// value a key a frame for each), a cell also costs 1.5 times the squared distance of its
-  /// onsets (at a coarser rate, the strongest of each key the frame takes in).
-  static Int32List path(Float32List x, Float32List y, int n, int m, {(Float32List, Float32List)? onsets}) {
+  /// Average per-step cost at the coarsest scale, used to confirm global pitch transposition.
+  static double coarseCost(Float32List x, Float32List y, int n, int m, {(Float32List, Float32List)? onsets}) {
+    while (math.max(n, m) > _coarsest && math.min(n, m) >= 2 * _factor) {
+      x = _pooled(x, n);
+      y = _pooled(y, m);
+      n = (n + _factor - 1) ~/ _factor;
+      m = (m + _factor - 1) ~/ _factor;
+      onsets = onsets == null ? null : (_strongest(onsets.$1, n * _factor), _strongest(onsets.$2, m * _factor));
+    }
+    final lo = Int32List(n), hi = Int32List(n)..fillRange(0, n, m - 1);
+    final res = _solveBanded(x, y, n, m, lo, hi, onsets, minSkip: 0);
+    return res.cost / math.max(1, n + m);
+  }
+
+  /// The path from row `0` to row `n - 1` pairing [x]'s [n] frames with [y]'s [m] (unit
+  /// vectors, a value a key each), as `(i, j)` pairs in order. When [minSkip] > 0, allows
+  /// soft-skipping at least [minSkip] mismatched leading audio frames at [_skipCost] each.
+  static Int32List path(
+    Float32List x,
+    Float32List y,
+    int n,
+    int m, {
+    (Float32List, Float32List)? onsets,
+    int minSkip = 0,
+  }) {
     if (math.max(n, m) <= _coarsest || math.min(n, m) < 2 * _factor) {
-      return _banded(x, y, n, m, Int32List(n), Int32List(n)..fillRange(0, n, m - 1), onsets);
+      return _solveBanded(x, y, n, m, Int32List(n), Int32List(n)..fillRange(0, n, m - 1), onsets, minSkip: minSkip).path;
     }
     final cn = (n + _factor - 1) ~/ _factor, cm = (m + _factor - 1) ~/ _factor;
-    final coarse = path(_pooled(x, n), _pooled(y, m), cn, cm,
-        onsets: onsets == null ? null : (_strongest(onsets.$1, n), _strongest(onsets.$2, m)));
+    final coarse = path(
+      _pooled(x, n),
+      _pooled(y, m),
+      cn,
+      cm,
+      onsets: onsets == null ? null : (_strongest(onsets.$1, n), _strongest(onsets.$2, m)),
+      minSkip: (minSkip + _factor - 1) ~/ _factor,
+    );
     final lo = Int32List(n)..fillRange(0, n, m), hi = Int32List(n)..fillRange(0, n, -1);
     for (var k = 0; k < coarse.length; k += 2) {
       final i = coarse[k], j = coarse[k + 1];
@@ -409,9 +875,11 @@ abstract final class _Warping {
       wideLo[i] = math.max(0, l - _radius);
       wideHi[i] = math.min(m - 1, h + _radius);
     }
-    wideLo[0] = 0;
+    if (minSkip <= 0) wideLo[0] = 0;
     wideHi[n - 1] = m - 1;
-    return _banded(x, y, n, m, wideLo, wideHi, onsets);
+    // Allow fine level to refine around coarse open-begin start (or 0 if coarse started at 0).
+    final fineMinSkip = coarse[1] == 0 ? 0 : math.max(0, wideLo[0]);
+    return _solveBanded(x, y, n, m, wideLo, wideHi, onsets, minSkip: coarse[1] == 0 ? 0 : math.max(1, fineMinSkip), freeStartInBand: coarse[1] > 0).path;
   }
 
   /// [frames] frames averaged [_factor] at a time and made unit vectors again.
@@ -438,31 +906,48 @@ abstract final class _Warping {
 
   /// [frames] frames of onsets, the strongest of each key in every [_factor].
   static Float32List _strongest(Float32List f, int frames) {
-    final out = Float32List((frames + _factor - 1) ~/ _factor * _keys);
-    for (var i = 0; i < frames; i++) {
+    final limit = f.length ~/ _keys;
+    final count = (frames + _factor - 1) ~/ _factor;
+    final out = Float32List(count * _keys);
+    for (var i = 0; i < limit; i++) {
       for (var c = 0; c < _keys; c++) {
         final k = i ~/ _factor * _keys + c;
-        out[k] = math.max(out[k], f[i * _keys + c]);
+        if (k < out.length) out[k] = math.max(out[k], f[i * _keys + c]);
       }
     }
     return out;
   }
 
-  /// The cheapest path through the cells of row i from column [lo]`[i]` to [hi]`[i]`, by steps
-  /// of one frame in either sequence or both (weighted 1.5, 1.5 and 2, as synctoolbox does, so
-  /// no tempo is favoured), each cell costing 1 minus the cosine of its frames (and its onsets'
-  /// distance, see [path]).
-  static Int32List _banded(Float32List x, Float32List y, int n, int m, Int32List lo, Int32List hi, (Float32List, Float32List)? onsets) {
+  /// Manhattan-normalized DTW through band `[lo[i], hi[i]]`: steps `(1,1)` (`2*c`), `(2,1)`
+  /// (`1.5*c(i-1,j)+1.5*c(i,j)`), `(1,2)` (`1.5*c(i,j-1)+1.5*c(i,j)`), with `(1,0)` and `(0,1)`
+  /// (`1.5*c`) as fallbacks for >2x tempo shifts and fermatas.
+  static ({Int32List path, double cost}) _solveBanded(
+    Float32List x,
+    Float32List y,
+    int n,
+    int m,
+    Int32List lo,
+    Int32List hi,
+    (Float32List, Float32List)? onsets, {
+    required int minSkip,
+    bool freeStartInBand = false,
+  }) {
     final starts = Int32List(n + 1);
     for (var i = 0; i < n; i++) {
       starts[i + 1] = starts[i] + math.max(0, hi[i] - lo[i] + 1);
     }
-    final steps = Uint8List(starts[n]); // 0: both, 1: x only (from the row before), 2: y only
-    var previous = Float64List(0);
+    // step codes: 0=(1,1), 1=(2,1), 2=(1,2), 3=(1,0), 4=(0,1), 255=open-begin start
+    final steps = Uint8List(starts[n]);
+    var prev2 = Float64List(0), prev1 = Float64List(0);
+    var prevCosts = Float64List(0);
+    var p2l = 0, p2h = -1, pl = 0, ph = -1;
+    final maxBegin = minSkip > 0 ? math.min(hi[0], math.max(lo[0], m ~/ 3)) : lo[0];
+
     for (var i = 0; i < n; i++) {
       final l = lo[i], h = hi[i];
-      final current = Float64List(math.max(0, h - l + 1));
-      final pl = i > 0 ? lo[i - 1] : 0, ph = i > 0 ? hi[i - 1] : -1;
+      final width = math.max(0, h - l + 1);
+      final current = Float64List(width);
+      final currCosts = Float64List(width);
       for (var j = l; j <= h; j++) {
         var dot = 0.0;
         for (var c = 0; c < _keys; c++) {
@@ -477,42 +962,95 @@ abstract final class _Warping {
           }
           cost += 1.5 * d;
         }
+        currCosts[j - l] = cost;
+
         var best = double.infinity, step = 0;
-        if (i == 0 && j == 0) best = cost;
+        if (i == 0 && (j == lo[0] || (minSkip > 0 && j <= maxBegin && (freeStartInBand || j >= minSkip)))) {
+          best = (j - lo[0]) * _skipCost + cost;
+          step = 255;
+        }
         if (i > 0 && j > 0 && j - 1 >= pl && j - 1 <= ph) {
-          best = previous[j - 1 - pl] + 2 * cost;
+          final v = prev1[j - 1 - pl] + 2.0 * cost;
+          if (v < best) {
+            best = v;
+            step = 0;
+          }
         }
-        if (i > 0 && j >= pl && j <= ph && previous[j - pl] + 1.5 * cost < best) {
-          best = previous[j - pl] + 1.5 * cost;
-          step = 1;
+        if (i > 1 && j > 0 && j - 1 >= p2l && j - 1 <= p2h && j >= pl && j <= ph) {
+          final v = prev2[j - 1 - p2l] + 1.5 * prevCosts[j - pl] + 1.5 * cost;
+          if (v < best) {
+            best = v;
+            step = 1;
+          }
         }
-        if (j > l && current[j - 1 - l] + 1.5 * cost < best) {
-          best = current[j - 1 - l] + 1.5 * cost;
-          step = 2;
+        if (i > 0 && j > 1 && j - 2 >= pl && j - 2 <= ph && j - 1 >= l) {
+          final v = prev1[j - 2 - pl] + 1.5 * currCosts[j - 1 - l] + 1.5 * cost;
+          if (v < best) {
+            best = v;
+            step = 2;
+          }
+        }
+        if (i > 0 && j >= pl && j <= ph) {
+          final v = prev1[j - pl] + 1.5 * cost;
+          if (v < best) {
+            best = v;
+            step = 3;
+          }
+        }
+        if (j > l) {
+          final v = current[j - 1 - l] + 1.5 * cost;
+          if (v < best) {
+            best = v;
+            step = 4;
+          }
         }
         current[j - l] = best;
         steps[starts[i] + j - l] = step;
       }
-      previous = current;
+      p2l = pl;
+      p2h = ph;
+      prev2 = prev1;
+      pl = l;
+      ph = h;
+      prev1 = current;
+      prevCosts = currCosts;
     }
 
+    final jEnd = hi[n - 1];
+    final totalCost = prev1[jEnd - lo[n - 1]];
+
     final out = <int>[];
-    var i = n - 1, j = m - 1;
+    var i = n - 1, j = jEnd;
     while (true) {
       out
         ..add(j)
         ..add(i);
-      if (i == 0 && j == 0) break;
-      switch (steps[starts[i] + j - lo[i]]) {
+      final s = steps[starts[i] + j - lo[i]];
+      if (i == 0 && (j == 0 || s == 255)) break;
+      switch (s) {
         case 0:
           i--;
           j--;
         case 1:
-          i--;
-        default:
+          out
+            ..add(j)
+            ..add(i - 1);
+          i -= 2;
           j--;
+        case 2:
+          out
+            ..add(j - 1)
+            ..add(i);
+          i--;
+          j -= 2;
+        case 3:
+          i--;
+        case 4:
+          j--;
+        default:
+          break;
       }
     }
-    return Int32List.fromList(out.reversed.toList());
+    return (path: Int32List.fromList(out.reversed.toList()), cost: totalCost);
   }
 }

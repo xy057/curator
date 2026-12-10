@@ -341,30 +341,38 @@ network in Dart, four floats at a time (`Float32x4`; each convolution sums eight
 registers), its frames the release's to about 1e-5, a window allocating nothing. A recording is heard in
 chunks of about 16.5 s (`AudioNotes`), each from only the samples about it: resampled to 22,050 Hz
 (windowed sinc) and run as 2-second windows a whole number of frames apart, each keeping the frames away
-from its edges (the release's windows drift half a percent, 12 s over 40 minutes), four frames made one
-(about 21.5 a second: the notes' mean, the onsets' most) with the samples' mean square beside them. So the
+from its edges (the release's windows drift half a percent, 12 s over 40 minutes), two frames made one
+(about 43.1 a second: the notes' mean, the onsets' most) with the samples' mean square beside them. So the
 chunks are heard at once, on isolates as many as half the cores, each taking the next two as it is free
 (some cores are slower) and reading their samples itself through flutter_soloud's binding into a buffer of
 our own (its `readSamplesFromFile` never frees the one it reads into), each a frame's channels mixed to one
-(patched: see flutter_soloud below): 36 minutes in about 20 s on an M5
-Pro. The score is laid out as played, its passes the warps set by hand, else the score's form's
-(`ScoreForm.passes`), and made into the same frames: how many notes hold each key (none beyond the
-piano's, which Basic Pitch doesn't hear), and how many start on it (a tie's carrying on not one). Silence
-either side of the recording (40 dB under its loud frames) is left out. Dynamic time warping (steps
-weighted 1.5, 1.5, 2, as synctoolbox's) matches them, solved at a quarter, a sixteenth… of the frame rate
-first and then only in a band around the coarser path (under a second for 36 minutes); onsets count at
-every rate (the strongest of each key at a coarse one), since what sounds alone can't tell apart bars of
-one harmony held, and a bar it misplaces coarse is further off than a band reaches. A bar gets an anchor
-only where a straight line through its neighbours' would put it more than 30 ms off; a pass's end is a
-warp to the next; the final barline is where the music stops. With Snap to notes each anchor moves onto a
-note heard within 50 ms. Measured against the chroma Align heard with before (each bar's error: mean,
-90th percentile, worst but the final barline): the demo's recording, 109 / 124 / 1943 ms then, 50 / 71 /
-129 ms now (its pizzicato chord held over bars 41–43, 2 s off then); the demo through General MIDI
-soundfonts, with rubato, a held pause and a hall's reverb, 123 / 172 / 1357 → 44 / 56 / 85 ms, and
-steady with a ritardando, 93 / 141 / 359 → 46 / 49 / 87 ms; tones of three harmonics, sustained or
-dying away, worst 250 → 66 and 46 ms; a 36-minute run of 25 repeats, median 20 → 10 ms, worst 470 →
-87 ms. A final barline is placed as it was, where the sound dies away (0.5–0.65 s from the barline set
-by hand or played, above: where a held last chord ends is a matter of ear).
+(patched: see flutter_soloud below): 36 minutes in about 20 s on an M5 Pro, and cached on `AudioTrack`
+(`_cachedNotes`) so re-aligning after editing warps reuses them at once. The active musical span is
+found from sustained Basic Pitch peak-to-mean tonality (`_activeBounds`) with a −80 dB opening floor and
+−50 dB trailing floor, separating quiet *ppp* passages from silence and broadband noise (applause). The
+score is laid out as played, its passes the warps set by hand, else the score's form's
+(`ScoreForm.passes`), leading and trailing score rests trimmed for alignment (`_scoreRestTrim`) and
+extrapolated from the adjacent tempo, and made into the same frames (`_scoreFrames`) by fractional note
+overlap and linearly split onsets (a tie's carrying on not one; none beyond the piano's keys). Global
+pitch offsets within ±6 semitones (such as Baroque A=415 Hz) are detected from key-histogram correlation
+and confirmed by coarse DTW cost (`_detectShift`). Multiscale dynamic time warping (`_Warping`,
+Manhattan-normalized steps `(1,1)`, `(2,1)`, `(1,2)`, with `(1,0)` and `(0,1)` fallbacks, plus
+`minSkip` soft open-begin to pass pre-roll or tuning tones) matches them with zero-phase triangular
+onset smoothing (`_onsets`), solved coarse first and refined in a 24-frame band around the coarser path.
+Each non-final note-attack barline is refined within ±45 ms using matched Basic Pitch onset prominence
+and parabolic sub-frame interpolation (`_refineBarlines`), then top-down Douglas–Peucker breakpoint
+selection (`tolerance` 30 ms) and tridiagonal weighted least-squares refitting (`_fitPasses`) place
+anchors at tempo corners; a pass's end is a warp to the next. With Snap to notes (`_snapped`) each
+non-final anchor whose score barline has a non-tied note attack moves onto a waveform onset heard within
+50 ms (PDF scores with no note starts snap all non-final anchors as before). Measured across the test
+suite (each bar's error excluding the final barline: mean / 90th percentile / max, plus end error):
+the demo's recording, 35 / 80 / 112 ms (end −463 ms) → 34 / 74 / 115 ms (end −10 ms), and with 8 s
+applause before and 10 s after, 211 / 61 / 8000 ms (end +19 s) → 37 / 74 / 108 ms (end −161 ms); with a
+4 s A440 tuning tone before bar 1, 138 / 63 / 4521 ms → 32 / 76 / 114 ms (end −3 ms); with a −45 dB
+*ppp* opening, 735 / 300 / 9985 ms → 36 / 74 / 213 ms; transposed −1 / +2 semitones, 526 / 947 / 1885
+and 1452 / 2025 / 6322 → 14 / 16 / 58 and 11 / 15 / 48 ms; 50→150 BPM subito jump, 31 / 59 / 83 →
+11 / 12 / 45 ms; mid-piece 4 s fermata, max 227 → 37 ms; leading rest + ties, 183 / 36 / 2390 →
+12 / 14 / 14 ms; and the 36-minute 25-repeat run, p90 25 → 15 ms with 215 → 131 anchors.
 
 **The scroll follows the beats, the notes, or a blend.** `ScrollMap.follow` (Project
 Settings ▸ Display ▸ Scrolling, `EditState.scrollFollow`, an Undo step saved with the project; a project
