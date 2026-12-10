@@ -657,7 +657,7 @@ msgstr "譜號"
 msgid "Clefs"
 msgstr "譜號"
 
-#: lib/app_menus.dart lib/code_view.dart lib/cura_bar.dart lib/cura_code.dart lib/export_dialog.dart lib/phrase_search_window.dart lib/script_editor.dart lib/settings_dialog.dart lib/update_dialog.dart lib/web_export_dialog.dart
+#: lib/app_menus.dart lib/code_view.dart lib/cura_bar.dart lib/cura_code.dart lib/export_dialog.dart lib/phrase_search_window.dart lib/script_editor.dart lib/settings_dialog.dart lib/update_dialog.dart lib/web_export_dialog.dart lib/web_player/player.dart
 msgid "Close"
 msgstr "關閉"
 
@@ -1663,6 +1663,7 @@ msgstr "紙張"
 msgid "Paste"
 msgstr "貼上"
 
+#: lib/web_player/player_controls.dart
 msgid "Pause (Space)"
 msgstr "暫停（空白鍵）"
 
@@ -1685,6 +1686,7 @@ msgstr "畫面"
 msgid "Pinned"
 msgstr "已固定"
 
+#: lib/web_player/player_controls.dart
 msgid "Play (Space)"
 msgstr "播放（空白鍵）"
 
@@ -4576,6 +4578,7 @@ msgstr "隱藏 / 顯示分頁列"
 msgid "Minimize"
 msgstr "縮到最小"
 
+#: lib/web_player/player.dart
 msgid "Enter Full Screen"
 msgstr "進入全螢幕"
 
@@ -5658,7 +5661,7 @@ msgctxt "transition"
 msgid "Cut"
 msgstr "直切"
 
-#: lib/video_panel.dart
+#: lib/video_panel.dart lib/web_player/player.dart
 msgctxt "video"
 msgid "View"
 msgstr "畫面"
@@ -7095,3 +7098,19 @@ msgstr "助手沒能完成任務。"
 #: lib/main.dart
 msgid "{key} is now {taker}’s shortcut, so {command} has none."
 msgstr "{key} 現在是{taker}的快速鍵，因此{command}不再有快速鍵。"
+
+#: lib/web_player/player.dart
+msgid "Exit Full Screen"
+msgstr "離開全螢幕"
+
+#: lib/web_player/player_controls.dart
+msgid "Unmute"
+msgstr "取消靜音"
+
+#: lib/web_player/player_controls.dart
+msgid "Mute"
+msgstr "靜音"
+
+#: lib/web_player/player_controls.dart
+msgid "Volume"
+msgstr "音量"

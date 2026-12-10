@@ -48,7 +48,7 @@ class PlayingPage extends ChangeNotifier {
   Map<String, PartShown> get shown => _shown;
   late Map<String, PartShown> _shown = page.instruments.value;
 
-  double _volume = 1;
+  double _volume = 1, _lastVolume = 1;
   bool _muted = false;
 
   /// The project's player map (null: none).
@@ -140,6 +140,9 @@ class PlayingPage extends ChangeNotifier {
 
   WebRecording get heard => page.recordings[_recording];
 
+  /// Whether the recording heard has sound (a silent page has none).
+  bool get hasAudio => heard.audio != null;
+
   /// Seconds of the performance shown ([WebRecording.start]…[WebRecording.end]).
   final time = ValueNotifier(0.0);
 
@@ -216,10 +219,32 @@ class PlayingPage extends ChangeNotifier {
   }
 
   double get volume => _volume;
-  set volume(double value) => _audio.volume = _volume = value.clamp(0.0, 1.0);
+  set volume(double value) {
+    value = value.clamp(0.0, 1.0);
+    if (value == _volume) return;
+    _audio.volume = _volume = value;
+    if (value > 0) _lastVolume = value;
+    notifyListeners();
+  }
 
   bool get muted => _muted;
-  set muted(bool value) => _audio.muted = _muted = value;
+  set muted(bool value) {
+    if (value == _muted) return;
+    _audio.muted = _muted = value;
+    notifyListeners();
+  }
+
+  /// Silences the recording, or brings it back (restoring the last audible level when set to 0).
+  void toggleMute() {
+    if (_muted || _volume <= 0) {
+      if (_volume <= 0) _audio.volume = _volume = _lastVolume > 0 ? _lastVolume : 0.5;
+      _audio.muted = _muted = false;
+    } else {
+      _lastVolume = _volume;
+      _audio.muted = _muted = true;
+    }
+    notifyListeners();
+  }
 
   // MARK: What shows
 
@@ -295,6 +320,16 @@ class PlayingPage extends ChangeNotifier {
     _rest();
   }
 
+  /// Whether the viewer is holding the transport open (hovering it, scrubbing, or browsing Options).
+  bool get controlsPinned => _controlsPinned;
+  bool _controlsPinned = false;
+  set controlsPinned(bool pinned) {
+    if (pinned == _controlsPinned) return;
+    _controlsPinned = pinned;
+    if (!pinned) _moved = DateTime.now();
+    _rest();
+  }
+
   /// The pointer moved: the transport is back.
   void woke() {
     _moved = DateTime.now();
@@ -302,7 +337,7 @@ class PlayingPage extends ChangeNotifier {
   }
 
   void _rest() {
-    final shown = !_controlsHidden && !(_audio.playing && DateTime.now().difference(_moved) > const Duration(seconds: 3));
+    final shown = !_controlsHidden && (_controlsPinned || !(_audio.playing && DateTime.now().difference(_moved) > const Duration(seconds: 3)));
     if (shown == controlsShown.value) return;
     controlsShown.value = shown;
     _tell('controls', {'visible': shown});

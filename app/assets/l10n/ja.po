@@ -657,7 +657,7 @@ msgstr "音部記号"
 msgid "Clefs"
 msgstr "音部記号"
 
-#: lib/app_menus.dart lib/code_view.dart lib/cura_bar.dart lib/cura_code.dart lib/export_dialog.dart lib/phrase_search_window.dart lib/script_editor.dart lib/settings_dialog.dart lib/update_dialog.dart lib/web_export_dialog.dart
+#: lib/app_menus.dart lib/code_view.dart lib/cura_bar.dart lib/cura_code.dart lib/export_dialog.dart lib/phrase_search_window.dart lib/script_editor.dart lib/settings_dialog.dart lib/update_dialog.dart lib/web_export_dialog.dart lib/web_player/player.dart
 msgid "Close"
 msgstr "閉じる"
 
@@ -1663,6 +1663,7 @@ msgstr "紙"
 msgid "Paste"
 msgstr "ペースト"
 
+#: lib/web_player/player_controls.dart
 msgid "Pause (Space)"
 msgstr "一時停止（スペース）"
 
@@ -1685,6 +1686,7 @@ msgstr "映像"
 msgid "Pinned"
 msgstr "固定済み"
 
+#: lib/web_player/player_controls.dart
 msgid "Play (Space)"
 msgstr "再生（スペース）"
 
@@ -4576,6 +4578,7 @@ msgstr "タブバーを隠す / 表示"
 msgid "Minimize"
 msgstr "しまう"
 
+#: lib/web_player/player.dart
 msgid "Enter Full Screen"
 msgstr "フルスクリーンにする"
 
@@ -5658,7 +5661,7 @@ msgctxt "transition"
 msgid "Cut"
 msgstr "カット"
 
-#: lib/video_panel.dart
+#: lib/video_panel.dart lib/web_player/player.dart
 msgctxt "video"
 msgid "View"
 msgstr "画面"
@@ -7095,3 +7098,19 @@ msgstr "ヘルパーは作業を終えられませんでした。"
 #: lib/main.dart
 msgid "{key} is now {taker}’s shortcut, so {command} has none."
 msgstr "{key} は{taker}のショートカットになったため、{command}のショートカットはなくなりました。"
+
+#: lib/web_player/player.dart
+msgid "Exit Full Screen"
+msgstr "フルスクリーンを終了"
+
+#: lib/web_player/player_controls.dart
+msgid "Unmute"
+msgstr "ミュート解除"
+
+#: lib/web_player/player_controls.dart
+msgid "Mute"
+msgstr "ミュート"
+
+#: lib/web_player/player_controls.dart
+msgid "Volume"
+msgstr "音量"
