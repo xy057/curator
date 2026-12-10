@@ -185,7 +185,7 @@ class SyncEditing {
         if (heard == null) return null;
         var anchors = await _match(heard);
         if (_editor._disposed || _sync != sync || _editor.track != track || sync == null || track == null) return null;
-        if (snapToOnsets) anchors = _snapped(anchors, track, alignSnap);
+        if (snapToOnsets) anchors = _snapped(anchors, track, alignSnap, attackQuarters: _attackQuarters(), totalQuarters: sync.totalQuarters);
         setAll(anchors);
         return sync.anchors.length;
       });
@@ -233,15 +233,34 @@ class SyncEditing {
     return score == null ? const [] : _alignOff(score.musicXML, score.timeline.measureStarts, heard.notes, heard.passes);
   }
 
-  /// [anchors], each on the nearest note [track] is heard starting, [within] seconds of it.
+  /// Start quarters (quantized to 1e-4 q) of non-tied notes in the score, or null for a
+  /// score without notes (a PDF's).
+  Set<int>? _attackQuarters() {
+    final score = _editor.hasNotes ? _editor._score : null;
+    if (score == null) return null;
+    return {
+      for (final n in soundingNotes(score.musicXML, score.timeline.measureStarts))
+        if (!n.tied) (n.start * 1e4).round(),
+    };
+  }
+
   /// [anchors] each moved onto the nearest note heard starting, [within] seconds of it, where
   /// that keeps it between its neighbours: two never meet on one note (a second there would be
-  /// dropped as no anchor of its own).
-  static List<SyncAnchor> _snapped(List<SyncAnchor> anchors, AudioTrack track, double within) {
+  /// dropped as no anchor of its own). Skips the final barline and, when score note starts are
+  /// known ([attackQuarters]), anchors without a non-tied note attack.
+  static List<SyncAnchor> _snapped(
+    List<SyncAnchor> anchors,
+    AudioTrack track,
+    double within, {
+    Set<int>? attackQuarters,
+    double? totalQuarters,
+  }) {
     final sorted = [...anchors]..sort((a, b) => a.seconds.compareTo(b.seconds));
     final out = <SyncAnchor>[];
     for (final (i, a) in sorted.indexed) {
-      final onset = track.waveform.nearestOnset(a.seconds, within);
+      final isFinal = totalQuarters != null && a.quarter >= totalQuarters - 1e-6;
+      final hasAttack = attackQuarters == null || attackQuarters.contains((a.departure * 1e4).round());
+      final onset = !isFinal && hasAttack ? track.waveform.nearestOnset(a.seconds, within) : null;
       final after = out.lastOrNull?.seconds ?? double.negativeInfinity, before = sorted.elementAtOrNull(i + 1)?.seconds ?? double.infinity;
       out.add(onset != null && onset > after + 1e-6 && onset < before - 1e-6 ? a.at(onset) : a);
     }
@@ -258,7 +277,9 @@ class SyncEditing {
   /// Moves every anchor onto the nearest note heard starting, [within] seconds of it.
   void snapAll(double within) {
     final sync = _sync, track = _editor.track;
-    if (sync != null && track != null) setAll(_snapped(sync.anchors, track, within));
+    if (sync != null && track != null) {
+      setAll(_snapped(sync.anchors, track, within, attackQuarters: _attackQuarters(), totalQuarters: sync.totalQuarters));
+    }
   }
 
   /// On an isolate, from a static function: a closure made beside one that uses the controller

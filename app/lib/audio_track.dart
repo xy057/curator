@@ -163,6 +163,7 @@ class AudioTrack {
   /// Lets go of its sound and its converted files.
   Future<void> _dispose() async {
     _open.remove(this);
+    _cachedNotes = null;
     if (source case final source?) await _letGo(source);
     ScratchSpace.release(_scratch);
   }
@@ -194,6 +195,10 @@ class AudioTrack {
   /// or its sample rate isn't known.
   Future<Float32List?> notes({void Function(double done)? progress}) async {
     if (_notesForTesting != null) return _notesForTesting;
+    if (_cachedNotes case final cached?) {
+      progress?.call(1);
+      return cached;
+    }
     final rate = _sampleRate;
     if (source == null || rate == null) return null;
     final weights = await (_weights ??= rootBundle.load(BasicPitch.asset).then((d) => d.buffer.asUint8List(d.offsetInBytes, d.lengthInBytes)));
@@ -220,8 +225,11 @@ class AudioTrack {
 
     // Half the cores: the rest keep the window, playback and the system going.
     await Future.wait([for (var w = 0; w < math.max(1, math.min(stretches, Platform.numberOfProcessors ~/ 2)); w++) work()], eagerError: true);
-    return frames;
+    return _cachedNotes = frames;
   }
+
+  /// Cached Basic Pitch features once [notes] finishes cleanly.
+  Float32List? _cachedNotes;
 
   /// What a track made for a test is heard as.
   final Float32List? _notesForTesting;
