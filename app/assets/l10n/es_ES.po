@@ -15,7 +15,7 @@ msgstr ""
 "X-Crowdin-File-ID: 21\n"
 "Language-Team: Spanish\n"
 "Language: es_ES\n"
-"PO-Revision-Date: 2026-12-08 23:23\n"
+"PO-Revision-Date: 2026-12-10 12:54\n"
 
 #: lib/condensing_editor.dart lib/instrument_lanes/lane_header.dart
 msgid " and "
@@ -655,7 +655,7 @@ msgstr "Clave"
 msgid "Clefs"
 msgstr "Claves"
 
-#: lib/app_menus.dart lib/code_view.dart lib/cura_bar.dart lib/cura_code.dart lib/export_dialog.dart lib/phrase_search_window.dart lib/script_editor.dart lib/settings_dialog.dart lib/update_dialog.dart lib/web_export_dialog.dart
+#: lib/app_menus.dart lib/code_view.dart lib/cura_bar.dart lib/cura_code.dart lib/export_dialog.dart lib/phrase_search_window.dart lib/script_editor.dart lib/settings_dialog.dart lib/update_dialog.dart lib/web_export_dialog.dart lib/web_player/player.dart
 msgid "Close"
 msgstr "Cerrar"
 
@@ -1661,6 +1661,7 @@ msgstr "Papel"
 msgid "Paste"
 msgstr "Pegar"
 
+#: lib/web_player/player_controls.dart
 msgid "Pause (Space)"
 msgstr "Pausar (Espacio)"
 
@@ -1683,6 +1684,7 @@ msgstr "Imagen"
 msgid "Pinned"
 msgstr "Fijado"
 
+#: lib/web_player/player_controls.dart
 msgid "Play (Space)"
 msgstr "Reproducir (Espacio)"
 
@@ -4562,6 +4564,7 @@ msgstr "Ocultar / mostrar barra de pestañas"
 msgid "Minimize"
 msgstr "Minimizar"
 
+#: lib/web_player/player.dart
 msgid "Enter Full Screen"
 msgstr "Entrar en pantalla completa"
 
@@ -5644,7 +5647,7 @@ msgctxt "transition"
 msgid "Cut"
 msgstr ""
 
-#: lib/video_panel.dart
+#: lib/video_panel.dart lib/web_player/player.dart
 msgctxt "video"
 msgid "View"
 msgstr ""
@@ -7077,5 +7080,21 @@ msgstr ""
 
 #: lib/main.dart
 msgid "{key} is now {taker}’s shortcut, so {command} has none."
+msgstr ""
+
+#: lib/web_player/player.dart
+msgid "Exit Full Screen"
+msgstr ""
+
+#: lib/web_player/player_controls.dart
+msgid "Unmute"
+msgstr ""
+
+#: lib/web_player/player_controls.dart
+msgid "Mute"
+msgstr ""
+
+#: lib/web_player/player_controls.dart
+msgid "Volume"
 msgstr ""
 
