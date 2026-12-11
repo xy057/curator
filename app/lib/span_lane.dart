@@ -324,10 +324,13 @@ class _SpanLaneState extends State<SpanLane> with SingleTickerProviderStateMixin
         var (q0, q1) = band != null && band.q1 - band.q0 > 1e-9 ? (band.q0, band.q1) : _beatAt(clicked, drag.pass);
         if ((band == null || band.q1 - band.q0 <= 1e-9) && !model.paints) {
           final room = _room(drag.from, clicked);
-          if (room == null) return;
-          (q0, q1) = (math.max(q0, room.from), math.min(q1, room.to));
+          if (room != null) {
+            (q0, q1) = (math.max(q0, room.from), math.min(q1, room.to));
+            if (q1 - q0 > 1e-9) model.drawn(q0, q1);
+          }
+        } else if (q1 - q0 > 1e-9) {
+          model.drawn(q0, q1);
         }
-        if (q1 - q0 > 1e-9) model.drawn(q0, q1);
       case _Kind.erase:
         if (band == null || band.q1 - band.q0 <= 1e-9) {
           // A click erases the beat (bar) under it.
@@ -338,10 +341,10 @@ class _SpanLaneState extends State<SpanLane> with SingleTickerProviderStateMixin
       case _Kind.move || _Kind.start || _Kind.end:
         final i = drag.index!;
         _end(moved: working == null ? null : (i, working[i]));
-        if (mounted) showCursor(cursorAt(e.localPosition)); // what is under the pointer now: an edge trimmed, its arrows
       case _Kind.scrub:
         c.playback.endScrub();
     }
+    if (mounted) showCursor(cursorAt(e.localPosition)); // what is under the pointer now: an edge trimmed, its arrows
   }
 
   /// A gesture that changed stretches is over: one Undo step, live or not.
@@ -403,12 +406,12 @@ class _SpanLaneState extends State<SpanLane> with SingleTickerProviderStateMixin
       case _Kind.move || _Kind.start || _Kind.end:
         final working = _working;
         _end(moved: working == null ? null : (drag!.index!, working[drag.index!]));
-        if (mounted && laneCursor == SystemMouseCursors.grabbing) showCursor(SystemMouseCursors.grab);
       case _Kind.scrub:
         c.playback.endScrub();
       case _Kind.draw || null:
         break;
     }
+    if (mounted) showCursor(SystemMouseCursors.basic);
   }
 
   (double, double) _beatAt(double q, int pass) {

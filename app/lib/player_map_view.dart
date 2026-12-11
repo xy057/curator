@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/foundation.dart';
@@ -13,7 +14,7 @@ import 'dialog_kit.dart';
 import 'edit_dialogs.dart' show saveFileAs;
 import 'editor_controller.dart';
 import 'error_text.dart';
-import 'lanes_common.dart' show DragEscape, dragStart;
+import 'lanes_common.dart' show DragEscape, dragStart, isCommandPressed;
 import 'menu_kit.dart';
 import 'ui_kit.dart';
 import 'l10n/l10n.dart';
@@ -366,13 +367,14 @@ class _PlayerMapEditorState extends State<PlayerMapEditor> with DiscardGuard<Pla
   (int, int?)? _hit(Offset p, Size size) {
     final stage = _stage(size);
     for (var k = _map.sections.length - 1; k >= 0; k--) {
-      final s = _map.sections[k], r = stage.radius(s.size) + 3;
+      final s = _map.sections[k], r = math.max(stage.radius(s.size) + 3, 8.0);
       for (var i = s.seats.length - 1; i >= 0; i--) {
         if ((stage.toView(s.seats[i].x, s.seats[i].y) - p).distance <= r) return (k, i);
       }
     }
     for (var k = _map.sections.length - 1; k >= 0; k--) {
       final s = _map.sections[k];
+      if (s.name.isEmpty) continue;
       final half = Size(SeatPlan.labelHalfWidth(s.name, _map.aspect) * stage.rect.width + 2, stage.labelSize * 0.7);
       final at = stage.toView(s.labelX, s.labelY);
       if ((p.dx - at.dx).abs() <= half.width && (p.dy - at.dy).abs() <= half.height) return (k, null);
@@ -382,6 +384,7 @@ class _PlayerMapEditorState extends State<PlayerMapEditor> with DiscardGuard<Pla
 
   /// What the drag under way moves: a section, one seat of it, or its name.
   ({int section, int? seat, bool label, Offset from, PlayerMap start})? _drag;
+  (int, int?)? _hover;
   bool _dragMoved = false;
   late final _dragEscape = DragEscape(_cancelDrag);
 
@@ -429,6 +432,66 @@ class _PlayerMapEditorState extends State<PlayerMapEditor> with DiscardGuard<Pla
 
   // MARK: Building
 
+  KeyEventResult _onKey(FocusNode _, KeyEvent event) {
+    if (event is! KeyDownEvent && event is! KeyRepeatEvent) return KeyEventResult.ignored;
+    final mac = defaultTargetPlatform == TargetPlatform.macOS;
+    final cmd = isCommandPressed, shift = HardwareKeyboard.instance.isShiftPressed, key = event.logicalKey;
+    if (cmd && key == LogicalKeyboardKey.keyZ) {
+      if (event is KeyRepeatEvent) return KeyEventResult.ignored;
+      shift ? _stepOn() : _stepBack();
+      return KeyEventResult.handled;
+    }
+    if (!mac && cmd && key == LogicalKeyboardKey.keyY) {
+      if (event is KeyRepeatEvent) return KeyEventResult.ignored;
+      _stepOn();
+      return KeyEventResult.handled;
+    }
+    if (cmd && key == LogicalKeyboardKey.keyD) {
+      if (event is KeyRepeatEvent) return KeyEventResult.ignored;
+      _duplicate();
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.escape) {
+      if (_nameFocus.hasFocus) {
+        if (isComposing(_name)) return KeyEventResult.ignored;
+        _focus.requestFocus();
+        return KeyEventResult.handled;
+      }
+      if (_drag != null) {
+        _cancelDrag();
+      } else {
+        _select(null);
+      }
+      return KeyEventResult.handled;
+    }
+    if (textFieldFocused) return KeyEventResult.ignored;
+    if (key == LogicalKeyboardKey.space) {
+      if (event is KeyRepeatEvent) return KeyEventResult.ignored;
+      c.playback.togglePlay();
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.delete || key == LogicalKeyboardKey.backspace) {
+      if (event is KeyRepeatEvent) return KeyEventResult.ignored;
+      _delete();
+      return KeyEventResult.handled;
+    }
+    const step = 0.005, far = 0.025;
+    final d = shift ? far : step;
+    switch (key) {
+      case LogicalKeyboardKey.arrowLeft:
+        _nudge(-d, 0);
+      case LogicalKeyboardKey.arrowRight:
+        _nudge(d, 0);
+      case LogicalKeyboardKey.arrowUp:
+        _nudge(0, -d);
+      case LogicalKeyboardKey.arrowDown:
+        _nudge(0, d);
+      default:
+        return KeyEventResult.ignored;
+    }
+    return KeyEventResult.handled;
+  }
+
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
@@ -437,19 +500,24 @@ class _PlayerMapEditorState extends State<PlayerMapEditor> with DiscardGuard<Pla
       onPopInvokedWithResult: (popped, _) {
         if (!popped) _cancel();
       },
-      child: Material(
-        color: colors.surface,
-        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          _toolbar(context),
-          Divider(height: 1, color: colors.line),
-          Expanded(
-            child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              Expanded(child: _canvas(context)),
-              VerticalDivider(width: 1, color: colors.line),
-              SizedBox(width: 300, child: _inspector(context)),
-            ]),
-          ),
-        ]),
+      child: Focus(
+        focusNode: _focus,
+        autofocus: true,
+        onKeyEvent: _onKey,
+        child: Material(
+          color: colors.surface,
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            _toolbar(context),
+            Divider(height: 1, color: colors.line),
+            Expanded(
+              child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                Expanded(child: _canvas(context)),
+                VerticalDivider(width: 1, color: colors.line),
+                SizedBox(width: 300, child: _inspector(context)),
+              ]),
+            ),
+          ]),
+        ),
       ),
     );
   }
@@ -467,7 +535,7 @@ class _PlayerMapEditorState extends State<PlayerMapEditor> with DiscardGuard<Pla
         const ToolbarDivider(),
         Select<bool>(
           listenable: c,
-          select: () => c.playback.isPlaying,
+          select: () => c.playback.runs,
           builder: (context, playing) => ToolbarButton(
             icon: (playing ? AppIcon.pause : AppIcon.play).of(context),
             tooltip: playing ? 'Pause'.tr : 'Play'.tr,
@@ -511,73 +579,61 @@ class _PlayerMapEditorState extends State<PlayerMapEditor> with DiscardGuard<Pla
   }
 
   Widget _canvas(BuildContext context) {
-    final mac = defaultTargetPlatform == TargetPlatform.macOS;
-    const step = 0.005, far = 0.025;
-    return CallbackShortcuts(
-      bindings: {
-        SingleActivator(LogicalKeyboardKey.keyZ, meta: mac, control: !mac): _stepBack,
-        SingleActivator(LogicalKeyboardKey.keyZ, meta: mac, control: !mac, shift: true): _stepOn,
-        if (!mac) const SingleActivator(LogicalKeyboardKey.keyY, control: true): _stepOn,
-        const SingleActivator(LogicalKeyboardKey.delete): _delete,
-        const SingleActivator(LogicalKeyboardKey.backspace): _delete,
-        const SingleActivator(LogicalKeyboardKey.escape): () => _select(null),
-        const SingleActivator(LogicalKeyboardKey.arrowLeft): () => _nudge(-step, 0),
-        const SingleActivator(LogicalKeyboardKey.arrowRight): () => _nudge(step, 0),
-        const SingleActivator(LogicalKeyboardKey.arrowUp): () => _nudge(0, -step),
-        const SingleActivator(LogicalKeyboardKey.arrowDown): () => _nudge(0, step),
-        const SingleActivator(LogicalKeyboardKey.arrowLeft, shift: true): () => _nudge(-far, 0),
-        const SingleActivator(LogicalKeyboardKey.arrowRight, shift: true): () => _nudge(far, 0),
-        const SingleActivator(LogicalKeyboardKey.arrowUp, shift: true): () => _nudge(0, -far),
-        const SingleActivator(LogicalKeyboardKey.arrowDown, shift: true): () => _nudge(0, far),
-        SingleActivator(LogicalKeyboardKey.keyD, meta: mac, control: !mac): _duplicate,
-        const SingleActivator(LogicalKeyboardKey.space): c.playback.togglePlay,
-      },
-      child: Focus(
-        focusNode: _focus,
-        autofocus: true,
-        child: LayoutBuilder(builder: (context, constraints) {
-          final size = constraints.biggest;
-          return GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            supportedDevices: kDragDevices,
-            onPanDown: (d) => _down(d.localPosition, size),
-            onPanUpdate: (d) => _move(d.localPosition, size),
-            onPanEnd: (_) {
-              _dragEscape.stop();
-              setState(() {
-                _drag = null;
-                _dragMoved = false;
-              });
-            },
-            onPanCancel: _cancelDrag,
-            // Its first click selected what is there.
-            onDoubleTap: _rename,
-            child: Padding(
-              padding: const EdgeInsets.all(12),
-              child: Select<PlayerPulses>(
-                listenable: c,
-                select: () => c.playerMap.pulses,
-                builder: (context, pulses) => RepaintBoundary(
-                  child: CustomPaint(
-                    size: Size.infinite,
-                    painter: PlayerMapPainter(
-                      map: _map,
-                      pulses: pulses,
-                      time: c.playback.time,
-                      selected: _section,
-                      selectedSeat: _mode == _Mode.players ? _seat : null,
-                      hollow: true,
-                      accent: context.colors.accent,
-                      textDirection: Directionality.of(context),
-                    ),
+    return LayoutBuilder(builder: (context, constraints) {
+      final size = constraints.biggest;
+      return MouseRegion(
+        cursor: _drag != null
+            ? SystemMouseCursors.grabbing
+            : _hover != null
+                ? SystemMouseCursors.grab
+                : SystemMouseCursors.basic,
+        onHover: (e) {
+          final hit = _hit(e.localPosition, size);
+          if (hit != _hover) setState(() => _hover = hit);
+        },
+        onExit: (_) {
+          if (_hover != null) setState(() => _hover = null);
+        },
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          supportedDevices: kDragDevices,
+          onPanDown: (d) => _down(d.localPosition, size),
+          onPanUpdate: (d) => _move(d.localPosition, size),
+          onPanEnd: (_) {
+            _dragEscape.stop();
+            setState(() {
+              _drag = null;
+              _dragMoved = false;
+            });
+          },
+          onPanCancel: _cancelDrag,
+          // Its first click selected what is there.
+          onDoubleTap: _rename,
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Select<PlayerPulses>(
+              listenable: c,
+              select: () => c.playerMap.pulses,
+              builder: (context, pulses) => RepaintBoundary(
+                child: CustomPaint(
+                  size: Size.infinite,
+                  painter: PlayerMapPainter(
+                    map: _map,
+                    pulses: pulses,
+                    time: c.playback.time,
+                    selected: _section,
+                    selectedSeat: _mode == _Mode.players ? _seat : null,
+                    hollow: true,
+                    accent: context.colors.accent,
+                    textDirection: Directionality.of(context),
                   ),
                 ),
               ),
             ),
-          );
-        }),
-      ),
-    );
+          ),
+        ),
+      );
+    });
   }
 
   // MARK: Inspector

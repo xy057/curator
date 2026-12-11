@@ -113,12 +113,13 @@ class _AudioLanesState extends State<AudioLanes> with SingleTickerProviderStateM
     super.dispose();
   }
 
-  int? _anchorAt(double x) {
+  int? _anchorAt(Offset p) {
+    if (p.dy >= _lanesSize.height - _tempoLaneHeight) return null;
     final anchors = sync.anchors;
     int? best;
     for (var i = 0; i < anchors.length; i++) {
-      final d = (c.viewport.x(anchors[i].seconds) - x).abs();
-      if (d <= _grab && (best == null || d < (c.viewport.x(anchors[best].seconds) - x).abs())) best = i;
+      final d = (c.viewport.x(anchors[i].seconds) - p.dx).abs();
+      if (d <= _grab && (best == null || d < (c.viewport.x(anchors[best].seconds) - p.dx).abs())) best = i;
     }
     return best;
   }
@@ -134,7 +135,7 @@ class _AudioLanesState extends State<AudioLanes> with SingleTickerProviderStateM
     final keys = HardwareKeyboard.instance;
     final x = e.localPosition.dx;
     final seconds = c.viewport.seconds(x);
-    final hit = _anchorAt(x);
+    final hit = _anchorAt(e.localPosition);
     final doubleClick = _clicks.press(e.timeStamp, e.localPosition);
     _downSeconds = seconds;
     _downAt = e.localPosition;
@@ -215,18 +216,18 @@ class _AudioLanesState extends State<AudioLanes> with SingleTickerProviderStateM
       c.endEdit();
       _dragFrom = null;
       _grabbed = null;
-      if (mounted) showCursor(SystemMouseCursors.basic);
     }
     if (mounted) _marquee.value = null;
     if (_scrubbing) c.playback.endScrub();
     _scrubbing = false;
+    if (mounted) showCursor(e is PointerCancelEvent ? SystemMouseCursors.basic : cursorAt(e.localPosition));
   }
 
   @override
   bool get cursorHeld => _dragFrom != null;
 
   @override
-  MouseCursor cursorAt(Offset local) => _anchorAt(local.dx) != null
+  MouseCursor cursorAt(Offset local) => _anchorAt(local) != null
       ? SystemMouseCursors.grab
       : HardwareKeyboard.instance.isAltPressed
           ? SystemMouseCursors.precise
@@ -464,7 +465,7 @@ class _MidiTempoLaneState extends State<_MidiTempoLane> with SingleTickerProvide
   /// The warp (its place among the map's warps) whose line is under [p].
   int? _warpAt(Offset p) {
     for (final (i, seconds) in _placed.warpSeconds.indexed) {
-      if ((c.viewport.x(seconds) - p.dx).abs() <= 4) return i;
+      if ((c.viewport.x(seconds) - p.dx).abs() <= 6) return i;
     }
     return null;
   }
@@ -597,6 +598,7 @@ class _MidiTempoLaneState extends State<_MidiTempoLane> with SingleTickerProvide
     _endEdit();
     if (_scrubbing) c.playback.endScrub();
     _scrubbing = false;
+    if (mounted) showCursor(e is PointerCancelEvent ? SystemMouseCursors.basic : cursorAt(e.localPosition));
   }
 
   @override

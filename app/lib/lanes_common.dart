@@ -424,7 +424,8 @@ class _BarRulerState extends State<BarRuler> with SingleTickerProviderStateMixin
   EditorController get c => widget.controller;
   late final _autoScroll = EdgeAutoScroll(this, viewport: c.viewport, onStep: (p) => c.playback.scrub(c.viewport.seconds(p.dx)));
   late final _escape = DragEscape(() {
-    _scrubbing = false;
+    if (!_scrubbing) return;
+    setState(() => _scrubbing = false);
     _autoScroll.stop();
     c.playback.endScrub();
   });
@@ -444,6 +445,7 @@ class _BarRulerState extends State<BarRuler> with SingleTickerProviderStateMixin
 
   void _end() {
     if (!_scrubbing) return;
+    if (mounted) setState(() => _scrubbing = false);
     _scrubbing = false;
     _escape.stop();
     _autoScroll.stop();
@@ -487,29 +489,32 @@ class _BarRulerState extends State<BarRuler> with SingleTickerProviderStateMixin
         Expanded(
           child: LayoutBuilder(builder: (context, constraints) {
             _width = constraints.maxWidth;
-            return Listener(
-              // The primary button only, as in the lanes: a right-click leaves the playhead be.
-              // What is selected stays so: the playhead is put where the selection is then
-              // trimmed to ([ and ]), or where what was copied is pasted into the lane selected.
-              onPointerDown: (e) {
-                if (_scrubbing || e.buttons != kPrimaryButton) return;
-                _scrubbing = true;
-                _escape.start();
-                c.playback.scrub(c.viewport.seconds(e.localPosition.dx));
-              },
-              onPointerMove: (e) {
-                if (!_scrubbing || e.buttons != kPrimaryButton) return;
-                c.playback.scrub(c.viewport.seconds(e.localPosition.dx));
-                _autoScroll.update(e.localPosition, Size(_width, kRulerHeight));
-              },
-              onPointerUp: (_) => _end(),
-              onPointerCancel: (_) => _end(),
-              child: WithPlayhead(
-                controller: c,
-                handle: true,
-                child: CustomPaint(
-                  size: Size.infinite,
-                  painter: _RulerPainter(c, colors, warns ? warn : null),
+            return MouseRegion(
+              cursor: _scrubbing ? SystemMouseCursors.grabbing : SystemMouseCursors.click,
+              child: Listener(
+                // The primary button only, as in the lanes: a right-click leaves the playhead be.
+                // What is selected stays so: the playhead is put where the selection is then
+                // trimmed to ([ and ]), or where what was copied is pasted into the lane selected.
+                onPointerDown: (e) {
+                  if (_scrubbing || e.buttons != kPrimaryButton) return;
+                  setState(() => _scrubbing = true);
+                  _escape.start();
+                  c.playback.scrub(c.viewport.seconds(e.localPosition.dx));
+                },
+                onPointerMove: (e) {
+                  if (!_scrubbing || e.buttons != kPrimaryButton) return;
+                  c.playback.scrub(c.viewport.seconds(e.localPosition.dx));
+                  _autoScroll.update(e.localPosition, Size(_width, kRulerHeight));
+                },
+                onPointerUp: (_) => _end(),
+                onPointerCancel: (_) => _end(),
+                child: WithPlayhead(
+                  controller: c,
+                  handle: true,
+                  child: CustomPaint(
+                    size: Size.infinite,
+                    painter: _RulerPainter(c, colors, warns ? warn : null),
+                  ),
                 ),
               ),
             );

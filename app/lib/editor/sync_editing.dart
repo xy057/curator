@@ -304,7 +304,7 @@ class SyncEditing {
     final sync = _sync;
     final playback = _editor.playback;
     if (sync == null) return;
-    if (!playback.isPlaying) {
+    if (!playback.runs) {
       _newPass();
       playback.play();
       return;

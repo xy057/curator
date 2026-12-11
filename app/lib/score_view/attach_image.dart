@@ -49,13 +49,16 @@ mixin _AttachImage on State<ScoreView>, _SpacerHandles {
   }
 
   void _onPointerDown(PointerDownEvent e, VideoFrame frame) {
-    if (!c.images.enabled || e.buttons != kPrimaryButton) return;
+    if ((!c.images.enabled && !c.spacers.enabled) || e.buttons != kPrimaryButton) return;
     // Only where the score is in its place: elsewhere what is pressed isn't where the score has it.
     if (!c.automation.scoreInPlace.value) return;
-    if (_gripAt(e.localPosition, frame) != null) return; // the selected one, to drag
-    final hit = _patchAt(frame.toLayout(e.localPosition), frame);
-    if (hit == null && _spacerPointerDown(e.localPosition, frame)) return c.images.select(null);
-    c.images.select(hit, crop: hit != null && hit == c.images.selected && c.images.cropping);
+    if (c.images.enabled && _gripAt(e.localPosition, frame) != null) return; // the selected one, to drag
+    final hit = c.images.enabled ? _patchAt(frame.toLayout(e.localPosition), frame) : null;
+    if (hit == null && _spacerPointerDown(e.localPosition, frame)) {
+      if (c.images.enabled) c.images.select(null);
+      return;
+    }
+    if (c.images.enabled) c.images.select(hit, crop: hit != null && hit == c.images.selected && c.images.cropping);
   }
 
   void _onPanStart(DragStartDetails d, VideoFrame frame) {
@@ -95,11 +98,14 @@ mixin _AttachImage on State<ScoreView>, _SpacerHandles {
   }
 
   void _onHover(PointerHoverEvent e, VideoFrame frame) {
-    final handled = c.images.enabled && c.automation.scoreInPlace.value;
-    if (!handled) _spacerLeft();
-    final cursor = handled
-        ? (_gripAt(e.localPosition, frame)?.cursor ?? _spacerHover(e.localPosition, frame) ?? MouseCursor.defer)
-        : MouseCursor.defer;
+    final handled = (c.images.enabled || c.spacers.enabled) && c.automation.scoreInPlace.value;
+    final imageCursor = handled && c.images.enabled
+        ? (_gripAt(e.localPosition, frame)?.cursor ??
+            (_patchAt(frame.toLayout(e.localPosition), frame) != null ? SystemMouseCursors.click : null))
+        : null;
+    final spacerCursor = handled && imageCursor == null ? _spacerHover(e.localPosition, frame) : null;
+    if (!handled || imageCursor != null) _spacerLeft();
+    final cursor = handled ? (imageCursor ?? spacerCursor ?? MouseCursor.defer) : MouseCursor.defer;
     if (cursor != _cursor) setState(() => _cursor = cursor);
   }
 

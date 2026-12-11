@@ -75,6 +75,9 @@ class ScoreViewState extends State<ScoreView> with _SpacerHandles, _AttachImage,
   /// Playing, the music waits for the swipe and its glide to be over ([Playback.scrub]).
   late final _swipe = SideSwipe(this, onMove: _swiped, onEnd: () => c.playback.endScrub());
   late final _dragEscape = DragEscape(_cancelActiveDrag);
+  Timer? _wheelTimer;
+  double _panScale = 1;
+  bool _pinched = false;
 
   void _cancelActiveDrag() {
     if (_drag != null) {
@@ -92,6 +95,9 @@ class ScoreViewState extends State<ScoreView> with _SpacerHandles, _AttachImage,
   @override
   void dispose() {
     _dragEscape.stop();
+    if (_wheelTimer?.isActive ?? false) scheduleMicrotask(c.playback.endScrub);
+    _wheelTimer?.cancel();
+    _wheelTimer = null;
     final editing = _drag != null || (_spacerDrag != null && _spacerDrag!.vertical != null && _spacerDrag!.grip != _Grip.body);
     _drag = null;
     _spacerDrag = null;
@@ -119,7 +125,11 @@ class ScoreViewState extends State<ScoreView> with _SpacerHandles, _AttachImage,
     if (c.scene == null || frame == null || isZoomModifierPressed || d == 0) return;
     _swipe.stop();
     final playback = c.playback;
-    playback.seek(playback.time.value + d / _speedAt(playback.time.value, frame));
+    playback.scrub(playback.time.value + d / _speedAt(playback.time.value, frame));
+    _wheelTimer?.cancel();
+    _wheelTimer = Timer(const Duration(milliseconds: 120), () {
+      if (mounted) c.playback.endScrub();
+    });
   }
 
   /// How fast the score moves at [time], in view points a second (leftwards). Where it stands
@@ -310,7 +320,7 @@ class ScoreViewState extends State<ScoreView> with _SpacerHandles, _AttachImage,
       final frame = VideoFrame.fit(constraints.biggest, widget.aspectRatio, devicePixelRatio: devicePixelRatio);
       _frame = frame;
       final colors = context.colors;
-      final panning = inPlace && c.images.enabled || _drag != null || _spacerDrag != null;
+      final panning = inPlace && (c.images.enabled || c.spacers.enabled) || _drag != null || _spacerDrag != null;
       return Stack(children: [
         Positioned.fill(child: ColoredBox(color: colors.surface)),
         Positioned.fromRect(
@@ -347,12 +357,16 @@ class ScoreViewState extends State<ScoreView> with _SpacerHandles, _AttachImage,
             controller: _menu,
             menuChildren: _menuItems(),
             child: MouseRegion(
-              cursor: _drag?.grip.cursor ?? (_crossed ? SystemMouseCursors.precise : _cursor),
+              cursor: _drag?.grip.cursor ?? _spacerDrag?.grip.cursor ?? (_crossed ? SystemMouseCursors.precise : _cursor),
               onHover: (e) {
                 _pinHover(e.localPosition);
                 _onHover(e, frame);
               },
-              onExit: (_) => _pinHover(null),
+              onExit: (_) {
+                _pinHover(null);
+                _spacerLeft();
+                if (_cursor != MouseCursor.defer) setState(() => _cursor = MouseCursor.defer);
+              },
               child: Listener(
                 behavior: HitTestBehavior.translucent, // the detector below has no child to hit
                 onPointerDown: (e) {
@@ -364,9 +378,24 @@ class ScoreViewState extends State<ScoreView> with _SpacerHandles, _AttachImage,
                   PointerScrollEvent() => _wheel(e),
                   _ => null,
                 },
-                onPointerPanZoomStart: _swipe.start,
-                onPointerPanZoomUpdate: _swipe.update,
-                onPointerPanZoomEnd: (_) => _swipe.end(),
+                onPointerPanZoomStart: (e) {
+                  _panScale = 1;
+                  _pinched = false;
+                  if (!isZoomModifierPressed) _swipe.start(e);
+                },
+                onPointerPanZoomUpdate: (e) {
+                  if (e.scale != _panScale) {
+                    _panScale = e.scale;
+                    _pinched = true;
+                    _swipe.stop();
+                  } else if (isZoomModifierPressed) {
+                    _pinched = true;
+                    _swipe.stop();
+                  } else if (!_pinched) {
+                    _swipe.update(e);
+                  }
+                },
+                onPointerPanZoomEnd: (_) => _pinched || isZoomModifierPressed ? _swipe.stop() : _swipe.end(),
                 child: GestureDetector(
                   behavior: HitTestBehavior.translucent,
                   supportedDevices: kDragDevices, // a swipe over an image or a spacer doesn't move it
