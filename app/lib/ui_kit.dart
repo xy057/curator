@@ -117,6 +117,9 @@ bool get textFieldFocused => switch (FocusManager.instance.primaryFocus?.context
       null => false,
     };
 
+/// Whether [controller] has an active non-collapsed IME composition range.
+bool isComposing(TextEditingController controller) => controller.value.composing.isValid && !controller.value.composing.isCollapsed;
+
 /// Something typed in that isn't a text field (a code editor in a page): while the keyboard is
 /// in it, its keys are its own ([textFieldFocused]).
 class TypingArea extends StatelessWidget {

@@ -1078,11 +1078,16 @@ class _ScoreEditorState extends State<ScoreEditor> with DiscardGuard<ScoreEditor
 
   // MARK: Popovers
 
+  bool _canOpenPopover(_Popover kind) => switch (kind) {
+        _Popover.bars || _Popover.goTo => true,
+        _Popover.lyrics || _Popover.holds || _Popover.ornaments => _selectedNotes.isNotEmpty,
+        _Popover.tuplet => _caret != null,
+        _ => _target != null,
+      };
+
   /// Popover [kind], [text] in it (selected) when given.
   void _openPopover(_Popover kind, {String? text}) {
-    if (_target == null && kind != _Popover.bars && kind != _Popover.goTo) return;
-    if (kind == _Popover.lyrics && _selectedNotes.isEmpty) return;
-    if (kind == _Popover.tuplet && _caret == null) return;
+    if (!_canOpenPopover(kind)) return;
     _popoverText.text = switch (kind) {
       _Popover.lyrics => score.lyricOf(_selectedNotes.first),
       // The bar's mark, or the one after the last before it.
@@ -1738,7 +1743,7 @@ class _ScoreEditorState extends State<ScoreEditor> with DiscardGuard<ScoreEditor
             label: p.title.tr,
             shortcut: p.keys,
             selected: _popover == p,
-            onPressed: () => _openPopover(p),
+            onPressed: _canOpenPopover(p) ? () => _openPopover(p) : null,
           ),
       ]),
     );
@@ -1997,12 +2002,14 @@ typedef _Drop = ({ScorePosition to, bool below, _Carry carry});
 class _PanelRow extends StatelessWidget {
   const _PanelRow({required this.label, required this.shortcut, required this.onPressed, this.selected = false});
   final String label, shortcut;
-  final VoidCallback onPressed;
+  final VoidCallback? onPressed;
   final bool selected;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.colors, style = AppStyle.of(context);
+    final enabled = onPressed != null;
+    final muted = colors.textMuted.withValues(alpha: enabled ? 1 : 0.45);
     return InkWell(
       onTap: onPressed,
       child: Container(
@@ -2010,8 +2017,10 @@ class _PanelRow extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 14),
         color: selected ? colors.accentWash : null,
         child: Row(children: [
-          Expanded(child: Text(label, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: colors.text))),
-          Text(shortcut, style: TextStyle(fontSize: 12, color: colors.textMuted)),
+          Expanded(
+              child: Text(label,
+                  overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: enabled ? colors.text : muted))),
+          Text(shortcut, style: TextStyle(fontSize: 12, color: muted)),
         ]),
       ),
     );
@@ -2068,7 +2077,7 @@ class _PopoverField extends StatelessWidget {
             const SizedBox(height: 4),
             Focus(
               onKeyEvent: (_, event) {
-                if (event is! KeyDownEvent) return KeyEventResult.ignored;
+                if (event is! KeyDownEvent || isComposing(controller)) return KeyEventResult.ignored;
                 if (event.logicalKey == LogicalKeyboardKey.escape) {
                   onCancel();
                   return KeyEventResult.handled;

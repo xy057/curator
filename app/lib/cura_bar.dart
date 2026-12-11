@@ -236,6 +236,7 @@ class _CuraBarState extends State<CuraBar> {
   KeyEventResult _key(FocusNode _, KeyEvent event) {
     // The bar's Focus hears its conversation's text and buttons too: the picker only the prompt's.
     if (CuraPromptField.onKey(_run, event, field: CuraBar._field) == KeyEventResult.handled) return KeyEventResult.handled;
+    if (CuraBar._field.hasPrimaryFocus && isComposing(_run.draft)) return KeyEventResult.ignored;
     if (event is KeyDownEvent && event.logicalKey == LogicalKeyboardKey.escape) {
       widget.onClose();
       return KeyEventResult.handled;
@@ -361,11 +362,11 @@ class _CuraBarState extends State<CuraBar> {
     if (last == null || last.kind == CuraLineKind.prompt) return null;
     final colors = context.colors;
     final failed = last.kind == CuraLineKind.failed;
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
+    return InkWell(
       onTap: () => CuraBar._expanded.value = true,
+      hoverColor: colors.line.withValues(alpha: 0.35),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(42, 0, 16, 10),
+        padding: const EdgeInsets.fromLTRB(42, 2, 16, 10),
         child: Text(
           curaPlain(last.text),
           maxLines: 1,

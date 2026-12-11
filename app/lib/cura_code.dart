@@ -541,6 +541,7 @@ class _CuraPanelState extends State<CuraPanel> {
   /// The prompt's keys first (↩ sends it; the commands' picker), then Esc goes back to the code.
   KeyEventResult _key(FocusNode _, KeyEvent event) {
     if (CuraPromptField.onKey(_run, event) == KeyEventResult.handled) return KeyEventResult.handled;
+    if (isComposing(_run.draft)) return KeyEventResult.ignored;
     if (event is KeyDownEvent && event.logicalKey == LogicalKeyboardKey.escape) {
       _run.site?.focusCode();
       return KeyEventResult.handled;

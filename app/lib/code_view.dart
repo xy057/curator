@@ -163,20 +163,66 @@ class _CodePromptListState extends State<CodePromptList> {
           // The chosen one as a sidebar's chosen row: the accent's light tint, its text the accent
           // (Sky: ink, its text white).
           final ink = chosen ? sky?.textInverse ?? colors.accentOn(colors.accentSoft, dark: dark) : colors.text;
-          return GestureDetector(
-            behavior: HitTestBehavior.opaque,
+          return _PromptRow(
+            word: prompt.word,
+            kind: kind,
+            chosen: chosen,
+            chosenFill: sky?.selectedInverse ?? colors.accentSoft,
+            ink: ink,
             onTap: () => widget.onSelected(value.copyWith(index: i).autocomplete),
-            child: Container(
-              decoration: BoxDecoration(color: chosen ? sky?.selectedInverse ?? colors.accentSoft : null, borderRadius: AppStyle.of(context).radius(4)),
-              padding: const EdgeInsets.symmetric(horizontal: 8),
-              child: Row(children: [
-                Expanded(child: Text(prompt.word, overflow: TextOverflow.ellipsis, style: monospace.copyWith(fontSize: 13, color: ink))),
-                if (kind != null)
-                  Text(kind, style: TextStyle(fontSize: 11.5, color: chosen ? ink.withValues(alpha: 0.75) : colors.textMuted)),
-              ]),
-            ),
           );
         },
+      ),
+    );
+  }
+}
+
+class _PromptRow extends StatefulWidget {
+  const _PromptRow({
+    required this.word,
+    required this.kind,
+    required this.chosen,
+    required this.chosenFill,
+    required this.ink,
+    required this.onTap,
+  });
+  final String word;
+  final String? kind;
+  final bool chosen;
+  final Color chosenFill, ink;
+  final VoidCallback onTap;
+
+  @override
+  State<_PromptRow> createState() => _PromptRowState();
+}
+
+class _PromptRowState extends State<_PromptRow> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors, sky = SkyColors.maybeOf(context);
+    final chosen = widget.chosen;
+    final hoverFill = sky?.layerHover ?? colors.line.withValues(alpha: 0.45);
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: widget.onTap,
+        child: Container(
+          decoration: BoxDecoration(
+            color: chosen ? widget.chosenFill : _hovered ? hoverFill : null,
+            borderRadius: AppStyle.of(context).radius(4),
+          ),
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          child: Row(children: [
+            Expanded(child: Text(widget.word, overflow: TextOverflow.ellipsis, style: monospace.copyWith(fontSize: 13, color: widget.ink))),
+            if (widget.kind != null)
+              Text(widget.kind!, style: TextStyle(fontSize: 11.5, color: chosen ? widget.ink.withValues(alpha: 0.75) : colors.textMuted)),
+          ]),
+        ),
       ),
     );
   }
@@ -205,23 +251,38 @@ class CodeFindBar extends StatelessWidget implements PreferredSizeWidget {
     if (value == null) return const SizedBox.shrink();
     final colors = context.colors;
     final result = value.result;
+    final hasMatches = result != null && result.matches.isNotEmpty;
     final count = value.option.pattern.isEmpty
         ? ''
-        : result == null || result.matches.isEmpty
+        : !hasMatches
             ? 'No matches'.tr
             : '{n} of {all}'.fill({'n': result.index + 1, 'all': result.matches.length});
+    void findNext() {
+      controller.nextMatch();
+      controller.findInputFocusNode.requestFocus();
+    }
+
+    void findPrev() {
+      controller.previousMatch();
+      controller.findInputFocusNode.requestFocus();
+    }
+
+    void replaceOne() {
+      controller.replaceMatch();
+      controller.replaceInputFocusNode.requestFocus();
+    }
+
     // Return the next match (or, replacing, replaces it), ⇧Return the one before; Esc closes.
     Widget field(TextEditingController text, FocusNode focus, String hint, VoidCallback onSubmitted, {VoidCallback? back}) => SizedBox(
           width: 240,
           height: 28,
           child: CallbackShortcuts(
-            bindings: {
-              const SingleActivator(LogicalKeyboardKey.escape): controller.close,
-              if (back != null) ...{
-                const SingleActivator(LogicalKeyboardKey.enter, shift: true): back,
-                const SingleActivator(LogicalKeyboardKey.numpadEnter, shift: true): back,
-              },
-            },
+            bindings: back == null
+                ? const {}
+                : {
+                    const SingleActivator(LogicalKeyboardKey.enter, shift: true): back,
+                    const SingleActivator(LogicalKeyboardKey.numpadEnter, shift: true): back,
+                  },
             child: TextField(
               controller: text,
               focusNode: focus,
@@ -236,44 +297,52 @@ class CodeFindBar extends StatelessWidget implements PreferredSizeWidget {
             ),
           ),
         );
-    return Container(
-      height: preferredSize.height,
-      decoration: BoxDecoration(color: colors.chrome, border: Border(bottom: BorderSide(color: colors.line))),
-      padding: const EdgeInsets.symmetric(horizontal: 8),
-      child: Column(children: [
-        SizedBox(
-          height: _row,
-          child: Row(children: [
-            field(controller.findInputController, controller.findInputFocusNode, 'Find'.tr, () {
-              controller.nextMatch();
-              controller.findInputFocusNode.requestFocus();
-            }, back: controller.previousMatch),
-            const SizedBox(width: 8),
-            Text(count, style: TextStyle(fontSize: 12, color: colors.textMuted)),
-            const Spacer(),
-            ToolbarButton(
-                icon: AppIcon.previous.of(context),
-                tooltip: 'Previous ({key})'.fill({'key': shortcut('⇧↩', 'Shift+Enter')}),
-                onPressed: result == null ? null : controller.previousMatch),
-            ToolbarButton(
-                icon: AppIcon.next.of(context),
-                tooltip: 'Next ({key})'.fill({'key': shortcut('↩', 'Enter')}),
-                onPressed: result == null ? null : controller.nextMatch),
-            if (!readOnly) ToolbarButton(icon: AppIcon.more.of(context), tooltip: 'Replace'.tr, onPressed: controller.toggleMode),
-            ToolbarButton(icon: AppIcon.close.of(context), tooltip: 'Close'.tr, onPressed: controller.close),
-          ]),
-        ),
-        if (value.replaceMode && !readOnly)
+    return Focus(
+      canRequestFocus: false,
+      skipTraversal: true,
+      onKeyEvent: (_, event) {
+        if (event is! KeyDownEvent || event.logicalKey != LogicalKeyboardKey.escape) return KeyEventResult.ignored;
+        if (isComposing(controller.findInputController) || isComposing(controller.replaceInputController)) return KeyEventResult.ignored;
+        controller.close();
+        return KeyEventResult.handled;
+      },
+      child: Container(
+        height: preferredSize.height,
+        decoration: BoxDecoration(color: colors.chrome, border: Border(bottom: BorderSide(color: colors.line))),
+        padding: const EdgeInsets.symmetric(horizontal: 8),
+        child: Column(children: [
           SizedBox(
             height: _row,
             child: Row(children: [
-              field(controller.replaceInputController, controller.replaceInputFocusNode, 'Replace'.tr, controller.replaceMatch),
+              field(controller.findInputController, controller.findInputFocusNode, 'Find'.tr, findNext, back: findPrev),
               const SizedBox(width: 8),
-              TextButton(onPressed: result == null ? null : controller.replaceMatch, child: Text('Replace'.tr)),
-              TextButton(onPressed: result == null ? null : controller.replaceAllMatches, child: Text('Replace All'.tr)),
+              Text(count, style: TextStyle(fontSize: 12, color: colors.textMuted)),
+              const Spacer(),
+              ToolbarButton(
+                  icon: AppIcon.previous.of(context),
+                  tooltip: 'Previous ({key})'.fill({'key': shortcut('⇧↩', 'Shift+Enter')}),
+                  onPressed: hasMatches ? controller.previousMatch : null),
+              ToolbarButton(
+                  icon: AppIcon.next.of(context),
+                  tooltip: 'Next ({key})'.fill({'key': shortcut('↩', 'Enter')}),
+                  onPressed: hasMatches ? controller.nextMatch : null),
+              if (!readOnly)
+                ToolbarButton(icon: AppIcon.more.of(context), tooltip: 'Replace'.tr, selected: value.replaceMode, onPressed: controller.toggleMode),
+              ToolbarButton(icon: AppIcon.close.of(context), tooltip: 'Close'.tr, onPressed: controller.close),
             ]),
           ),
-      ]),
+          if (value.replaceMode && !readOnly)
+            SizedBox(
+              height: _row,
+              child: Row(children: [
+                field(controller.replaceInputController, controller.replaceInputFocusNode, 'Replace'.tr, replaceOne),
+                const SizedBox(width: 8),
+                TextButton(onPressed: hasMatches ? controller.replaceMatch : null, child: Text('Replace'.tr)),
+                TextButton(onPressed: hasMatches ? controller.replaceAllMatches : null, child: Text('Replace All'.tr)),
+              ]),
+            ),
+        ]),
+      ),
     );
   }
 }

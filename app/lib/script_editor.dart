@@ -177,6 +177,9 @@ abstract class ScriptEditorState<W extends ScriptEditor<P>, P extends PackageMan
         ..addListener(_curaFollowed);
       _ScriptSite.load(guideAsset, docsOf, examples);
     }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) focus.requestFocus();
+    });
   }
 
   @override
@@ -497,18 +500,17 @@ abstract class ScriptEditorState<W extends ScriptEditor<P>, P extends PackageMan
   Widget build(BuildContext context) {
     final colors = context.colors;
     return DialogKeys(
-      keys: {if (cura != null) for (final k in KeyCommand.codeCura.defaults) k.activator: _curaKey},
+      keys: {
+        if (cura != null) for (final k in KeyCommand.codeCura.defaults) k.activator: _curaKey,
+        const SingleActivator(LogicalKeyboardKey.keyR, meta: true): _run,
+        const SingleActivator(LogicalKeyboardKey.keyR, control: true): _run,
+      },
       child: PopScope(
       canPop: false,
       onPopInvokedWithResult: (popped, _) {
         if (!popped) _cancel();
       },
-      child: CallbackShortcuts(
-        bindings: {
-          const SingleActivator(LogicalKeyboardKey.keyR, meta: true): _run,
-          const SingleActivator(LogicalKeyboardKey.keyR, control: true): _run,
-        },
-        child: Material(
+      child: Material(
           color: colors.surface,
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             _toolbar(context),
@@ -546,7 +548,6 @@ abstract class ScriptEditorState<W extends ScriptEditor<P>, P extends PackageMan
           ]),
         ),
       ),
-    ),
     );
   }
 

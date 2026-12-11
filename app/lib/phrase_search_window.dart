@@ -129,6 +129,7 @@ class _PhraseSearchWindowState extends State<PhraseSearchWindow> {
   (int, DateTime)? _lastClick;
   PhrasePicture? _picture;
   final _engraving = Latest();
+  final _resultsScroll = ScrollController();
   List<ScoreLine>? _lines;
   List<PhraseMatch> _matches = const [];
   int? _current;
@@ -151,6 +152,7 @@ class _PhraseSearchWindowState extends State<PhraseSearchWindow> {
     _controller.removeListener(_controllerChanged);
     PhraseSearchWindow._collapsed.removeListener(_collapsedChanged);
     _engraving.cancel();
+    _resultsScroll.dispose();
     _picture?.dispose();
     super.dispose();
   }
@@ -303,6 +305,17 @@ class _PhraseSearchWindowState extends State<PhraseSearchWindow> {
     if (index < 0 || index >= _matches.length || _controller.score == null) return;
     setState(() => _current = index);
     _controller.playback.goToQuarter(_matches[index].start);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_resultsScroll.hasClients) return;
+      const extent = 32.0, pad = 6.0;
+      final top = pad + index * extent, bottom = top + extent;
+      final view = _resultsScroll.position.viewportDimension, offset = _resultsScroll.offset;
+      if (top < offset) {
+        _resultsScroll.jumpTo(math.max(0.0, top - pad));
+      } else if (bottom > offset + view) {
+        _resultsScroll.jumpTo(math.min(_resultsScroll.position.maxScrollExtent, bottom + pad - view));
+      }
+    });
   }
 
   /// A match clicked: the playhead goes there; clicked twice, the window folds down to a bar too.
@@ -562,13 +575,16 @@ class _PhraseSearchWindowState extends State<PhraseSearchWindow> {
           onChanged: (v) => _setOptions((e) => e.similar = v),
         ),
         const SizedBox(width: 20),
-        SizedBox(
-          width: 110,
-          child: AppCheckRow(value: _entry.anyKey, label: 'Any key'.tr, onChanged: (v) => _setOptions((e) => e.anyKey = v ?? false)),
+        Flexible(
+          child: IntrinsicWidth(
+            child: AppCheckRow(value: _entry.anyKey, label: 'Any key', onChanged: (v) => _setOptions((e) => e.anyKey = v ?? false)),
+          ),
         ),
-        SizedBox(
-          width: 110,
-          child: AppCheckRow(value: _entry.rhythm, label: 'Rhythm'.tr, onChanged: (v) => _setOptions((e) => e.rhythm = v ?? false)),
+        const SizedBox(width: 16),
+        Flexible(
+          child: IntrinsicWidth(
+            child: AppCheckRow(value: _entry.rhythm, label: 'Rhythm', onChanged: (v) => _setOptions((e) => e.rhythm = v ?? false)),
+          ),
         ),
         const Spacer(),
         Text(
@@ -584,6 +600,7 @@ class _PhraseSearchWindowState extends State<PhraseSearchWindow> {
     final names = {for (final p in score.metadata.parts) p.id: _controller.partName(p)};
     final figures = TextStyle(fontSize: 13, color: colors.textMuted, fontFeatures: const [FontFeature.tabularFigures()]);
     return ListView.builder(
+      controller: _resultsScroll,
       padding: const EdgeInsets.symmetric(vertical: 6),
       itemCount: _matches.length,
       itemExtent: 32,
@@ -904,7 +921,7 @@ class _StaffPainter extends CustomPainter {
 
 /// Three octaves of a keyboard (C3–B5): a key clicked adds that pitch (black keys as sharps);
 /// the selected note's key is tinted.
-class _Keyboard extends StatelessWidget {
+class _Keyboard extends StatefulWidget {
   const _Keyboard({required this.selected, required this.onKey});
   final int? selected;
   final ValueChanged<int> onKey;
@@ -912,24 +929,7 @@ class _Keyboard extends StatelessWidget {
   static const low = 48, octaves = 3, _height = 40.0;
 
   @override
-  Widget build(BuildContext context) {
-    final colors = context.colors;
-    return LayoutBuilder(builder: (context, constraints) {
-      final width = constraints.maxWidth;
-      return GestureDetector(
-        onTapUp: (d) {
-          if (_keyAt(d.localPosition, width) case final midi?) onKey(midi);
-        },
-        child: MouseRegion(
-          cursor: SystemMouseCursors.click,
-          child: CustomPaint(
-            size: Size(width, _height),
-            painter: _KeyboardPainter(selected: selected, line: colors.line, tint: colors.accent, paper: colors.scorePaper, ink: colors.scoreInk),
-          ),
-        ),
-      );
-    });
-  }
+  State<_Keyboard> createState() => _KeyboardState();
 
   static const _whites = [0, 2, 4, 5, 7, 9, 11];
 
@@ -952,9 +952,59 @@ class _Keyboard extends StatelessWidget {
   }
 }
 
+class _KeyboardState extends State<_Keyboard> {
+  int? _hovered, _pressed;
+
+  void _setHover(int? midi) {
+    if (midi != _hovered) setState(() => _hovered = midi);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return LayoutBuilder(builder: (context, constraints) {
+      final width = constraints.maxWidth;
+      return MouseRegion(
+        cursor: SystemMouseCursors.click,
+        onHover: (e) => _setHover(_Keyboard._keyAt(e.localPosition, width)),
+        onExit: (_) => _setHover(null),
+        child: GestureDetector(
+          onTapDown: (d) => setState(() => _pressed = _Keyboard._keyAt(d.localPosition, width)),
+          onTapUp: (d) {
+            final hit = _Keyboard._keyAt(d.localPosition, width) ?? _pressed;
+            setState(() => _pressed = null);
+            if (hit != null) widget.onKey(hit);
+          },
+          onTapCancel: () => setState(() => _pressed = null),
+          child: CustomPaint(
+            size: Size(width, _Keyboard._height),
+            painter: _KeyboardPainter(
+              selected: widget.selected,
+              hovered: _hovered,
+              pressed: _pressed,
+              line: colors.line,
+              tint: colors.accent,
+              paper: colors.scorePaper,
+              ink: colors.scoreInk,
+            ),
+          ),
+        ),
+      );
+    });
+  }
+}
+
 class _KeyboardPainter extends CustomPainter {
-  _KeyboardPainter({required this.selected, required this.line, required this.tint, required this.paper, required this.ink});
-  final int? selected;
+  _KeyboardPainter({
+    required this.selected,
+    required this.hovered,
+    required this.pressed,
+    required this.line,
+    required this.tint,
+    required this.paper,
+    required this.ink,
+  });
+  final int? selected, hovered, pressed;
   final Color line, tint, paper, ink;
 
   @override
@@ -967,8 +1017,15 @@ class _KeyboardPainter extends CustomPainter {
     for (var i = 0; i < 7 * octaves; i++) {
       final midi = low + (i ~/ 7) * 12 + _Keyboard._whites[i % 7];
       final r = Rect.fromLTWH(i * white, 0, white, size.height).deflate(0.5);
+      final fill = midi == pressed
+          ? Color.alphaBlend(tint.withValues(alpha: 0.45), paper)
+          : midi == selected
+              ? Color.alphaBlend(tint.withValues(alpha: 0.35), paper)
+              : midi == hovered
+                  ? Color.alphaBlend(tint.withValues(alpha: 0.14), paper)
+                  : paper;
       canvas
-        ..drawRect(r, Paint()..color = midi == selected ? Color.alphaBlend(tint.withValues(alpha: 0.35), paper) : paper)
+        ..drawRect(r, Paint()..color = fill)
         ..drawRect(r, outline);
       if (midi % 12 == 0) {
         final label = TextPainter(
@@ -983,13 +1040,27 @@ class _KeyboardPainter extends CustomPainter {
       for (final MapEntry(key: pc, value: left) in _Keyboard._blacks.entries) {
         final midi = low + o * 12 + pc;
         final r = Rect.fromLTWH((o * 7 + left) * white, 0, white * 0.62, size.height * 0.62);
+        final base = Color.alphaBlend(ink.withValues(alpha: 0.85), paper);
+        final fill = midi == pressed
+            ? Color.alphaBlend(tint.withValues(alpha: 0.75), base)
+            : midi == selected
+                ? tint
+                : midi == hovered
+                    ? Color.alphaBlend(tint.withValues(alpha: 0.4), base)
+                    : base;
         canvas.drawRRect(RRect.fromRectAndCorners(r, bottomLeft: const Radius.circular(2), bottomRight: const Radius.circular(2)),
-            Paint()..color = midi == selected ? tint : Color.alphaBlend(ink.withValues(alpha: 0.85), paper));
+            Paint()..color = fill);
       }
     }
   }
 
   @override
   bool shouldRepaint(_KeyboardPainter old) =>
-      old.selected != selected || old.line != line || old.tint != tint || old.paper != paper || old.ink != ink;
+      old.selected != selected ||
+      old.hovered != hovered ||
+      old.pressed != pressed ||
+      old.line != line ||
+      old.tint != tint ||
+      old.paper != paper ||
+      old.ink != ink;
 }

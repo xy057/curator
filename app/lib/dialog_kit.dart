@@ -728,7 +728,7 @@ class SearchField extends StatelessWidget {
         canRequestFocus: false,
         skipTraversal: true,
         onKeyEvent: (_, event) {
-          if (event is! KeyDownEvent || event.logicalKey != LogicalKeyboardKey.escape || controller.text.isEmpty) {
+          if (event is! KeyDownEvent || event.logicalKey != LogicalKeyboardKey.escape || controller.text.isEmpty || isComposing(controller)) {
             return KeyEventResult.ignored;
           }
           controller.clear();
