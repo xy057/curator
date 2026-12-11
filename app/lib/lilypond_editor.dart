@@ -427,10 +427,7 @@ class _LilyPondEditorState extends State<LilyPondEditor> with DiscardGuard<LilyP
     final drawing = _drawing, c = _code[_shown]!;
     if (drawing == null) return;
     final line = c.selection.extentIndex + 1;
-    final rects = [
-      for (final link in drawing.score.links)
-        if (link.line == line && link.file == _shown) link.bounds,
-    ];
+    final rects = drawing.score.linksOnLine(_shown, line);
     if (listEquals(rects, _marked.value)) return;
     _marked.value = rects;
     if (rects.isEmpty || !_hScroll.hasClients) return;

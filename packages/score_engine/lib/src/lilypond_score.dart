@@ -60,6 +60,18 @@ class LilyPondScore {
   /// Every drawn thing that says where it came from in the source, left to right.
   final List<LilyLink> links;
 
+  late final double _maxLinkWidth = links.fold(0.0, (m, l) => math.max(m, l.bounds.width));
+  late final Map<(String, int), List<ui.Rect>> _linksByLine = () {
+    final map = <(String, int), List<ui.Rect>>{};
+    for (final link in links) {
+      (map[(link.file, link.line)] ??= []).add(link.bounds);
+    }
+    return map;
+  }();
+
+  /// The bounding boxes of everything drawn from [file]'s [line] (1-based), left to right.
+  List<ui.Rect> linksOnLine(String file, int line) => _linksByLine[(file, line)] ?? const [];
+
   // What a vertical spacer's staff is drawn with: the key signatures of the first staff that
   // has any (as written, x and fifths) and how many fifths its transposition takes off for the
   // concert key; the time signatures; that staff's barlines' and time changes' commands, and
@@ -77,12 +89,27 @@ class LilyPondScore {
   /// The link drawn nearest [point] on [staff] (0: on any), within [slack] device units; null
   /// when there is none.
   LilyLink? linkAt(ui.Offset point, {int staff = 0, double slack = unit / 2}) {
+    if (links.isEmpty) return null;
+    // links are sorted by bounds.left: binary-search the earliest link whose right can reach point.dx - slack.
+    final minLeft = point.dx - slack - _maxLinkWidth;
+    var lo = 0, hi = links.length;
+    while (lo < hi) {
+      final mid = (lo + hi) >> 1;
+      if (links[mid].bounds.left < minLeft) {
+        lo = mid + 1;
+      } else {
+        hi = mid;
+      }
+    }
     LilyLink? best;
     var bestDistance = slack;
-    for (final link in links) {
-      if (staff != 0 && link.staff != staff && link.staff != 0) continue;
+    final maxLeft = point.dx + slack;
+    for (var i = lo; i < links.length; i++) {
+      final link = links[i];
       final b = link.bounds;
-      if (point.dx < b.left - slack || point.dx > b.right + slack) continue;
+      if (b.left > maxLeft) break;
+      if (staff != 0 && link.staff != staff && link.staff != 0) continue;
+      if (point.dx > b.right + slack) continue;
       final dx = math.max(0.0, math.max(b.left - point.dx, point.dx - b.right));
       final dy = math.max(0.0, math.max(b.top - point.dy, point.dy - b.bottom));
       final distance = math.sqrt(dx * dx + dy * dy);
@@ -1213,15 +1240,37 @@ class _MusicXmlWriter {
         ]);
       }
     }
+    bool samePitch(Object? a, Object? b) {
+      if (identical(a, b)) return true;
+      if (a is! List || b is! List || a.length != b.length) return false;
+      for (var i = 0; i < a.length; i++) {
+        if (a[i] != b[i]) return false;
+      }
+      return true;
+    }
     for (final v in voices.values) {
       final events = v.events;
+      final byMoment = <Frac, List<int>>{};
+      for (final (k, e) in events.indexed) {
+        (byMoment[_Reader._moment(e)] ??= []).add(k);
+      }
       for (final (k, e) in events.indexed) {
         if (e['tie'] != 1 || _Reader._grace(e) || tied(e, 'tt', r.tiedTo) != null) continue;
-        final end = _Reader._moment(e) + (_whole(e['d']) ?? Frac.zero), pitch = jsonEncode(e['p']);
-        final next = events.indexed.where((n) => n.$2['t'] == e['t'] && _Reader._moment(n.$2) == end && jsonEncode(n.$2['p']) == pitch).firstOrNull;
-        if (next == null || tied(next.$2, 'tf', r.tiedFrom) != null) continue;
+        final end = _Reader._moment(e) + (_whole(e['d']) ?? Frac.zero);
+        final candidates = byMoment[end];
+        if (candidates == null) continue;
+        int? nextIdx;
+        for (final idx in candidates) {
+          final cand = events[idx];
+          if (cand['t'] == e['t'] && samePitch(cand['p'], e['p'])) {
+            nextIdx = idx;
+            break;
+          }
+        }
+        if (nextIdx == null || tied(events[nextIdx], 'tf', r.tiedFrom) != null) continue;
+        final nextEv = events[nextIdx];
         events[k] = {...e, 'tf': tied(e, 'tf', r.tiedFrom)?.toString(), 'tt': '$end'};
-        events[next.$1] = {...next.$2, 'tf': '${_Reader._moment(e)}', 'tt': tied(next.$2, 'tt', r.tiedTo)?.toString()};
+        events[nextIdx] = {...nextEv, 'tf': '${_Reader._moment(e)}', 'tt': tied(nextEv, 'tt', r.tiedTo)?.toString()};
       }
     }
 
@@ -1965,7 +2014,8 @@ class LilyPondBook {
 /// the LilyPond editor's preview. In the engraving's units ([LilyPondScore.unit] a staff space).
 class LilyPondDrawing {
   LilyPondDrawing(this.score, {String textFontFamily = 'packages/score_engine/Academico'})
-      : _list = ScoreDisplayList.build(score.engraving, RenderStyle(textFontFamily: textFontFamily));
+      // Transparent paper clears whiteout paths inside paint()'s saveLayer so the paper shows through.
+      : _list = ScoreDisplayList.build(score.engraving, RenderStyle(paper: const ui.Color(0x00000000), textFontFamily: textFontFamily));
 
   final LilyPondScore score;
   final ScoreDisplayList _list;

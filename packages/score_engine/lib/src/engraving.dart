@@ -127,6 +127,9 @@ abstract final class Cmd {
   static const kind = 0, staff = 1, flags = 2, classIndex = 3;
   static const strokeWidth = 4, dash = 5, gap = 6, x = 7, y = 8, size = 9;
   static const codepoint = 10, alignment = 11, start = 12, count = 13, fontIndex = 14;
+  /// Text: degrees clockwise about its origin (LilyPond's rotated text). Unused on Verovio's text
+  /// (whose [codepoint] word is 0).
+  static const textRotation = 10;
   static const bounds = 15; // x, y, w, h
   static const source = 19; // index into sourceIds, or -1
   static const rotation = 20; // glyph: degrees clockwise about its origin

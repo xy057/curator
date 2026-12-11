@@ -17,7 +17,8 @@ sealed class LilyShape {
 /// A path: its elements as the engraving records them, an op ([VBPathOp]) and six numbers each,
 /// in absolute device units.
 class LilyPath extends LilyShape {
-  LilyPath(this.ops, this.points, {required this.fill, required this.stroke, this.width = 0, this.flags = 0, this.dash = 0, this.gap = 0, this.rect = false});
+  LilyPath(this.ops, this.points,
+      {required this.fill, required this.stroke, this.width = 0, this.flags = 0, this.dash = 0, this.gap = 0, this.rect = false, this.paper = false});
 
   final List<int> ops;
 
@@ -32,6 +33,9 @@ class LilyPath extends LilyShape {
 
   /// Whether it was a rectangle (`<rect>`): a barline's or a stem's, never a glyph's.
   final bool rect;
+
+  /// Whether it paints the paper colour (`whiteout = ##t`): masks ink behind it rather than drawing ink.
+  final bool paper;
 
   @override
   late final ui.Rect bounds = () {
@@ -57,23 +61,48 @@ class LilyPath extends LilyShape {
 }
 
 /// A run of text, its baseline's start at [x], [y] ([anchor]: 0 there, 1 centred on it, 2 ending
-/// there).
+/// there), turned [rotation] degrees clockwise about ([x], [y]).
 class LilyText extends LilyShape {
-  LilyText(this.text, this.x, this.y, this.size, {this.italic = false, this.bold = false, this.anchor = 0, this.family = ''});
+  LilyText(this.text, this.x, this.y, this.size,
+      {this.italic = false, this.bold = false, this.anchor = 0, this.family = '', this.rotation = 0});
 
   final String text;
   final double x, y, size;
   final bool italic, bold;
   final int anchor;
   final String family;
+  final double rotation;
+
+  static bool _isWide(int r) =>
+      (r >= 0x2E80 && r <= 0x9FFF) ||
+      (r >= 0xAC00 && r <= 0xD7AF) ||
+      (r >= 0xF900 && r <= 0xFAFF) ||
+      (r >= 0xFE10 && r <= 0xFE6F) ||
+      (r >= 0xFF00 && r <= 0xFF60) ||
+      (r >= 0xFFE0 && r <= 0xFFE6) ||
+      r >= 0x20000;
 
   @override
-  ui.Rect get bounds {
-    // A guess (the text isn't laid out here): half an em a character, its ascent and descent.
-    final width = text.runes.length * size * 0.5;
-    final left = x - width * anchor / 2;
-    return ui.Rect.fromLTRB(left, y - size * 0.75, left + width, y + size * 0.25);
-  }
+  late final ui.Rect bounds = () {
+    // A guess (the text isn't laid out here): half an em a Latin character, a full em a CJK/wide one.
+    var ems = 0.0;
+    for (final r in text.runes) {
+      ems += _isWide(r) ? 1.0 : 0.5;
+    }
+    final width = ems * size;
+    final dx = -width * anchor / 2;
+    if (rotation == 0) return ui.Rect.fromLTRB(x + dx, y - size * 0.75, x + dx + width, y + size * 0.25);
+    final rad = rotation * math.pi / 180, cos = math.cos(rad), sin = math.sin(rad);
+    var l = double.infinity, t = double.infinity, r = -double.infinity, b = -double.infinity;
+    for (final (lx, ly) in [(dx, -size * 0.75), (dx + width, -size * 0.75), (dx, size * 0.25), (dx + width, size * 0.25)]) {
+      final px = x + lx * cos - ly * sin, py = y + lx * sin + ly * cos;
+      l = math.min(l, px);
+      r = math.max(r, px);
+      t = math.min(t, py);
+      b = math.max(b, py);
+    }
+    return ui.Rect.fromLTRB(l, t, r, b);
+  }();
 }
 
 /// What a tagged group of LilyPond's SVG drew: the graphical object (grob) [id] of kind [kind]
@@ -88,7 +117,14 @@ class LilyGroup {
   String? file;
   int? sourceLine, column;
 
-  ui.Rect get bounds => shapes.isEmpty ? ui.Rect.zero : shapes.map((s) => s.bounds).reduce((a, b) => a.expandToInclude(b));
+  int _boundsCount = -1;
+  ui.Rect _bounds = ui.Rect.zero;
+
+  ui.Rect get bounds {
+    if (_boundsCount == shapes.length) return _bounds;
+    _boundsCount = shapes.length;
+    return _bounds = shapes.isEmpty ? ui.Rect.zero : shapes.map((s) => s.bounds).reduce((a, b) => a.expandToInclude(b));
+  }
 }
 
 /// A 2D affine transform: (x, y) → (a x + c y + e, b x + d y + f).
@@ -106,11 +142,18 @@ class _Matrix {
   /// How much it scales a length (the mean of its axes').
   double get scale => (math.sqrt(a * a + b * b) + math.sqrt(c * c + d * d)) / 2;
 
+  /// Clockwise rotation in degrees (0 when axis-aligned).
+  double get rotation {
+    if (b.abs() < 1e-6 && c.abs() < 1e-6 && a > 0 && d > 0) return 0;
+    final deg = math.atan2(b, a) * 180 / math.pi;
+    return deg.abs() < 1e-3 ? 0 : deg;
+  }
+
   /// [attribute] (`translate(1, 2) scale(0.004, -0.004)`…) over this.
   _Matrix apply(String? attribute) {
     if (attribute == null) return this;
     var m = this;
-    for (final t in RegExp(r'(\w+)\s*\(([^)]*)\)').allMatches(attribute)) {
+    for (final t in _transformRe.allMatches(attribute)) {
       final v = _numbers(t.group(2)!);
       double at(int i, [double or = 0]) => i < v.length ? v[i] : or;
       m = m.times(switch (t.group(1)) {
@@ -132,13 +175,43 @@ class _Matrix {
   }
 }
 
+final _transformRe = RegExp(r'(\w+)\s*\(([^)]*)\)');
+final _numberRe = RegExp(r'[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?');
+final _linkRe = RegExp(r'^textedit://(.*):(\d+):(\d+):(\d+)$');
+final _rgbRe = RegExp(r'^rgba?\(\s*([\d.]+%?)\s*,\s*([\d.]+%?)\s*,\s*([\d.]+%?)(?:\s*,\s*([\d.]+%?))?\s*\)$');
+
 /// Every number in [text] (SVG's way: `10-5` is two, `.5.5` too).
 List<double> _numbers(String text) {
   final out = <double>[];
-  for (final m in RegExp(r'[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?').allMatches(text)) {
+  for (final m in _numberRe.allMatches(text)) {
     out.add(double.parse(m.group(0)!));
   }
   return out;
+}
+
+/// Whether [value] names white (LilyPond's `whiteout = ##t`: `rgb(100%, 100%, 100%)`, `#ffffff`, `white`).
+bool _isWhite(String? value) {
+  if (value == null) return false;
+  final s = value.trim().toLowerCase();
+  if (s == 'white' || s == '#fff' || s == '#ffffff') return true;
+  if (_rgbRe.firstMatch(s) case final m?) {
+    double ch(String v) => v.endsWith('%') ? (double.tryParse(v.substring(0, v.length - 1)) ?? 0) / 100 : (double.tryParse(v) ?? 0) / 255;
+    final a = m[4] == null ? 1.0 : (m[4]!.endsWith('%') ? (double.tryParse(m[4]!.substring(0, m[4]!.length - 1)) ?? 100) / 100 : (double.tryParse(m[4]!) ?? 1));
+    return a > 0 && ch(m[1]!) >= 0.98 && ch(m[2]!) >= 0.98 && ch(m[3]!) >= 0.98;
+  }
+  return false;
+}
+
+/// Whether [value] is completely transparent (`rgba(..., 0)`).
+bool _isInvisible(String? value) {
+  if (value == null) return false;
+  final s = value.trim().toLowerCase();
+  if (s == 'none' || s == 'transparent') return true;
+  if (_rgbRe.firstMatch(s) case final m? when m[4] != null) {
+    final a = m[4]!.endsWith('%') ? (double.tryParse(m[4]!.substring(0, m[4]!.length - 1)) ?? 1) : (double.tryParse(m[4]!) ?? 1);
+    return a <= 0;
+  }
+  return false;
 }
 
 /// Reads the groups LilyPond tagged in an SVG of Curator's settings (`data-c`, `data-g`,
@@ -148,28 +221,71 @@ List<LilyGroup> readLilyPondSvg(String svg, {required double unit}) {
   final groups = <LilyGroup>[];
   final matrices = <_Matrix>[_Matrix.scale(unit)];
   final tagged = <LilyGroup?>[null];
+  final whiteStack = <bool>[false];
+  final invisibleStack = <bool>[false];
   LilyGroup? group;
-  // The text being read (its attributes and matrix), until its end.
-  ({Map<String, String> attributes, _Matrix matrix, StringBuffer text})? reading;
+  // The text being read (its attributes, matrix, current pen position, and spans), until `</text>`.
+  ({Map<String, String> attributes, _Matrix matrix, double x, double y, StringBuffer text, bool positioned})? reading;
+  Map<String, String>? spanAttrs;
+  void flushText(Map<String, String> attrs) {
+    final cur = reading;
+    if (cur == null) return;
+    final text = cur.text.toString().replaceAll('\n', ' ');
+    cur.text.clear();
+    if (text.trim().isNotEmpty) {
+      group?.shapes.add(_text(text, attrs, cur.matrix, x: cur.x, y: cur.y));
+    }
+  }
+
   for (final event in parseEvents(svg)) {
     switch (event) {
       case XmlStartElementEvent(:final localName, :final attributes, :final isSelfClosing):
         final a = {for (final x in attributes) x.localName: x.value};
         final matrix = matrices.last.apply(a['transform']);
+        final color = a['color'];
+        final isWhite = color != null ? _isWhite(color) : whiteStack.last;
+        final isInvisible = (color != null && _isInvisible(color)) || a['opacity'] == '0' || invisibleStack.last;
         if (localName == 'g' && a['data-c'] != null) {
           group = LilyGroup(int.tryParse(a['data-c']!) ?? -1, a['data-g'] ?? '', int.tryParse(a['data-l'] ?? '') ?? -1);
           groups.add(group);
         }
         if (localName == 'a' && group != null && group.sourceLine == null) _link(group, a['href'] ?? '');
-        if (group != null) {
-          if (_shape(localName, a, matrix) case final shape?) group.shapes.add(shape);
-          if (localName == 'text') reading = (attributes: a, matrix: matrix, text: StringBuffer());
+        if (group != null && !isInvisible) {
+          if (_shape(localName, a, matrix, inheritedWhite: isWhite) case final shape?) group.shapes.add(shape);
+          if (localName == 'text' && !_isWhite(a['fill']) && !isWhite) {
+            reading = (
+              attributes: a,
+              matrix: matrix,
+              x: double.tryParse(a['x'] ?? '') ?? 0,
+              y: double.tryParse(a['y'] ?? '') ?? 0,
+              text: StringBuffer(),
+              positioned: false,
+            );
+          } else if (localName == 'tspan' && reading != null) {
+            final hasPos = a.containsKey('x') || a.containsKey('y') || a.containsKey('dx') || a.containsKey('dy');
+            final hasStyle = a.containsKey('font-family') || a.containsKey('font-size') || a.containsKey('font-style') || a.containsKey('font-weight');
+            if ((hasPos || hasStyle) && reading.text.isNotEmpty) flushText(spanAttrs ?? reading.attributes);
+            if (hasPos) {
+              reading = (
+                attributes: reading.attributes,
+                matrix: reading.matrix,
+                x: (double.tryParse(a['x'] ?? '') ?? reading.x) + (double.tryParse(a['dx'] ?? '') ?? 0),
+                y: (double.tryParse(a['y'] ?? '') ?? reading.y) + (double.tryParse(a['dy'] ?? '') ?? 0),
+                text: reading.text,
+                positioned: true,
+              );
+            }
+            spanAttrs = hasStyle ? {...reading.attributes, ...a} : null;
+          }
         }
         if (!isSelfClosing) {
           matrices.add(matrix);
           tagged.add(group);
+          whiteStack.add(isWhite);
+          invisibleStack.add(isInvisible);
         } else if (localName == 'text') {
           reading = null;
+          spanAttrs = null;
         }
       // The text as written (LilyPond's runs keep their spaces: `white-space: pre`), but for the
       // line breaks the file is laid out with.
@@ -178,14 +294,19 @@ List<LilyGroup> readLilyPondSvg(String svg, {required double unit}) {
       case XmlCDATAEvent(:final value) when reading != null:
         reading.text.write(value);
       case XmlEndElementEvent(:final localName):
-        if (localName == 'text' && reading != null) {
-          final text = reading.text.toString().replaceAll('\n', ' ');
-          if (text.trim().isNotEmpty) group?.shapes.add(_text(text, reading.attributes, reading.matrix));
+        if (localName == 'tspan' && reading != null && spanAttrs != null) {
+          flushText(spanAttrs);
+          spanAttrs = null;
+        } else if (localName == 'text' && reading != null) {
+          flushText(spanAttrs ?? reading.attributes);
           reading = null;
+          spanAttrs = null;
         }
         if (matrices.length > 1) {
           matrices.removeLast();
           tagged.removeLast();
+          whiteStack.removeLast();
+          invisibleStack.removeLast();
           group = tagged.last;
         }
       default:
@@ -197,7 +318,7 @@ List<LilyGroup> readLilyPondSvg(String svg, {required double unit}) {
 /// A point-and-click link (`textedit:///path/to/file.ly:12:4:5`): the file, its line and the
 /// character in it it names.
 void _link(LilyGroup group, String href) {
-  final m = RegExp(r'^textedit://(.*):(\d+):(\d+):(\d+)$').firstMatch(href);
+  final m = _linkRe.firstMatch(href);
   if (m == null) return;
   group
     ..file = Uri.decodeComponent(m.group(1)!)
@@ -205,20 +326,21 @@ void _link(LilyGroup group, String href) {
     ..column = int.parse(m.group(3)!);
 }
 
-LilyText _text(String text, Map<String, String> a, _Matrix m) => LilyText(
+LilyText _text(String text, Map<String, String> a, _Matrix m, {double x = 0, double y = 0}) => LilyText(
       text,
-      m.x(0, 0),
-      m.y(0, 0),
+      m.x(x, y),
+      m.y(x, y),
       (double.tryParse(a['font-size'] ?? '') ?? 2.2) * m.scale,
       italic: a['font-style'] == 'italic' || a['font-style'] == 'oblique',
       bold: a['font-weight'] == 'bold' || (int.tryParse(a['font-weight'] ?? '') ?? 400) >= 600,
       anchor: switch (a['text-anchor']) { 'middle' => 1, 'end' => 2, _ => 0 },
       family: a['font-family'] ?? '',
+      rotation: m.rotation,
     );
 
 /// The drawing element [name] with attributes [a] under [m], as a path; null for anything that
 /// draws nothing.
-LilyPath? _shape(String name, Map<String, String> a, _Matrix m) {
+LilyPath? _shape(String name, Map<String, String> a, _Matrix m, {bool inheritedWhite = false}) {
   double n(String key, [double or = 0]) => double.tryParse(a[key] ?? '') ?? or;
   final path = _PathBuilder(m);
   switch (name) {
@@ -247,12 +369,15 @@ LilyPath? _shape(String name, Map<String, String> a, _Matrix m) {
       return null;
   }
   if (path.ops.isEmpty) return null;
-  bool paints(String? value) => value != null && value != 'none' && value != 'transparent';
+  bool paints(String? value) => value != null && !_isInvisible(value);
   // SVG fills what has no fill named, but a line, which has no inside.
   final fill = name != 'line' && (a['fill'] == null || paints(a['fill']));
   final stroke = paints(a['stroke']) || (name == 'line' && a['stroke'] == null);
   if (!fill && !stroke) return null;
-  final dashes = _numbers(a['stroke-dasharray'] ?? '');
+  bool paintsWhite(String? attr) => attr == 'currentColor' || attr == null ? inheritedWhite : _isWhite(attr);
+  final paper = (fill && paintsWhite(a['fill'])) || (!fill && stroke && paintsWhite(a['stroke']));
+  final da = a['stroke-dasharray'];
+  final dashes = da != null ? _numbers(da) : const <double>[];
   final scale = m.scale;
   return LilyPath(
     path.ops,
@@ -265,6 +390,7 @@ LilyPath? _shape(String name, Map<String, String> a, _Matrix m) {
     dash: dashes.isNotEmpty && dashes.first > 0 ? dashes.first * scale : 0,
     gap: dashes.length > 1 ? dashes[1] * scale : (dashes.isNotEmpty ? dashes.first * scale : 0),
     rect: name == 'rect',
+    paper: paper,
   );
 }
 
@@ -323,88 +449,151 @@ class _PathBuilder {
     close();
   }
 
-  /// SVG path data: every command, absolute and relative (arcs as Béziers).
+  /// SVG path data: every command, absolute and relative (arcs as Béziers), scanned in one pass
+  /// without RegExp allocations.
   void data(String d) {
-    final tokens = RegExp(r'[MmLlHhVvCcSsQqTtAaZz]|[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?').allMatches(d).map((t) => t.group(0)!).toList();
-    var i = 0;
+    final len = d.length;
+    var pos = 0;
     var x = 0.0, y = 0.0, startX = 0.0, startY = 0.0;
     double? cx2, cy2; // the last cubic's second control point, or a quad's control point
-    var lastCommand = '';
-    String command = '';
-    bool isCommand(String t) => RegExp(r'^[A-Za-z]$').hasMatch(t);
-    double next() => i < tokens.length && !isCommand(tokens[i]) ? double.parse(tokens[i++]) : double.nan;
-    while (i < tokens.length) {
-      if (isCommand(tokens[i])) {
-        command = tokens[i++];
-      } else if (command.isEmpty) {
-        i++; // a number before any command
+    var lastCommand = 0;
+    var command = 0;
+
+    bool isDigit(int c) => c >= 0x30 && c <= 0x39;
+    bool isCmd(int c) => switch (c) {
+          0x4D || 0x6D || 0x4C || 0x6C || 0x48 || 0x68 || 0x56 || 0x76 || // M L H V
+          0x43 || 0x63 || 0x53 || 0x73 || 0x51 || 0x71 || 0x54 || 0x74 || // C S Q T
+          0x41 || 0x61 || 0x5A || 0x7A => // A Z
+            true,
+          _ => false,
+        };
+
+    void skipSep() {
+      while (pos < len) {
+        final c = d.codeUnitAt(pos);
+        if (c == 0x20 || c == 0x09 || c == 0x0A || c == 0x0D || c == 0x2C) {
+          pos++;
+        } else {
+          break;
+        }
+      }
+    }
+
+    double next() {
+      skipSep();
+      if (pos >= len) return double.nan;
+      final start = pos;
+      var c = d.codeUnitAt(pos);
+      if (c == 0x2B || c == 0x2D) {
+        pos++;
+        if (pos >= len) return double.nan;
+        c = d.codeUnitAt(pos);
+      }
+      var hasDigits = false;
+      while (pos < len && isDigit(d.codeUnitAt(pos))) {
+        hasDigits = true;
+        pos++;
+      }
+      if (pos < len && d.codeUnitAt(pos) == 0x2E) {
+        pos++;
+        while (pos < len && isDigit(d.codeUnitAt(pos))) {
+          hasDigits = true;
+          pos++;
+        }
+      }
+      if (!hasDigits) {
+        pos = start;
+        return double.nan;
+      }
+      if (pos < len && (d.codeUnitAt(pos) == 0x65 || d.codeUnitAt(pos) == 0x45)) {
+        final exp = pos++;
+        if (pos < len && (d.codeUnitAt(pos) == 0x2B || d.codeUnitAt(pos) == 0x2D)) pos++;
+        final expStart = pos;
+        while (pos < len && isDigit(d.codeUnitAt(pos))) {
+          pos++;
+        }
+        if (pos == expStart) pos = exp;
+      }
+      return double.parse(d.substring(start, pos));
+    }
+
+    while (true) {
+      skipSep();
+      if (pos >= len) break;
+      final c = d.codeUnitAt(pos);
+      if (isCmd(c)) {
+        command = c;
+        pos++;
+      } else if (command == 0) {
+        pos++;
         continue;
       }
-      final rel = command == command.toLowerCase();
+      final rel = command >= 0x61;
+      final upper = rel ? command - 32 : command;
       final ox = rel ? x : 0.0, oy = rel ? y : 0.0;
-      switch (command.toUpperCase()) {
-        case 'M':
+      switch (upper) {
+        case 0x4D: // M
           final nx = next() + ox, ny = next() + oy;
           if (nx.isNaN || ny.isNaN) return;
           move(nx, ny);
           (x, y, startX, startY) = (nx, ny, nx, ny);
-          command = rel ? 'l' : 'L'; // further pairs are lines
+          command = rel ? 0x6C : 0x4C; // further pairs are lines
           cx2 = null;
-        case 'L':
+        case 0x4C: // L
           final nx = next() + ox, ny = next() + oy;
           if (nx.isNaN || ny.isNaN) return;
           line(nx, ny);
           (x, y) = (nx, ny);
           cx2 = null;
-        case 'H':
+        case 0x48: // H
           final nx = next() + ox;
           if (nx.isNaN) return;
           line(nx, y);
           x = nx;
           cx2 = null;
-        case 'V':
+        case 0x56: // V
           final ny = next() + oy;
           if (ny.isNaN) return;
           line(x, ny);
           y = ny;
           cx2 = null;
-        case 'C':
-          final v = [for (var k = 0; k < 6; k++) next() + (k.isEven ? ox : oy)];
-          if (v.any((n) => n.isNaN)) return;
-          cubic(v[0], v[1], v[2], v[3], v[4], v[5]);
-          (cx2, cy2, x, y) = (v[2], v[3], v[4], v[5]);
-        case 'S':
-          final v = [for (var k = 0; k < 4; k++) next() + (k.isEven ? ox : oy)];
-          if (v.any((n) => n.isNaN)) return;
-          final smooth = 'CcSs'.contains(lastCommand) && cx2 != null;
+        case 0x43: // C
+          final x1 = next() + ox, y1 = next() + oy, x2 = next() + ox, y2 = next() + oy, nx = next() + ox, ny = next() + oy;
+          if (x1.isNaN || y1.isNaN || x2.isNaN || y2.isNaN || nx.isNaN || ny.isNaN) return;
+          cubic(x1, y1, x2, y2, nx, ny);
+          (cx2, cy2, x, y) = (x2, y2, nx, ny);
+        case 0x53: // S
+          final x2 = next() + ox, y2 = next() + oy, nx = next() + ox, ny = next() + oy;
+          if (x2.isNaN || y2.isNaN || nx.isNaN || ny.isNaN) return;
+          final smooth = (lastCommand == 0x43 || lastCommand == 0x63 || lastCommand == 0x53 || lastCommand == 0x73) && cx2 != null;
           final x1 = smooth ? 2 * x - cx2 : x, y1 = smooth ? 2 * y - cy2! : y;
-          cubic(x1, y1, v[0], v[1], v[2], v[3]);
-          (cx2, cy2, x, y) = (v[0], v[1], v[2], v[3]);
-        case 'Q':
-          final v = [for (var k = 0; k < 4; k++) next() + (k.isEven ? ox : oy)];
-          if (v.any((n) => n.isNaN)) return;
-          quad(v[0], v[1], v[2], v[3]);
-          (cx2, cy2, x, y) = (v[0], v[1], v[2], v[3]);
-        case 'T':
+          cubic(x1, y1, x2, y2, nx, ny);
+          (cx2, cy2, x, y) = (x2, y2, nx, ny);
+        case 0x51: // Q
+          final x1 = next() + ox, y1 = next() + oy, nx = next() + ox, ny = next() + oy;
+          if (x1.isNaN || y1.isNaN || nx.isNaN || ny.isNaN) return;
+          quad(x1, y1, nx, ny);
+          (cx2, cy2, x, y) = (x1, y1, nx, ny);
+        case 0x54: // T
           final nx = next() + ox, ny = next() + oy;
           if (nx.isNaN || ny.isNaN) return;
-          final smooth = 'QqTt'.contains(lastCommand) && cx2 != null;
+          final smooth = (lastCommand == 0x51 || lastCommand == 0x71 || lastCommand == 0x54 || lastCommand == 0x74) && cx2 != null;
           final x1 = smooth ? 2 * x - cx2 : x, y1 = smooth ? 2 * y - cy2! : y;
           quad(x1, y1, nx, ny);
           (cx2, cy2, x, y) = (x1, y1, nx, ny);
-        case 'A':
+        case 0x41: // A
           final rx = next(), ry = next(), rotation = next(), large = next(), sweep = next();
           final nx = next() + ox, ny = next() + oy;
-          if ([rx, ry, rotation, large, sweep, nx, ny].any((n) => n.isNaN)) return;
+          if (rx.isNaN || ry.isNaN || rotation.isNaN || large.isNaN || sweep.isNaN || nx.isNaN || ny.isNaN) return;
           _arc(x, y, rx.abs(), ry.abs(), rotation, large != 0, sweep != 0, nx, ny);
           (x, y) = (nx, ny);
           cx2 = null;
-        case 'Z':
+        case 0x5A: // Z
           close();
           (x, y) = (startX, startY);
           cx2 = null;
           lastCommand = command;
-          command = rel ? 'l' : 'L'; // takes no numbers: one after it begins a line
+          command = rel ? 0x6C : 0x4C; // takes no numbers: one after it begins a line
           continue;
         default:
           return;
