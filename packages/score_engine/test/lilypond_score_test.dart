@@ -515,6 +515,43 @@ void main() {
         expect(LilyPondBook.layoutPositionIn('{"t":"picked","s":-1,"index":12,"top":10}\n'), 10);
         expect(LilyPondBook.layoutPositionIn('{"t":"picked","s":-1,"index":2}\n'), 2);
       }
+
+      // FrozenZone renders LilyPond's native vector signatures (including mixed-accidental custom
+      // keys whose net fifths == 0) and aligns per-staff line spacing (e.g. TabStaff 1.5x).
+      {
+        final zone = FrozenZone(data, const RenderStyle());
+        expect(zone.maxKeyColumn, greaterThan(0));
+        final recorder = PictureRecorder();
+        final canvas = Canvas(recorder);
+        for (final st in data.staves) {
+          zone.paintStaff(canvas, st, left: 0, top: st.top, scoreX: 0, keyColumn: zone.maxKeyColumn, fadeWidth: 16);
+        }
+        recorder.endRecording().dispose();
+        zone.dispose();
+
+        // A non-standard key (1 sharp + 1 flat -> fifths == 0) still gets keyColumn width from its native paths.
+        const customKeyData = '{"t":"ctx","s":0,"k":0,"n":"Score","id":"","p":-1}\n'
+            '{"t":"ctx","s":0,"k":2,"n":"Staff","id":"","p":0}\n'
+            '{"t":"StaffSymbol","s":0,"c":1,"l":2,"k":2,"m":"0","g":"0","lines":"(4 2 0 -2 -4)"}\n'
+            '{"t":"Clef","s":0,"c":2,"l":2,"k":2,"m":"0","g":"0","glyph":"clefs.G","pos":-2,"oct":0}\n'
+            '{"t":"KeySignature","s":0,"c":3,"l":2,"k":2,"m":"0","g":"0","alts":"((3 . 1/2) (6 . -1/2))"}\n'
+            '{"t":"end","s":0,"m":"1"}\n';
+        const customKeySvg = '<svg>'
+            '<g data-c="1" data-g="StaffSymbol" data-l="2">'
+            '<line x1="0" y1="0" x2="40" y2="0" stroke="currentColor" stroke-width="0.1"/>'
+            '<line x1="0" y1="1.5" x2="40" y2="1.5" stroke="currentColor" stroke-width="0.1"/>'
+            '<line x1="0" y1="3.0" x2="40" y2="3.0" stroke="currentColor" stroke-width="0.1"/>'
+            '<line x1="0" y1="4.5" x2="40" y2="4.5" stroke="currentColor" stroke-width="0.1"/>'
+            '<line x1="0" y1="6.0" x2="40" y2="6.0" stroke="currentColor" stroke-width="0.1"/></g>'
+            '<g data-c="2" data-g="Clef" data-l="2"><rect x="1" y="0" width="2" height="6" fill="currentColor"/></g>'
+            '<g data-c="3" data-g="KeySignature" data-l="2"><rect x="4" y="1" width="2.5" height="3" fill="currentColor"/></g>'
+            '</svg>';
+        final custom = LilyPondScore.read(customKeySvg, customKeyData);
+        final cz = FrozenZone(custom.engraving, const RenderStyle());
+        expect(custom.engraving.signatures.whereType<KeySignature>().single.fifths, 0);
+        expect(cz.maxKeyColumn, greaterThan(2.5));
+        cz.dispose();
+      }
     }
   });
 }
