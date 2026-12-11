@@ -429,6 +429,7 @@ class _AppWindowState extends State<AppWindow> implements PluginWindow {
   /// The tab showing: a project, or null for Home.
   _OpenProject? _showing;
 
+  final _windowMessenger = GlobalKey<ScaffoldMessengerState>();
   final _homeMessenger = GlobalKey<ScaffoldMessengerState>();
   final _homeKeys = FocusNode(debugLabel: 'Home shortcuts');
 
@@ -671,6 +672,7 @@ class _AppWindowState extends State<AppWindow> implements PluginWindow {
     _newerAttaccaTold = true;
     _messenger?.showSnackBar(SnackBar(
       persist: false, // gone after its time: one with an action stays until it is pressed, the notices after it held up
+      showCloseIcon: true,
       duration: const Duration(seconds: 10),
       content: Text('Attacca {installed} is newer than this Curator’s.'.fill({'installed': AttaccaPlugIns.installed() ?? ''})),
       action: SnackBarAction(label: 'Downgrade…'.tr, onPressed: _downgradeAttacca),
@@ -712,6 +714,7 @@ class _AppWindowState extends State<AppWindow> implements PluginWindow {
     if (status is! UpdateAvailable || status.release.download == null || !mounted) return;
     _messenger?.showSnackBar(SnackBar(
       persist: false, // gone after its time: one with an action stays until it is pressed, the notices after it held up
+      showCloseIcon: true,
       duration: const Duration(seconds: 10),
       content: Text('Curator {version} is available! ☆'.fill({'version': status.release.version})),
       action: SnackBarAction(label: 'Update…'.tr, onPressed: () => _update(status.release)),
@@ -723,8 +726,8 @@ class _AppWindowState extends State<AppWindow> implements PluginWindow {
     if (mounted) showUpdate(context, updater, release);
   }
 
-  /// The tab showing's messages.
-  ScaffoldMessengerState? get _messenger => (_showing?.messenger ?? _homeMessenger).currentState;
+  /// Window-wide notices (startup warnings, Attacca, updates), visible regardless of which tab shows.
+  ScaffoldMessengerState? get _messenger => _windowMessenger.currentState ?? (_showing?.messenger ?? _homeMessenger).currentState;
 
   void _snack(String message) => _messenger?.showSnackBar(SnackBar(content: Text(message.tr)));
 
@@ -1144,9 +1147,11 @@ class _AppWindowState extends State<AppWindow> implements PluginWindow {
         );
       },
       // Under everything: no part of the window ever shows its black backing.
-      child: ColoredBox(
-        color: Theme.of(context).scaffoldBackgroundColor,
-        child: Column(children: [
+      child: Notices(
+        key: _windowMessenger,
+        child: Scaffold(
+          backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+          body: Column(children: [
           // The strip itself slides up under the menu as it goes (clipped), not a gap: its
           // place left empty while it shrank showed the window's black backing.
           ClipRect(
@@ -1210,6 +1215,7 @@ class _AppWindowState extends State<AppWindow> implements PluginWindow {
             ]),
           ),
         ]),
+        ),
       ),
     );
   }
@@ -1463,6 +1469,7 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
     controller.engravingFailure.addListener(_engravingFailed);
     settings.addListener(_settingsChanged);
     _menuState.addListener(_menusChanged);
+    _updateWindowTitle();
     controller.takeSettings(settings);
     controller.showsMidiView = settings.midiView;
     controller.showsPlayerMap = settings.playerMap;
@@ -1552,7 +1559,7 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
     if (title != null) controller.daw.name = stemOf(title); // what a DAW followed is told
     if (!widget.showing || widget.closing) return;
     WindowChrome.showDocument(
-      name: title == null ? null : stemOf(title),
+      name: title == null ? widget.label.value.name : stemOf(title),
       edited: document.isDirty,
       path: document.path,
     );
@@ -1781,6 +1788,7 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
           // Tried again over the edits as they were (edited since: asked first). Gone by itself, not to
           // hold up notices after it: Save asks again.
           persist: false,
+          showCloseIcon: true,
           duration: const Duration(seconds: 12),
           action: SnackBarAction(
               label: 'Try Again'.tr,
@@ -1954,6 +1962,7 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
   void _recordingProblem(String message) {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
       persist: false, // gone after its time: one with an action stays until it is pressed, the notices after it held up
+      showCloseIcon: true,
       duration: const Duration(seconds: 12),
       content: Text(message.tr),
       action: SnackBarAction(label: 'Locate…'.tr, onPressed: () => pickAudio(context, controller)),
@@ -2075,6 +2084,7 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
     if (!mounted || !widget.showing || _onDisk != null) return false;
     final name = {'name': document.title ?? ''};
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      showCloseIcon: true,
       duration: const Duration(seconds: 10),
       content: Text(gone ? 'Couldn’t autosave “{name}”: it was moved or deleted.'.fill(name) : 'Couldn’t autosave “{name}”: it changed on disk.'.fill(name)),
     ));
@@ -2152,7 +2162,14 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
 
   final _readout = GlobalKey<TimeReadoutState>();
 
-  void _goTo() => _readout.currentState?.edit();
+  void _goTo() {
+    if (controller.score == null) return;
+    if (_readout.currentState?.canEdit == true) {
+      _readout.currentState!.edit();
+      return;
+    }
+    unawaited(showAppDialog<void>(context: context, builder: (_) => _GoToDialog(controller: controller)));
+  }
 
   /// Find Phrase… (⌘F): its window over the editor.
   void _findPhrase() {
@@ -2175,6 +2192,7 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
     if (!mounted || !widget.showing || !RemoteAi.harness || CuraBar.shown.value == _curaRun || last == null) return;
     ScaffoldMessenger.maybeOf(context)?.showInPlace(SnackBar(
       persist: false, // gone after its time: one with an action stays until it is pressed, the notices after it held up
+      showCloseIcon: true,
       duration: const Duration(seconds: 10),
       content: Text('Cura: {said}'.fill({'said': curaPlain(last.text)}), maxLines: 2, overflow: TextOverflow.ellipsis),
       action: SnackBarAction(label: 'Show'.tr, onPressed: () => mounted && widget.showing ? CuraBar.show(_curaRun) : null),
@@ -2854,6 +2872,7 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
       };
 
   static const _minTimeline = 150.0, _minScore = 180.0;
+  double _resizeStart = 0;
 
   Widget _editor(BuildContext context) {
     // Built here, not in the layout builder: resizing the window lays them out again, the
@@ -2915,7 +2934,7 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
       ),
     );
     final parts = LayoutBuilder(builder: (context, constraints) {
-      final maxTimeline = math.max(_minTimeline, constraints.maxHeight - _minScore);
+      final maxTimeline = math.max(_minTimeline, constraints.maxHeight - _minScore - 7);
       final timelineHeight = _timelineHeight.clamp(_minTimeline, maxTimeline);
       // View ▸ Hide: the part left takes the whole height.
       return Column(
@@ -2923,7 +2942,13 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
           if (_previewShown) score,
           if (_previewShown && _timelineShown)
             _ResizeHandle(
-              onDrag: (dy) => setState(() => _timelineHeight = (timelineHeight - dy).clamp(_minTimeline, maxTimeline)),
+              height: timelineHeight,
+              min: _minTimeline,
+              max: maxTimeline,
+              onDragStart: () => _resizeStart = timelineHeight,
+              onDrag: (totalDy) => setState(() => _timelineHeight = (_resizeStart - totalDy).clamp(_minTimeline, maxTimeline)),
+              onReset: () => setState(() => _timelineHeight = 300.0.clamp(_minTimeline, maxTimeline)),
+              onStep: (dy) => setState(() => _timelineHeight = (timelineHeight + dy).clamp(_minTimeline, maxTimeline)),
             ),
           if (_timelineShown)
             _previewShown ? SizedBox(height: timelineHeight, child: timeline) : Expanded(child: timeline),
@@ -2973,10 +2998,71 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
   }
 }
 
-/// The divider between the score and the timeline: drag it to share the height.
+/// Compact dialog fallback for Go To (⌘G) when the toolbar readout isn't visible or focusable.
+class _GoToDialog extends StatefulWidget {
+  const _GoToDialog({required this.controller});
+  final EditorController controller;
+
+  @override
+  State<_GoToDialog> createState() => _GoToDialogState();
+}
+
+class _GoToDialogState extends State<_GoToDialog> {
+  final _field = TextEditingController();
+  bool _wrong = false;
+
+  @override
+  void dispose() {
+    _field.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    if (widget.controller.playback.goTo(_field.text)) {
+      Navigator.pop(context);
+    } else {
+      setState(() => _wrong = true);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => AppDialog(
+        title: Text('Go to bar or time'.tr),
+        content: SizedBox(
+          width: dialogWidth(context, 260),
+          child: AppTextField(
+            controller: _field,
+            label: '',
+            hint: 'Bar or m:ss',
+            autofocus: true,
+            bad: _wrong,
+            onChanged: (_) {
+              if (_wrong) setState(() => _wrong = false);
+            },
+            onSubmitted: (_) => _submit(),
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: Text('Cancel'.tr)),
+          FilledButton(onPressed: _submit, child: Text('Go'.tr)),
+        ],
+      );
+}
+
+/// The divider between the score and the timeline: drag it to share the height, double-click to reset.
 class _ResizeHandle extends StatefulWidget {
-  const _ResizeHandle({required this.onDrag});
-  final ValueChanged<double> onDrag;
+  const _ResizeHandle({
+    required this.height,
+    required this.min,
+    required this.max,
+    required this.onDragStart,
+    required this.onDrag,
+    required this.onReset,
+    required this.onStep,
+  });
+  final double height, min, max;
+  final VoidCallback onDragStart, onReset;
+  final ValueChanged<double> onDrag, onStep;
 
   @override
   State<_ResizeHandle> createState() => _ResizeHandleState();
@@ -2984,37 +3070,49 @@ class _ResizeHandle extends StatefulWidget {
 
 class _ResizeHandleState extends State<_ResizeHandle> {
   bool _hover = false, _dragging = false;
+  double _dragOriginY = 0;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
     final active = _hover || _dragging;
-    return MouseRegion(
-      cursor: SystemMouseCursors.resizeUpDown,
-      onEnter: (_) => setState(() => _hover = true),
-      onExit: (_) => setState(() => _hover = false),
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        supportedDevices: kDragDevices,
-        onVerticalDragStart: (_) => setState(() => _dragging = true),
-        onVerticalDragEnd: (_) => setState(() => _dragging = false),
-        onVerticalDragCancel: () => setState(() => _dragging = false),
-        onVerticalDragUpdate: (d) => widget.onDrag(d.delta.dy),
-        child: AnimatedContainer(
-          duration: stateDuration(motion(context, 150)),
-          height: 7,
-          decoration: BoxDecoration(
-            color: active ? colors.accentWash : colors.chrome,
-            border: Border(top: BorderSide(color: colors.line)),
-          ),
-          alignment: Alignment.center,
+    return Semantics(
+      slider: true,
+      value: '${widget.height.round()}',
+      onIncrease: widget.height < widget.max ? () => widget.onStep(24) : null,
+      onDecrease: widget.height > widget.min ? () => widget.onStep(-24) : null,
+      child: MouseRegion(
+        cursor: SystemMouseCursors.resizeUpDown,
+        onEnter: (_) => setState(() => _hover = true),
+        onExit: (_) => setState(() => _hover = false),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          supportedDevices: kDragDevices,
+          onDoubleTap: widget.onReset,
+          onVerticalDragStart: (d) {
+            _dragOriginY = d.globalPosition.dy;
+            setState(() => _dragging = true);
+            widget.onDragStart();
+          },
+          onVerticalDragEnd: (_) => setState(() => _dragging = false),
+          onVerticalDragCancel: () => setState(() => _dragging = false),
+          onVerticalDragUpdate: (d) => widget.onDrag(d.globalPosition.dy - _dragOriginY),
           child: AnimatedContainer(
             duration: stateDuration(motion(context, 150)),
-            width: active ? 44 : 32,
-            height: 3,
+            height: 7,
             decoration: BoxDecoration(
-              color: active ? colors.accent : colors.activity,
-              borderRadius: AppStyle.of(context).radius(2),
+              color: active ? colors.accentWash : colors.chrome,
+              border: Border(top: BorderSide(color: colors.line)),
+            ),
+            alignment: Alignment.center,
+            child: AnimatedContainer(
+              duration: stateDuration(motion(context, 150)),
+              width: active ? 44 : 32,
+              height: 3,
+              decoration: BoxDecoration(
+                color: active ? colors.accent : colors.activity,
+                borderRadius: AppStyle.of(context).radius(2),
+              ),
             ),
           ),
         ),

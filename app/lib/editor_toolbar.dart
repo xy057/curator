@@ -124,6 +124,7 @@ class EditorToolbar extends StatelessWidget {
           ToolbarButton(
             icon: AppIcon.tabBar.of(context),
             tooltip: keyed(context, KeyCommand.showTabBar, (key) => 'Show tab bar ({key})'.fill({'key': key}), 'Show tab bar'.tr),
+            named: true,
             onPressed: onShowTabBar,
           ),
           const ToolbarDivider(),
@@ -204,13 +205,14 @@ class _EditorItems extends BarItems {
                 'Player Map' => keyed(context, view.command, (key) => 'Player map ({key})'.fill({'key': key}), 'Player Map'.tr),
                 _ => keyed(context, view.command, (key) => 'MIDI view ({key})'.fill({'key': key}), 'MIDI View'.tr),
               },
+              named: true,
               selected: view.selected,
               onPressed: view.show,
             ),
         ]);
       case BarItem.assets:
         if (!c.images.enabled) return null;
-        return ToolbarButton(icon: AppIcon.assets.of(context), tooltip: 'Manage assets…'.tr, onPressed: () => showAssetsDialog(context, c));
+        return ToolbarButton(icon: AppIcon.assets.of(context), tooltip: 'Manage assets…'.tr, named: true, onPressed: () => showAssetsDialog(context, c));
       case BarItem.plugins:
         final plugins = PluginScope.of(context), added = _added(context);
         if (added.isEmpty) return null;
@@ -220,6 +222,7 @@ class _EditorItems extends BarItems {
               key: ValueKey('plugin ${entry.command.id}'),
               icon: Plugins.iconOf(context, entry),
               tooltip: plugins!.tipOf(entry, KeyMap.of(context)),
+              named: true,
               selected: entry.runtime.isChecked(entry.command),
               onPressed: plugins.actionOf(entry),
             ),
@@ -505,6 +508,20 @@ class TimeReadoutState extends State<TimeReadout> {
     return c.beats.format(c.beats.beatAt(q.toDouble()).start);
   }
 
+  /// Whether this readout is mounted and not hidden inside an overflowed or inactive focus tree.
+  bool get canEdit {
+    if (!mounted) return false;
+    var excluded = false;
+    context.visitAncestorElements((element) {
+      if (element.widget case final ExcludeFocus ex when ex.excluding) {
+        excluded = true;
+        return false;
+      }
+      return true;
+    });
+    return !excluded;
+  }
+
   /// Opens the field, holding the bar.beat sounding now (or the [time]), all selected.
   void edit({bool time = false}) {
     if (widget.controller.score == null) return;
@@ -626,6 +643,7 @@ class _Clickable extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Tip(
         message: tip,
+        named: true,
         child: MouseRegion(
           cursor: SystemMouseCursors.text,
           child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: onTap, child: child),

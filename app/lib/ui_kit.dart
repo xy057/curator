@@ -60,14 +60,15 @@ class OverlaySemantics extends StatelessWidget {
 
 /// A [Tooltip] for the app: always use it rather than [Tooltip] (see [OverlaySemantics]).
 class Tip extends StatelessWidget {
-  const Tip({super.key, required this.message, this.waitDuration, required this.child});
+  const Tip({super.key, required this.message, this.waitDuration, this.named = false, required this.child});
   final String message;
   final Duration? waitDuration;
+  final bool named;
   final Widget child;
 
   @override
   Widget build(BuildContext context) =>
-      OverlaySemantics(child: Tooltip(message: message.tr, waitDuration: waitDuration, child: child));
+      OverlaySemantics(child: Tooltip(message: named ? message : message.tr, waitDuration: waitDuration, child: child));
 }
 
 /// [showDialog] for the app: always use it rather than [showDialog].
@@ -265,6 +266,7 @@ class ToolbarButton extends StatelessWidget {
     required this.tooltip,
     required this.onPressed,
     this.selected = false,
+    this.named = false,
     this.color,
   }) : assert((icon == null) != (glyph == null));
 
@@ -277,6 +279,7 @@ class ToolbarButton extends StatelessWidget {
   final String? tooltip;
   final VoidCallback? onPressed;
   final bool selected;
+  final bool named;
 
   /// The icon's colour when not selected (default: the text colour).
   final Color? color;
@@ -316,7 +319,7 @@ class ToolbarButton extends StatelessWidget {
     final size = AppStyle.of(context).control;
     return OverlaySemantics(
       child: IconButton(
-        tooltip: tooltip?.tr,
+        tooltip: named ? tooltip : tooltip?.tr,
         onPressed: onPressed,
         isSelected: selected,
         iconSize: 16,

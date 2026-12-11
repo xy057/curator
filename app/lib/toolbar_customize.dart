@@ -32,21 +32,16 @@ class ToolbarCustomizer extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    return DragTarget<BarDrag>(
-      // Dropped anywhere here, an item of the bar or the menu is off the toolbar.
-      onWillAcceptWithDetails: (details) => details.data.from != null,
-      onAcceptWithDetails: (details) => onLayout(layout.moved(details.data.item, from: details.data.from)),
-      builder: (context, _, _) => ColoredBox(
-        color: Theme.of(context).scaffoldBackgroundColor,
-        child: Column(children: [
-          if (bar case final bar?)
-            IgnorePointer(
-              ignoring: layout.kind == BarKind.editor,
-              child: ExcludeFocus(child: Opacity(opacity: layout.kind == BarKind.editor ? 0.45 : 1, child: bar)),
-            ),
-          Expanded(child: _panel(context, colors)),
-        ]),
-      ),
+    return ColoredBox(
+      color: Theme.of(context).scaffoldBackgroundColor,
+      child: Column(children: [
+        if (bar case final bar?)
+          IgnorePointer(
+            ignoring: layout.kind == BarKind.editor,
+            child: ExcludeFocus(child: Opacity(opacity: layout.kind == BarKind.editor ? 0.45 : 1, child: bar)),
+          ),
+        Expanded(child: _panel(context, colors)),
+      ]),
     );
   }
 
@@ -72,12 +67,26 @@ class ToolbarCustomizer extends StatelessWidget {
                 Expanded(
                   child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     Expanded(
-                      child: SingleChildScrollView(
-                        child: Wrap(spacing: 8, runSpacing: 8, children: [
-                          // (A macro's button is offered while there is such a macro.)
-                          for (final item in layout.palette)
-                            if (item.macro == null || item.macro! < MacrosScope.of(context).length) _Tile(item),
-                        ]),
+                      child: DragTarget<BarDrag>(
+                        // Dropped in the palette, an item of the bar or the menu is off the toolbar.
+                        onWillAcceptWithDetails: (details) => details.data.from != null,
+                        onAcceptWithDetails: (details) => onLayout(layout.moved(details.data.item, from: details.data.from)),
+                        builder: (context, candidates, _) => AnimatedContainer(
+                          duration: stateDuration(motion(context, 150)),
+                          padding: const EdgeInsets.all(6),
+                          decoration: BoxDecoration(
+                            color: candidates.isNotEmpty ? colors.accentWash : null,
+                            border: Border.all(color: candidates.isNotEmpty ? colors.accent : Colors.transparent),
+                            borderRadius: AppStyle.of(context).radius(8),
+                          ),
+                          child: SingleChildScrollView(
+                            child: Wrap(spacing: 8, runSpacing: 8, children: [
+                              // (A macro's button is offered while there is such a macro.)
+                              for (final item in layout.palette)
+                                if (item.macro == null || item.macro! < MacrosScope.of(context).length) _Tile(item),
+                            ]),
+                          ),
+                        ),
                       ),
                     ),
                     const SizedBox(width: 28),
