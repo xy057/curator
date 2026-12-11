@@ -73,6 +73,7 @@ class SyncEditing {
 
   /// Click: select just [index]. ⇧: extend a range from the last clicked. ⌘: toggle it.
   void select(int? index, {bool extend = false, bool toggle = false}) {
+    if (index != null) _editor._clearOtherSelections(keepAnchors: true);
     if (index == null) {
       _selected = {};
     } else if (toggle) {
@@ -93,11 +94,13 @@ class SyncEditing {
   void selectBetween(double t0, double t1, {Set<int> keep = const {}}) {
     final sync = _sync;
     if (sync == null) return;
+    _editor._clearOtherSelections(keepAnchors: true);
     _selected = {...keep, ...sync.anchorsBetween(t0, t1)};
     _editor._changed();
   }
 
   void selectAll() {
+    _editor._clearOtherSelections(keepAnchors: true);
     final count = _sync?.anchors.length ?? 0;
     _selected = {for (var i = 0; i < count; i++) i};
     _editor._changed();
@@ -109,7 +112,11 @@ class SyncEditing {
   int? _selectedTempo;
 
   void selectTempo(int? index) {
-    if (index == _selectedTempo) return;
+    final cleared = index != null && _editor._clearOtherSelections(keepAnchors: true);
+    if (index == _selectedTempo) {
+      if (cleared) _editor._changed();
+      return;
+    }
     _selectedTempo = index;
     _editor._changed();
   }

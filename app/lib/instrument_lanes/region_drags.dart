@@ -31,6 +31,14 @@ mixin _RegionDrags on _LaneGeometry, LaneCursor<InstrumentLanes> {
 
   @override
   void dispose() {
+    if (_drag case final drag?) {
+      _drag = null;
+      if (drag.kind == _DragKind.scrub) {
+        scheduleMicrotask(c.playback.endScrub);
+      } else if (drag.kind != _DragKind.marquee) {
+        scheduleMicrotask(c.endEdit);
+      }
+    }
     _band.dispose();
     super.dispose();
   }
@@ -40,14 +48,22 @@ mixin _RegionDrags on _LaneGeometry, LaneCursor<InstrumentLanes> {
   ({RegionRef ref, _DragKind kind})? _hit(Offset p) {
     final lane = (p.dy / _laneHeight).floor();
     if (lane < 0 || lane >= parts.length) return null;
-    final id = parts[lane].id;
-    for (final r in c.curation!.lane(id)) {
+    final id = parts[lane].id, regions = c.curation!.lane(id);
+    for (final r in regions) {
       for (final (:x0, :x1, :ownStart, :ownEnd) in c.laneXs(r.start, r.end)) {
-        if (p.dx < x0 - _edgeGrab || p.dx > x1 + _edgeGrab) continue;
+        if (p.dx < x0 || p.dx > x1) continue;
+        final ref = (partId: id, region: r);
+        final inner = math.min(_edgeGrab, (x1 - x0) / 3);
+        if (ownStart && p.dx - x0 <= inner) return (ref: ref, kind: _DragKind.resizeStart);
+        if (ownEnd && x1 - p.dx <= inner) return (ref: ref, kind: _DragKind.resizeEnd);
+        return (ref: ref, kind: _DragKind.move);
+      }
+    }
+    for (final r in regions) {
+      for (final (:x0, :x1, :ownStart, :ownEnd) in c.laneXs(r.start, r.end)) {
         final ref = (partId: id, region: r);
         if (ownStart && (p.dx - x0).abs() <= _edgeGrab) return (ref: ref, kind: _DragKind.resizeStart);
         if (ownEnd && (p.dx - x1).abs() <= _edgeGrab) return (ref: ref, kind: _DragKind.resizeEnd);
-        if (p.dx > x0 && p.dx < x1) return (ref: ref, kind: _DragKind.move);
       }
     }
     return null;
@@ -74,8 +90,7 @@ mixin _RegionDrags on _LaneGeometry, LaneCursor<InstrumentLanes> {
   }
 
   void _onDown(PointerDownEvent e) {
-    c.extensions.deselect(); // the Delete key goes to what was clicked here
-    if (e.buttons != kPrimaryButton) return;
+    if (_drag != null || e.buttons != kPrimaryButton) return;
     final keys = HardwareKeyboard.instance;
     final curation = c.curation!;
     final p = e.localPosition;
@@ -85,6 +100,7 @@ mixin _RegionDrags on _LaneGeometry, LaneCursor<InstrumentLanes> {
 
     final tool = _tool;
     if (tool != LaneTool.select) {
+      c.clearSelection();
       c.beginEdit();
       _drag = _Drag(_DragKind.paint,
           downAt: p, downQ: snapInLanes(c, q, pass: pass), pass: pass, lane: _laneIndex(p), shown: tool == LaneTool.draw)
@@ -114,6 +130,8 @@ mixin _RegionDrags on _LaneGeometry, LaneCursor<InstrumentLanes> {
         c.lanes.select(ref.partId, ref.region, add: true, edges: edges);
       } else if (!c.lanes.isSelected(ref.partId, ref.region, edges)) {
         c.lanes.select(ref.partId, ref.region, edges: edges);
+      } else {
+        c.clearOtherSelections(keepLanes: true);
       }
       c.beginEdit();
       // A move takes every selected region; a trim those selected at the side grabbed.
@@ -135,7 +153,7 @@ mixin _RegionDrags on _LaneGeometry, LaneCursor<InstrumentLanes> {
 
   void _onMove(PointerMoveEvent e) {
     final drag = _drag;
-    if (drag == null) return;
+    if (drag == null || !mounted) return;
     final p = e.localPosition;
     final q = c.laneQuarter(p.dx, pass: drag.pass);
     drag.moved |= (p - drag.downAt).distance >= dragStart;
@@ -222,14 +240,14 @@ mixin _RegionDrags on _LaneGeometry, LaneCursor<InstrumentLanes> {
   void _onUp(PointerEvent e, {bool cancelled = false}) {
     final drag = _drag;
     _drag = null;
-    _band.value = null;
+    if (mounted) _band.value = null;
     if (drag?.kind == _DragKind.scrub) c.playback.endScrub();
     if (drag == null || drag.kind == _DragKind.scrub || drag.kind == _DragKind.marquee) return;
     if (drag.kind == _DragKind.paint && !drag.moved && !cancelled) {
       // A click draws (or erases) the beat under the pointer, or the bar when zoomed out.
       final beat = beatInLanes(c, c.laneQuarter(drag.downAt.dx), pass: drag.pass);
       _paint(drag, beat.start, beat.end, drag.lane);
-      _band.value = null;
+      if (mounted) _band.value = null;
     }
     final selected = c.lanes.selection;
     c.endEdit();
@@ -240,6 +258,6 @@ mixin _RegionDrags on _LaneGeometry, LaneCursor<InstrumentLanes> {
       c.lanes.reselect(selected);
     }
     // What is under the pointer now (a region let go of: the open hand), as the Captions lane does.
-    showCursor(cursorAt(e.localPosition));
+    if (mounted) showCursor(cursorAt(e.localPosition));
   }
 }

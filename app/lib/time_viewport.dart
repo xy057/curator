@@ -28,6 +28,8 @@ class TimeViewport extends ChangeNotifier {
     notifyListeners();
   }
 
+  double get _minPxPerSec => math.min(4.0, math.max(0.05, _width / _duration));
+
   /// Called by the panels on layout; does not notify (it happens during build).
   void setWidth(double width, double duration) {
     _width = math.max(100, width);
@@ -35,7 +37,7 @@ class TimeViewport extends ChangeNotifier {
     if (_fitPending || _fitted) {
       _fitPending = false;
       _fitted = true;
-      _pxPerSec = (_width / _duration).clamp(4.0, 1200.0);
+      _pxPerSec = (_width / _duration).clamp(_minPxPerSec, 1200.0);
       _origin = 0;
     }
   }
@@ -50,7 +52,7 @@ class TimeViewport extends ChangeNotifier {
     _fitPending = false;
     _fitted = view.fitted;
     if (_fitted) {
-      _pxPerSec = (_width / _duration).clamp(4.0, 1200.0);
+      _pxPerSec = (_width / _duration).clamp(_minPxPerSec, 1200.0);
       _origin = 0;
     } else {
       _pxPerSec = view.pxPerSec;
@@ -61,7 +63,7 @@ class TimeViewport extends ChangeNotifier {
   }
 
   void fit() {
-    _pxPerSec = (_width / _duration).clamp(4.0, 1200.0);
+    _pxPerSec = (_width / _duration).clamp(_minPxPerSec, 1200.0);
     _origin = 0;
     _fitted = true;
     notifyListeners();
@@ -72,7 +74,7 @@ class TimeViewport extends ChangeNotifier {
     final ax = anchorX ?? _width / 2;
     final anchor = seconds(ax);
     _fitted = false;
-    _pxPerSec = (_pxPerSec * factor).clamp(4.0, 1200.0);
+    _pxPerSec = (_pxPerSec * factor).clamp(_minPxPerSec, 1200.0);
     _origin = anchor - ax / _pxPerSec;
     _clamp();
     notifyListeners();

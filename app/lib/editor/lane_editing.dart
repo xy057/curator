@@ -121,6 +121,7 @@ class LaneEditing {
   /// Click: select just this region, or just one of its [edges]. ⇧ ([add]): add it. ⌘
   /// ([toggle]): add or remove it.
   void select(String partId, Region region, {bool add = false, bool toggle = false, RegionEdges edges = RegionEdges.both}) {
+    _editor._clearOtherSelections(keepLanes: true);
     final ref = (partId: partId, region: region);
     if (!add && !toggle) _lanes = {};
     final own = _valid[ref];
@@ -138,6 +139,7 @@ class LaneEditing {
   /// Replaces the selection with the whole of [regions] (plus [keep]); lanes selected by
   /// their names stay only with [keepLanes].
   void selectMany(Iterable<RegionRef> regions, {Map<RegionRef, RegionEdges> keep = const {}, bool keepLanes = false}) {
+    _editor._clearOtherSelections(keepLanes: true);
     _selected = {...keep, for (final r in regions) r: RegionEdges.both};
     if (!keepLanes) _lanes = {};
     _editor._changed();
@@ -146,6 +148,7 @@ class LaneEditing {
   /// Replaces the selection with [selection]: regions with the edges selected (a drag's
   /// regions, as they go).
   void selectEdges(Map<RegionRef, RegionEdges> selection) {
+    _editor._clearOtherSelections(keepLanes: true);
     _selected = {...selection};
     _lanes = {};
     _editor._changed();

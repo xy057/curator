@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart' show kPrimaryButton;
@@ -121,6 +122,14 @@ class _SpanLaneState extends State<SpanLane> with LaneCursor<SpanLane> {
 
   @override
   void dispose() {
+    if (_drag case final drag?) {
+      _drag = null;
+      if (drag.kind == _Kind.scrub) {
+        scheduleMicrotask(c.playback.endScrub);
+      } else if (model.live && drag.kind != _Kind.draw) {
+        scheduleMicrotask(c.endEdit);
+      }
+    }
     _band.dispose();
     _labels.clear();
     super.dispose();
@@ -150,10 +159,18 @@ class _SpanLaneState extends State<SpanLane> with LaneCursor<SpanLane> {
     for (var i = spans.length - 1; i >= 0; i--) {
       final s = spans[i];
       for (final (:x0, :x1, :ownStart, :ownEnd) in c.laneXs(s.start, s.end)) {
-        if (x < x0 - _edgeGrab || x > x1 + _edgeGrab) continue;
+        if (x < x0 || x > x1) continue;
+        final inner = math.min(_edgeGrab, (x1 - x0) / 3);
+        if (ownStart && x - x0 <= inner) return (index: i, kind: _Kind.start);
+        if (ownEnd && x1 - x <= inner) return (index: i, kind: _Kind.end);
+        return (index: i, kind: _Kind.move);
+      }
+    }
+    for (var i = spans.length - 1; i >= 0; i--) {
+      final s = spans[i];
+      for (final (:x0, :x1, :ownStart, :ownEnd) in c.laneXs(s.start, s.end)) {
         if (ownStart && (x - x0).abs() <= _edgeGrab) return (index: i, kind: _Kind.start);
         if (ownEnd && (x - x1).abs() <= _edgeGrab) return (index: i, kind: _Kind.end);
-        if (x > x0 && x < x1) return (index: i, kind: _Kind.move);
       }
     }
     return null;
@@ -174,7 +191,7 @@ class _SpanLaneState extends State<SpanLane> with LaneCursor<SpanLane> {
   }
 
   void _onDown(PointerDownEvent e) {
-    if (e.buttons != kPrimaryButton) return;
+    if (_drag != null || e.buttons != kPrimaryButton) return;
     final p = e.localPosition, q = c.laneQuarter(p.dx), pass = c.lanePass(p.dx);
     final doubleClick = _clicks.press(e.timeStamp, p);
 
@@ -209,7 +226,7 @@ class _SpanLaneState extends State<SpanLane> with LaneCursor<SpanLane> {
 
   void _onMove(PointerMoveEvent e) {
     final drag = _drag;
-    if (drag == null) return;
+    if (drag == null || !mounted) return;
     final p = e.localPosition, q = c.laneQuarter(p.dx, pass: drag.pass);
     drag.moved |= (p - drag.downAt).distance >= dragStart;
     switch (drag.kind) {
@@ -259,8 +276,8 @@ class _SpanLaneState extends State<SpanLane> with LaneCursor<SpanLane> {
   void _onUp(PointerEvent e) {
     final drag = _drag;
     _drag = null;
-    final band = _band.value, working = _working;
-    _band.value = null;
+    final band = mounted ? _band.value : null, working = _working;
+    if (mounted) _band.value = null;
     if (drag == null) return;
     switch (drag.kind) {
       case _Kind.draw:
@@ -285,7 +302,7 @@ class _SpanLaneState extends State<SpanLane> with LaneCursor<SpanLane> {
       case _Kind.move || _Kind.start || _Kind.end:
         final i = drag.index!;
         _end(moved: working == null ? null : (i, working[i]));
-        showCursor(cursorAt(e.localPosition)); // what is under the pointer now: an edge trimmed, its arrows
+        if (mounted) showCursor(cursorAt(e.localPosition)); // what is under the pointer now: an edge trimmed, its arrows
       case _Kind.scrub:
         c.playback.endScrub();
     }
@@ -298,7 +315,7 @@ class _SpanLaneState extends State<SpanLane> with LaneCursor<SpanLane> {
     if (model.live) return c.endEdit();
     if (moved case (final i, final s)) model.update(i, s.start, s.end);
     if (pieces != null) model.replaceAll(pieces);
-    setState(() {});
+    if (mounted) setState(() {});
   }
 
   /// [from] with [q0]–[q1] cut out of every stretch: covered ones go, others are trimmed or
@@ -341,14 +358,14 @@ class _SpanLaneState extends State<SpanLane> with LaneCursor<SpanLane> {
   void _onCancel(PointerCancelEvent e) {
     final drag = _drag;
     _drag = null;
-    _band.value = null;
+    if (mounted) _band.value = null;
     switch (drag?.kind) {
       case _Kind.erase:
         _end(pieces: _pieces);
       case _Kind.move || _Kind.start || _Kind.end:
         final working = _working;
         _end(moved: working == null ? null : (drag!.index!, working[drag.index!]));
-        if (laneCursor == SystemMouseCursors.grabbing) showCursor(SystemMouseCursors.grab);
+        if (mounted && laneCursor == SystemMouseCursors.grabbing) showCursor(SystemMouseCursors.grab);
       case _Kind.scrub:
         c.playback.endScrub();
       case _Kind.draw || null:

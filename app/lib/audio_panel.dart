@@ -76,6 +76,15 @@ class _AudioLanesState extends State<AudioLanes> with LaneCursor<AudioLanes> {
 
   @override
   void dispose() {
+    if (_dragFrom != null) {
+      _dragFrom = null;
+      _grabbed = null;
+      scheduleMicrotask(c.endEdit);
+    }
+    if (_scrubbing) {
+      _scrubbing = false;
+      scheduleMicrotask(c.playback.endScrub);
+    }
     _marquee.dispose();
     super.dispose();
   }
@@ -97,8 +106,7 @@ class _AudioLanesState extends State<AudioLanes> with LaneCursor<AudioLanes> {
   }
 
   void _onDown(PointerDownEvent e) {
-    c.extensions.deselect(); // the Delete key goes to what was clicked here
-    if (e.buttons != kPrimaryButton) return;
+    if (_dragFrom != null || _marquee.value != null || _scrubbing || e.buttons != kPrimaryButton) return;
     final keys = HardwareKeyboard.instance;
     final x = e.localPosition.dx;
     final seconds = c.viewport.seconds(x);
@@ -121,7 +129,11 @@ class _AudioLanesState extends State<AudioLanes> with LaneCursor<AudioLanes> {
         return;
       }
       // Grabbing an unselected anchor selects just it; grabbing a selected one drags them all.
-      if (!c.anchors.selected.contains(hit)) c.anchors.select(hit);
+      if (!c.anchors.selected.contains(hit)) {
+        c.anchors.select(hit);
+      } else {
+        c.clearOtherSelections(keepAnchors: true);
+      }
       c.beginEdit();
       _dragFrom = sync.anchors;
       _grabbed = hit;
@@ -142,6 +154,7 @@ class _AudioLanesState extends State<AudioLanes> with LaneCursor<AudioLanes> {
   }
 
   void _onMove(PointerMoveEvent e) {
+    if (!mounted) return;
     final seconds = c.viewport.seconds(e.localPosition.dx);
     final from = _dragFrom, grabbed = _grabbed;
     if (from != null && grabbed != null) {
@@ -339,7 +352,7 @@ class _MidiTempoLaneState extends State<_MidiTempoLane> with LaneCursor<_MidiTem
     if (!_editing) return;
     c.endEdit();
     _from = _drawFrom = null;
-    _scale.value = null;
+    if (mounted) _scale.value = null;
   }
 
   @override
@@ -351,6 +364,10 @@ class _MidiTempoLaneState extends State<_MidiTempoLane> with LaneCursor<_MidiTem
       _from = _drawFrom = null;
       scheduleMicrotask(c.endEdit);
     }
+    if (_scrubbing) {
+      _scrubbing = false;
+      scheduleMicrotask(c.playback.endScrub);
+    }
     _scale.dispose();
     super.dispose();
   }
@@ -361,7 +378,7 @@ class _MidiTempoLaneState extends State<_MidiTempoLane> with LaneCursor<_MidiTem
   MidiInScore get _placed => MidiInScore(c.midiTempo!, c.sync!);
 
   static double _bpmOf(double value) =>
-      (isCommandPressed ? (value * 10).roundToDouble() / 10 : value.roundToDouble()).clamp(10.0, 600.0);
+      !value.isFinite ? 120.0 : (isCommandPressed ? (value * 10).roundToDouble() / 10 : value.roundToDouble()).clamp(10.0, 600.0);
 
   double _x(MidiTempoMap midi, double quarter) => c.viewport.x(c.sync!.startSeconds + midi.secondsAt(quarter));
 
@@ -393,9 +410,8 @@ class _MidiTempoLaneState extends State<_MidiTempoLane> with LaneCursor<_MidiTem
   final _clicks = DoubleClicks();
 
   void _onDown(PointerDownEvent e) {
-    c.extensions.deselect(); // the Delete key goes to what was clicked here
     final midi = c.midiTempo;
-    if (e.buttons != kPrimaryButton || midi == null) return;
+    if (_editing || _scrubbing || e.buttons != kPrimaryButton || midi == null) return;
     final doubleClick = _clicks.press(e.timeStamp, e.localPosition);
     final hit = _hit(e.localPosition);
     final warp = hit == null ? _warpAt(e.localPosition) : null;
@@ -443,6 +459,7 @@ class _MidiTempoLaneState extends State<_MidiTempoLane> with LaneCursor<_MidiTem
   }
 
   void _onMove(PointerMoveEvent e) {
+    if (!mounted) return;
     final p = e.localPosition;
     if (_editing && c.midiTempo != _made) return _endEdit(); // undone meanwhile: what it began from is gone
     if (_drawFrom != null) {
@@ -1317,8 +1334,12 @@ class _TempoScale {
   double get _margin => large ? 24.0 : 8.0;
   double get _top => large ? 30.0 : 14.0;
 
-  double y(double bpm, Size size) => size.height - _margin - (bpm - lo) / (hi - lo) * (size.height - _margin - _top);
-  double bpm(double y, Size size) => lo + (size.height - _margin - y) / (size.height - _margin - _top) * (hi - lo);
+  double _scaledMargin(double height) => height >= 64 ? _margin : (_margin * height / 64).clamp(2.0, _margin);
+  double _scaledTop(double height) => height >= 64 ? _top : (_top * height / 64).clamp(2.0, _top);
+  double _span(double height) => math.max(1.0, height - _scaledMargin(height) - _scaledTop(height));
+
+  double y(double bpm, Size size) => size.height - _scaledMargin(size.height) - (bpm - lo) / (hi - lo) * _span(size.height);
+  double bpm(double y, Size size) => lo + (size.height - _scaledMargin(size.height) - y) / _span(size.height) * (hi - lo);
 }
 
 /// The tempo track: one step per segment between anchors (dashed where it is extrapolated), in

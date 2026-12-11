@@ -2629,14 +2629,32 @@ class EditorController extends ChangeNotifier {
         _takeSelected == null) {
       return;
     }
+    _clearOtherSelections();
+    notifyListeners();
+  }
+
+  /// Clears selections outside the kept domain (for clicks on lanes or anchors so Delete hits what was clicked).
+  void clearOtherSelections({bool keepLanes = false, bool keepAnchors = false}) {
+    if (_clearOtherSelections(keepLanes: keepLanes, keepAnchors: keepAnchors)) notifyListeners();
+  }
+
+  bool _clearOtherSelections({bool keepLanes = false, bool keepAnchors = false}) {
+    final changed = _takeSelected != null ||
+        automation._selected != null ||
+        images._selected != null ||
+        spacers._selected != null ||
+        extensions._selection.isNotEmpty ||
+        (!keepLanes && (lanes._selected.isNotEmpty || lanes._lanes.isNotEmpty)) ||
+        (!keepAnchors && !anchors._isEmpty);
+    if (!changed) return false;
     _takeSelected = null;
     automation._clearSelection();
     images._deselect();
     spacers._selected = null;
     extensions._selection.clear();
-    lanes._clear();
-    anchors._deselect();
-    notifyListeners();
+    if (!keepLanes) lanes._clear();
+    if (!keepAnchors) anchors._deselect();
+    return true;
   }
 
   // One history for the whole document: every edit a project saves ([EditState]). After

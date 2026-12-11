@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:file_selector/file_selector.dart';
@@ -76,6 +77,10 @@ class ScoreViewState extends State<ScoreView> with _SpacerHandles, _AttachImage,
 
   @override
   void dispose() {
+    final editing = _drag != null || (_spacerDrag != null && _spacerDrag!.vertical != null && _spacerDrag!.grip != _Grip.body);
+    _drag = null;
+    _spacerDrag = null;
+    if (editing) scheduleMicrotask(c.endEdit);
     _swipe.dispose();
     super.dispose();
   }

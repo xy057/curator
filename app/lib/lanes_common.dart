@@ -262,10 +262,11 @@ class _ViewportGesturesState extends State<ViewportGestures> with SingleTickerPr
         if (e is! PointerScrollEvent) return;
         _swipe.stop();
         final keys = HardwareKeyboard.instance;
+        final anchorX = (e.localPosition.dx - kLaneHeaderWidth).clamp(0.0, v.width).toDouble();
         if (isZoomModifierPressed) {
-          v.zoom(math.exp(-e.scrollDelta.dy / 300), e.localPosition.dx - kLaneHeaderWidth);
+          v.zoom(math.exp(-e.scrollDelta.dy / 300), anchorX);
         } else if (keys.isShiftPressed || e.scrollDelta.dx != 0) {
-          v.pan(keys.isShiftPressed ? e.scrollDelta.dy : e.scrollDelta.dx);
+          v.pan(e.scrollDelta.dx != 0 ? e.scrollDelta.dx : e.scrollDelta.dy);
         }
       },
       onPointerPanZoomStart: (e) {
@@ -276,15 +277,17 @@ class _ViewportGesturesState extends State<ViewportGestures> with SingleTickerPr
       },
       onPointerPanZoomUpdate: (e) {
         if (_kept(e)) return;
+        final anchorX = (e.localPosition.dx - kLaneHeaderWidth).clamp(0.0, v.width).toDouble();
         if (e.scale != _lastScale) {
-          v.zoom(e.scale / _lastScale, e.localPosition.dx - kLaneHeaderWidth);
+          _swipe.stop();
+          v.zoom(e.scale / _lastScale, anchorX);
           _lastScale = e.scale;
           _pinched = true;
         }
         if (isZoomModifierPressed) {
           // ⌘ + two-finger swipe zooms like ⌘-scroll (swiping up = scrolling up = zoom in).
-          if (e.localPanDelta.dy != 0) v.zoom(math.exp(e.localPanDelta.dy / 300), e.localPosition.dx - kLaneHeaderWidth);
-        } else {
+          if (e.localPanDelta.dy != 0) v.zoom(math.exp(e.localPanDelta.dy / 300), anchorX);
+        } else if (!_pinched) {
           _swipe.update(e);
         }
       },

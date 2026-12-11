@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
@@ -70,7 +71,7 @@ class _InstrumentLanesState extends State<InstrumentLanes>
   }
 
   bool _onKey(KeyEvent _) {
-    if (mounted) _zooming.value = isZoomModifierPressed;
+    if (mounted) _zooming.value = isZoomModifierPressed || HardwareKeyboard.instance.isShiftPressed;
     return false; // only watching: the key still goes to the shortcuts
   }
 

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart' show kPrimaryButton;
@@ -71,6 +72,10 @@ class _ExtensionLaneState extends State<ExtensionLane> with LaneCursor<Extension
 
   @override
   void dispose() {
+    if (_drag case final drag?) {
+      _drag = null;
+      scheduleMicrotask(drag.index == null ? c.playback.endScrub : c.endEdit);
+    }
     _labels.clear();
     super.dispose();
   }
@@ -100,7 +105,7 @@ class _ExtensionLaneState extends State<ExtensionLane> with LaneCursor<Extension
       };
 
   void _onDown(PointerDownEvent e) {
-    if (e.buttons != kPrimaryButton) return;
+    if (_drag != null || e.buttons != kPrimaryButton) return;
     final p = e.localPosition, pass = c.lanePass(p.dx), q = c.laneQuarter(p.dx);
     final doubleClick = _clicks.press(e.timeStamp, p);
     final hit = _hit(p.dx);
@@ -154,7 +159,7 @@ class _ExtensionLaneState extends State<ExtensionLane> with LaneCursor<Extension
     if (drag == null) return;
     if (drag.index == null) return c.playback.endScrub();
     c.endEdit();
-    showCursor(e is PointerCancelEvent ? SystemMouseCursors.basic : cursorAt(e.localPosition));
+    if (mounted) showCursor(e is PointerCancelEvent ? SystemMouseCursors.basic : cursorAt(e.localPosition));
   }
 
   @override
