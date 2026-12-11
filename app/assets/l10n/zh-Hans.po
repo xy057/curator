@@ -380,7 +380,6 @@ msgstr "动画"
 msgid "Another score was opened meanwhile."
 msgstr "期间已打开了另一份乐谱。"
 
-#: lib/phrase_search_window.dart
 msgid "Any key"
 msgstr "任意调"
 
@@ -1046,7 +1045,7 @@ msgstr "精确"
 msgid "Expand"
 msgstr "展开"
 
-#: lib/editor_toolbar.dart
+#: lib/editor_toolbar.dart lib/main.dart
 msgid "Export"
 msgstr "导出"
 
@@ -1898,7 +1897,6 @@ msgstr "恢复乐谱顺序"
 msgid "Rests"
 msgstr "休止符"
 
-#: lib/phrase_search_window.dart
 msgid "Rhythm"
 msgstr "节奏"
 
@@ -3693,7 +3691,7 @@ msgstr "测试一个模型"
 msgid "Remove model"
 msgstr "移除模型"
 
-#: lib/ai_settings.dart
+#: lib/ai_settings.dart lib/macros.dart
 msgid "Delete “{name}”?"
 msgstr "删除“{name}”？"
 
@@ -4589,6 +4587,7 @@ msgstr "播放 / 暂停"
 msgid "Go to end"
 msgstr "跳到结尾"
 
+#: lib/main.dart
 msgid "Go to bar or time"
 msgstr "跳到小节或时间"
 
@@ -5179,7 +5178,7 @@ msgstr "还没有排练记号或书签"
 msgid "Go to Place"
 msgstr "前往位置"
 
-#: assets/plugins/navigator/src/main.lua
+#: lib/main.dart assets/plugins/navigator/src/main.lua
 msgid "Go"
 msgstr "前往"
 
@@ -5295,7 +5294,7 @@ msgstr "显示乐手位置图"
 msgid "Player Map"
 msgstr "乐手位置图"
 
-#: lib/panel_bar.dart lib/player_map_view.dart
+#: lib/panel_bar.dart lib/player_map_view.dart lib/video_panel.dart
 msgid "No player map"
 msgstr "没有乐手位置图"
 
@@ -7114,3 +7113,73 @@ msgstr "静音"
 #: lib/web_player/player_controls.dart
 msgid "Volume"
 msgstr "音量"
+
+msgid "LilyPond path"
+msgstr "LilyPond 路径"
+
+msgid "Include folders"
+msgstr "包含文件夹"
+
+#: lib/main.dart
+msgid "Some included files were left out (too many or too large)."
+msgstr "部分包含的文件已跳过（数量过多或体积过大）。"
+
+#: lib/main.dart
+msgid "Exported “{name}”."
+msgstr "已导出“{name}”。"
+
+#: lib/main.dart
+msgid "Couldn’t Export Source"
+msgstr "无法导出源码"
+
+#: lib/main.dart
+msgid "Stopped watching LilyPond file."
+msgstr "已停止监听 LilyPond 文件。"
+
+#: lib/main.dart
+msgid "Watching “{name}” for changes."
+msgstr "正在监听“{name}”的更改。"
+
+#: lib/main.dart
+msgid "LilyPond found an error."
+msgstr "LilyPond 发现错误。"
+
+#: lib/main.dart
+msgid "Reloaded “{name}”."
+msgstr "已重新加载“{name}”。"
+
+#: lib/settings_dialog.dart
+msgid "Uses the downloaded build."
+msgstr "使用已下载的版本。"
+
+#: lib/settings_dialog.dart
+msgid "Extra folders searched by \\include."
+msgstr "供 \\include 搜索的额外文件夹。"
+
+#: lib/settings_dialog.dart
+msgid "1 folder"
+msgstr "1 个文件夹"
+
+#: lib/settings_dialog.dart
+msgid "{n} folders"
+msgstr "{n} 个文件夹"
+
+#: lib/settings_dialog.dart
+msgid "Export Source…"
+msgstr "导出源码…"
+
+#: lib/settings_dialog.dart
+msgid "Stop Watching"
+msgstr "停止监听"
+
+#: lib/settings_dialog.dart
+msgid "Watch File…"
+msgstr "监听文件…"
+
+#: lib/settings_dialog.dart
+msgid "Use System"
+msgstr "使用系统版本"
+
+#: lib/settings_dialog.dart
+msgid "Choose…"
+msgstr "选择…"

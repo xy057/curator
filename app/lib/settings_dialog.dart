@@ -93,6 +93,9 @@ Future<void> showProjectSettingsDialog(BuildContext context, AppSettings setting
         {String? page,
         Future<void> Function()? editScore,
         Future<void> Function()? engraveAgain,
+        Future<void> Function()? exportLilyPond,
+        Future<void> Function()? watchLilyPond,
+        String? Function()? watchedLilyPond,
         Future<void> Function(VoidCallback leave)? replaceScore,
         VoidCallback? downloadHub}) =>
     _showWindow(
@@ -105,6 +108,9 @@ Future<void> showProjectSettingsDialog(BuildContext context, AppSettings setting
         page: page,
         editScore: editScore,
         engraveAgain: engraveAgain,
+        exportLilyPond: exportLilyPond,
+        watchLilyPond: watchLilyPond,
+        watchedLilyPond: watchedLilyPond,
         replaceScore: replaceScore,
         downloadHub: downloadHub,
       ),
@@ -287,6 +293,9 @@ typedef _Context = ({
   Updater updater,
   Future<void> Function()? editScore,
   Future<void> Function()? engraveAgain,
+  Future<void> Function()? exportLilyPond,
+  Future<void> Function()? watchLilyPond,
+  String? Function()? watchedLilyPond,
   Future<void> Function(VoidCallback leave)? replaceScore,
   VoidCallback? downloadHub, // Settings ▸ Download Hub, the window it is called from gone
 });
@@ -538,6 +547,23 @@ final _categories = <_Category>[
       note: LilyPond.version,
       keywords: 'lilypond download install remove engraver engrave ly notation text source',
     ),
+    _Item(
+      'LilyPond path',
+      (c) => c.settings.lilyPondPath.isEmpty ? 'Uses the downloaded build.'.tr : c.settings.lilyPondPath,
+      (c) => _LilyPondPathControl(settings: c.settings),
+      keywords: 'lilypond custom executable binary path system homebrew',
+    ),
+    _Item(
+      'Include folders',
+      (c) => c.settings.lilyPondIncludes.isEmpty
+          ? 'Extra folders searched by \\include.'.tr
+          : c.settings.lilyPondIncludes.length == 1
+              ? '1 folder'.tr
+              : '{n} folders'.fill({'n': c.settings.lilyPondIncludes.length}),
+      (c) => _LilyPondIncludesControl(settings: c.settings),
+      below: (c) => c.settings.lilyPondIncludes.isEmpty ? null : _LilyPondIncludesList(settings: c.settings),
+      keywords: 'lilypond include folders library openlilylib search path',
+    ),
   ]),
   // AI services reached over the internet. The page is AiSettingsPage; this row is what the
   // search finds.
@@ -747,6 +773,19 @@ final _projectCategories = <_Category>[
                 },
                 child: Text('Engrave Again'.tr),
               ),
+            ),
+          if (c.exportLilyPond != null && open && c.controller!.isLilyPond)
+            OutlinedButton(
+              onPressed: () => c.exportLilyPond!(),
+              child: Text('Export Source…'.tr),
+            ),
+          if (c.watchLilyPond != null && open && c.controller!.isLilyPond)
+            OutlinedButton(
+              onPressed: () {
+                Navigator.pop(context);
+                c.watchLilyPond!();
+              },
+              child: Text(c.watchedLilyPond?.call() != null ? 'Stop Watching'.tr : 'Watch File…'.tr),
             ),
           OutlinedButton(
             onPressed: c.replaceScore == null || !open
@@ -1264,13 +1303,17 @@ class _SettingsWindow extends StatefulWidget {
       this.search,
       this.editScore,
       this.engraveAgain,
+      this.exportLilyPond,
+      this.watchLilyPond,
+      this.watchedLilyPond,
       this.replaceScore,
       this.downloadHub});
   final _Window kind;
 
   /// Searched for when it opens (File ▸ Attacca ▸ Settings…: its rows); null: nothing.
   final String? search;
-  final Future<void> Function()? editScore, engraveAgain;
+  final Future<void> Function()? editScore, engraveAgain, exportLilyPond, watchLilyPond;
+  final String? Function()? watchedLilyPond;
   final Future<void> Function(VoidCallback leave)? replaceScore;
   final VoidCallback? downloadHub;
   final AppSettings settings;
@@ -1337,6 +1380,9 @@ class _SettingsWindowState extends State<_SettingsWindow> {
       updater: Updater(),
       editScore: null,
       engraveAgain: null,
+      exportLilyPond: null,
+      watchLilyPond: null,
+      watchedLilyPond: null,
       replaceScore: null,
       downloadHub: hub == null
           ? null
@@ -1375,6 +1421,9 @@ class _SettingsWindowState extends State<_SettingsWindow> {
         updater: widget.updater,
         editScore: widget.editScore,
         engraveAgain: widget.engraveAgain,
+        exportLilyPond: widget.exportLilyPond,
+        watchLilyPond: widget.watchLilyPond,
+        watchedLilyPond: widget.watchedLilyPond,
         replaceScore: widget.replaceScore,
         downloadHub: widget.downloadHub == null ? null : _downloadHub,
       );
@@ -3451,11 +3500,76 @@ class _LilyPondControl extends StatelessWidget {
           OutlinedButton(onPressed: installer.cancel, child: Text('Cancel'.tr)),
         ]),
       LilyPondStage.unpacking => const SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2)),
-      _ when LilyPond.installed => OutlinedButton(onPressed: installer.remove, child: Text('Remove'.tr)),
+      _ when LilyPond.bundledInstalled => OutlinedButton(onPressed: installer.remove, child: Text('Remove'.tr)),
       LilyPondStage.failed => OutlinedButton(onPressed: installer.install, child: Text('Try Again'.tr)),
       _ => FilledButton(onPressed: installer.install, child: Text('Download'.tr)),
     };
     return AnimatedSwitcher(duration: motion(context, 120), child: control);
+  }
+}
+
+class _LilyPondPathControl extends StatelessWidget {
+  const _LilyPondPathControl({required this.settings});
+  final AppSettings settings;
+
+  Future<void> _browse() async {
+    final file = await openFile();
+    if (file != null) settings.lilyPondPath = file.path;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final detected = settings.lilyPondPath.isEmpty ? LilyPond.detectSystemLilyPond() : null;
+    return Row(mainAxisSize: MainAxisSize.min, spacing: 8, children: [
+      if (detected != null)
+        OutlinedButton(onPressed: () => settings.lilyPondPath = detected, child: Text('Use System'.tr)),
+      if (settings.lilyPondPath.isNotEmpty)
+        OutlinedButton(onPressed: () => settings.lilyPondPath = '', child: Text('Reset'.tr)),
+      OutlinedButton(onPressed: _browse, child: Text('Choose…'.tr)),
+    ]);
+  }
+}
+
+class _LilyPondIncludesControl extends StatelessWidget {
+  const _LilyPondIncludesControl({required this.settings});
+  final AppSettings settings;
+
+  Future<void> _add() async {
+    final dir = await getDirectoryPath();
+    if (dir != null && dir.isNotEmpty) settings.lilyPondIncludes = [...settings.lilyPondIncludes, dir];
+  }
+
+  @override
+  Widget build(BuildContext context) => OutlinedButton(onPressed: _add, child: Text('Add…'.tr));
+}
+
+class _LilyPondIncludesList extends StatelessWidget {
+  const _LilyPondIncludesList({required this.settings});
+  final AppSettings settings;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 4,
+        children: [
+          for (final dir in settings.lilyPondIncludes)
+            Row(children: [
+              Expanded(
+                child: Text(dir, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, color: colors.textMuted)),
+              ),
+              IconButton(
+                tooltip: 'Remove'.tr,
+                icon: Icon(AppIcon.close.of(context), size: 14),
+                onPressed: () => settings.lilyPondIncludes = [for (final d in settings.lilyPondIncludes) if (d != dir) d],
+              ),
+            ]),
+        ],
+      ),
+    );
   }
 }
 

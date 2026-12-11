@@ -57,12 +57,16 @@ class LilyProblem {
 /// it includes and isn't kept is looked for too; none for a project's.
 @immutable
 class LilySource {
-  const LilySource({required this.name, required this.text, this.folder = '', this.files = const {}, this.origin});
+  const LilySource({required this.name, required this.text, this.folder = '', this.files = const {}, this.origin, this.truncated = false});
   final String name;
   final String text;
   final String folder;
   final Map<String, Uint8List> files;
   final String? origin;
+
+  /// True when [read] hit [LilyPondProject.maxFiles] or [LilyPondProject.maxIncluded] and left
+  /// further included files out.
+  final bool truncated;
 
   /// Whether [other] is the same score: its main file's name and text, its folder and files.
   bool sameAs(LilySource other) =>
@@ -127,10 +131,23 @@ melody = \\relative c'' {
   /// How many folders above the main file's an include may reach.
   static const maxUp = 3;
 
-  /// [path]'s score with the files it includes (`\include "…"`, each found from the folder of
-  /// the file that includes it, else from the main file's, as LilyPond does run from there, and as
-  /// [engrave] has it look; as far as they go: not on another drive, nor more than [maxUp] folders
-  /// up), rooted where the highest of them is.
+  /// Writes the main file and all included files under [directory], preserving [folder] structure.
+  void exportTo(Directory directory) {
+    directory.createSync(recursive: true);
+    String at(String relative) => [directory.path, ...relative.split('/')].join(Platform.pathSeparator);
+    File(at(path))
+      ..parent.createSync(recursive: true)
+      ..writeAsStringSync(text);
+    for (final MapEntry(key: p, value: bytes) in files.entries) {
+      File(at(p))
+        ..parent.createSync(recursive: true)
+        ..writeAsBytesSync(bytes);
+    }
+  }
+
+  /// [path]'s score with the files it includes (`\include "…"` and relative assets in `\epsfile`,
+  /// `\image`, `\verbatim-file`), each found from the folder of the file that names it, else from
+  /// the main file's, rooted where the highest of them is.
   static LilySource read(String path) {
     final file = File(path).absolute;
     final origin = file.parent.path;
@@ -139,32 +156,41 @@ melody = \\relative c'' {
     final found = <String, Uint8List>{};
     var total = 0;
     var full = false;
-    void include(String text, List<String> from) {
-      for (final m in _includes.allMatches(_withoutComments(text))) {
-        if (full) return;
-        final name = m.group(1)!.replaceAll(r'\', '/');
-        if (name.startsWith('/') || name.contains(':')) continue; // a path of this computer's: LilyPond's own, or elsewhere
-        // From the including file's folder, else from the main file's (an older score's way, as
-        // before LilyPond 2.24): the first that is there.
-        for (final segments in [_resolved([...from, ...name.split('/')]), if (from.isNotEmpty) _resolved(name.split('/'))]) {
-          final up = segments.takeWhile((s) => s == '..').length;
-          if (up > maxUp || up == segments.length) continue;
-          final relative = segments.join('/');
-          if (found.containsKey(relative)) break;
-          final included = File([origin, ...segments].join(Platform.pathSeparator));
-          if (!included.existsSync()) continue; // LilyPond's own (english.ly…), or not there
-          final bytes = included.readAsBytesSync();
-          total += bytes.length;
-          if (total > LilyPondProject.maxIncluded || found.length >= LilyPondProject.maxFiles) {
-            full = true;
-            return;
-          }
-          found[relative] = bytes;
-          include(utf8.decode(bytes, allowMalformed: true), segments.sublist(0, segments.length - 1));
-          break;
+    late void Function(String text, List<String> from) include;
+    void take(String name, List<String> from, {required bool recurse}) {
+      if (full) return;
+      final clean = name.replaceAll(r'\', '/');
+      if (clean.startsWith('/') || clean.contains(':')) return; // absolute path or drive letter
+      for (final segments in [_resolved([...from, ...clean.split('/')]), if (from.isNotEmpty) _resolved(clean.split('/'))]) {
+        final up = segments.takeWhile((s) => s == '..').length;
+        if (up > maxUp || up == segments.length) continue;
+        final relative = segments.join('/');
+        if (found.containsKey(relative)) break;
+        final included = File([origin, ...segments].join(Platform.pathSeparator));
+        if (!included.existsSync()) continue; // LilyPond's own (english.ly…), or not there
+        final bytes = included.readAsBytesSync();
+        total += bytes.length;
+        if (total > LilyPondProject.maxIncluded || found.length >= LilyPondProject.maxFiles) {
+          full = true;
+          return;
         }
+        found[relative] = bytes;
+        if (recurse) include(utf8.decode(bytes, allowMalformed: true), segments.sublist(0, segments.length - 1));
+        break;
       }
     }
+
+    include = (String text, List<String> from) {
+      final clean = _withoutComments(text);
+      for (final m in _includes.allMatches(clean)) {
+        if (full) return;
+        take(m.group(1)!, from, recurse: true);
+      }
+      for (final m in _assets.allMatches(clean)) {
+        if (full) return;
+        take(m.group(1)!, from, recurse: false);
+      }
+    };
 
     include(text, const []);
     // The folders between the root and the main file's: as many as the files reach up, while
@@ -183,6 +209,7 @@ melody = \\relative c'' {
           ?_rooted(relative, above): bytes,
       },
       origin: origin,
+      truncated: full,
     );
   }
 
@@ -210,6 +237,7 @@ melody = \\relative c'' {
   }
 
   static final _includes = RegExp(r'\\include\s*"([^"]+)"');
+  static final _assets = RegExp(r'\\(?:verbatim-file|epsfile\s+#\S+\s+#\S+\s*#?|image\s+#\S+\s+#\S+\s*#?)\s*"([^"]+)"');
 
   /// [read] on another isolate. Called from a static function, so its closure takes nothing else
   /// along: one made beside code that uses an object's state would take that too, which can't be
@@ -319,16 +347,52 @@ abstract final class LilyPond {
         _ => null,
       };
 
+  /// User-configured LilyPond executable path (Settings ▸ Download Hub); empty uses Curator's
+  /// downloaded build in [folder].
+  static String customExecutable = '';
+
+  /// Extra `--include` directories (e.g. openLilyLib, custom style libraries) passed to LilyPond.
+  static List<String> extraIncludes = const [];
+
   /// Where it is installed: `LilyPond/<version>` in the app's data folder.
   static Directory get folder => Directory([AppFolders.data.path, 'LilyPond', version].join(Platform.pathSeparator));
 
-  /// Its program, when it is installed.
-  static File? get executable {
+  /// The downloaded official build's binary, if present.
+  static File? get bundledExecutable {
     final file = File([folder.path, 'bin', Platform.isWindows ? 'lilypond.exe' : 'lilypond'].join(Platform.pathSeparator));
     return file.existsSync() ? file : null;
   }
 
+  static bool get bundledInstalled => bundledExecutable != null;
+
+  /// Whether a valid custom LilyPond executable is configured.
+  static bool get usingCustom => customExecutable.isNotEmpty && File(customExecutable).existsSync();
+
+  /// Its program, when installed (custom path if configured and present, else the downloaded build).
+  static File? get executable {
+    if (customExecutable.isNotEmpty) {
+      final custom = File(customExecutable);
+      if (custom.existsSync()) return custom;
+    }
+    return bundledExecutable;
+  }
+
   static bool get installed => executable != null;
+
+  /// Looks for a system-installed LilyPond binary (Homebrew, /usr/local, PATH); null when none.
+  static String? detectSystemLilyPond() {
+    final name = Platform.isWindows ? 'lilypond.exe' : 'lilypond';
+    final candidates = <String>[
+      if (Platform.isMacOS) ...['/opt/homebrew/bin/lilypond', '/usr/local/bin/lilypond'],
+      if (Platform.isLinux) ...['/usr/bin/lilypond', '/usr/local/bin/lilypond'],
+      for (final dir in (Platform.environment['PATH'] ?? '').split(Platform.isWindows ? ';' : ':'))
+        if (dir.isNotEmpty) '$dir${Platform.pathSeparator}$name',
+    ];
+    for (final p in candidates) {
+      if (File(p).existsSync()) return p;
+    }
+    return null;
+  }
 
   /// The file names LilyPond scores have (a score, a file one includes).
   static const extensions = ['ly', 'ily'];
@@ -419,6 +483,8 @@ abstract final class LilyPond {
           // where LilyPond is run from it; first the score's own, as the project keeps them.
           '--include=${main.parent.path}',
           if (origin != null && Directory(origin).existsSync()) '--include=$origin',
+          for (final dir in extraIncludes)
+            if (dir.isNotEmpty && Directory(dir).existsSync()) '--include=$dir',
           '-o',
           output,
           main.path,
@@ -628,8 +694,10 @@ abstract final class LilyPond {
   /// Its convert-ly, which updates a score written for an older LilyPond to this one's syntax, as
   /// a command (on Windows its script, run by the Python it comes with); null when it isn't here.
   static List<String>? get _convertLy {
-    if (!installed) return null;
-    String at(String name) => [folder.path, 'bin', name].join(Platform.pathSeparator);
+    final exe = executable;
+    if (exe == null) return null;
+    final binDir = exe.parent.path;
+    String at(String name) => [binDir, name].join(Platform.pathSeparator);
     final command = Platform.isWindows ? [at('python.exe'), at('convert-ly.py')] : [at('convert-ly')];
     return command.every((p) => File(p).existsSync()) ? command : null;
   }
@@ -851,5 +919,53 @@ class LilyPondInstaller extends ChangeNotifier {
     _stage = stage;
     _failure = failure;
     notifyListeners();
+  }
+}
+
+/// Watches a LilyPond score on disk (its main `.ly` file and surrounding folder) for saves from
+/// external editors (Frescobaldi, VS Code, Neovim) and calls [onChanged] with the freshly read
+/// [LilySource] whenever its main file or any included file changes.
+class LilySourceWatcher {
+  LilySourceWatcher({required this.filePath, required this.onChanged, this.debounce = const Duration(milliseconds: 400)});
+
+  final String filePath;
+  final void Function(LilySource source) onChanged;
+  final Duration debounce;
+
+  StreamSubscription<FileSystemEvent>? _sub;
+  Timer? _timer;
+  LilySource? _last;
+  bool _disposed = false;
+
+  Future<void> start({LilySource? initial}) async {
+    _last = initial;
+    final dir = File(filePath).absolute.parent;
+    if (!dir.existsSync()) return;
+    _sub = dir.watch(recursive: true).listen(_onEvent, onError: (_) {});
+  }
+
+  void _onEvent(FileSystemEvent event) {
+    if (_disposed) return;
+    final lower = event.path.toLowerCase();
+    if (!lower.endsWith('.ly') && !lower.endsWith('.ily')) return;
+    _timer?.cancel();
+    _timer = Timer(debounce, _check);
+  }
+
+  Future<void> _check() async {
+    if (_disposed || !File(filePath).existsSync()) return;
+    try {
+      final fresh = await LilySource.readApart(filePath);
+      if (_disposed) return;
+      if (_last != null && fresh.sameAs(_last!)) return;
+      _last = fresh;
+      onChanged(fresh);
+    } catch (_) {}
+  }
+
+  void dispose() {
+    _disposed = true;
+    _timer?.cancel();
+    _sub?.cancel();
   }
 }

@@ -14,6 +14,7 @@ import 'app_colors.dart';
 import 'cura_prefs.dart';
 import 'key_bindings.dart';
 import 'l10n/l10n.dart';
+import 'lilypond.dart' show LilyPond;
 import 'remote_ai.dart';
 import 'toolbar_layout.dart';
 import 'updater.dart' show UpdateChannel;
@@ -96,7 +97,11 @@ class AppSettings extends ChangeNotifier {
         _webPluginsOn = Set.unmodifiable(_prefs?.getStringList(_webPluginsOnKey) ?? const <String>[]),
         _keys = KeyMap.read(_prefs?.getString(_keysKey)),
         _macros = List.unmodifiable(LaneMacro.read(_prefs?.getString(_macrosKey))),
+        _lilyPondPath = _prefs?.getString(_lilyPondPathKey) ?? '',
+        _lilyPondIncludes = List.unmodifiable(_prefs?.getStringList(_lilyPondIncludesKey) ?? const <String>[]),
         _toolbars = {for (final kind in BarKind.values) kind: ToolbarLayout.read(kind, _prefs?.getString(_toolbarKey(kind)))} {
+    LilyPond.customExecutable = _lilyPondPath;
+    LilyPond.extraIncludes = _lilyPondIncludes;
     // Classic is gone: it opens as Refined (UiStyle.named), and is saved so from now on.
     if (_prefs?.getString(_uiStyleKey) == 'classic') _prefs?.setString(_uiStyleKey, _uiStyle.name);
     // A shortcut the app's own command has now: saved as left with none, told once ([keysTaken]).
@@ -169,6 +174,7 @@ class AppSettings extends ChangeNotifier {
   static const _textDynamicsKey = 'textDynamics', _engravingPreviewKey = 'engravingPreview';
   static const _rehearsalInRowKey = 'rehearsalInRow', _centeredLyricsKey = 'centredLyrics'; // the flag's first spelling, kept
   static const _dynamicsBetweenKey = 'dynamicsBetween';
+  static const _lilyPondPathKey = 'lilyPondPath', _lilyPondIncludesKey = 'lilyPondIncludes';
 
   static Color? _readColor(SharedPreferences? prefs, String key) {
     try {
@@ -1244,6 +1250,32 @@ class AppSettings extends ChangeNotifier {
     if (value == _dynamicsBetween) return;
     _dynamicsBetween = value;
     _prefs?.setBool(_dynamicsBetweenKey, value);
+    notifyListeners();
+  }
+
+  // MARK: LilyPond
+
+  /// Optional path to a user-installed LilyPond executable; empty uses Curator's downloaded build.
+  String get lilyPondPath => _lilyPondPath;
+  String _lilyPondPath;
+  set lilyPondPath(String value) {
+    final trimmed = value.trim();
+    if (trimmed == _lilyPondPath) return;
+    _lilyPondPath = trimmed;
+    LilyPond.customExecutable = trimmed;
+    _prefs?.setString(_lilyPondPathKey, trimmed);
+    notifyListeners();
+  }
+
+  /// Extra `--include` directories passed to LilyPond (e.g. openLilyLib, custom style libraries).
+  List<String> get lilyPondIncludes => _lilyPondIncludes;
+  List<String> _lilyPondIncludes;
+  set lilyPondIncludes(List<String> value) {
+    final clean = List<String>.unmodifiable({for (final d in value) if (d.trim().isNotEmpty) d.trim()});
+    if (listEquals(clean, _lilyPondIncludes)) return;
+    _lilyPondIncludes = clean;
+    LilyPond.extraIncludes = clean;
+    _prefs?.setStringList(_lilyPondIncludesKey, clean);
     notifyListeners();
   }
 

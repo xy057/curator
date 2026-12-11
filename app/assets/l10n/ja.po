@@ -380,7 +380,6 @@ msgstr "アニメーション"
 msgid "Another score was opened meanwhile."
 msgstr "その間に別の楽譜が開かれました。"
 
-#: lib/phrase_search_window.dart
 msgid "Any key"
 msgstr "すべての調"
 
@@ -1046,7 +1045,7 @@ msgstr "正確"
 msgid "Expand"
 msgstr "展開"
 
-#: lib/editor_toolbar.dart
+#: lib/editor_toolbar.dart lib/main.dart
 msgid "Export"
 msgstr "書き出す"
 
@@ -1898,7 +1897,6 @@ msgstr "楽譜の順序に戻す"
 msgid "Rests"
 msgstr "休符"
 
-#: lib/phrase_search_window.dart
 msgid "Rhythm"
 msgstr "リズム"
 
@@ -3693,7 +3691,7 @@ msgstr "モデルをテスト"
 msgid "Remove model"
 msgstr "モデルを削除"
 
-#: lib/ai_settings.dart
+#: lib/ai_settings.dart lib/macros.dart
 msgid "Delete “{name}”?"
 msgstr "「{name}」を削除しますか？"
 
@@ -4589,6 +4587,7 @@ msgstr "再生 / 一時停止"
 msgid "Go to end"
 msgstr "末尾へ"
 
+#: lib/main.dart
 msgid "Go to bar or time"
 msgstr "小節または時間へ移動"
 
@@ -5179,7 +5178,7 @@ msgstr "リハーサルマークもブックマークもまだありません"
 msgid "Go to Place"
 msgstr "場所へ移動"
 
-#: assets/plugins/navigator/src/main.lua
+#: lib/main.dart assets/plugins/navigator/src/main.lua
 msgid "Go"
 msgstr "移動"
 
@@ -5295,7 +5294,7 @@ msgstr "奏者配置図を表示"
 msgid "Player Map"
 msgstr "奏者配置図"
 
-#: lib/panel_bar.dart lib/player_map_view.dart
+#: lib/panel_bar.dart lib/player_map_view.dart lib/video_panel.dart
 msgid "No player map"
 msgstr "奏者配置図なし"
 
@@ -7114,3 +7113,73 @@ msgstr "ミュート"
 #: lib/web_player/player_controls.dart
 msgid "Volume"
 msgstr "音量"
+
+msgid "LilyPond path"
+msgstr "LilyPond のパス"
+
+msgid "Include folders"
+msgstr "インクルードフォルダ"
+
+#: lib/main.dart
+msgid "Some included files were left out (too many or too large)."
+msgstr "一部のインクルードファイルは除外されました（多すぎるか大きすぎます）。"
+
+#: lib/main.dart
+msgid "Exported “{name}”."
+msgstr "「{name}」を書き出しました。"
+
+#: lib/main.dart
+msgid "Couldn’t Export Source"
+msgstr "ソースを書き出せませんでした"
+
+#: lib/main.dart
+msgid "Stopped watching LilyPond file."
+msgstr "LilyPond ファイルの監視を停止しました。"
+
+#: lib/main.dart
+msgid "Watching “{name}” for changes."
+msgstr "「{name}」の変更を監視しています。"
+
+#: lib/main.dart
+msgid "LilyPond found an error."
+msgstr "LilyPond でエラーが見つかりました。"
+
+#: lib/main.dart
+msgid "Reloaded “{name}”."
+msgstr "「{name}」を再読み込みしました。"
+
+#: lib/settings_dialog.dart
+msgid "Uses the downloaded build."
+msgstr "ダウンロード済みのビルドを使用します。"
+
+#: lib/settings_dialog.dart
+msgid "Extra folders searched by \\include."
+msgstr "\\include が検索する追加フォルダ。"
+
+#: lib/settings_dialog.dart
+msgid "1 folder"
+msgstr "1 フォルダ"
+
+#: lib/settings_dialog.dart
+msgid "{n} folders"
+msgstr "{n} フォルダ"
+
+#: lib/settings_dialog.dart
+msgid "Export Source…"
+msgstr "ソースを書き出す…"
+
+#: lib/settings_dialog.dart
+msgid "Stop Watching"
+msgstr "監視を停止"
+
+#: lib/settings_dialog.dart
+msgid "Watch File…"
+msgstr "ファイルを監視…"
+
+#: lib/settings_dialog.dart
+msgid "Use System"
+msgstr "システムを使用"
+
+#: lib/settings_dialog.dart
+msgid "Choose…"
+msgstr "選択…"
