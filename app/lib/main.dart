@@ -1051,36 +1051,37 @@ class _AppWindowState extends State<AppWindow> implements PluginWindow {
         // (on macOS the menus' keys still reach them: ⌘W meant for the dialog would close
         // the project under it, its controller with it).
         final free = ModalRoute.of(context)?.isCurrent ?? true;
+        final customizing = page?._customizing ?? false;
         // Edit acts on the score, so not while a text field or a dialog has the keyboard:
         // a key the field leaves unused would otherwise reach the menu.
-        final edit = page != null && !_typing.value && free ? page._edit.value : null;
+        final edit = page != null && !_typing.value && free && !customizing ? page._edit.value : null;
         final commands = page?._commands;
         // The MIDI menu's, for a MIDI project and a score in its MIDI view: a change of the
         // rows' look, greyed out when it changes nothing (a row at its tallest) or a dialog is up.
         final midi = open ? page._midi.value : null;
         VoidCallback? midiLook(MidiLook Function(MidiLook) change) {
           final look = midi?.look, next = look == null ? null : change(look);
-          return next == null || next == look || !free ? null : () => unawaited(page!.controller.setMidiLook(next));
+          return next == null || next == look || !free || customizing ? null : () => unawaited(page!.controller.setMidiLook(next));
         }
         // Each of the app's commands as it can be chosen now, by its id: the menus' items, and
         // what a plugin runs.
         final does = _commands = <String, VoidCallback?>{
-          'about': () => _settings(page: 'About'),
-          'settings': _settings,
+          'about': free ? () => _settings(page: 'About') : null,
+          'settings': free ? _settings : null,
           'newProject': free ? _newProject : null,
           'newLilyPond': free ? _newLilyPond : null,
           'open': free ? _open : null,
           'importScore': free ? _import : null,
           'close': _showing == null || !free ? null : () => _close(_showing!),
           // Enabled but for the demo: Save explains when there is nothing to save.
-          'save': page == null ? _nothingToSave : page._isSample.value ? null : page._save,
-          'saveAs': page == null ? _nothingToSave : page._isSample.value ? null : page._saveAs,
-          'exportVideo': open && page._canExport.value ? page._exportVideo : null,
-          'exportWeb': open && page._canExport.value ? page._exportWeb : null,
-          'followDaw': open && free && (page._followsDaw.value || AttaccaPlugIns.supported) ? page._followDaw : null,
+          'save': !free ? null : page == null ? _nothingToSave : page._isSample.value ? null : page._save,
+          'saveAs': !free ? null : page == null ? _nothingToSave : page._isSample.value ? null : page._saveAs,
+          'exportVideo': open && free && !customizing && page._canExport.value ? page._exportVideo : null,
+          'exportWeb': open && free && !customizing && page._canExport.value ? page._exportWeb : null,
+          'followDaw': open && free && !customizing && (page._followsDaw.value || AttaccaPlugIns.supported) ? page._followDaw : null,
           // Off for now, always (StemEditing stays for Solo / Spotlight).
           // While following a DAW: its recording as the DAW plays it (Attacca Capturer).
-          'recordFromDaw': open && free && page._followsDaw.value ? page._recordFromDaw : null,
+          'recordFromDaw': open && free && !customizing && page._followsDaw.value ? page._recordFromDaw : null,
           'captureStems': null,
           'attaccaSettings': free ? () => _settings(search: 'Attacca') : null,
           'undo': edit != null && edit.undo ? page!.controller.undo : null,
@@ -1090,18 +1091,18 @@ class _AppWindowState extends State<AppWindow> implements PluginWindow {
           'paste': edit != null && edit.paste ? page!._paste : null,
           'delete': edit != null && edit.delete ? commands!.delete : null,
           'selectAll': edit != null && commands!.canSelectAll ? commands.selectAll : null,
-          'findPhrase': open && !_typing.value && free && page.controller.hasNotes ? page._findPhrase : null,
+          'findPhrase': open && !_typing.value && free && !customizing && page.controller.hasNotes ? page._findPhrase : null,
           // Its key has no ⌘: not while a field has the keyboard, which types it (Cura's own too).
-          'cura': open && !_typing.value && free ? page._cura : null,
-          'editMacros': open && free ? page._editMacros : null,
-          'projectSettings': open ? page._projectSettings : null,
-          'showPreview': open ? () => page._showPreview(!page._previewShown) : null,
-          'showTimeline': open ? () => page._showTimeline(!page._timelineShown) : null,
-          'maximizePreview': open ? () => page._maximize(timeline: false) : null,
-          'maximizeTimeline': open ? () => page._maximize(timeline: true) : null,
-          'showPlayerMap': open ? () => settings.playerMap = !settings.playerMap : null,
+          'cura': open && !_typing.value && free && !customizing ? page._cura : null,
+          'editMacros': open && free && !customizing ? page._editMacros : null,
+          'projectSettings': open && free && !customizing ? page._projectSettings : null,
+          'showPreview': open && free && !customizing ? () => page._showPreview(!page._previewShown) : null,
+          'showTimeline': open && free && !customizing ? () => page._showTimeline(!page._timelineShown) : null,
+          'maximizePreview': open && free && !customizing ? () => page._maximize(timeline: false) : null,
+          'maximizeTimeline': open && free && !customizing ? () => page._maximize(timeline: true) : null,
+          'showPlayerMap': open && free && !customizing ? () => settings.playerMap = !settings.playerMap : null,
           // A score's notes in rows where it is engraved, or back: out from under the map too.
-          'showMidiView': open && page._hasMidiView.value
+          'showMidiView': open && free && !customizing && page._hasMidiView.value
               ? () {
                   settings.midiView = !settings.midiView;
                   settings.playerMap = false;
@@ -1113,14 +1114,14 @@ class _AppWindowState extends State<AppWindow> implements PluginWindow {
           'midiShorterRows': midiLook((look) => look.rows(-1)),
           'midiWiderBeats': midiLook((look) => look.beats(1)),
           'midiNarrowerBeats': midiLook((look) => look.beats(-1)),
-          'midiFileTempo': midi == null || !midi.file || midi.fileTempo || !free ? null : page!.controller.useFileTempo,
-          'showTabBar': () => settings.tabBar = !_tabBar,
-          'showAllTabs': _tabBar ? null : () => settings.tabBar = true,
+          'midiFileTempo': midi == null || !midi.file || midi.fileTempo || !free || customizing ? null : page!.controller.useFileTempo,
+          'showTabBar': free ? () => settings.tabBar = !_tabBar : null,
+          'showAllTabs': _tabBar || !free ? null : () => settings.tabBar = true,
           'customizeToolbar': open && free ? page._customizeToolbar : null,
           'previousTab': tabs.isEmpty || !free ? null : () => _step(-1),
           'nextTab': tabs.isEmpty || !free ? null : () => _step(1),
           // The editor's keys, in no menu.
-          if (open && free) ...page._editorCommands,
+          if (open && free && !customizing) ...page._editorCommands,
         }..removeWhere((id, _) => RemoteAi.leaves(id)); // none that asks a remote model while AI is hidden
         return AppMenus(
           keys: KeyMap.of(context),
@@ -1138,6 +1139,7 @@ class _AppWindowState extends State<AppWindow> implements PluginWindow {
           tabBarShown: _tabBar,
           attacca: (state: _attaccaState, following: open && page._followsDaw.value),
           midi: midi == null ? null : (velocity: midi.look.velocity, sharedRange: midi.look.sharedRange, fileTempo: midi.fileTempo),
+          onMenuClosed: _refocusTab,
           child: window!,
         );
       },
@@ -1224,8 +1226,18 @@ class _AppWindowState extends State<AppWindow> implements PluginWindow {
         ),
       );
 
+  void _refocusTab() {
+    if (!mounted || !_free) return;
+    if (_showing case final project?) {
+      final page = project.page;
+      if (page != null && page.mounted && page.widget.showing) page._keys.requestFocus();
+    } else {
+      _homeKeys.requestFocus();
+    }
+  }
+
   Widget _home() => DropTarget(
-        enable: _showing == null,
+        enable: _showing == null && _free,
         onDragEntered: (_) => setState(() => _dropping = true),
         onDragExited: (_) => setState(() => _dropping = false),
         onDragDone: (details) {
@@ -1442,6 +1454,7 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
         onFinished: _curaFinished);
     controller.extensionSettings = settings.extensionSettings;
     controller.saveExtensionSettings = settings.setExtensionSettings;
+    PhraseSearchWindow.restoreTo(controller, _restoreKeys);
     controller.text.unapplied.addListener(_unappliedChanged);
     FocusManager.instance.addListener(_focusChanged);
     document.addListener(_updateWindowTitle);
@@ -1480,13 +1493,17 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
     }
   }
 
+  void _restoreKeys() {
+    if (mounted && widget.showing && (ModalRoute.of(context)?.isCurrent ?? true)) _keys.requestFocus();
+  }
+
   /// Its tab is about to stop showing ([AppWindow] calls it before its rebuild): heard only
   /// while seen, and its windows over the editor would float over another's.
   void _hide() {
     controller.playback.pause();
-    PhraseSearchWindow.close();
+    PhraseSearchWindow.close(restoreFocus: false);
     closeEngravingWindow();
-    CuraBar.close(); // the run goes on
+    CuraBar.close(restoreFocus: false); // the run goes on
   }
 
   void _menusChanged() {
@@ -1564,7 +1581,7 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
     _edit.dispose();
     _shown.dispose();
     _keys.dispose();
-    if (CuraBar.shown.value == _curaRun) CuraBar.close();
+    if (CuraBar.shown.value == _curaRun) CuraBar.close(restoreFocus: false);
     _curaRun.dispose();
     CuraCodeRuns.forget(controller); // its code's conversations
     document.dispose();
@@ -2140,7 +2157,7 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
   /// Find Phrase… (⌘F): its window over the editor.
   void _findPhrase() {
     if (controller.score == null) return;
-    PhraseSearchWindow.show(Overlay.of(context), controller);
+    PhraseSearchWindow.show(Overlay.of(context), controller, onClosed: _restoreKeys);
   }
 
   /// Edit ▸ Cura… (`\`): its bar over the editor, the prompt given the keyboard.
@@ -2646,10 +2663,14 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
   /// ([_customizingPanel]) the timeline's in the tab it shows.
   bool _customizing = false, _customizingPanel = false;
 
-  void _customizeToolbar({bool panel = false}) => setState(() {
-        _customizing = !_customizing;
-        _customizingPanel = panel;
-      });
+  void _customizeToolbar({bool panel = false}) {
+    setState(() {
+      _customizing = !_customizing;
+      _customizingPanel = panel;
+    });
+    _menusChanged();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _restoreKeys());
+  }
 
   /// The toolbar being customized; null while none is.
   BarKind? get _customized => !_customizing ? null : _customizingPanel ? BarKind.ofTab(controller.tab.index) : BarKind.editor;
@@ -2670,8 +2691,9 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
     if (widget.closing) return const SizedBox.shrink();
     return CuraBarPortal(
       run: _curaRun,
+      onClosed: _restoreKeys,
       child: CallbackShortcuts(
-        bindings: _typing ? const {} : _bindings(KeyMap.of(context)),
+        bindings: _customizing ? {const SingleActivator(LogicalKeyboardKey.escape): _customizeToolbar} : _typing ? const {} : _bindings(KeyMap.of(context)),
         child: Focus(
           focusNode: _keys,
           autofocus: true,
@@ -2685,7 +2707,7 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
               }),
             },
             child: DropTarget(
-              enable: widget.showing,
+              enable: widget.showing && !_customizing && (ModalRoute.of(context)?.isCurrent ?? true),
               onDragEntered: (d) => _dragAt(d.globalPosition),
               onDragUpdated: (d) => _dragAt(d.globalPosition),
               onDragExited: (_) => setState(() => _drop = null),
@@ -2847,6 +2869,7 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
       // While the tab bar is hidden, its tabs (Home among them) are a click away.
       onShowTabBar: settings.tabBar ? null : () => settings.tabBar = true,
       readout: _readout,
+      onReadoutClosed: _restoreKeys,
       playerMap: settings.playerMap,
       onPlayerMap: (on) => settings.playerMap = on,
       onMidiView: (on) => settings.midiView = on,

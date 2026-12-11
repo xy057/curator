@@ -33,6 +33,7 @@ class EditorToolbar extends StatelessWidget {
     required this.onVideoRatio,
     this.onShowTabBar,
     this.readout,
+    this.onReadoutClosed,
     this.playerMap = false,
     this.onPlayerMap,
     this.onMidiView,
@@ -65,6 +66,7 @@ class EditorToolbar extends StatelessWidget {
 
   /// The time readout, which ⌘G opens to type where to go.
   final GlobalKey<TimeReadoutState>? readout;
+  final VoidCallback? onReadoutClosed;
 
   /// Where its items are (null: as the app comes); [onLayout] changes that (an item's own
   /// menu, a drop while [customizing]); null: they stay.
@@ -184,7 +186,10 @@ class _EditorItems extends BarItems {
     final c = controller, colors = context.colors;
     switch (item) {
       case BarItem.readout:
-        return Padding(padding: const EdgeInsets.only(left: 10, right: 2), child: TimeReadout(key: bar.readout, controller: c));
+        return Padding(
+          padding: const EdgeInsets.only(left: 10, right: 2),
+          child: TimeReadout(key: bar.readout, controller: c, onClosed: bar.onReadoutClosed),
+        );
       case BarItem.viewSwitch:
         // The score, its notes in rows (where it has them beside its engraving) or the player
         // map in its place: one lit, as a segmented switch.
@@ -267,7 +272,7 @@ class _EditorItems extends BarItems {
     final c = controller;
     switch (item) {
       case BarItem.readout:
-        return [MenuWidget(child: TimeReadout(controller: c))];
+        return [MenuWidget(child: TimeReadout(controller: c, onClosed: bar.onReadoutClosed))];
       case BarItem.viewSwitch:
         return [for (final view in _views(context)) row(context, item, view.show, selected: view.selected, icon: view.glyph, label: view.label.tr)];
       case BarItem.assets:
@@ -453,8 +458,9 @@ class _MidiViewGlyphPainter extends CustomPainter {
 /// "1:10.0 / 1:31.4" and the bar.beat sounding now. A click on either (or ⌘G: [edit]) types
 /// where to go instead: a bar or a time ([Playback.goTo]).
 class TimeReadout extends StatefulWidget {
-  const TimeReadout({super.key, required this.controller});
+  const TimeReadout({super.key, required this.controller, this.onClosed});
   final EditorController controller;
+  final VoidCallback? onClosed;
 
   @override
   State<TimeReadout> createState() => TimeReadoutState();
@@ -526,6 +532,9 @@ class TimeReadoutState extends State<TimeReadout> {
     final before = _before;
     if (before != null && before.context != null && before.canRequestFocus) {
       before.requestFocus();
+    } else if (widget.onClosed case final onClosed?) {
+      _focus.unfocus();
+      onClosed();
     } else {
       _focus.unfocus();
     }

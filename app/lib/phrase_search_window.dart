@@ -31,6 +31,13 @@ class PhraseSearchWindow extends StatefulWidget {
 
   static OverlayEntry? _shown;
   static final _focus = FocusNode(debugLabel: 'Find Phrase');
+  static final _restore = Expando<VoidCallback>();
+  static FocusNode? _before;
+  static EditorController? _owner;
+  static VoidCallback? _onClosed;
+
+  /// Registers where focus returns when [controller]'s window closes and its prior focus has gone.
+  static void restoreTo(EditorController controller, VoidCallback onClosed) => _restore[controller] = onClosed;
 
   /// Whether it is open (folded down or not): the toolbar's button shows it.
   static final shown = ValueNotifier(false);
@@ -40,12 +47,17 @@ class PhraseSearchWindow extends StatefulWidget {
 
   /// Shows it over [overlay], opened out, or opens it out and gives it the keyboard if it is
   /// already there.
-  static void show(OverlayState overlay, EditorController controller) {
+  static void show(OverlayState overlay, EditorController controller, {VoidCallback? onClosed}) {
     _collapsed.value = false;
     if (_shown != null) {
+      if (onClosed != null) _onClosed = onClosed;
       _focus.requestFocus();
       return;
     }
+    final current = FocusManager.instance.primaryFocus;
+    _before = current != null && current != _focus && !_focus.descendants.contains(current) ? current : null;
+    _owner = controller;
+    _onClosed = onClosed;
     late final OverlayEntry entry;
     entry = OverlayEntry(
       builder: (_) => PhraseSearchWindow(
@@ -65,10 +77,25 @@ class PhraseSearchWindow extends StatefulWidget {
   static void toggle(OverlayState overlay, EditorController controller) =>
       _shown != null && !_collapsed.value ? close() : show(overlay, controller);
 
-  static void close() {
+  static void close({bool restoreFocus = true}) {
+    final hadFocus = _focus.hasFocus;
+    final before = _before;
+    final fallback = _onClosed ?? (_owner == null ? null : _restore[_owner!]);
+    _before = null;
+    _onClosed = null;
+    _owner = null;
     _shown?.remove();
     _shown = null;
     shown.value = false;
+    if (restoreFocus && hadFocus) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (before != null && before.context != null && before.canRequestFocus) {
+          before.requestFocus();
+        } else {
+          fallback?.call();
+        }
+      });
+    }
   }
 
   @override
