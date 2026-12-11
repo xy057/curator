@@ -409,6 +409,19 @@ class _Gaps {
   }
 }
 
+/// Whether every file of [texts] contains ONLY Scheme, includes, and commands that
+/// [curaLilyPondGuard] allows Cura to add from scratch: no arbitrary user Scheme, no external
+/// file access (`\epsfile`, `\image`, `\verbatim-file`, `\postscript`, `\bookOutputName`…),
+/// and no `\include` outside [texts]. When true, LilyPond can be safely invoked to verify edits.
+bool curaLilyPondIsSafe(Map<String, String> texts) {
+  final files = texts.keys.toSet();
+  for (final MapEntry(key: path, value: text) in texts.entries) {
+    final others = {for (final e in texts.entries) if (e.key != path) e.key: e.value};
+    if (curaLilyPondGuard('', text, path: path, files: files, others: others) != null) return false;
+  }
+  return true;
+}
+
 /// Why [after] can't take [before]'s place in [path] as Cura wrote it; null: it can. [files]: the
 /// score's files by their path under its root; [others]: the rest of them as they are.
 ///
@@ -870,8 +883,10 @@ List<({String topic, String text})> curaLilyPondDocs(String settings) => [
             'It reads from that its contexts, bars, notes, clefs, keys, times, tempo and rehearsal marks, and draws and plays '
             'it as its own. So a score is written as music for one long line: page breaks, page layout and titles change '
             'nothing Curator shows, while staves, voices, lyrics, notes and marks are what it reads.\n\n'
-            'Only the user engraves (Engrave, ⌘R, or Done): read problems for what LilyPond said when they last did, marked '
-            'stale when the files have changed since. A score whose errors keep LilyPond from engraving can’t be taken: Done '
+            'When the user enables Cura auto-check on a safe score (no custom Scheme outside docs/scheme), '
+            'you may run Engrave to verify your changes and read compiler problems directly; otherwise only the user '
+            'engraves (Engrave, ⌘R, or Done), and problems show what LilyPond said when they last did (marked stale '
+            'when files changed since). A score whose errors keep LilyPond from engraving can’t be taken: Done '
             'shows the errors instead.\n',
       ),
       (topic: 'settings', text: '# curator.ly, included before the score\n\n```lilypond\n${settings.trimRight()}\n```\n'),

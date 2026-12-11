@@ -1751,6 +1751,11 @@ void main() {
         (line: 4, message: 'a string is never ended'),
         (line: 4, message: '{ is never closed'),
       ]);
+      // curaLilyPondIsSafe: allows pure music, safe Scheme constants, and in-project includes; rejects arbitrary Scheme / external files
+      expect(curaLilyPondIsSafe({'main.ly': '\\include "part.ily"\n{ c\'4 }', 'part.ily': 'p = \\relative c\' { c4 #(rgb-color 0 0 0) }'}), isTrue);
+      expect(curaLilyPondIsSafe({'main.ly': '#(system "id")\n{ c\'4 }'}), isFalse);
+      expect(curaLilyPondIsSafe({'main.ly': '\\markup \\epsfile #X #10 #"a.eps"\n{ c\'4 }'}), isFalse);
+      expect(curaLilyPondIsSafe({'main.ly': '\\include "missing.ily"\n{ c\'4 }'}), isFalse);
       // the guard's cost grows with the text, whatever it is (each, quadratic, took 30 s and more): Cura's or the user's
       final clock = Stopwatch()..start();
       for (final text in [

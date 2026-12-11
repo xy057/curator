@@ -877,7 +877,7 @@ msgstr "虛線長度"
 msgid "Default"
 msgstr "預設"
 
-#: lib/ai_settings.dart lib/app_menus.dart lib/macros.dart lib/player_map_view.dart lib/script_editor.dart lib/settings_dialog.dart
+#: lib/ai_settings.dart lib/app_menus.dart lib/lilypond_editor.dart lib/macros.dart lib/player_map_view.dart lib/script_editor.dart lib/settings_dialog.dart
 msgid "Delete"
 msgstr "刪除"
 
@@ -1581,7 +1581,7 @@ msgstr "八度記號"
 msgid "Off"
 msgstr "關閉"
 
-#: lib/ai_settings.dart lib/daw_follow_dialog.dart lib/dialog_kit.dart lib/edit_dialogs.dart lib/lilypond_dialog.dart lib/main.dart lib/pdf_import_changes.dart lib/settings_dialog.dart
+#: lib/ai_settings.dart lib/daw_follow_dialog.dart lib/dialog_kit.dart lib/edit_dialogs.dart lib/lilypond_dialog.dart lib/lilypond_editor.dart lib/main.dart lib/pdf_import_changes.dart lib/settings_dialog.dart
 msgid "OK"
 msgstr "好"
 
@@ -1820,7 +1820,7 @@ msgstr "移除未使用的"
 msgid "Removed: {names}"
 msgstr "移除：{names}"
 
-#: lib/edit_dialogs.dart lib/extensions/connector_view.dart lib/script_editor.dart
+#: lib/edit_dialogs.dart lib/extensions/connector_view.dart lib/lilypond_editor.dart lib/script_editor.dart
 msgid "Rename"
 msgstr "重新命名"
 
@@ -3007,11 +3007,11 @@ msgstr "連音（;）"
 msgid "Whole"
 msgstr "全音符"
 
-#: lib/pdf_import.dart lib/score_editor.dart
+#: lib/lilypond_editor.dart lib/pdf_import.dart lib/score_editor.dart
 msgid "Zoom In"
 msgstr "放大"
 
-#: lib/pdf_import.dart lib/score_editor.dart
+#: lib/lilypond_editor.dart lib/pdf_import.dart lib/score_editor.dart
 msgid "Zoom Out"
 msgstr "縮小"
 
@@ -4962,11 +4962,11 @@ msgstr "使用字母、數字和 _，以 .lua 結尾"
 msgid "Another file has this name"
 msgstr "已有檔案使用此名稱"
 
-#: lib/script_editor.dart
+#: lib/lilypond_editor.dart lib/script_editor.dart
 msgid "New File"
 msgstr "新增檔案"
 
-#: lib/script_editor.dart
+#: lib/lilypond_editor.dart lib/script_editor.dart
 msgid "Rename File"
 msgstr "重新命名檔案"
 
@@ -7183,3 +7183,39 @@ msgstr "使用系統版本"
 #: lib/settings_dialog.dart
 msgid "Choose…"
 msgstr "選擇…"
+
+#: lib/lilypond_editor.dart
+msgid "Enter a relative file path (e.g. parts/flute.ily)."
+msgstr "請輸入相對檔案路徑（如 parts/flute.ily）。"
+
+#: lib/lilypond_editor.dart
+msgid "A file with that name already exists."
+msgstr "已存在同名檔案。"
+
+#: lib/lilypond_editor.dart
+msgid "Files"
+msgstr "檔案"
+
+#: lib/lilypond_editor.dart
+msgid "Allow Cura to engrave (safe scores only)"
+msgstr "允許 Cura 刻譜（僅限安全樂譜）"
+
+#: lib/lilypond_editor.dart
+msgid "Score contains custom Scheme; only you can engrave it."
+msgstr "樂譜包含自訂 Scheme，僅可由你手動刻譜。"
+
+#: lib/lilypond_editor.dart
+msgid "Auto-engrave as you type"
+msgstr "輸入時自動刻譜"
+
+#: lib/lilypond_editor.dart
+msgid "Preview"
+msgstr "預覽"
+
+#: lib/lilypond_editor.dart
+msgid "Stack Preview Below"
+msgstr "將預覽移至下方"
+
+#: lib/lilypond_editor.dart
+msgid "Show Preview Beside"
+msgstr "將預覽移至右側"

@@ -877,7 +877,7 @@ msgstr "破線の長さ"
 msgid "Default"
 msgstr "デフォルト"
 
-#: lib/ai_settings.dart lib/app_menus.dart lib/macros.dart lib/player_map_view.dart lib/script_editor.dart lib/settings_dialog.dart
+#: lib/ai_settings.dart lib/app_menus.dart lib/lilypond_editor.dart lib/macros.dart lib/player_map_view.dart lib/script_editor.dart lib/settings_dialog.dart
 msgid "Delete"
 msgstr "削除"
 
@@ -1581,7 +1581,7 @@ msgstr "オクターブ記号"
 msgid "Off"
 msgstr "オフ"
 
-#: lib/ai_settings.dart lib/daw_follow_dialog.dart lib/dialog_kit.dart lib/edit_dialogs.dart lib/lilypond_dialog.dart lib/main.dart lib/pdf_import_changes.dart lib/settings_dialog.dart
+#: lib/ai_settings.dart lib/daw_follow_dialog.dart lib/dialog_kit.dart lib/edit_dialogs.dart lib/lilypond_dialog.dart lib/lilypond_editor.dart lib/main.dart lib/pdf_import_changes.dart lib/settings_dialog.dart
 msgid "OK"
 msgstr ""
 
@@ -1820,7 +1820,7 @@ msgstr "未使用を削除"
 msgid "Removed: {names}"
 msgstr "削除：{names}"
 
-#: lib/edit_dialogs.dart lib/extensions/connector_view.dart lib/script_editor.dart
+#: lib/edit_dialogs.dart lib/extensions/connector_view.dart lib/lilypond_editor.dart lib/script_editor.dart
 msgid "Rename"
 msgstr "名前を変更"
 
@@ -3007,11 +3007,11 @@ msgstr "連符（;）"
 msgid "Whole"
 msgstr "全音符"
 
-#: lib/pdf_import.dart lib/score_editor.dart
+#: lib/lilypond_editor.dart lib/pdf_import.dart lib/score_editor.dart
 msgid "Zoom In"
 msgstr "拡大"
 
-#: lib/pdf_import.dart lib/score_editor.dart
+#: lib/lilypond_editor.dart lib/pdf_import.dart lib/score_editor.dart
 msgid "Zoom Out"
 msgstr "縮小"
 
@@ -4962,11 +4962,11 @@ msgstr "英字、数字、_ を使い、.lua で終わる名前にします"
 msgid "Another file has this name"
 msgstr "この名前のファイルがすでにあります"
 
-#: lib/script_editor.dart
+#: lib/lilypond_editor.dart lib/script_editor.dart
 msgid "New File"
 msgstr "新規ファイル"
 
-#: lib/script_editor.dart
+#: lib/lilypond_editor.dart lib/script_editor.dart
 msgid "Rename File"
 msgstr "ファイル名を変更"
 
@@ -7183,3 +7183,39 @@ msgstr "システムを使用"
 #: lib/settings_dialog.dart
 msgid "Choose…"
 msgstr "選択…"
+
+#: lib/lilypond_editor.dart
+msgid "Enter a relative file path (e.g. parts/flute.ily)."
+msgstr "相対ファイルパスを入力してください（例：parts/flute.ily）。"
+
+#: lib/lilypond_editor.dart
+msgid "A file with that name already exists."
+msgstr "同じ名前のファイルがすでにあります。"
+
+#: lib/lilypond_editor.dart
+msgid "Files"
+msgstr "ファイル"
+
+#: lib/lilypond_editor.dart
+msgid "Allow Cura to engrave (safe scores only)"
+msgstr "Cura による浄書を許可（安全な楽譜のみ）"
+
+#: lib/lilypond_editor.dart
+msgid "Score contains custom Scheme; only you can engrave it."
+msgstr "カスタム Scheme を含むため、手動でのみ浄書できます。"
+
+#: lib/lilypond_editor.dart
+msgid "Auto-engrave as you type"
+msgstr "入力中に自動で浄書"
+
+#: lib/lilypond_editor.dart
+msgid "Preview"
+msgstr "プレビュー"
+
+#: lib/lilypond_editor.dart
+msgid "Stack Preview Below"
+msgstr "プレビューを下に配置"
+
+#: lib/lilypond_editor.dart
+msgid "Show Preview Beside"
+msgstr "プレビューを横に配置"

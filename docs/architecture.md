@@ -2691,7 +2691,10 @@ keeps, by its name alone), so no path of this computer is kept.
 
 The settings write what the score does too (`LilyPond.settingsVersion`, a revision of them: 4 its
 form, 5 its hairpins, 6 its titles, 7 the order it is played in, 8 one line a score whatever its own
-`\paper`): where each `\repeat volta` ends (each alternative of it that
+`\paper`, 9 auto-height line breaking with `skipBars = ##f` enforced, selective single-score
+engraving via `CURATOR_LILYPOND_SCORE` skipping `\midi`-only scores, `CueVoice`, mid-score
+`\transposition` and `TabNoteHead`, `KeyCancellation`, `LyricText`, `TextSpanner` text,
+per-staff `StaffSymbol` spacing, and `tempoWholesPerMinute` BPM): where each `\repeat volta` ends (each alternative of it that
 goes back, the last too where it does), with where it starts, how many times it is played, which
 alternative and where it is written (its file, named from the score's root, and the line and
 column it starts and ends at: the
@@ -2804,12 +2807,24 @@ errors, they are shown in the editor with what it engraved, which Done keeps. Th
 engraves such a project again even unchanged.
 
 A LilyPond project is a kind of its own (`ProjectKind.lilypond`). Its main file is the project's
-score; its `lilypond` module keeps the files it includes (`lilypond/files/<path>`, each checked
+score; its `lilypond` module keeps the files and relative assets (`\epsfile`, `\image`,
+`\verbatim-file`) it includes (`lilypond/files/<path>`, each checked
 to be a path inside the score's folder, `LilyPondProject.isPath`), the engraving as LilyPond made
-it (`lilypond/score.svg`, `lilypond/score.jsonl`), and the versions of LilyPond and of the settings
-it was made with (`LilyPond.settingsVersion`), so it opens again without LilyPond. Its staves are
-LilyPond's, so none are condensed. Project Info ▸ Score ▸ Edit… opens the LilyPond editor
-(`showLilyPondEditor`); its Done engraves what changed since, waits for the drawing's reading (⌘R's
+it (`lilypond/score.svg`, `lilypond/score.jsonl`), an optional binary cache (`lilypond/score.cclp`,
+`CCLP` v1) to skip re-parsing SVG/JSONL on reopen, and the versions of LilyPond and of the settings
+it was made with (`LilyPond.settingsVersion`), so it opens again without LilyPond. Its rendering
+supports whiteout masking (`VBFlag.paper`, cleared against transparent paper in previews), `<text>`/`<tspan>`
+positioning and rotated text (`Cmd.textRotation`), per-staff `FrozenZone` line spacing, and native
+LilyPond vector outlines for clef/key/time signatures. Its staves are
+LilyPond's, so none are condensed and Verovio-only engraving settings are hidden. Fontconfig caches
+are persisted under `LilyPondFonts`, engraving runs carry a 2-minute timeout and cancel previous
+font-change runs, and Settings ▸ Download Hub lets the user choose a custom LilyPond binary and
+extra `-I` include folders. Project Info ▸ Score offers Edit… (`showLilyPondEditor`), Export Source…
+(`LilySource.exportTo`), and Watch File… (`LilySourceWatcher`) for external editor live reload.
+The LilyPond editor supports creating/renaming/deleting included `.ily` files, preview zoom
+(⌘+/⌘-/⌘0) with a bar-number ruler, stacked vs side-by-side split layout, optional debounced
+auto-engrave, and an opt-in Cura verify toggle (restricted to scores passing `curaLilyPondIsSafe`).
+Its Done engraves what changed since, waits for the drawing's reading (⌘R's
 too, still under way) and stays on one Curator can't read (chord names alone: "LilyPond drew no
 staff."), why shown where the drawing is, the text kept; else the score is replaced with the
 project's edits carried over, as the score editor's is. Project Settings ▸ Engraving ▸ Text font

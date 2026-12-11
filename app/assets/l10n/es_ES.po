@@ -877,7 +877,7 @@ msgstr "Longitud del trazo"
 msgid "Default"
 msgstr "Predeterminado"
 
-#: lib/ai_settings.dart lib/app_menus.dart lib/macros.dart lib/player_map_view.dart lib/script_editor.dart lib/settings_dialog.dart
+#: lib/ai_settings.dart lib/app_menus.dart lib/lilypond_editor.dart lib/macros.dart lib/player_map_view.dart lib/script_editor.dart lib/settings_dialog.dart
 msgid "Delete"
 msgstr "Eliminar"
 
@@ -1581,7 +1581,7 @@ msgstr "Indicaciones de octava"
 msgid "Off"
 msgstr "Desactivado"
 
-#: lib/ai_settings.dart lib/daw_follow_dialog.dart lib/dialog_kit.dart lib/edit_dialogs.dart lib/lilypond_dialog.dart lib/main.dart lib/pdf_import_changes.dart lib/settings_dialog.dart
+#: lib/ai_settings.dart lib/daw_follow_dialog.dart lib/dialog_kit.dart lib/edit_dialogs.dart lib/lilypond_dialog.dart lib/lilypond_editor.dart lib/main.dart lib/pdf_import_changes.dart lib/settings_dialog.dart
 msgid "OK"
 msgstr "Aceptar"
 
@@ -1820,7 +1820,7 @@ msgstr "Quitar los elementos sin usar"
 msgid "Removed: {names}"
 msgstr "Se ha quitado: {names}"
 
-#: lib/edit_dialogs.dart lib/extensions/connector_view.dart lib/script_editor.dart
+#: lib/edit_dialogs.dart lib/extensions/connector_view.dart lib/lilypond_editor.dart lib/script_editor.dart
 msgid "Rename"
 msgstr "Cambiar nombre"
 
@@ -3007,11 +3007,11 @@ msgstr "Grupo de valoración especial (;)"
 msgid "Whole"
 msgstr "Redonda"
 
-#: lib/pdf_import.dart lib/score_editor.dart
+#: lib/lilypond_editor.dart lib/pdf_import.dart lib/score_editor.dart
 msgid "Zoom In"
 msgstr "Acercar"
 
-#: lib/pdf_import.dart lib/score_editor.dart
+#: lib/lilypond_editor.dart lib/pdf_import.dart lib/score_editor.dart
 msgid "Zoom Out"
 msgstr "Alejar"
 
@@ -4962,11 +4962,11 @@ msgstr ""
 msgid "Another file has this name"
 msgstr ""
 
-#: lib/script_editor.dart
+#: lib/lilypond_editor.dart lib/script_editor.dart
 msgid "New File"
 msgstr ""
 
-#: lib/script_editor.dart
+#: lib/lilypond_editor.dart lib/script_editor.dart
 msgid "Rename File"
 msgstr ""
 
@@ -7180,4 +7180,40 @@ msgstr ""
 
 #: lib/settings_dialog.dart
 msgid "Choose…"
+msgstr ""
+
+#: lib/lilypond_editor.dart
+msgid "Enter a relative file path (e.g. parts/flute.ily)."
+msgstr ""
+
+#: lib/lilypond_editor.dart
+msgid "A file with that name already exists."
+msgstr ""
+
+#: lib/lilypond_editor.dart
+msgid "Files"
+msgstr ""
+
+#: lib/lilypond_editor.dart
+msgid "Allow Cura to engrave (safe scores only)"
+msgstr ""
+
+#: lib/lilypond_editor.dart
+msgid "Score contains custom Scheme; only you can engrave it."
+msgstr ""
+
+#: lib/lilypond_editor.dart
+msgid "Auto-engrave as you type"
+msgstr ""
+
+#: lib/lilypond_editor.dart
+msgid "Preview"
+msgstr ""
+
+#: lib/lilypond_editor.dart
+msgid "Stack Preview Below"
+msgstr ""
+
+#: lib/lilypond_editor.dart
+msgid "Show Preview Beside"
 msgstr ""
