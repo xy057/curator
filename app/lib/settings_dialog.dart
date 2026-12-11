@@ -711,6 +711,11 @@ final _categories = <_Category>[
 /// in rows. What only an engraving has isn't offered for one (its pages greyed out, its rows gone).
 bool _engraved(_Context c) => !c.controller!.isMidi;
 
+/// Whether the project open is engraved by Verovio (not MIDI, LilyPond, or PDF): options that
+/// only affect Verovio engraving (condensing, music font, Verovio layout flags) are hidden for
+/// LilyPond and PDF scores so users aren't offered controls that have no effect.
+bool _verovio(_Context c) => !c.controller!.isMidi && !c.controller!.isLilyPond && !c.controller!.isPdf;
+
 /// The open project's settings (Edit ▸ Project Settings…): each change an edit.
 final _projectCategories = <_Category>[
   _Category('Project Info', AppIcon.about, [
@@ -867,7 +872,7 @@ final _projectCategories = <_Category>[
       keywords: 'bracket barline barlines group sections family instrument woodwinds brass strings percussion printed',
     ),
   ]),
-  _Category('Condensing', AppIcon.condense, page: (c) => _CondensingPage(c), enabled: _engraved, [
+  _Category('Condensing', AppIcon.condense, page: (c) => _CondensingPage(c), enabled: _verovio, [
     _Item(
       'All pairs',
       _condensedText,
@@ -905,6 +910,7 @@ final _projectCategories = <_Category>[
       'Dynamics typed as text',
       (_) => 'Engraves “f” set in a music font as a dynamic.',
       (c) => AppSwitch(value: c.controller!.textDynamics, onChanged: c.controller!.setTextDynamics),
+      shown: _verovio,
       keywords: 'flag dynamics text words music font maestro opus sibelius finale import musicxml forte piano',
     ),
     _Item(
@@ -917,12 +923,14 @@ final _projectCategories = <_Category>[
       'Centered lyrics',
       (_) => 'Centers syllables under their notes.',
       (c) => AppSwitch(value: c.controller!.centeredLyrics, onChanged: c.controller!.setCenteredLyrics),
+      shown: _verovio,
       keywords: 'flag lyrics syllables words text centre center align alignment choral',
     ),
     _Item(
       'Dynamics between staves',
       (_) => 'Centers a piano’s or organ’s dynamics between its staves.',
       (c) => AppSwitch(value: c.controller!.dynamicsBetween, onChanged: c.controller!.setDynamicsBetween),
+      shown: _verovio,
       keywords: 'flag dynamics hairpins wedges crescendo diminuendo between staves centre center middle grand staff piano organ keyboard harp',
     ),
   ], saveDefault: (
@@ -1005,7 +1013,7 @@ _Category _typographyCategory() {
             TextKind.captions => (c) => c.controller!.captions.enabled,
             TextKind.tonality => (c) => c.controller!.extensionOn('tonality'),
             TextKind.barNumbers || TextKind.tempoRow => (c) => c.controller!.barNumbers,
-            TextKind(engraved: true) => _engraved,
+            TextKind(engraved: true) => _verovio,
             _ => null,
           },
           keywords: 'font text type typography engraving ${s.kind.label} ${s.kind.isSymbol ? 'music symbol smufl glyph ' : ''}${s.keywords}',
@@ -1030,7 +1038,7 @@ _Category _advancedEngravingCategory() {
           s.title,
           null,
           (c) => EngravingControl(target: target(c), setting: s),
-          shown: _engraved,
+          shown: _verovio,
           group: s.group,
           keywords: 'engrave engraving advanced verovio ${s.group} ${s.keywords} ${s.key}',
         ),
@@ -1155,12 +1163,12 @@ _Category _engravingCategory() {
     saveDefault: _savesTo(target),
     [
       _Item('Music font', null, (c) => MusicFontPicker(controller: c.controller!),
-          shown: _engraved, group: 'Fonts', keywords: 'font smufl bravura leland petaluma notation'),
+          shown: _verovio, group: 'Fonts', keywords: 'font smufl bravura leland petaluma notation'),
       _Item(
         'Embed font',
         null,
         (c) => EmbedFontSwitch(controller: c.controller!),
-        shown: (c) => _engraved(c) && !c.controller!.fonts.music.isBundled, // a bundled one is in every copy of the app
+        shown: (c) => _verovio(c) && !c.controller!.fonts.music.isBundled, // a bundled one is in every copy of the app
         group: 'Fonts',
         keywords: 'font embed include file installed',
       ),
@@ -1179,7 +1187,7 @@ _Category _engravingCategory() {
           s.title,
           null,
           (c) => EngravingControl(target: target(c), setting: s),
-          shown: _engraved,
+          shown: _verovio,
           group: s.group,
           keywords: 'engrave engraving ${s.group} ${s.keywords} ${s.key}',
         ),

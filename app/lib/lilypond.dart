@@ -6,7 +6,7 @@ import 'dart:isolate';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart' show rootBundle;
-import 'package:score_engine/score_engine.dart' show FontFace, LilyPondBook, LilyPondScore, TextFonts;
+import 'package:score_engine/score_engine.dart' show LilyPondBook, LilyPondScore, TextFonts;
 
 import 'app_folders.dart';
 import 'downloader.dart';
@@ -291,8 +291,19 @@ abstract final class LilyPond {
   static const settingsVersion = 9;
 
   /// [svg] and [data] (a run's, or a project's) read as a score on another isolate: a long
-  /// score's takes a while. Static, so its closure takes nothing else along ([LilySource.readApart]).
-  static Future<LilyPondScore> readScore(String svg, String data) => Isolate.run(() => LilyPondScore.read(svg, data));
+  /// score's takes a while. Uses [cache] ([LilyPondScore.toBytes]) when valid to skip XML/JSONL
+  /// parsing. Static, so its closure takes nothing else along ([LilySource.readApart]).
+  static Future<LilyPondScore> readScore(String svg, String data, {Uint8List? cache}) =>
+      Isolate.run(() => LilyPondScore.fromBytes(cache) ?? LilyPondScore.read(svg, data));
+
+  /// Reads [svg]/[data] (or restores from [cache]) on another isolate, returning both the parsed
+  /// [LilyPondScore] and its binary cache bytes for saving.
+  static Future<({LilyPondScore score, Uint8List cache})> readAndCache(String svg, String data, {Uint8List? cache}) =>
+      Isolate.run(() {
+        if (LilyPondScore.fromBytes(cache) case final restored?) return (score: restored, cache: cache!);
+        final score = LilyPondScore.read(svg, data);
+        return (score: score, cache: score.toBytes());
+      });
 
   /// This computer's build; null where LilyPond makes none (Linux on Arm). Windows on Arm runs
   /// the x86-64 build.
@@ -343,13 +354,36 @@ abstract final class LilyPond {
     return family;
   }
 
+  /// Default maximum duration for a single LilyPond run (guards against runaway Scheme/macros).
+  static const defaultTimeout = Duration(minutes: 2);
+
+  /// Persistent cache of extracted Academico OTF files so every engraving doesn't recopy them.
+  static Future<Set<String>> _cachedAcademicoFonts() async {
+    final dir = AppFolders.folder('LilyPondFonts', cached: true);
+    final paths = <String>{};
+    for (final asset in textFontAssets) {
+      final file = File('${dir.path}${Platform.pathSeparator}${asset.split('/').last}');
+      if (!file.existsSync() || file.lengthSync() == 0) {
+        final bytes = await rootBundle.load(asset);
+        file.writeAsBytesSync(Uint8List.sublistView(bytes));
+      }
+      paths.add(file.path);
+    }
+    return paths;
+  }
+
   /// Engraves [source] with Curator's settings, its text in [textFont] (Academico, or a family
   /// installed here: see [textFontFor]), from the very files Curator draws it with, so that it
   /// is spaced as it is drawn; [onlyScore] (0-based layout-score position) engraves only that
-  /// score of a multi-score file; [cancel] stops it. Throws a [StateError] when LilyPond isn't
+  /// score of a multi-score file ([pickedIndex] preserves its original index in the data file);
+  /// [cancel] stops it; [timeout] kills runaway runs. Throws a [StateError] when LilyPond isn't
   /// installed.
   static Future<LilyPondRun> engrave(LilySource source,
-      {String textFont = TextFonts.academico, int? onlyScore, DownloadCancel? cancel}) async {
+      {String textFont = TextFonts.academico,
+      int? onlyScore,
+      int? pickedIndex,
+      Duration timeout = defaultTimeout,
+      DownloadCancel? cancel}) async {
     final program = executable;
     if (program == null) throw StateError('LilyPond is not installed.');
     final work = ScratchSpace.folder('lilypond');
@@ -365,18 +399,12 @@ abstract final class LilyPond {
         ..writeAsStringSync(source.text);
       final settings = File(at('.curator-settings.ly'))
         ..writeAsStringSync(await rootBundle.loadString(settingsAsset));
-      // The text font's files: an installed family's own, else Academico's, written here.
+      // The text font's files: an installed family's own, else cached Academico files.
       final faces = textFont == TextFonts.academico ? null : await TextFonts.faces(textFont);
       final serif = faces == null ? TextFonts.academico : textFont;
-      final fonts = <String>{for (final face in faces?.values ?? const <FontFace>[]) face.path};
-      if (faces == null) {
-        Directory(at('.curator-fonts')).createSync();
-        for (final asset in textFontAssets) {
-          final bytes = await rootBundle.load(asset);
-          final file = File(at('.curator-fonts/${asset.split('/').last}'))..writeAsBytesSync(Uint8List.sublistView(bytes));
-          fonts.add(file.path);
-        }
-      }
+      final fonts = faces == null
+          ? await _cachedAcademicoFonts()
+          : <String>{for (final face in faces.values) face.path};
       final dataFile = File(at('.curator-data.jsonl'));
       final output = at('.curator-out');
       final origin = source.origin;
@@ -404,25 +432,41 @@ abstract final class LilyPond {
         },
       );
       cancel?.whenCancelled(process.kill);
+      var timedOut = false;
+      final timer = Timer(timeout, () {
+        timedOut = true;
+        process.kill();
+      });
       final log = StringBuffer();
       // (What it says isn't always UTF-8: it quotes the line of a file in another encoding.)
       const decoder = Utf8Decoder(allowMalformed: true);
       final out = process.stdout.transform(decoder).forEach(log.write);
       final err = process.stderr.transform(decoder).forEach(log.write);
-      final code = await process.exitCode;
-      await Future.wait([out, err]);
+      final int code;
+      try {
+        code = await process.exitCode;
+        await Future.wait([out, err]);
+      } finally {
+        timer.cancel();
+      }
       if (cancel?.cancelled ?? false) throw const DownloadException(DownloadProblem.cancelled);
+      if (timedOut) throw TimeoutException('LilyPond took too long.', timeout);
       final text = log.toString();
       final problems = parseProblems(text, workPath: work.path);
       final pages = _pages(output);
-      final data = dataFile.existsSync() ? dataFile.readAsStringSync() : null;
+      var data = dataFile.existsSync() ? dataFile.readAsStringSync() : null;
       if (code != 0 && problems.every((p) => !p.error)) {
         problems.add(LilyProblem(text.trim().split('\n').lastOrNull ?? 'LilyPond stopped.', error: true));
       }
       final engraved = pages.isNotEmpty && data != null;
+      if (engraved && onlyScore != null && ((pickedIndex ?? onlyScore) != 0)) {
+        final idx = pickedIndex ?? onlyScore;
+        final header = idx == onlyScore ? '{"t":"picked","s":-1,"index":$idx}\n' : '{"t":"picked","s":-1,"index":$idx,"top":$onlyScore}\n';
+        data = '$header$data';
+      }
       return LilyPondRun(
         pages: engraved ? [for (final page in pages) relativeLinks(page, work.path)] : const [],
-        data: engraved ? relativeData(data, work.path) : null,
+        data: engraved ? relativeData(data!, work.path) : null,
         problems: problems,
         log: text.replaceAll('${work.path}${Platform.pathSeparator}', ''),
       );

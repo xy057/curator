@@ -601,7 +601,7 @@ enum ProjectKind { score, pdf, lilypond, midi }
 @immutable
 class LilyPondProject {
   const LilyPondProject(
-      {this.folder = '', this.files = const {}, required this.svg, required this.data, required this.version, this.settings = 1});
+      {this.folder = '', this.files = const {}, required this.svg, required this.data, required this.version, this.settings = 1, this.cache});
 
   /// Where the main file is under the root, `/` between folders; empty: the root itself.
   final String folder;
@@ -611,6 +611,14 @@ class LilyPondProject {
 
   /// LilyPond's drawing of the score, and what it is ([LilyPondScore.read]).
   final String svg, data;
+
+  /// Optional pre-parsed binary cache ([LilyPondScore.toBytes]) stored beside the SVG/data so
+  /// reopening large scores skips XML/JSONL parsing; older files omit it and fall back to [svg]/[data].
+  final Uint8List? cache;
+
+  /// Returns a copy with [cache] attached.
+  LilyPondProject withCache(Uint8List? cache) =>
+      LilyPondProject(folder: folder, files: files, svg: svg, data: data, version: version, settings: settings, cache: cache);
 
   /// The version of LilyPond that engraved it, and of Curator's settings it was engraved with.
   final String version;

@@ -1013,7 +1013,7 @@ final class _LilyPond extends ProjectModule {
         _ => 1,
       };
 
-  static const _svg = 'lilypond/score.svg', _data = 'lilypond/score.jsonl';
+  static const _svg = 'lilypond/score.svg', _data = 'lilypond/score.jsonl', _cache = 'lilypond/score.cclp';
 
   @override
   Map<String, Object?> write(ProjectState state, ModuleFileWriter files) {
@@ -1030,6 +1030,9 @@ final class _LilyPond extends ProjectModule {
             {'size': '${(bytes.length / (1 << 20)).ceil()}', 'most': '${LilyPondProject.maxEngraving >> 20}'}));
       }
       files(entry, bytes);
+    }
+    if (lilypond.cache case final cache? when cache.length <= LilyPondProject.maxEngraving) {
+      files(_cache, cache);
     }
     return {
       'version': lilypond.version,
@@ -1066,6 +1069,7 @@ final class _LilyPond extends ProjectModule {
     }
 
     final settings = r.number('settings')?.toInt() ?? 1;
+    final cache = files(_cache, limit: LilyPondProject.maxEngraving);
     return state.copyWith(
       lilypond: () => LilyPondProject(
         version: r.string('version', required: true)!,
@@ -1074,6 +1078,7 @@ final class _LilyPond extends ProjectModule {
         files: included,
         svg: text(_svg),
         data: text(_data),
+        cache: cache,
       ),
     );
   }

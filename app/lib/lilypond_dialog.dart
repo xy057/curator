@@ -15,8 +15,8 @@ import 'ui_kit.dart';
 /// score engraved once it is in. Null when cancelled or gone to the Download Hub; throws what
 /// running LilyPond threw.
 Future<LilyPondRun?> engraveWithLilyPond(BuildContext context, LilySource source,
-    {String textFont = TextFonts.academico, required VoidCallback downloadHub}) async {
-  final outcome = await _ask(context, source, textFont, downloadHub);
+    {String textFont = TextFonts.academico, int? onlyScore, int? pickedIndex, required VoidCallback downloadHub}) async {
+  final outcome = await _ask(context, source, textFont, downloadHub, onlyScore: onlyScore, pickedIndex: pickedIndex);
   if (outcome?.error case final error?) Error.throwWithStackTrace(error, outcome!.stack ?? StackTrace.current);
   return outcome?.run;
 }
@@ -26,9 +26,12 @@ Future<LilyPondRun?> engraveWithLilyPond(BuildContext context, LilySource source
 Future<bool> ensureLilyPond(BuildContext context, {required VoidCallback downloadHub}) async =>
     LilyPond.installed || ((await _ask(context, null, TextFonts.academico, downloadHub))?.ready ?? false);
 
-Future<_Outcome?> _ask(BuildContext context, LilySource? source, String textFont, VoidCallback downloadHub) async {
+Future<_Outcome?> _ask(BuildContext context, LilySource? source, String textFont, VoidCallback downloadHub,
+    {int? onlyScore, int? pickedIndex}) async {
   final outcome = await showAppDialog<_Outcome>(
-      context: context, barrierDismissible: false, builder: (_) => LilyPondDialog(source: source, textFont: textFont));
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => LilyPondDialog(source: source, textFont: textFont, onlyScore: onlyScore, pickedIndex: pickedIndex));
   if (outcome?.downloadHub ?? false) downloadHub();
   return outcome;
 }
@@ -46,9 +49,10 @@ class _Outcome {
 /// [engraveWithLilyPond]'s dialog, and [ensureLilyPond]'s ([source] null: nothing to engrave).
 @visibleForTesting
 class LilyPondDialog extends StatefulWidget {
-  const LilyPondDialog({super.key, this.source, this.textFont = TextFonts.academico});
+  const LilyPondDialog({super.key, this.source, this.textFont = TextFonts.academico, this.onlyScore, this.pickedIndex});
   final LilySource? source;
   final String textFont;
+  final int? onlyScore, pickedIndex;
 
   @override
   State<LilyPondDialog> createState() => _LilyPondDialogState();
@@ -95,7 +99,12 @@ class _LilyPondDialogState extends State<LilyPondDialog> {
     if (mounted) setState(() {});
     _Outcome outcome;
     try {
-      outcome = _Outcome(run: await LilyPond.engrave(widget.source!, textFont: widget.textFont, cancel: cancel));
+      var run = await LilyPond.engrave(widget.source!,
+          textFont: widget.textFont, onlyScore: widget.onlyScore, pickedIndex: widget.pickedIndex, cancel: cancel);
+      if (!run.engraved && widget.onlyScore != null && !cancel.cancelled) {
+        run = await LilyPond.engrave(widget.source!, textFont: widget.textFont, cancel: cancel);
+      }
+      outcome = _Outcome(run: run);
     } catch (e, stack) {
       outcome = _Outcome(error: e, stack: stack);
     }

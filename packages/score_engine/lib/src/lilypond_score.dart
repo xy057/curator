@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 
 import 'display_list.dart';
 import 'engraving.dart';
+import 'engraving_file.dart';
 import 'engraving_writer.dart';
 import 'lilypond_svg.dart';
 import 'musicxml_kit.dart' show writtenFifthsOf, xmlEscaped;
@@ -85,6 +86,102 @@ class LilyPondScore {
   /// Reads LilyPond's [svg] and the [data] file its run with Curator's settings wrote. Throws a
   /// [FormatException] when they hold no score.
   static LilyPondScore read(String svg, String data) => _Reader(data, readLilyPondSvg(svg, unit: unit)).read();
+
+  static const _cacheMagic = [0x43, 0x43, 0x4C, 0x50]; // CCLP
+  static const _cacheVersion = 1;
+
+  /// Serializes this parsed score into a compact binary cache (`CCLP`) so reopening a project
+  /// skips SVG XML parsing, JSONL parsing, and MusicXML generation.
+  Uint8List toBytes() {
+    final engBytes = EngravingFile.write(engraving);
+    final xmlBytes = utf8.encode(musicXML);
+    final metaBytes = utf8.encode(jsonEncode({
+      'links': [
+        for (final l in links) [l.staff, l.bounds.left, l.bounds.top, l.bounds.right, l.bounds.bottom, l.file, l.line, l.column],
+      ],
+      'keys': [for (final k in _keys) [k.x, k.fifths]],
+      'keyShift': _keyShift,
+      'times': [for (final t in _times) [t.staff, t.x, t.count, t.unit, t.symbol, t.summands]],
+      'barlineCommands': _barlineCommands,
+      'timeCommands': _timeCommands,
+      'referenceTop': _referenceTop,
+    }));
+    Uint8List u32(int n) => Uint8List(4)..buffer.asByteData().setUint32(0, n, Endian.little);
+    final out = BytesBuilder(copy: false)
+      ..add(_cacheMagic)
+      ..add(u32(_cacheVersion));
+    for (final p in [engBytes, xmlBytes, metaBytes]) {
+      out
+        ..add(u32(p.length))
+        ..add(p);
+    }
+    return out.takeBytes();
+  }
+
+  /// Restores a score written by [toBytes]; returns null when [bytes] is missing, damaged, or
+  /// from another cache version (callers fall back to [read]).
+  static LilyPondScore? fromBytes(Uint8List? bytes) {
+    if (bytes == null || bytes.length < 20) return null;
+    for (var i = 0; i < 4; i++) {
+      if (bytes[i] != _cacheMagic[i]) return null;
+    }
+    try {
+      final view = ByteData.sublistView(bytes);
+      var at = 4;
+      int u32() {
+        if (at + 4 > bytes.length) throw const FormatException();
+        return view.getUint32((at += 4) - 4, Endian.little);
+      }
+
+      Uint8List part() {
+        final len = u32();
+        if (len > bytes.length - at) throw const FormatException();
+        return Uint8List.sublistView(bytes, at, at += len);
+      }
+
+      if (u32() != _cacheVersion) return null;
+      final engBytes = part(), xmlBytes = part(), metaBytes = part();
+      final engraving = EngravingFile.read(engBytes);
+      final musicXML = utf8.decode(xmlBytes);
+      final meta = jsonDecode(utf8.decode(metaBytes)) as Map<String, Object?>;
+      double d(Object? v) => (v as num).toDouble();
+      List<Object?> list(Object? v) => v as List<Object?>;
+      return LilyPondScore._(
+        engraving: engraving,
+        musicXML: musicXML,
+        links: List.unmodifiable([
+          for (final row in list(meta['links']).map(list))
+            LilyLink(
+              staff: row[0] as int,
+              bounds: ui.Rect.fromLTRB(d(row[1]), d(row[2]), d(row[3]), d(row[4])),
+              file: row[5] as String,
+              line: row[6] as int,
+              column: row[7] as int,
+            ),
+        ]),
+        keys: [for (final row in list(meta['keys']).map(list)) (x: d(row[0]), fifths: row[1] as int)],
+        keyShift: meta['keyShift'] as int,
+        times: [
+          for (final row in list(meta['times']).map(list))
+            TimeSignature(
+              staff: row[0] as int,
+              x: d(row[1]),
+              commandStart: 0,
+              commandCount: 0,
+              count: row[2] as int,
+              unit: row[3] as int,
+              symbol: row[4] as int?,
+              summands: [for (final s in list(row[5])) s as int],
+            ),
+        ],
+        barlineCommands: [for (final n in list(meta['barlineCommands'])) n as int],
+        timeCommands: [for (final n in list(meta['timeCommands'])) n as int],
+        referenceTop: d(meta['referenceTop']),
+      );
+    } catch (_) {
+      return null;
+    }
+  }
 
   /// The link drawn nearest [point] on [staff] (0: on any), within [slack] device units; null
   /// when there is none.

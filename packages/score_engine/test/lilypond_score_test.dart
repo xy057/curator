@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:typed_data';
 import 'dart:ui';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -551,6 +552,23 @@ void main() {
         expect(custom.engraving.signatures.whereType<KeySignature>().single.fifths, 0);
         expect(cz.maxKeyColumn, greaterThan(2.5));
         cz.dispose();
+      }
+
+      // Binary CCLP cache round-trips LilyPondScore (engraving, musicXML, links, and spacer data).
+      {
+        final bytes = score.toBytes();
+        final restored = LilyPondScore.fromBytes(bytes);
+        expect(restored, isNotNull);
+        expect(restored!.musicXML, score.musicXML);
+        expect(restored.engraving.commandCount, score.engraving.commandCount);
+        expect(restored.engraving.staves.length, score.engraving.staves.length);
+        expect(restored.links.length, score.links.length);
+        expect(restored.linksOnLine('/score/fixture.ly', 14), hasLength(score.linksOnLine('/score/fixture.ly', 14).length));
+        const spacer = VerticalSpacer(id: 'spacer-c', key: SpacerKey.bFlat, lines: true);
+        final spaced = LoadedScore.fromLilyPond(restored, const EngraveRequest(spacers: [spacer]));
+        expect(spaced.engraving.staves.length, 7);
+        expect(LilyPondScore.fromBytes(null), isNull);
+        expect(LilyPondScore.fromBytes(Uint8List.fromList([1, 2, 3, 4])), isNull);
       }
     }
   });

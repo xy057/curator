@@ -2617,7 +2617,10 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
     final textFont = await LilyPond.textFontFor(controller.fonts.text);
     if (!mounted) return;
     LilyPondRun? run;
-    await _guard(() async => run = await engraveWithLilyPond(context, source, textFont: textFont, downloadHub: widget.onDownloadHub),
+    final picked = LilyPondBook.pickedIn(lilypond.data), top = LilyPondBook.layoutPositionIn(lilypond.data);
+    await _guard(
+        () async => run = await engraveWithLilyPond(context, source,
+            textFont: textFont, onlyScore: top, pickedIndex: picked, downloadHub: widget.onDownloadHub),
         title: 'Couldn’t Edit Score'.tr);
     // Another score put in meanwhile: this one's engraving isn't its.
     if (run == null || !mounted || !identical(controller.lilypond, lilypond)) return;
