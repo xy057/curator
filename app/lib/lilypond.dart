@@ -6,7 +6,7 @@ import 'dart:isolate';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart' show rootBundle;
-import 'package:score_engine/score_engine.dart' show FontFace, LilyPondBook, LilyPondScore, TextFonts;
+import 'package:score_engine/score_engine.dart' show LilyPondBook, LilyPondScore, TextFonts;
 
 import 'app_folders.dart';
 import 'downloader.dart';
@@ -57,12 +57,16 @@ class LilyProblem {
 /// it includes and isn't kept is looked for too; none for a project's.
 @immutable
 class LilySource {
-  const LilySource({required this.name, required this.text, this.folder = '', this.files = const {}, this.origin});
+  const LilySource({required this.name, required this.text, this.folder = '', this.files = const {}, this.origin, this.truncated = false});
   final String name;
   final String text;
   final String folder;
   final Map<String, Uint8List> files;
   final String? origin;
+
+  /// True when [read] hit [LilyPondProject.maxFiles] or [LilyPondProject.maxIncluded] and left
+  /// further included files out.
+  final bool truncated;
 
   /// Whether [other] is the same score: its main file's name and text, its folder and files.
   bool sameAs(LilySource other) =>
@@ -127,10 +131,23 @@ melody = \\relative c'' {
   /// How many folders above the main file's an include may reach.
   static const maxUp = 3;
 
-  /// [path]'s score with the files it includes (`\include "…"`, each found from the folder of
-  /// the file that includes it, else from the main file's, as LilyPond does run from there, and as
-  /// [engrave] has it look; as far as they go: not on another drive, nor more than [maxUp] folders
-  /// up), rooted where the highest of them is.
+  /// Writes the main file and all included files under [directory], preserving [folder] structure.
+  void exportTo(Directory directory) {
+    directory.createSync(recursive: true);
+    String at(String relative) => [directory.path, ...relative.split('/')].join(Platform.pathSeparator);
+    File(at(path))
+      ..parent.createSync(recursive: true)
+      ..writeAsStringSync(text);
+    for (final MapEntry(key: p, value: bytes) in files.entries) {
+      File(at(p))
+        ..parent.createSync(recursive: true)
+        ..writeAsBytesSync(bytes);
+    }
+  }
+
+  /// [path]'s score with the files it includes (`\include "…"` and relative assets in `\epsfile`,
+  /// `\image`, `\verbatim-file`), each found from the folder of the file that names it, else from
+  /// the main file's, rooted where the highest of them is.
   static LilySource read(String path) {
     final file = File(path).absolute;
     final origin = file.parent.path;
@@ -139,32 +156,41 @@ melody = \\relative c'' {
     final found = <String, Uint8List>{};
     var total = 0;
     var full = false;
-    void include(String text, List<String> from) {
-      for (final m in _includes.allMatches(_withoutComments(text))) {
-        if (full) return;
-        final name = m.group(1)!.replaceAll(r'\', '/');
-        if (name.startsWith('/') || name.contains(':')) continue; // a path of this computer's: LilyPond's own, or elsewhere
-        // From the including file's folder, else from the main file's (an older score's way, as
-        // before LilyPond 2.24): the first that is there.
-        for (final segments in [_resolved([...from, ...name.split('/')]), if (from.isNotEmpty) _resolved(name.split('/'))]) {
-          final up = segments.takeWhile((s) => s == '..').length;
-          if (up > maxUp || up == segments.length) continue;
-          final relative = segments.join('/');
-          if (found.containsKey(relative)) break;
-          final included = File([origin, ...segments].join(Platform.pathSeparator));
-          if (!included.existsSync()) continue; // LilyPond's own (english.ly…), or not there
-          final bytes = included.readAsBytesSync();
-          total += bytes.length;
-          if (total > LilyPondProject.maxIncluded || found.length >= LilyPondProject.maxFiles) {
-            full = true;
-            return;
-          }
-          found[relative] = bytes;
-          include(utf8.decode(bytes, allowMalformed: true), segments.sublist(0, segments.length - 1));
-          break;
+    late void Function(String text, List<String> from) include;
+    void take(String name, List<String> from, {required bool recurse}) {
+      if (full) return;
+      final clean = name.replaceAll(r'\', '/');
+      if (clean.startsWith('/') || clean.contains(':')) return; // absolute path or drive letter
+      for (final segments in [_resolved([...from, ...clean.split('/')]), if (from.isNotEmpty) _resolved(clean.split('/'))]) {
+        final up = segments.takeWhile((s) => s == '..').length;
+        if (up > maxUp || up == segments.length) continue;
+        final relative = segments.join('/');
+        if (found.containsKey(relative)) break;
+        final included = File([origin, ...segments].join(Platform.pathSeparator));
+        if (!included.existsSync()) continue; // LilyPond's own (english.ly…), or not there
+        final bytes = included.readAsBytesSync();
+        total += bytes.length;
+        if (total > LilyPondProject.maxIncluded || found.length >= LilyPondProject.maxFiles) {
+          full = true;
+          return;
         }
+        found[relative] = bytes;
+        if (recurse) include(utf8.decode(bytes, allowMalformed: true), segments.sublist(0, segments.length - 1));
+        break;
       }
     }
+
+    include = (String text, List<String> from) {
+      final clean = _withoutComments(text);
+      for (final m in _includes.allMatches(clean)) {
+        if (full) return;
+        take(m.group(1)!, from, recurse: true);
+      }
+      for (final m in _assets.allMatches(clean)) {
+        if (full) return;
+        take(m.group(1)!, from, recurse: false);
+      }
+    };
 
     include(text, const []);
     // The folders between the root and the main file's: as many as the files reach up, while
@@ -183,6 +209,7 @@ melody = \\relative c'' {
           ?_rooted(relative, above): bytes,
       },
       origin: origin,
+      truncated: full,
     );
   }
 
@@ -210,6 +237,7 @@ melody = \\relative c'' {
   }
 
   static final _includes = RegExp(r'\\include\s*"([^"]+)"');
+  static final _assets = RegExp(r'\\(?:verbatim-file|epsfile\s+#\S+\s+#\S+\s*#?|image\s+#\S+\s+#\S+\s*#?)\s*"([^"]+)"');
 
   /// [read] on another isolate. Called from a static function, so its closure takes nothing else
   /// along: one made beside code that uses an object's state would take that too, which can't be
@@ -279,18 +307,31 @@ abstract final class LilyPond {
   static const version = '2.26.0';
 
   /// The revision of Curator's settings ([settingsAsset]) a project's engraving was made with:
-  /// one older than this build's can be engraved again from its source. 8: a line a score however
+  /// one older than this build's can be engraved again from its source. 9: auto-height one-line
+  /// breaking, uncompressed multi-measure rests, selective single-score engraving, TextSpanner,
+  /// LyricText, tempoWholesPerMinute, and per-staff staff-space; 8: a line a score however
   /// the score's own \paper breaks its pages; 7: the order it is played
   /// in written, as LilyPond unfolds it (a percent repeat's copy, a cadenza's bars, where a repeat
   /// is written too); 6: titles written; 5:
   /// hairpins written; 4: the score's form written (repeats' times, segni, codas, D.S., D.C. and
   /// Fine); 3: text set in the project's text font ([engrave]); 2 in Academico; 1 in the system's
   /// serif.
-  static const settingsVersion = 8;
+  static const settingsVersion = 9;
 
   /// [svg] and [data] (a run's, or a project's) read as a score on another isolate: a long
-  /// score's takes a while. Static, so its closure takes nothing else along ([LilySource.readApart]).
-  static Future<LilyPondScore> readScore(String svg, String data) => Isolate.run(() => LilyPondScore.read(svg, data));
+  /// score's takes a while. Uses [cache] ([LilyPondScore.toBytes]) when valid to skip XML/JSONL
+  /// parsing. Static, so its closure takes nothing else along ([LilySource.readApart]).
+  static Future<LilyPondScore> readScore(String svg, String data, {Uint8List? cache}) =>
+      Isolate.run(() => LilyPondScore.fromBytes(cache) ?? LilyPondScore.read(svg, data));
+
+  /// Reads [svg]/[data] (or restores from [cache]) on another isolate, returning both the parsed
+  /// [LilyPondScore] and its binary cache bytes for saving.
+  static Future<({LilyPondScore score, Uint8List cache})> readAndCache(String svg, String data, {Uint8List? cache}) =>
+      Isolate.run(() {
+        if (LilyPondScore.fromBytes(cache) case final restored?) return (score: restored, cache: cache!);
+        final score = LilyPondScore.read(svg, data);
+        return (score: score, cache: score.toBytes());
+      });
 
   /// This computer's build; null where LilyPond makes none (Linux on Arm). Windows on Arm runs
   /// the x86-64 build.
@@ -306,16 +347,52 @@ abstract final class LilyPond {
         _ => null,
       };
 
+  /// User-configured LilyPond executable path (Settings ▸ Download Hub); empty uses Curator's
+  /// downloaded build in [folder].
+  static String customExecutable = '';
+
+  /// Extra `--include` directories (e.g. openLilyLib, custom style libraries) passed to LilyPond.
+  static List<String> extraIncludes = const [];
+
   /// Where it is installed: `LilyPond/<version>` in the app's data folder.
   static Directory get folder => Directory([AppFolders.data.path, 'LilyPond', version].join(Platform.pathSeparator));
 
-  /// Its program, when it is installed.
-  static File? get executable {
+  /// The downloaded official build's binary, if present.
+  static File? get bundledExecutable {
     final file = File([folder.path, 'bin', Platform.isWindows ? 'lilypond.exe' : 'lilypond'].join(Platform.pathSeparator));
     return file.existsSync() ? file : null;
   }
 
+  static bool get bundledInstalled => bundledExecutable != null;
+
+  /// Whether a valid custom LilyPond executable is configured.
+  static bool get usingCustom => customExecutable.isNotEmpty && File(customExecutable).existsSync();
+
+  /// Its program, when installed (custom path if configured and present, else the downloaded build).
+  static File? get executable {
+    if (customExecutable.isNotEmpty) {
+      final custom = File(customExecutable);
+      if (custom.existsSync()) return custom;
+    }
+    return bundledExecutable;
+  }
+
   static bool get installed => executable != null;
+
+  /// Looks for a system-installed LilyPond binary (Homebrew, /usr/local, PATH); null when none.
+  static String? detectSystemLilyPond() {
+    final name = Platform.isWindows ? 'lilypond.exe' : 'lilypond';
+    final candidates = <String>[
+      if (Platform.isMacOS) ...['/opt/homebrew/bin/lilypond', '/usr/local/bin/lilypond'],
+      if (Platform.isLinux) ...['/usr/bin/lilypond', '/usr/local/bin/lilypond'],
+      for (final dir in (Platform.environment['PATH'] ?? '').split(Platform.isWindows ? ';' : ':'))
+        if (dir.isNotEmpty) '$dir${Platform.pathSeparator}$name',
+    ];
+    for (final p in candidates) {
+      if (File(p).existsSync()) return p;
+    }
+    return null;
+  }
 
   /// The file names LilyPond scores have (a score, a file one includes).
   static const extensions = ['ly', 'ily'];
@@ -341,11 +418,36 @@ abstract final class LilyPond {
     return family;
   }
 
+  /// Default maximum duration for a single LilyPond run (guards against runaway Scheme/macros).
+  static const defaultTimeout = Duration(minutes: 2);
+
+  /// Persistent cache of extracted Academico OTF files so every engraving doesn't recopy them.
+  static Future<Set<String>> _cachedAcademicoFonts() async {
+    final dir = AppFolders.folder('LilyPondFonts', cached: true);
+    final paths = <String>{};
+    for (final asset in textFontAssets) {
+      final file = File('${dir.path}${Platform.pathSeparator}${asset.split('/').last}');
+      if (!file.existsSync() || file.lengthSync() == 0) {
+        final bytes = await rootBundle.load(asset);
+        file.writeAsBytesSync(Uint8List.sublistView(bytes));
+      }
+      paths.add(file.path);
+    }
+    return paths;
+  }
+
   /// Engraves [source] with Curator's settings, its text in [textFont] (Academico, or a family
   /// installed here: see [textFontFor]), from the very files Curator draws it with, so that it
-  /// is spaced as it is drawn; [cancel] stops it. Throws a [StateError] when LilyPond isn't
+  /// is spaced as it is drawn; [onlyScore] (0-based layout-score position) engraves only that
+  /// score of a multi-score file ([pickedIndex] preserves its original index in the data file);
+  /// [cancel] stops it; [timeout] kills runaway runs. Throws a [StateError] when LilyPond isn't
   /// installed.
-  static Future<LilyPondRun> engrave(LilySource source, {String textFont = TextFonts.academico, DownloadCancel? cancel}) async {
+  static Future<LilyPondRun> engrave(LilySource source,
+      {String textFont = TextFonts.academico,
+      int? onlyScore,
+      int? pickedIndex,
+      Duration timeout = defaultTimeout,
+      DownloadCancel? cancel}) async {
     final program = executable;
     if (program == null) throw StateError('LilyPond is not installed.');
     final work = ScratchSpace.folder('lilypond');
@@ -361,18 +463,12 @@ abstract final class LilyPond {
         ..writeAsStringSync(source.text);
       final settings = File(at('.curator-settings.ly'))
         ..writeAsStringSync(await rootBundle.loadString(settingsAsset));
-      // The text font's files: an installed family's own, else Academico's, written here.
+      // The text font's files: an installed family's own, else cached Academico files.
       final faces = textFont == TextFonts.academico ? null : await TextFonts.faces(textFont);
       final serif = faces == null ? TextFonts.academico : textFont;
-      final fonts = <String>{for (final face in faces?.values ?? const <FontFace>[]) face.path};
-      if (faces == null) {
-        Directory(at('.curator-fonts')).createSync();
-        for (final asset in textFontAssets) {
-          final bytes = await rootBundle.load(asset);
-          final file = File(at('.curator-fonts/${asset.split('/').last}'))..writeAsBytesSync(Uint8List.sublistView(bytes));
-          fonts.add(file.path);
-        }
-      }
+      final fonts = faces == null
+          ? await _cachedAcademicoFonts()
+          : <String>{for (final face in faces.values) face.path};
       final dataFile = File(at('.curator-data.jsonl'));
       final output = at('.curator-out');
       final origin = source.origin;
@@ -387,33 +483,56 @@ abstract final class LilyPond {
           // where LilyPond is run from it; first the score's own, as the project keeps them.
           '--include=${main.parent.path}',
           if (origin != null && Directory(origin).existsSync()) '--include=$origin',
+          for (final dir in extraIncludes)
+            if (dir.isNotEmpty && Directory(dir).existsSync()) '--include=$dir',
           '-o',
           output,
           main.path,
         ],
         workingDirectory: work.path,
-        environment: {'CURATOR_LILYPOND_DATA': dataFile.path, 'CURATOR_LILYPOND_FONTS': fonts.join('\n'), 'CURATOR_LILYPOND_SERIF': serif},
+        environment: {
+          'CURATOR_LILYPOND_DATA': dataFile.path,
+          'CURATOR_LILYPOND_FONTS': fonts.join('\n'),
+          'CURATOR_LILYPOND_SERIF': serif,
+          if (onlyScore != null) 'CURATOR_LILYPOND_SCORE': '$onlyScore',
+        },
       );
       cancel?.whenCancelled(process.kill);
+      var timedOut = false;
+      final timer = Timer(timeout, () {
+        timedOut = true;
+        process.kill();
+      });
       final log = StringBuffer();
       // (What it says isn't always UTF-8: it quotes the line of a file in another encoding.)
       const decoder = Utf8Decoder(allowMalformed: true);
       final out = process.stdout.transform(decoder).forEach(log.write);
       final err = process.stderr.transform(decoder).forEach(log.write);
-      final code = await process.exitCode;
-      await Future.wait([out, err]);
+      final int code;
+      try {
+        code = await process.exitCode;
+        await Future.wait([out, err]);
+      } finally {
+        timer.cancel();
+      }
       if (cancel?.cancelled ?? false) throw const DownloadException(DownloadProblem.cancelled);
+      if (timedOut) throw TimeoutException('LilyPond took too long.', timeout);
       final text = log.toString();
       final problems = parseProblems(text, workPath: work.path);
       final pages = _pages(output);
-      final data = dataFile.existsSync() ? dataFile.readAsStringSync() : null;
+      var data = dataFile.existsSync() ? dataFile.readAsStringSync() : null;
       if (code != 0 && problems.every((p) => !p.error)) {
         problems.add(LilyProblem(text.trim().split('\n').lastOrNull ?? 'LilyPond stopped.', error: true));
       }
       final engraved = pages.isNotEmpty && data != null;
+      if (engraved && onlyScore != null && ((pickedIndex ?? onlyScore) != 0)) {
+        final idx = pickedIndex ?? onlyScore;
+        final header = idx == onlyScore ? '{"t":"picked","s":-1,"index":$idx}\n' : '{"t":"picked","s":-1,"index":$idx,"top":$onlyScore}\n';
+        data = '$header$data';
+      }
       return LilyPondRun(
         pages: engraved ? [for (final page in pages) relativeLinks(page, work.path)] : const [],
-        data: engraved ? relativeData(data, work.path) : null,
+        data: engraved ? relativeData(data!, work.path) : null,
         problems: problems,
         log: text.replaceAll('${work.path}${Platform.pathSeparator}', ''),
       );
@@ -575,8 +694,10 @@ abstract final class LilyPond {
   /// Its convert-ly, which updates a score written for an older LilyPond to this one's syntax, as
   /// a command (on Windows its script, run by the Python it comes with); null when it isn't here.
   static List<String>? get _convertLy {
-    if (!installed) return null;
-    String at(String name) => [folder.path, 'bin', name].join(Platform.pathSeparator);
+    final exe = executable;
+    if (exe == null) return null;
+    final binDir = exe.parent.path;
+    String at(String name) => [binDir, name].join(Platform.pathSeparator);
     final command = Platform.isWindows ? [at('python.exe'), at('convert-ly.py')] : [at('convert-ly')];
     return command.every((p) => File(p).existsSync()) ? command : null;
   }
@@ -798,5 +919,53 @@ class LilyPondInstaller extends ChangeNotifier {
     _stage = stage;
     _failure = failure;
     notifyListeners();
+  }
+}
+
+/// Watches a LilyPond score on disk (its main `.ly` file and surrounding folder) for saves from
+/// external editors (Frescobaldi, VS Code, Neovim) and calls [onChanged] with the freshly read
+/// [LilySource] whenever its main file or any included file changes.
+class LilySourceWatcher {
+  LilySourceWatcher({required this.filePath, required this.onChanged, this.debounce = const Duration(milliseconds: 400)});
+
+  final String filePath;
+  final void Function(LilySource source) onChanged;
+  final Duration debounce;
+
+  StreamSubscription<FileSystemEvent>? _sub;
+  Timer? _timer;
+  LilySource? _last;
+  bool _disposed = false;
+
+  Future<void> start({LilySource? initial}) async {
+    _last = initial;
+    final dir = File(filePath).absolute.parent;
+    if (!dir.existsSync()) return;
+    _sub = dir.watch(recursive: true).listen(_onEvent, onError: (_) {});
+  }
+
+  void _onEvent(FileSystemEvent event) {
+    if (_disposed) return;
+    final lower = event.path.toLowerCase();
+    if (!lower.endsWith('.ly') && !lower.endsWith('.ily')) return;
+    _timer?.cancel();
+    _timer = Timer(debounce, _check);
+  }
+
+  Future<void> _check() async {
+    if (_disposed || !File(filePath).existsSync()) return;
+    try {
+      final fresh = await LilySource.readApart(filePath);
+      if (_disposed) return;
+      if (_last != null && fresh.sameAs(_last!)) return;
+      _last = fresh;
+      onChanged(fresh);
+    } catch (_) {}
+  }
+
+  void dispose() {
+    _disposed = true;
+    _timer?.cancel();
+    _sub?.cancel();
   }
 }

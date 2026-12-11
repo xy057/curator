@@ -3,9 +3,20 @@ import 'dart:ui' as ui;
 
 import 'display_list.dart';
 import 'engraving.dart';
-import 'native/constants.dart' show VBKind;
+import 'native/constants.dart' show VBFlag, VBKind, VBPathOp;
 import 'score_typography.dart';
 import 'search.dart';
+
+/// Recorded path shapes of a LilyPond signature (clef, key or time), cached in device units
+/// relative to its own staff's top line so [FrozenZone] draws authentic Emmentaler outlines
+/// (and custom/microtonal keys or special clefs) matching the scrolling score.
+class _NativeSig {
+  const _NativeSig(this.shapes, this.bounds, this.staffTop, {this.clef});
+  final List<({ui.Path path, bool fill, bool stroke, double strokeWidth, int flags, bool paper})> shapes;
+  final ui.Rect bounds;
+  final double staffTop;
+  final ClefSignature? clef;
+}
 
 /// The frozen zone at the left of every staff, like Dorico's galley view: the clef, key and
 /// time signature currently in force stay visible while the music scrolls. A change takes over
@@ -22,6 +33,7 @@ class FrozenZone {
       : _clefScale = typography[TextKind.clefs].size,
         _keyScale = typography[TextKind.keySignatures].size,
         _timeScale = typography[TextKind.timeSignatures].size,
+        _dataStaffSpace = data.staffSpace,
         _clefWidth = _scaled(data, 2.8, [0xE050, 0xE05C, 0xE062]) * typography[TextKind.clefs].size,
         _sharpStep = _scaled(data, 1.1, [0xE262]) * typography[TextKind.keySignatures].size,
         _flatStep = _scaled(data, 1.0, [0xE260]) * typography[TextKind.keySignatures].size,
@@ -31,6 +43,7 @@ class FrozenZone {
         _bracketThickness = data.engravingDefaults['bracketThickness'] ?? 0.5,
         _brace = data.glyphs[0xE000] ?? _bravuraBrace,
         _boxes = data.glyphs {
+    final staffTop = {for (final s in data.staves) s.n: s.top};
     for (final sig in data.signatures) {
       switch (sig) {
         case ClefSignature():
@@ -43,6 +56,26 @@ class FrozenZone {
     }
     for (final list in [..._clefs.values, ..._keys.values, ..._meters.values]) {
       list.sort((a, b) => a.x.compareTo(b.x));
+    }
+    // Extract recorded vector path art for LilyPond signatures (Verovio uses VBKind.glyph).
+    for (final sig in data.signatures) {
+      if (sig.commandCount <= 0) continue;
+      final top = staffTop[sig.staff];
+      if (top == null) continue;
+      if (_extractNative(data, sig, top) case final native?) {
+        ClefSignature? clefAt;
+        if (sig is KeySignature) {
+          final clefs = _clefs[sig.staff];
+          if (clefs != null && clefs.isNotEmpty) {
+            final idx = lastAtOrBefore(clefs.length, sig.x + 1e-3, (i) => clefs[i].x);
+            clefAt = idx >= 0 ? clefs[idx] : clefs.first;
+          }
+        }
+        _native[sig] = _NativeSig(native.shapes, native.bounds, top, clef: clefAt);
+        final wSp = native.bounds.width / _dataStaffSpace;
+        if (sig is ClefSignature) _clefWidth = math.max(_clefWidth, wSp);
+        if (sig is TimeSignature) _nativeMeterWidth = math.max(_nativeMeterWidth, wSp);
+      }
     }
     // Staff lines as thick as the engraving's own, so the zone joins the scrolling staff seamlessly.
     final staffClass = data.classNames.indexOf('staff');
@@ -81,11 +114,14 @@ class FrozenZone {
   }
 
   final RenderStyle style;
+  final double _dataStaffSpace;
   final _clefs = <int, List<ClefSignature>>{};
   final _keys = <int, List<KeySignature>>{};
   final _meters = <int, List<TimeSignature>>{};
+  final _native = Map<Signature, _NativeSig>.identity();
   final _drawsKeys = <int, bool>{}; // staff number → whether its key signatures are drawn
   late final int _meterDigits; // widest time signature, in glyphs (0: none in the piece)
+  double _nativeMeterWidth = 0;
   late final double _firstOnset;
 
   /// Recorded commands of the opening clefs/keys, to be left out of the scrolling score.
@@ -94,7 +130,8 @@ class FrozenZone {
   // Layout in staff spaces. The glyphs' room is Bravura's, in proportion to this font's
   // glyphs (a wider sharp, a wider step); the lines are as thick as the engraving's.
   static const _padLeft = 0.8, _clefGap = 1.0, _padRight = 1.4, _meterGap = 1.1;
-  final double _clefWidth, _sharpStep, _flatStep, _digitWidth;
+  double _clefWidth;
+  final double _sharpStep, _flatStep, _digitWidth;
   final double _clefScale, _keyScale, _timeScale; // their glyphs' size, a share of the staff's
   double _lineThickness; // the engraving's own staff lines when it has them
   final double _startLineThickness; // a thin barline's
@@ -135,8 +172,10 @@ class FrozenZone {
   double get maxWidth => widthFor(maxKeyColumn);
 
   /// Room a key signature takes after the clef, in staff spaces (none for no accidentals).
-  double _keyColumn(KeySignature key) =>
-      key.fifths == 0 ? 0 : _clefGap + key.fifths.abs().clamp(0, 7) * (key.fifths > 0 ? _sharpStep : _flatStep);
+  double _keyColumn(KeySignature key) {
+    if (_native[key] case final n? when n.bounds.width > 0) return _clefGap + n.bounds.width / _dataStaffSpace;
+    return key.fifths == 0 ? 0 : _clefGap + key.fifths.abs().clamp(0, 7) * (key.fifths > 0 ? _sharpStep : _flatStep);
+  }
 
   /// The widest key column staff [staff] needs while the zone's right edge is anywhere between
   /// score positions [from] and [to] (device units).
@@ -165,8 +204,8 @@ class FrozenZone {
   double _keyColumnOrZero(KeySignature? key) => key == null ? 0 : _keyColumn(key);
 
   /// Where the time signature column starts, and its width, in staff spaces from the zone's left.
-  double _meterLeft(double keyColumn) => _padLeft + _clefWidth + keyColumn + (_meterDigits == 0 ? 0 : _meterGap);
-  double get _meterWidth => _meterDigits * _digitWidth;
+  double _meterLeft(double keyColumn) => _padLeft + _clefWidth + keyColumn + (_meterWidth == 0 ? 0 : _meterGap);
+  double get _meterWidth => math.max(_meterDigits * _digitWidth, _nativeMeterWidth);
 
   ({ClefSignature? clef, KeySignature? key, TimeSignature? time}) stateAt(int staff, double x) {
     T? current<T extends Signature>(List<T>? list) {
@@ -194,18 +233,20 @@ class FrozenZone {
       double linesTo = 0}) {
     final sp = style.staffSpace;
     final lines = math.max(1, staff.lines);
-    final height = (lines - 1) * sp;
+    // Per-staff line spacing (e.g. LilyPond TabStaff 1.5x or \magnifyStaff), matching the scrolling staff.
+    final staffSp = lines > 1 && staff.height > 0 ? (staff.height / (lines - 1)) * (sp / _dataStaffSpace) : sp;
+    final height = (lines - 1) * staffSp;
     final right = left + widthFor(keyColumn);
     final ink = ui.Paint()..color = style.ink;
 
     // Staff lines through the zone and the fade, so they join the scrolling staff seamlessly.
     final lineThickness = _lineThickness * sp;
     for (var i = 0; i < lines; i++) {
-      final y = top + i * sp;
+      final y = top + i * staffSp;
       canvas.drawRect(
           ui.Rect.fromLTRB(left, y - lineThickness / 2, math.max(right + fadeWidth, linesTo), y + lineThickness / 2), ink);
     }
-    final reach = lines == 1 ? sp : 0.0;
+    final reach = lines == 1 ? staffSp : 0.0;
     canvas.drawRect(
       ui.Rect.fromLTWH(left, top - reach - lineThickness / 2, _startLineThickness * sp, height + 2 * reach + lineThickness),
       ink,
@@ -213,33 +254,126 @@ class FrozenZone {
 
     final state = stateAt(staff.n, scoreX);
     final time = state.time;
-    if (time != null) _paintTime(canvas, time, left + (_meterLeft(keyColumn) + _meterWidth / 2) * sp, top + (lines - 1) * sp / 2);
+    if (time != null) {
+      final meterCenterX = left + (_meterLeft(keyColumn) + _meterWidth / 2) * sp;
+      if (_native[time] case final native?) {
+        _paintNative(canvas, native, targetLeft: meterCenterX - (native.bounds.width * sp / _dataStaffSpace) / 2, staffTopPx: top);
+      } else {
+        _paintTime(canvas, time, meterCenterX, top + height / 2);
+      }
+    }
     final clef = state.clef;
     var x = left + _padLeft * sp;
     if (clef != null) {
-      final glyph = _clefGlyph(clef);
-      if (glyph != null) {
-        final line = clef.shape == ClefShape.percussion || lines == 1 ? (lines + 1) / 2 : clef.line.toDouble();
-        _drawGlyph(canvas, glyph, x, top + (lines - line) * sp, _clefScale);
+      if (_native[clef] case final native?) {
+        _paintNative(canvas, native, targetLeft: x, staffTopPx: top);
+      } else {
+        final glyph = _clefGlyph(clef);
+        if (glyph != null) {
+          final line = clef.shape == ClefShape.percussion || lines == 1 ? (lines + 1) / 2 : clef.line.toDouble();
+          _drawGlyph(canvas, glyph, x, top + (lines - line) * staffSp, _clefScale);
+        }
       }
     }
     final columnLeft = x + _clefWidth * sp;
     x = columnLeft + _clefGap * sp;
 
     final key = state.key;
-    if (key == null || key.fifths == 0 || lines != 5 || clef?.shape == ClefShape.percussion) return;
+    if (key == null || lines != 5 || clef?.shape == ClefShape.percussion) return;
+    final nativeKey = _native[key];
+    final useNativeKey = nativeKey != null &&
+        (nativeKey.clef == null || clef == null || (nativeKey.clef!.shape == clef.shape && nativeKey.clef!.line == clef.line));
+    if (!useNativeKey && key.fifths == 0) return;
     // Wider than the column while the column closes: cut off where the column ends.
     final cut = _keyColumn(key) > keyColumn + 1e-6;
     if (cut) {
       canvas.save();
-      canvas.clipRect(ui.Rect.fromLTRB(left, top - 4 * sp, columnLeft + keyColumn * sp, top + height + 4 * sp));
+      canvas.clipRect(ui.Rect.fromLTRB(left, top - 4 * staffSp, columnLeft + keyColumn * sp, top + height + 4 * staffSp));
     }
-    final steps = _keySteps(key.fifths, clef);
-    for (final step in steps) {
-      _drawGlyph(canvas, key.fifths > 0 ? 0xE262 : 0xE260, x, top + height - step * sp / 2, _keyScale);
-      x += (key.fifths > 0 ? _sharpStep : _flatStep) * sp;
+    if (useNativeKey) {
+      _paintNative(canvas, nativeKey, targetLeft: x, staffTopPx: top);
+    } else {
+      final steps = _keySteps(key.fifths, clef);
+      for (final step in steps) {
+        _drawGlyph(canvas, key.fifths > 0 ? 0xE262 : 0xE260, x, top + height - step * staffSp / 2, _keyScale);
+        x += (key.fifths > 0 ? _sharpStep : _flatStep) * sp;
+      }
     }
     if (cut) canvas.restore();
+  }
+
+  void _paintNative(ui.Canvas canvas, _NativeSig native, {required double targetLeft, required double staffTopPx}) {
+    final scale = style.staffSpace / _dataStaffSpace;
+    canvas
+      ..save()
+      ..translate(targetLeft - native.bounds.left * scale, staffTopPx - native.staffTop * scale)
+      ..scale(scale);
+    for (final s in native.shapes) {
+      final color = s.paper ? style.paper : style.ink;
+      if (s.fill) canvas.drawPath(s.path, ui.Paint()..color = color);
+      if (s.stroke) {
+        canvas.drawPath(
+            s.path,
+            ui.Paint()
+              ..color = color
+              ..style = ui.PaintingStyle.stroke
+              ..strokeWidth = s.strokeWidth
+              ..strokeCap = s.flags & VBFlag.roundCap != 0
+                  ? ui.StrokeCap.round
+                  : (s.flags & VBFlag.squareCap != 0 ? ui.StrokeCap.square : ui.StrokeCap.butt)
+              ..strokeJoin = s.flags & VBFlag.roundJoin != 0
+                  ? ui.StrokeJoin.round
+                  : (s.flags & VBFlag.bevelJoin != 0 ? ui.StrokeJoin.bevel : ui.StrokeJoin.miter));
+      }
+    }
+    canvas.restore();
+  }
+
+  /// Builds cached paths for a signature's recorded [VBKind.path] commands; null when none (Verovio
+  /// glyphs or empty spacer signatures).
+  static ({List<({ui.Path path, bool fill, bool stroke, double strokeWidth, int flags, bool paper})> shapes, ui.Rect bounds})?
+      _extractNative(EngravingData data, Signature sig, double staffTop) {
+    final ints = data.commandInts, floats = data.commandFloats;
+    final shapes = <({ui.Path path, bool fill, bool stroke, double strokeWidth, int flags, bool paper})>[];
+    ui.Rect? bounds;
+    final end = math.min(data.commandCount, sig.commandStart + sig.commandCount);
+    for (var i = sig.commandStart; i < end; i++) {
+      final base = i * Cmd.words;
+      if (ints[base + Cmd.kind] != VBKind.path) return null; // Verovio uses VBKind.glyph; ClefModifier text falls back cleanly
+      final path = ui.Path();
+      final start = ints[base + Cmd.start], count = ints[base + Cmd.count];
+      for (var e = start; e < start + count; e++) {
+        final p = e * 7 + 1;
+        final f = data.pathFloats;
+        switch (data.pathInts[e * 7]) {
+          case VBPathOp.move:
+            path.moveTo(f[p], f[p + 1]);
+          case VBPathOp.line:
+            path.lineTo(f[p], f[p + 1]);
+          case VBPathOp.quad:
+            path.quadraticBezierTo(f[p], f[p + 1], f[p + 2], f[p + 3]);
+          case VBPathOp.cubic:
+            path.cubicTo(f[p], f[p + 1], f[p + 2], f[p + 3], f[p + 4], f[p + 5]);
+          case VBPathOp.close:
+            path.close();
+          case VBPathOp.ellipse:
+            path.addOval(ui.Rect.fromLTWH(f[p], f[p + 1], f[p + 2], f[p + 3]));
+        }
+      }
+      final flags = ints[base + Cmd.flags];
+      final sw = floats[base + Cmd.strokeWidth].toDouble();
+      final b = path.getBounds().inflate(flags & VBFlag.stroke != 0 ? sw / 2 : 0);
+      bounds = bounds?.expandToInclude(b) ?? b;
+      shapes.add((
+        path: path,
+        fill: flags & VBFlag.fill != 0,
+        stroke: flags & VBFlag.stroke != 0,
+        strokeWidth: sw,
+        flags: flags,
+        paper: flags & VBFlag.paper != 0,
+      ));
+    }
+    return shapes.isEmpty || bounds == null ? null : (shapes: shapes, bounds: bounds);
   }
 
   /// A brace just left of the zone at [left] joining one instrument's [staves] (top line and

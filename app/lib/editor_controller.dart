@@ -12,6 +12,7 @@ import 'package:score_engine/score_engine.dart';
 
 import 'audio_track.dart';
 import 'daw_link.dart';
+import 'downloader.dart' show DownloadCancel;
 import 'edit_history.dart';
 import 'error_text.dart';
 import 'extensions/bundled.dart';
@@ -310,8 +311,9 @@ class EditorController extends ChangeNotifier {
   /// includes and LilyPond's engraving of it ([lilypond]), which is what shows.
   Future<void> openLilyPond(String name, Uint8List bytes, LilyPondProject lilypond) async {
     final edits = await _newProjectEdits();
-    final score = await _engrave('', _requestFor(edits), lilypond: await _readLilyPond(lilypond), measure: autoCurateImported);
-    await _install(name, bytes, score, ProjectState(edits: edits, lilypond: lilypond));
+    final (:score, :cache) = await _readLilyPond(lilypond);
+    final loaded = await _engrave('', _requestFor(edits), lilypond: score, measure: autoCurateImported);
+    await _install(name, bytes, loaded, ProjectState(edits: edits, lilypond: lilypond.withCache(cache)));
   }
 
   /// Opens (imports) a MIDI file: [bytes], named [name]. Its notes are drawn in rows (the MIDI
@@ -385,11 +387,11 @@ class EditorController extends ChangeNotifier {
     return true;
   }
 
-  /// [lilypond]'s engraving read as a score ([LilyPondScore.read]), on another isolate: a long
-  /// score's takes a while. Loading from here, [_engrave] next.
-  Future<LilyPondScore> _readLilyPond(LilyPondProject lilypond) {
-    final (svg, data) = (lilypond.svg, lilypond.data);
-    return _startLoading(() => LilyPond.readScore(svg, data));
+  /// [lilypond]'s engraving read as a score ([LilyPondScore.read] or restored from its binary
+  /// cache), on another isolate. Loading from here, [_engrave] next.
+  Future<({LilyPondScore score, Uint8List cache})> _readLilyPond(LilyPondProject lilypond) {
+    final (svg, data, cache) = (lilypond.svg, lilypond.data, lilypond.cache);
+    return _startLoading(() => LilyPond.readAndCache(svg, data, cache: cache));
   }
 
   /// Loading from here: [read] runs with the window saying it reads; if it fails, loading ends
@@ -427,22 +429,33 @@ class EditorController extends ChangeNotifier {
   /// font chosen for it: the one shown ([_lilypond]), and those a text font's Undo or Redo goes
   /// back to.
   final _lilyPondEngravings = <String, ({LilyPondProject project, LilyPondScore score})>{};
+  DownloadCancel? _lilyPondCancel;
 
   /// LilyPond's engraving of the open score with its text in [fonts]' text font (one not
   /// installed here, Academico: [LilyPond.textFontFor]): one made already, else LilyPond
-  /// engraves it now. Throws what LilyPond found wrong (a [FormatException]), or a [StateError]
-  /// without LilyPond.
+  /// engraves it now (selectively for the kept movement, cancelling any prior in-flight run).
+  /// Throws what LilyPond found wrong (a [FormatException]), or a [StateError] without LilyPond.
   Future<({LilyPondProject project, LilyPondScore score})> _lilyPondIn(ScoreFonts fonts) async {
     if (_lilyPondEngravings[fonts.text] case final made?) return made;
     final lilypond = _lilypond!, source = _source!;
     final text = LilySource.of(fileName ?? source.name, utf8.decode(source.bytes, allowMalformed: true), lilypond); // as Edit… has it
-    final run = await LilyPond.engrave(text, textFont: await LilyPond.textFontFor(fonts.text));
+    final picked = LilyPondBook.pickedIn(lilypond.data);
+    final top = LilyPondBook.layoutPositionIn(lilypond.data);
+    _lilyPondCancel?.cancel();
+    final cancel = _lilyPondCancel = DownloadCancel();
+    final fontName = await LilyPond.textFontFor(fonts.text);
+    var run = await LilyPond.engrave(text, textFont: fontName, onlyScore: top, pickedIndex: picked, cancel: cancel);
+    if (!run.engraved && !cancel.cancelled) {
+      run = await LilyPond.engrave(text, textFont: fontName, cancel: cancel);
+    }
+    if (_lilyPondCancel == cancel) _lilyPondCancel = null;
     if (!run.engraved) {
       final error = run.problems.where((p) => p.error).firstOrNull;
       throw FormatException(error?.message ?? 'Nothing to engrave.');
     }
-    final kept = run.keep(text, score: LilyPondBook.pickedIn(lilypond.data)); // the same of a file's several
-    final made = (project: kept, score: await LilyPond.readScore(kept.svg, kept.data));
+    final kept = run.keep(text, score: picked); // the same of a file's several
+    final (:score, :cache) = await LilyPond.readAndCache(kept.svg, kept.data);
+    final made = (project: kept.withCache(cache), score: score);
     if (identical(_source, source)) _lilyPondEngravings[fonts.text] = made; // else another score opened meanwhile
     return made;
   }
@@ -527,6 +540,7 @@ class EditorController extends ChangeNotifier {
     }
     final PdfPages? pages;
     final LoadedScore score;
+    var resolvedState = state;
     if (state.pdf case final layout?) {
       pages = await PdfPages.open(scoreBytes);
       try {
@@ -537,7 +551,9 @@ class EditorController extends ChangeNotifier {
       }
     } else if (state.lilypond case final lilypond?) {
       pages = null;
-      score = await _engrave('', _requestFor(edits), lilypond: await _readLilyPond(lilypond));
+      final (score: lpScore, :cache) = await _readLilyPond(lilypond);
+      resolvedState = state.copyWith(lilypond: () => lilypond.withCache(cache));
+      score = await _engrave('', _requestFor(edits), lilypond: lpScore);
     } else if (state.kind == ProjectKind.midi) {
       pages = null;
       score = await _engrave('', _requestFor(edits, rows: true), midi: (await _startLoading(() => _readMidi(name, scoreBytes))).score);
@@ -557,7 +573,7 @@ class EditorController extends ChangeNotifier {
     // Loading from the moment the score shows until its recordings are read.
     _loadingAudio = mediaPath != null || takePaths.isNotEmpty;
     try {
-      await _install(name, scoreBytes, score, state, arts: arts, pages: pages, again: again);
+      await _install(name, scoreBytes, score, resolvedState, arts: arts, pages: pages, again: again);
       installed?.call();
       stems._opened(stemPaths);
       if (_disposed) return null; // nothing to play it in: the window closed
@@ -593,8 +609,8 @@ class EditorController extends ChangeNotifier {
     // Read once for what it holds (its texts as written: the edits are carried by them), and
     // once more as engraved.
     // (On another isolate: a large score takes a while.)
-    final (:xml, :metadata, :texts, :drawn, :rows) = await _startLoading(
-        () => _readApart(pdf, bytes, lilypond == null ? null : (lilypond.svg, lilypond.data), midi ? name : null),
+    final (:xml, :metadata, :texts, :drawn, :drawnCache, :rows) = await _startLoading(
+        () => _readApart(pdf, bytes, lilypond == null ? null : (lilypond.svg, lilypond.data, lilypond.cache), midi ? name : null),
         failed: () => art?.dispose());
     final swap = ScoreSwap(before: before.metadata, after: metadata, textsBefore: before.texts, textsAfter: texts);
     final LoadedScore score;
@@ -617,7 +633,7 @@ class EditorController extends ChangeNotifier {
     final replacing = _score!, revision = editRevision.value;
     final state = projectState.copyWith(
         pdf: () => pdf,
-        lilypond: () => lilypond,
+        lilypond: () => lilypond?.withCache(drawnCache),
         kind: pdf != null
             ? ProjectKind.pdf
             : lilypond != null
@@ -658,10 +674,11 @@ class EditorController extends ChangeNotifier {
   /// A replacement score read on another isolate (a closure of its own, so it takes nothing
   /// else along): the score LilyPond drew ([lilypond]: its SVG and data) as [LilyPondScore], or
   /// [pdf]'s score, or [bytes] as a MIDI file named [midi] ([MidiScore]), or [bytes]'.
-  static Future<({String xml, ScoreMetadata metadata, List<ScoreText> texts, LilyPondScore? drawn, MidiScore? rows})> _readApart(
-          PdfScoreLayout? pdf, Uint8List bytes, (String, String)? lilypond, String? midi) =>
-      Isolate.run(() {
-        final drawn = lilypond == null ? null : LilyPondScore.read(lilypond.$1, lilypond.$2);
+  static Future<({String xml, ScoreMetadata metadata, List<ScoreText> texts, LilyPondScore? drawn, Uint8List? drawnCache, MidiScore? rows})>
+      _readApart(PdfScoreLayout? pdf, Uint8List bytes, (String, String, Uint8List?)? lilypond, String? midi) => Isolate.run(() {
+        final restored = lilypond == null ? null : LilyPondScore.fromBytes(lilypond.$3);
+        final drawn = lilypond == null ? null : (restored ?? LilyPondScore.read(lilypond.$1, lilypond.$2));
+        final drawnCache = drawn == null ? null : (restored != null ? lilypond!.$3 : drawn.toBytes());
         final rows = midi == null ? null : MidiScore.read(bytes, title: stemOf(midi));
         final xml = drawn?.musicXML ?? pdf?.musicXML() ?? rows?.musicXML ?? ScoreFile.decodeMusicXML(bytes), doc = ScoreMetadata.parse(xml);
         final metadata = ScoreMetadata.fromDocument(doc);
@@ -670,6 +687,7 @@ class EditorController extends ChangeNotifier {
           metadata: metadata,
           texts: PreparedScore.prepare(doc, const {}, metadata: metadata).texts,
           drawn: drawn,
+          drawnCache: drawnCache,
           rows: rows,
         );
       });
@@ -888,6 +906,8 @@ class EditorController extends ChangeNotifier {
     _score = null;
     _opened++;
     _kind = ProjectKind.score;
+    _lilyPondCancel?.cancel();
+    _lilyPondCancel = null;
     _lilypond = null;
     _lilyPondEngravings.clear();
     _source = null;

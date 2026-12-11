@@ -38,12 +38,14 @@ class ParagraphItem extends DisplayItem {
   void paint(ui.Canvas canvas) => canvas.drawParagraph(paragraph, offset);
 }
 
-/// A glyph turned about its origin (arpeggio and glissando wiggles stand upright).
+/// A glyph or run of text turned about its origin (arpeggio/glissando wiggles, rotated LilyPond text).
 class RotatedGlyphItem extends DisplayItem {
-  RotatedGlyphItem(this.paragraph, this.origin, this.radians, super.bounds);
+  RotatedGlyphItem(this.paragraph, this.origin, this.radians, super.bounds, {this.dx = 0, this.sourceId});
   final ui.Paragraph paragraph;
   final ui.Offset origin;
   final double radians;
+  final double dx;
+  final String? sourceId;
 
   @override
   void paint(ui.Canvas canvas) {
@@ -51,7 +53,7 @@ class RotatedGlyphItem extends DisplayItem {
       ..save()
       ..translate(origin.dx, origin.dy)
       ..rotate(radians)
-      ..drawParagraph(paragraph, ui.Offset(0, -paragraph.alphabeticBaseline))
+      ..drawParagraph(paragraph, ui.Offset(dx, -paragraph.alphabeticBaseline))
       ..restore();
   }
 }
@@ -449,23 +451,34 @@ class _ItemBuilder {
     final stroked = flags & VBFlag.stroke != 0 ? (dash > 0 ? _dashed(path, dash, gap) : path) : null;
     final shapePath = stroked != null && flags & VBFlag.fill == 0 ? stroked : path;
     final fade = floats[base + Cmd.fade];
-    final ink = fade > 0 ? style.ink.withValues(alpha: style.ink.a * (1 - fade.clamp(0.0, 1.0))) : style.ink;
+    final isPaper = flags & VBFlag.paper != 0;
+    final clearPaper = isPaper && style.paper.a == 0;
+    final ink = isPaper
+        ? style.paper
+        : fade > 0
+            ? style.ink.withValues(alpha: style.ink.a * (1 - fade.clamp(0.0, 1.0)))
+            : style.ink;
+    ui.Paint paintOf({bool isStroke = false}) {
+      final p = ui.Paint()..color = ink;
+      if (clearPaper) p.blendMode = ui.BlendMode.clear;
+      if (isStroke) {
+        p
+          ..style = ui.PaintingStyle.stroke
+          ..strokeWidth = width
+          ..strokeCap = flags & VBFlag.roundCap != 0
+              ? ui.StrokeCap.round
+              : (flags & VBFlag.squareCap != 0 ? ui.StrokeCap.square : ui.StrokeCap.butt)
+          ..strokeJoin = flags & VBFlag.roundJoin != 0
+              ? ui.StrokeJoin.round
+              : (flags & VBFlag.bevelJoin != 0 ? ui.StrokeJoin.bevel : ui.StrokeJoin.miter);
+      }
+      return p;
+    }
     return ShapeItem(
       shapePath,
       path.getBounds().inflate(width),
-      fill: flags & VBFlag.fill != 0 ? (ui.Paint()..color = ink) : null,
-      stroke: stroked == null
-          ? null
-          : (ui.Paint()
-            ..color = ink
-            ..style = ui.PaintingStyle.stroke
-            ..strokeWidth = width
-            ..strokeCap = flags & VBFlag.roundCap != 0
-                ? ui.StrokeCap.round
-                : (flags & VBFlag.squareCap != 0 ? ui.StrokeCap.square : ui.StrokeCap.butt)
-            ..strokeJoin = flags & VBFlag.roundJoin != 0
-                ? ui.StrokeJoin.round
-                : (flags & VBFlag.bevelJoin != 0 ? ui.StrokeJoin.bevel : ui.StrokeJoin.miter)),
+      fill: flags & VBFlag.fill != 0 ? paintOf() : null,
+      stroke: stroked == null ? null : paintOf(isStroke: true),
     );
   }
 
@@ -510,18 +523,35 @@ class _ItemBuilder {
         utf8.decode(d.text.sublist(ints[b + Cmd.start], ints[b + Cmd.start] + ints[b + Cmd.count]), allowMalformed: true),
     ];
 
+    (String, List<String>?) fontFor(int b) {
+      final flags = ints[b + Cmd.flags];
+      if (flags & VBFlag.smuflText != 0) return (style.musicFontFamily, RenderStyle.musicFontFallback);
+      final fi = ints[b + Cmd.fontIndex];
+      if (fi > 0 && fi < d.fontNames.length) {
+        final name = d.fontNames[fi];
+        return switch (name.toLowerCase()) {
+          'sans-serif' || 'sans' => ('sans-serif', const ['SF Pro Text', 'Helvetica Neue', 'Segoe UI', 'sans-serif']),
+          'monospace' || 'typewriter' => ('Menlo', const ['Consolas', 'monospace']),
+          'serif' || '' => (style.textFontFamily, null),
+          _ => (name, [style.textFontFamily]),
+        };
+      }
+      return (style.textFontFamily, null);
+    }
+
     (ui.Paragraph, double) layOut({double closer = 0}) {
-      final builder = ui.ParagraphBuilder(ui.ParagraphStyle(fontFamily: style.textFontFamily));
+      final (defaultFamily, _) = fontFor(base);
+      final builder = ui.ParagraphBuilder(ui.ParagraphStyle(fontFamily: defaultFamily));
       var spacing = 0.0;
       for (final (n, text) in runs.indexed) {
         final b = (index + n) * Cmd.words;
         final flags = ints[b + Cmd.flags];
-        final music = flags & VBFlag.smuflText != 0;
+        final (family, fallback) = fontFor(b);
         builder
           ..pushStyle(ui.TextStyle(
             color: style.ink,
-            fontFamily: music ? style.musicFontFamily : style.textFontFamily,
-            fontFamilyFallback: music ? RenderStyle.musicFontFallback : null,
+            fontFamily: family,
+            fontFamilyFallback: fallback,
             fontSize: floats[b + Cmd.size],
             fontStyle: flags & VBFlag.italic != 0 ? ui.FontStyle.italic : ui.FontStyle.normal,
             fontWeight: flags & VBFlag.bold != 0 ? ui.FontWeight.bold : ui.FontWeight.normal,
@@ -541,13 +571,25 @@ class _ItemBuilder {
     if (fit > 0 && width > fit && gaps > 0) {
       (paragraph, width) = layOut(closer: math.min((width - fit) / gaps, floats[base + Cmd.size] / 10));
     }
-    var x = floats[base + Cmd.x].toDouble();
+    final ox = floats[base + Cmd.x].toDouble(), oy = floats[base + Cmd.y].toDouble();
     final alignment = ints[base + Cmd.alignment];
-    if (alignment == 1) x -= width / 2;
-    if (alignment == 2) x -= width;
-    final top = floats[base + Cmd.y] - paragraph.alphabeticBaseline;
+    final dx = alignment == 1 ? -width / 2 : (alignment == 2 ? -width : 0.0);
     final source = ints[base + Cmd.source];
-    return ParagraphItem(paragraph, ui.Offset(x, top), ui.Rect.fromLTWH(x, top, width, paragraph.height),
-        sourceId: source >= 0 && source < d.sourceIds.length ? d.sourceIds[source] : null);
+    final sourceId = source >= 0 && source < d.sourceIds.length ? d.sourceIds[source] : null;
+    final rotation = floats[base + Cmd.textRotation];
+    if (rotation != 0) {
+      final rad = rotation * math.pi / 180, cos = math.cos(rad), sin = math.sin(rad);
+      final topOff = -paragraph.alphabeticBaseline, botOff = paragraph.height - paragraph.alphabeticBaseline;
+      final xs = <double>[], ys = <double>[];
+      for (final (lx, ly) in [(dx, topOff), (dx + width, topOff), (dx, botOff), (dx + width, botOff)]) {
+        xs.add(ox + lx * cos - ly * sin);
+        ys.add(oy + lx * sin + ly * cos);
+      }
+      final bounds = ui.Rect.fromLTRB(xs.reduce(math.min), ys.reduce(math.min), xs.reduce(math.max), ys.reduce(math.max));
+      return RotatedGlyphItem(paragraph, ui.Offset(ox, oy), rad, bounds, dx: dx, sourceId: sourceId);
+    }
+    final x = ox + dx;
+    final top = oy - paragraph.alphabeticBaseline;
+    return ParagraphItem(paragraph, ui.Offset(x, top), ui.Rect.fromLTWH(x, top, width, paragraph.height), sourceId: sourceId);
   }
 }

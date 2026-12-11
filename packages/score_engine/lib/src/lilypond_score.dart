@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 
 import 'display_list.dart';
 import 'engraving.dart';
+import 'engraving_file.dart';
 import 'engraving_writer.dart';
 import 'lilypond_svg.dart';
 import 'musicxml_kit.dart' show writtenFifthsOf, xmlEscaped;
@@ -60,6 +61,18 @@ class LilyPondScore {
   /// Every drawn thing that says where it came from in the source, left to right.
   final List<LilyLink> links;
 
+  late final double _maxLinkWidth = links.fold(0.0, (m, l) => math.max(m, l.bounds.width));
+  late final Map<(String, int), List<ui.Rect>> _linksByLine = () {
+    final map = <(String, int), List<ui.Rect>>{};
+    for (final link in links) {
+      (map[(link.file, link.line)] ??= []).add(link.bounds);
+    }
+    return map;
+  }();
+
+  /// The bounding boxes of everything drawn from [file]'s [line] (1-based), left to right.
+  List<ui.Rect> linksOnLine(String file, int line) => _linksByLine[(file, line)] ?? const [];
+
   // What a vertical spacer's staff is drawn with: the key signatures of the first staff that
   // has any (as written, x and fifths) and how many fifths its transposition takes off for the
   // concert key; the time signatures; that staff's barlines' and time changes' commands, and
@@ -74,15 +87,126 @@ class LilyPondScore {
   /// [FormatException] when they hold no score.
   static LilyPondScore read(String svg, String data) => _Reader(data, readLilyPondSvg(svg, unit: unit)).read();
 
+  static const _cacheMagic = [0x43, 0x43, 0x4C, 0x50]; // CCLP
+  static const _cacheVersion = 1;
+
+  /// Serializes this parsed score into a compact binary cache (`CCLP`) so reopening a project
+  /// skips SVG XML parsing, JSONL parsing, and MusicXML generation.
+  Uint8List toBytes() {
+    final engBytes = EngravingFile.write(engraving);
+    final xmlBytes = utf8.encode(musicXML);
+    final metaBytes = utf8.encode(jsonEncode({
+      'links': [
+        for (final l in links) [l.staff, l.bounds.left, l.bounds.top, l.bounds.right, l.bounds.bottom, l.file, l.line, l.column],
+      ],
+      'keys': [for (final k in _keys) [k.x, k.fifths]],
+      'keyShift': _keyShift,
+      'times': [for (final t in _times) [t.staff, t.x, t.count, t.unit, t.symbol, t.summands]],
+      'barlineCommands': _barlineCommands,
+      'timeCommands': _timeCommands,
+      'referenceTop': _referenceTop,
+    }));
+    Uint8List u32(int n) => Uint8List(4)..buffer.asByteData().setUint32(0, n, Endian.little);
+    final out = BytesBuilder(copy: false)
+      ..add(_cacheMagic)
+      ..add(u32(_cacheVersion));
+    for (final p in [engBytes, xmlBytes, metaBytes]) {
+      out
+        ..add(u32(p.length))
+        ..add(p);
+    }
+    return out.takeBytes();
+  }
+
+  /// Restores a score written by [toBytes]; returns null when [bytes] is missing, damaged, or
+  /// from another cache version (callers fall back to [read]).
+  static LilyPondScore? fromBytes(Uint8List? bytes) {
+    if (bytes == null || bytes.length < 20) return null;
+    for (var i = 0; i < 4; i++) {
+      if (bytes[i] != _cacheMagic[i]) return null;
+    }
+    try {
+      final view = ByteData.sublistView(bytes);
+      var at = 4;
+      int u32() {
+        if (at + 4 > bytes.length) throw const FormatException();
+        return view.getUint32((at += 4) - 4, Endian.little);
+      }
+
+      Uint8List part() {
+        final len = u32();
+        if (len > bytes.length - at) throw const FormatException();
+        return Uint8List.sublistView(bytes, at, at += len);
+      }
+
+      if (u32() != _cacheVersion) return null;
+      final engBytes = part(), xmlBytes = part(), metaBytes = part();
+      final engraving = EngravingFile.read(engBytes);
+      final musicXML = utf8.decode(xmlBytes);
+      final meta = jsonDecode(utf8.decode(metaBytes)) as Map<String, Object?>;
+      double d(Object? v) => (v as num).toDouble();
+      List<Object?> list(Object? v) => v as List<Object?>;
+      return LilyPondScore._(
+        engraving: engraving,
+        musicXML: musicXML,
+        links: List.unmodifiable([
+          for (final row in list(meta['links']).map(list))
+            LilyLink(
+              staff: row[0] as int,
+              bounds: ui.Rect.fromLTRB(d(row[1]), d(row[2]), d(row[3]), d(row[4])),
+              file: row[5] as String,
+              line: row[6] as int,
+              column: row[7] as int,
+            ),
+        ]),
+        keys: [for (final row in list(meta['keys']).map(list)) (x: d(row[0]), fifths: row[1] as int)],
+        keyShift: meta['keyShift'] as int,
+        times: [
+          for (final row in list(meta['times']).map(list))
+            TimeSignature(
+              staff: row[0] as int,
+              x: d(row[1]),
+              commandStart: 0,
+              commandCount: 0,
+              count: row[2] as int,
+              unit: row[3] as int,
+              symbol: row[4] as int?,
+              summands: [for (final s in list(row[5])) s as int],
+            ),
+        ],
+        barlineCommands: [for (final n in list(meta['barlineCommands'])) n as int],
+        timeCommands: [for (final n in list(meta['timeCommands'])) n as int],
+        referenceTop: d(meta['referenceTop']),
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// The link drawn nearest [point] on [staff] (0: on any), within [slack] device units; null
   /// when there is none.
   LilyLink? linkAt(ui.Offset point, {int staff = 0, double slack = unit / 2}) {
+    if (links.isEmpty) return null;
+    // links are sorted by bounds.left: binary-search the earliest link whose right can reach point.dx - slack.
+    final minLeft = point.dx - slack - _maxLinkWidth;
+    var lo = 0, hi = links.length;
+    while (lo < hi) {
+      final mid = (lo + hi) >> 1;
+      if (links[mid].bounds.left < minLeft) {
+        lo = mid + 1;
+      } else {
+        hi = mid;
+      }
+    }
     LilyLink? best;
     var bestDistance = slack;
-    for (final link in links) {
-      if (staff != 0 && link.staff != staff && link.staff != 0) continue;
+    final maxLeft = point.dx + slack;
+    for (var i = lo; i < links.length; i++) {
+      final link = links[i];
       final b = link.bounds;
-      if (point.dx < b.left - slack || point.dx > b.right + slack) continue;
+      if (b.left > maxLeft) break;
+      if (staff != 0 && link.staff != staff && link.staff != 0) continue;
+      if (point.dx > b.right + slack) continue;
       final dx = math.max(0.0, math.max(b.left - point.dx, point.dx - b.right));
       final dy = math.max(0.0, math.max(b.top - point.dy, point.dy - b.bottom));
       final distance = math.sqrt(dx * dx + dy * dy);
@@ -277,6 +401,8 @@ class _Reader {
           contexts[_int(decoded['k'])] = _Ctx('${decoded['n'] ?? ''}', '${decoded['id'] ?? ''}', _int(decoded['p']));
         case 'measure':
           measureRecords.add(decoded);
+        case 'tempo':
+          tempoRecords.add(decoded);
         case 'end':
           end = _whole(decoded['m']);
         case 'span':
@@ -324,6 +450,7 @@ class _Reader {
   final records = <_Rec>[];
   final byGrob = <int, _Rec>{};
   final measureRecords = <_Rec>[];
+  final tempoRecords = <_Rec>[];
 
   /// Where each volta bracket and hairpin ends, by its grob number.
   final spanEnds = <int, Frac?>{};
@@ -597,7 +724,7 @@ class _Reader {
     return switch (g.kind) {
       'MetronomeMark' => 'ly-tempo-${g.id}',
       'RehearsalMark' => 'ly-mark-${g.id}-reh',
-      'TextScript' || 'TextMark' || 'SectionLabel' when '${r['text'] ?? ''}'.trim().isNotEmpty => 'ly-text-${g.id}',
+      'TextScript' || 'TextMark' || 'SectionLabel' || 'TextSpanner' when '${r['text'] ?? ''}'.trim().isNotEmpty => 'ly-text-${g.id}',
       _ => null,
     };
   }
@@ -674,7 +801,7 @@ class _Reader {
     final notes = <Frac, List<double>>{}, rests = <Frac, List<double>>{};
     for (final r in records) {
       final into = switch (r['t']) { 'NoteHead' || 'TabNoteHead' => notes, 'Rest' => rests, _ => null };
-      if (into == null || _grace(r)) continue;
+      if (into == null || _grace(r) || r['cn'] == 'CueVoice') continue;
       final g = drawn[_int(r['c'])];
       if (g == null) continue;
       into.putIfAbsent(_moment(r), () => []).add(g.bounds.left);
@@ -749,6 +876,16 @@ class _Reader {
       return xs.last;
     }
 
+    // KeyCancellation positions: a mid-bar change to C major has no drawn KeySignature shapes,
+    // only a KeyCancellation; use its x so the FrozenZone switches at the cancellation.
+    final cancellations = <(int, Frac), double>{};
+    for (final g in drawn.values) {
+      if (g.kind != 'KeyCancellation') continue;
+      if (byGrob[g.id] case final r?) {
+        final key = (g.line, _moment(r));
+        cancellations[key] = math.min(cancellations[key] ?? double.infinity, g.bounds.left);
+      }
+    }
     for (final r in records) {
       final kind = r['t'];
       if (kind != 'Clef' && kind != 'KeySignature' && kind != 'TimeSignature') continue;
@@ -756,7 +893,7 @@ class _Reader {
       if (n == null) continue;
       final c = _int(r['c']), m = _moment(r);
       final g = drawn[c], range = ranges[c] ?? (start: 0, count: 0);
-      final x = g?.bounds.left ?? (m == starts.first ? 0.0 : xAt(m));
+      final x = g?.bounds.left ?? (kind == 'KeySignature' ? cancellations[(line, m)] : null) ?? (m == starts.first ? 0.0 : xAt(m));
       switch (kind) {
         case 'Clef':
           final said = '${r['glyph']} ${r['pos']} ${r['oct']}';
@@ -852,18 +989,40 @@ class _Reader {
     return (count: summands.fold(0, (a, b) => a + b), unit: unit, summands: summands);
   }
 
+  /// Parses a LilyPond `instrumentTransposition` pitch triple (`[octave, step, alter]`).
+  static ({int semitones, int steps})? _parseTransposition(Object? t) {
+    if (t is! List || t.length < 3) return null;
+    final octave = _int(t[0]), step = _int(t[1]), alter = _whole(t[2])?.toDouble() ?? 0;
+    final semitones = octave * 12 + const [0, 2, 4, 5, 7, 9, 11][step.clamp(0, 6)] + (alter * 2).round();
+    return (semitones: semitones, steps: octave * 7 + step);
+  }
+
   /// How a staff's instrument sounds against what is written (`\transposition`), from its
   /// first note: semitones and steps (a B♭ clarinet's -2 and -1); null for one in C.
   ({int semitones, int steps})? _transposition(int line) {
     for (final r in records) {
-      if (r['t'] != 'NoteHead' || _int(r['l']) != line) continue;
-      final t = r['tr'];
-      if (t is! List || t.length < 3) return null;
-      final octave = _int(t[0]), step = _int(t[1]), alter = _whole(t[2])?.toDouble() ?? 0;
-      final semitones = octave * 12 + const [0, 2, 4, 5, 7, 9, 11][step.clamp(0, 6)] + (alter * 2).round();
-      return semitones == 0 ? null : (semitones: semitones, steps: octave * 7 + step);
+      if ((r['t'] != 'NoteHead' && r['t'] != 'TabNoteHead') || _int(r['l']) != line || r['cn'] == 'CueVoice') continue;
+      final parsed = _parseTransposition(r['tr']);
+      if (parsed == null) return null;
+      return parsed.semitones == 0 ? null : parsed;
     }
     return null;
+  }
+
+  /// Every transposition change on [line] by bar (including bar 0 when transposing, and later
+  /// mid-score instrument changes, even back to C).
+  Map<int, ({int semitones, int steps})> _transpositions(int line, int Function(Frac) barOf) {
+    final out = <int, ({int semitones, int steps})>{};
+    ({int semitones, int steps}) current = (semitones: 0, steps: 0);
+    for (final r in records) {
+      if ((r['t'] != 'NoteHead' && r['t'] != 'TabNoteHead') || _int(r['l']) != line || r['cn'] == 'CueVoice') continue;
+      final parsed = _parseTransposition(r['tr']) ?? (semitones: 0, steps: 0);
+      if (parsed.semitones == current.semitones && parsed.steps == current.steps) continue;
+      final bar = out.isEmpty && current.semitones == 0 ? 0 : barOf(_moment(r));
+      out[bar] = parsed;
+      current = parsed;
+    }
+    return out;
   }
 }
 
@@ -1213,15 +1372,37 @@ class _MusicXmlWriter {
         ]);
       }
     }
+    bool samePitch(Object? a, Object? b) {
+      if (identical(a, b)) return true;
+      if (a is! List || b is! List || a.length != b.length) return false;
+      for (var i = 0; i < a.length; i++) {
+        if (a[i] != b[i]) return false;
+      }
+      return true;
+    }
     for (final v in voices.values) {
       final events = v.events;
+      final byMoment = <Frac, List<int>>{};
+      for (final (k, e) in events.indexed) {
+        (byMoment[_Reader._moment(e)] ??= []).add(k);
+      }
       for (final (k, e) in events.indexed) {
         if (e['tie'] != 1 || _Reader._grace(e) || tied(e, 'tt', r.tiedTo) != null) continue;
-        final end = _Reader._moment(e) + (_whole(e['d']) ?? Frac.zero), pitch = jsonEncode(e['p']);
-        final next = events.indexed.where((n) => n.$2['t'] == e['t'] && _Reader._moment(n.$2) == end && jsonEncode(n.$2['p']) == pitch).firstOrNull;
-        if (next == null || tied(next.$2, 'tf', r.tiedFrom) != null) continue;
+        final end = _Reader._moment(e) + (_whole(e['d']) ?? Frac.zero);
+        final candidates = byMoment[end];
+        if (candidates == null) continue;
+        int? nextIdx;
+        for (final idx in candidates) {
+          final cand = events[idx];
+          if (cand['t'] == e['t'] && samePitch(cand['p'], e['p'])) {
+            nextIdx = idx;
+            break;
+          }
+        }
+        if (nextIdx == null || tied(events[nextIdx], 'tf', r.tiedFrom) != null) continue;
+        final nextEv = events[nextIdx];
         events[k] = {...e, 'tf': tied(e, 'tf', r.tiedFrom)?.toString(), 'tt': '$end'};
-        events[next.$1] = {...next.$2, 'tf': '${_Reader._moment(e)}', 'tt': tied(next.$2, 'tt', r.tiedTo)?.toString()};
+        events[nextIdx] = {...nextEv, 'tf': '${_Reader._moment(e)}', 'tt': tied(nextEv, 'tt', r.tiedTo)?.toString()};
       }
     }
 
@@ -1494,15 +1675,34 @@ class _MusicXmlWriter {
     };
     // What is said at a moment: marks above the score (in the first part), texts and dynamics.
     final directions = <int, List<_Rec>>{};
+    final metronomeAt = <Frac>{};
+    final lyricsByBar = <int, Map<(int, Frac), List<String>>>{};
     for (final rec in r.records) {
       final kind = rec['t'];
       final line = _Reader._int(rec['l']);
+      if (kind == 'LyricText' && saidOn.containsKey(line)) {
+        final text = '${rec['text'] ?? ''}'.trim();
+        if (text.isNotEmpty) {
+          final m = _Reader._moment(rec);
+          ((lyricsByBar[_bar(m)] ??= {})[(saidOn[line]!, m)] ??= []).add(text);
+        }
+        continue;
+      }
       final ours = switch (kind) {
         'MetronomeMark' || 'RehearsalMark' || 'TextMark' || 'SectionLabel' => first,
-        'DynamicText' || 'TextScript' || 'Hairpin' || 'DynamicTextSpanner' => saidOn.containsKey(line),
+        'DynamicText' || 'TextScript' || 'TextSpanner' || 'Hairpin' || 'DynamicTextSpanner' => saidOn.containsKey(line),
         _ => false,
       };
-      if (ours) directions.putIfAbsent(_bar(_Reader._moment(rec)), () => []).add(rec);
+      if (ours) {
+        if (kind == 'MetronomeMark') metronomeAt.add(_Reader._moment(rec));
+        directions.putIfAbsent(_bar(_Reader._moment(rec)), () => []).add(rec);
+      }
+    }
+    if (first) {
+      for (final rec in r.tempoRecords) {
+        final m = _Reader._moment(rec);
+        if (!metronomeAt.contains(m)) directions.putIfAbsent(_bar(m), () => []).add(rec);
+      }
     }
     // Each hairpin's number (none two at once) and where it stops. One that says no end was
     // thrown away by LilyPond (never ended: "unterminated crescendo"), and isn't drawn.
@@ -1555,7 +1755,7 @@ class _MusicXmlWriter {
       }
     }
     final voiceNumber = {for (final (k, v) in voices.indexed) v.key: k + 1};
-    final transposition = r._transposition(p.staves.first);
+    final transpositions = r._transpositions(p.staves.first, _bar);
 
     out.write('<part id="P${index + 1}">\n');
     for (var bar = 0; bar < starts.length; bar++) {
@@ -1582,7 +1782,8 @@ class _MusicXmlWriter {
         }
       }
       final here = changes[bar] ?? const <_Sig>[];
-      if (bar == 0 || here.isNotEmpty) {
+      final barTranspose = transpositions[bar];
+      if (bar == 0 || here.isNotEmpty || barTranspose != null) {
         out.write('<attributes>');
         if (bar == 0) out.write('<divisions>$divisions</divisions>');
         for (final s in here) {
@@ -1610,10 +1811,10 @@ class _MusicXmlWriter {
             out.write('<clef${many ? ' number="$k"' : ''}><sign>$sign</sign>$line$octave</clef>');
           }
         }
-        if (bar == 0 && transposition != null) {
-          final octaves = transposition.semitones ~/ 12;
-          out.write('<transpose><diatonic>${transposition.steps - 7 * octaves}</diatonic>'
-              '<chromatic>${transposition.semitones - 12 * octaves}</chromatic>'
+        if (barTranspose != null) {
+          final octaves = barTranspose.semitones ~/ 12;
+          out.write('<transpose><diatonic>${barTranspose.steps - 7 * octaves}</diatonic>'
+              '<chromatic>${barTranspose.semitones - 12 * octaves}</chromatic>'
               '${octaves == 0 ? '' : '<octave-change>$octaves</octave-change>'}</transpose>');
         }
         out.write('</attributes>\n');
@@ -1642,6 +1843,7 @@ class _MusicXmlWriter {
       }
       var cursor = 0;
       final played = byBar[bar] ?? const {};
+      final barLyrics = lyricsByBar[bar];
       for (final v in voices) {
         final events = played[v.key];
         if (events == null) continue;
@@ -1649,7 +1851,7 @@ class _MusicXmlWriter {
           out.write('<backup><duration>$cursor</duration></backup>\n');
           cursor = 0;
         }
-        cursor = _voice(events, start, length, voiceNumber[v.key]!, staffIndex, many);
+        cursor = _voice(events, start, length, voiceNumber[v.key]!, staffIndex, many, barLyrics);
       }
       if (first) {
         final times = switch (_form.times[bar]) { final n? => ' time-only="${[for (var k = 1; k <= n; k++) k].join(', ')}"', null => '' };
@@ -1707,10 +1909,18 @@ class _MusicXmlWriter {
         if (text.isEmpty) return;
         out.write('<direction placement="above" id="ly-mark-$c"><direction-type><rehearsal>${xmlEscaped(text)}</rehearsal>'
             '</direction-type>$at</direction>\n');
+      case 'tempo':
+        final wpm = _whole(d['wpm']);
+        if (wpm == null || wpm <= Frac.zero) return;
+        out.write('<direction>$at<sound tempo="${_number(wpm.toDouble() * 4)}"/></direction>\n');
       case 'TextScript' || 'TextMark' || 'SectionLabel':
         if (text.isEmpty) return;
         out.write('<direction placement="above" id="ly-text-$c"><direction-type><words>${xmlEscaped(text)}</words></direction-type>'
             '$at$staff</direction>\n');
+      case 'TextSpanner':
+        if (text.isEmpty) return;
+        out.write('<direction placement="above" id="ly-text-$c"><direction-type><words>${xmlEscaped(text)}</words></direction-type>'
+            '<direction-type><dashes type="start"/></direction-type>$at$staff</direction>\n');
       case 'Hairpin' || 'DynamicTextSpanner':
         if (wedge == null) return;
         out.write('<direction placement="below"><direction-type><wedge type="${d['grow'] == -1 ? 'diminuendo' : 'crescendo'}" '
@@ -1747,7 +1957,8 @@ class _MusicXmlWriter {
 
   /// One voice's events in a bar from [start], set where they fall ([length] long); returns how
   /// far in the bar it has written.
-  int _voice(List<_Rec> events, Frac start, Frac length, int voice, Map<int, int> staffIndex, bool many) {
+  int _voice(List<_Rec> events, Frac start, Frac length, int voice, Map<int, int> staffIndex, bool many,
+      Map<(int, Frac), List<String>>? barLyrics) {
     final sorted = [...events]..sort((a, b) {
         final m = _Reader._moment(a).compareTo(_Reader._moment(b));
         if (m != 0) return m;
@@ -1757,12 +1968,14 @@ class _MusicXmlWriter {
     for (var i = 0; i < sorted.length;) {
       final head = sorted[i];
       final m = _Reader._moment(head), g = _whole(head['g']) ?? Frac.zero;
+      final headCue = head['cn'] == 'CueVoice';
       var j = i + 1;
       final isRest = head['t'] == 'Rest' || head['t'] == 'MultiMeasureRest';
       while (!isRest &&
           j < sorted.length &&
           _Reader._moment(sorted[j]) == m &&
           (_whole(sorted[j]['g']) ?? Frac.zero) == g &&
+          (sorted[j]['cn'] == 'CueVoice') == headCue &&
           sorted[j]['t'] != 'Rest' &&
           sorted[j]['t'] != 'MultiMeasureRest') {
         j++;
@@ -1771,23 +1984,25 @@ class _MusicXmlWriter {
       i = j;
       final grace = g != Frac.zero;
       final at = _ticks(m - start);
-      if (!grace && at > cursor) {
+      if (at > cursor) {
         final staff = many ? '<staff>${staffIndex[_Reader._int(head['l'])] ?? 1}</staff>' : '';
         out.write('<forward><duration>${at - cursor}</duration><voice>$voice</voice>$staff</forward>\n');
         cursor = at;
-      } else if (!grace && at < cursor) {
+      } else if (!grace && !headCue && at < cursor) {
         out.write('<backup><duration>${cursor - at}</duration></backup>\n');
         cursor = at;
       }
       var advance = 0;
       for (final (k, e) in chord.indexed) {
         final full = e['t'] == 'MultiMeasureRest';
+        final cue = e['cn'] == 'CueVoice';
         var duration = _whole(e['d']) ?? length;
         if (full || duration > length) duration = length;
         final ticks = math.max(1, _ticks(duration));
-        if (k == 0) advance = grace ? 0 : ticks;
+        if (k == 0) advance = grace || cue ? 0 : ticks;
         out.write('<note>');
         if (grace) out.write('<grace/>');
+        if (cue) out.write('<cue/>');
         if (k > 0) out.write('<chord/>');
         if (e['t'] == 'Rest' || full) {
           out.write(full ? '<rest measure="yes"/>' : '<rest/>');
@@ -1816,9 +2031,17 @@ class _MusicXmlWriter {
           out.write('<time-modification><actual-notes>${scale.d}</actual-notes><normal-notes>${scale.n}</normal-notes>'
               '</time-modification>');
         }
-        if (many) out.write('<staff>${staffIndex[_Reader._int(e['l'])] ?? 1}</staff>');
+        final staffNum = staffIndex[_Reader._int(e['l'])] ?? 1;
+        if (many) out.write('<staff>$staffNum</staff>');
         if (stop || startTie) {
           out.write('<notations>${stop ? '<tied type="stop"/>' : ''}${startTie ? '<tied type="start"/>' : ''}</notations>');
+        }
+        if (k == 0 && !grace && !cue && !isRest && barLyrics != null) {
+          if (barLyrics.remove((staffNum, m)) case final syllables?) {
+            for (final (vi, syl) in syllables.indexed) {
+              out.write('<lyric number="${vi + 1}"><text>${xmlEscaped(syl)}</text></lyric>');
+            }
+          }
         }
         out.write('</note>\n');
       }
@@ -1848,8 +2071,9 @@ class LilyPondBook {
   final Map<int, String> _titles; // a score (its lines' number) → its titles' line
   final int? _picked; // the place of a kept score's (its lines' 0)
 
-  /// The data file's line saying which score a kept one was in its file.
-  static final _pickedLine = RegExp(r'^\{"t":"picked","s":-1,"index":(\d+)\}$');
+  /// The data file's line saying which score a kept one was in its file (and optionally its 0-based
+  /// layout-score position for selective re-engraving).
+  static final _pickedLine = RegExp(r'^\{"t":"picked","s":-1,"index":(\d+)(?:,"top":(\d+))?\}$');
   static final _scoreOf = RegExp(r'^\{"t":"([^"]*)","s":(-?\d+)');
   static final _grob = RegExp(r'"c":(\d+)');
   static final _moment = RegExp(r'"m":"([^"]*)"');
@@ -1890,12 +2114,12 @@ class LilyPondBook {
       if (score != null) byPlace.putIfAbsent(place(score), () => page);
     }
     final paged = [for (final s in {for (final (s, _) in lines) if (s != null && s >= 0) s}.toList()..sort()) if (byPlace.containsKey(place(s))) s];
-    // The titles are written in turn, one a score LilyPond engraved: each of those with a page. Not
-    // as many (titles of LilyPond's own), none.
+    // The titles are written in turn, one a layout score LilyPond engraved. Pair them in order;
+    // even if a score drew no page, keep the titles for the scores that did.
     titleLines.sort((a, b) => a.$1.compareTo(b.$1));
     final titles = <int, String>{
-      if (titleLines.length == paged.length)
-        for (final (k, s) in paged.indexed) s: titleLines[k].$2,
+      for (final (k, s) in paged.indexed)
+        if (k < titleLines.length) s: titleLines[k].$2,
     };
     final entries = <LilyPondEntry>[];
     for (final score in paged) {
@@ -1940,15 +2164,29 @@ class LilyPondBook {
     return 0;
   }
 
+  /// The 0-based layout-score position of a kept engraving's [data] (used by CURATOR_LILYPOND_SCORE
+  /// to re-engrave only that movement in a multi-score file); falls back to [pickedIn].
+  static int layoutPositionIn(String data) {
+    for (final line in const LineSplitter().convert(data)) {
+      if (_pickedLine.firstMatch(line) case final m?) return int.parse(m[2] ?? m[1]!);
+      if (line.startsWith('{"t":"') && !line.startsWith('{"t":"error"')) return 0;
+    }
+    return 0;
+  }
+
   /// The score at [index] in the file (the first, where there is none there), as a project keeps
   /// it: its page, and the data file with its lines alone, made the first score's, the place it
   /// had said first. Null when nothing was engraved.
   ({String svg, String data, int index})? pick(int index) {
     if (scores.isEmpty) return null;
-    final chosen = scores.firstWhere((e) => e.index == index, orElse: () => scores.first).index;
+    final pos = scores.indexWhere((e) => e.index == index);
+    final chosen = pos >= 0 ? scores[pos].index : scores.first.index;
+    final top = pos >= 0 ? pos : 0;
     final own = _picked != null && chosen == _picked ? 0 : chosen; // its lines' score
     final out = StringBuffer();
-    if (chosen != 0) out.writeln('{"t":"picked","s":-1,"index":$chosen}');
+    if (chosen != 0) {
+      out.writeln(top != chosen && scores.length > 1 ? '{"t":"picked","s":-1,"index":$chosen,"top":$top}' : '{"t":"picked","s":-1,"index":$chosen}');
+    }
     if (_titles[own] case final line?) out.writeln(line.replaceFirst(_scoreOf, '{"t":"titles","s":0'));
     for (final (score, line) in _lines) {
       if (score == null || score < 0) {
@@ -1965,7 +2203,8 @@ class LilyPondBook {
 /// the LilyPond editor's preview. In the engraving's units ([LilyPondScore.unit] a staff space).
 class LilyPondDrawing {
   LilyPondDrawing(this.score, {String textFontFamily = 'packages/score_engine/Academico'})
-      : _list = ScoreDisplayList.build(score.engraving, RenderStyle(textFontFamily: textFontFamily));
+      // Transparent paper clears whiteout paths inside paint()'s saveLayer so the paper shows through.
+      : _list = ScoreDisplayList.build(score.engraving, RenderStyle(paper: const ui.Color(0x00000000), textFontFamily: textFontFamily));
 
   final LilyPondScore score;
   final ScoreDisplayList _list;

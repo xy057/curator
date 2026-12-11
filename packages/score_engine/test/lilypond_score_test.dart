@@ -1,10 +1,13 @@
 import 'dart:io';
+import 'dart:typed_data';
+import 'dart:ui';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:score_engine/score_engine.dart';
-import 'package:score_engine/src/display_list.dart' show ParagraphItem, ScoreDisplayList;
+import 'package:score_engine/src/display_list.dart' show ParagraphItem, RotatedGlyphItem, ScoreDisplayList, ShapeItem;
 import 'package:score_engine/src/engraving.dart' show Cmd;
-import 'package:score_engine/src/lilypond_svg.dart' show LilyPath;
+import 'package:score_engine/src/lilypond_svg.dart' show LilyPath, LilyText;
+import 'package:score_engine/src/native/constants.dart' show VBFlag;
 
 /// LilyPond's engraving of test/lilypond/fixture.ly with Curator's settings (how it was made is
 /// in that file): a flute with an upbeat, a B♭ clarinet, a piano (a note crossing to the lower
@@ -47,10 +50,53 @@ void main() {
       expect(tops, orderedEquals([...tops]..sort()));
     }
 
-    // A path closed and gone on with numbers alone is read to its end (they are a line's).
+    // A path closed and gone on with numbers alone is read to its end (they are a line's); whiteout
+    // shapes are flagged as paper, text keeps font family, rotation, tspan offsets, and wide CJK bounds.
     {
       final shapes = readLilyPondSvg('<svg><g data-c="0" data-g="x" data-l="1"><path d="M0 0 L1 0 L1 1 Z 2 2 z"/></g></svg>', unit: 1).single.shapes;
       expect((shapes.single as LilyPath).ops, hasLength(6));
+      final whiteout = readLilyPondSvg(
+        '<svg><g data-c="1" data-g="TextScript" data-l="2">'
+        '<g color="rgb(100%, 100%, 100%)"><rect x="0" y="0" width="2" height="1" fill="currentColor"/></g>'
+        '<g transform="translate(3, 4) rotate(30)"><text font-family="sans-serif" font-size="2"><tspan>你好</tspan></text></g>'
+        '<g transform="translate(1, 2)"><text font-size="2"><tspan x="1" y="2">a</tspan><tspan dx="3">b</tspan></text></g>'
+        '</g></svg>',
+        unit: 10,
+      ).single.shapes;
+      expect((whiteout[0] as LilyPath).paper, isTrue);
+      final rotated = whiteout[1] as LilyText;
+      expect(rotated.family, 'sans-serif');
+      expect(rotated.rotation, closeTo(30, 1e-3));
+      // Two wide CJK runes at size 20: ~40 wide, rotated 30 deg -> bounds wider than 0.5em ASCII guess.
+      expect(rotated.bounds.width, greaterThan(30));
+      final t1 = whiteout[2] as LilyText, t2 = whiteout[3] as LilyText;
+      expect((t1.text, t2.text), ('a', 'b'));
+      expect([t1.x, t1.y, t2.x], [closeTo(20, 1e-3), closeTo(40, 1e-3), closeTo(50, 1e-3)]);
+      // Through CommandWriter -> EngravingData -> ScoreDisplayList: paper paint uses paper colour (or clear),
+      // sans-serif recorded in fontNames, rotated text becomes RotatedGlyphItem.
+      const minimalData = '{"t":"ctx","s":0,"k":0,"n":"Score","id":"","p":-1}\n'
+          '{"t":"ctx","s":0,"k":2,"n":"Staff","id":"","p":0}\n'
+          '{"t":"StaffSymbol","s":0,"c":0,"l":2,"k":2,"m":"0","g":"0","lines":"(4 2 0 -2 -4)"}\n'
+          '{"t":"end","s":0,"m":"1"}\n';
+      const minimalSvg = '<svg><g data-c="0" data-g="StaffSymbol" data-l="2">'
+          '<line x1="0" y1="0" x2="10" y2="0" stroke="currentColor" stroke-width="0.1"/>'
+          '<line x1="0" y1="4" x2="10" y2="4" stroke="currentColor" stroke-width="0.1"/></g>'
+          '<g data-c="1" data-g="TextScript" data-l="2">'
+          '<g color="rgb(100%, 100%, 100%)"><rect x="1" y="1" width="2" height="1" fill="currentColor"/></g>'
+          '<g transform="translate(3, 2) rotate(45)"><text font-family="sans-serif" font-size="2"><tspan>Hi</tspan></text></g>'
+          '</g></svg>';
+      final mini = LilyPondScore.read(minimalSvg, minimalData);
+      expect(mini.engraving.fontNames, contains('sans-serif'));
+      final paperFlags = [
+        for (var i = 0; i < mini.engraving.commandCount; i++)
+          if (mini.engraving.commandInts[i * Cmd.words + Cmd.flags] & VBFlag.paper != 0) i,
+      ];
+      expect(paperFlags, hasLength(1));
+      final dl = ScoreDisplayList.build(mini.engraving, const RenderStyle(paper: Color(0xFFFAFAFA), ink: Color(0xFF111111)));
+      final items = dl.staves.single.items;
+      expect(items.whereType<ShapeItem>().single.fill?.color.toARGB32(), 0xFFFAFAFA);
+      expect(items.whereType<RotatedGlyphItem>(), hasLength(1));
+      dl.dispose();
     }
 
     // Bars: the upbeat, then six, each where its barline is drawn.
@@ -130,6 +176,7 @@ void main() {
       final link = score.linkAt(Offset(first + LilyPondScore.unit / 2, staff.top + LilyPondScore.unit), staff: 1);
       expect(link, isNotNull);
       expect((link!.file, link.line), ('/score/fixture.ly', 14)); // \partial 4 d4
+      expect(score.linksOnLine('/score/fixture.ly', 14), isNotEmpty);
       expect(score.links.map((l) => l.bounds.left), orderedEquals([...score.links.map((l) => l.bounds.left)]..sort()));
     }
 
@@ -418,6 +465,110 @@ void main() {
         expect([for (final n in soundingNotes(read('Percent Tied On').musicXML, [0, 4, 8, 12])) (n.midi, n.tied)], [
           (60, false), (62, false), (60, false), (62, false), (62, true), //
         ]);
+      }
+
+      // CueVoice notes emit <cue/> (skipped by soundingNotes), mid-score \transposition changes
+      // update concert pitch, TextSpanner emits extended dashes, tempoWholesPerMinute sets tempo,
+      // LyricText emits <lyric>, and KeyCancellation positions mid-bar C-major changes.
+      {
+        const semData = '{"t":"ctx","s":0,"k":0,"n":"Score","id":"","p":-1}\n'
+            '{"t":"ctx","s":0,"k":2,"n":"Staff","id":"","p":0}\n'
+            '{"t":"ctx","s":0,"k":3,"n":"Voice","id":"","p":2}\n'
+            '{"t":"ctx","s":0,"k":4,"n":"CueVoice","id":"","p":2}\n'
+            '{"t":"ctx","s":0,"k":5,"n":"Lyrics","id":"","p":0}\n'
+            '{"t":"VerticalAxisGroup","s":0,"c":1,"l":5,"k":5,"m":"0","g":"0","aff":"1"}\n'
+            '{"t":"StaffSymbol","s":0,"c":2,"l":2,"k":2,"m":"0","g":"0","lines":"(4 2 0 -2 -4)","sp":1.0}\n'
+            '{"t":"tempo","s":0,"m":"0","wpm":"30"}\n'
+            '{"t":"measure","s":0,"m":"0","pos":"0","len":"1","bar":1,"sig":"(4 . 4)","timing":true}\n'
+            '{"t":"KeySignature","s":0,"c":3,"l":2,"k":2,"m":"0","g":"0","alts":"((3 . 1/2))"}\n'
+            '{"t":"NoteHead","s":0,"c":4,"l":2,"k":3,"m":"0","g":"0","cn":"Voice","st":2,"p":[0,0,"0"],"d":"1","tr":[-1,6,"-1/2"],"drum":"","sp":-6,"dl":0,"dd":0,"ds":"1"}\n'
+            '{"t":"LyricText","s":0,"c":5,"l":5,"k":5,"m":"0","g":"0","text":"Hi"}\n'
+            '{"t":"measure","s":0,"m":"1","pos":"0","len":"1","bar":2,"sig":"(4 . 4)","timing":true}\n'
+            '{"t":"NoteHead","s":0,"c":6,"l":2,"k":4,"m":"1","g":"0","cn":"CueVoice","st":2,"p":[1,0,"0"],"d":"1","tr":[-1,6,"-1/2"],"drum":"","sp":1,"dl":0,"dd":0,"ds":"1"}\n'
+            '{"t":"Rest","s":0,"c":7,"l":2,"k":3,"m":"1","g":"0","st":2,"d":"1","dl":0,"dd":0,"ds":"1"}\n'
+            '{"t":"KeyCancellation","s":0,"c":8,"l":2,"k":2,"m":"3/2","g":"0"}\n'
+            '{"t":"KeySignature","s":0,"c":9,"l":2,"k":2,"m":"3/2","g":"0","alts":"()"}\n'
+            '{"t":"measure","s":0,"m":"2","pos":"0","len":"1","bar":3,"sig":"(4 . 4)","timing":true}\n'
+            '{"t":"NoteHead","s":0,"c":10,"l":2,"k":3,"m":"2","g":"0","cn":"Voice","st":2,"p":[0,0,"0"],"d":"1","tr":[-1,5,"0"],"drum":"","sp":-6,"dl":0,"dd":0,"ds":"1"}\n'
+            '{"t":"TextSpanner","s":0,"c":11,"l":2,"k":3,"m":"2","g":"0","text":"rit."}\n'
+            '{"t":"end","s":0,"m":"3"}\n';
+        const semSvg = '<svg>'
+            '<g data-c="2" data-g="StaffSymbol" data-l="2">'
+            '<line x1="0" y1="0" x2="60" y2="0" stroke="currentColor" stroke-width="0.1"/>'
+            '<line x1="0" y1="4" x2="60" y2="4" stroke="currentColor" stroke-width="0.1"/></g>'
+            '<g data-c="4" data-g="NoteHead" data-l="2"><rect x="5" y="2" width="1" height="1" fill="currentColor"/></g>'
+            '<g data-c="5" data-g="LyricText" data-l="5"><g transform="translate(5, 6)"><text font-size="2"><tspan>Hi</tspan></text></g></g>'
+            '<g data-c="8" data-g="KeyCancellation" data-l="2"><rect x="35" y="1" width="1" height="2" fill="currentColor"/></g>'
+            '<g data-c="10" data-g="NoteHead" data-l="2"><rect x="45" y="2" width="1" height="1" fill="currentColor"/></g>'
+            '<g data-c="11" data-g="TextSpanner" data-l="2"><g transform="translate(45, -2)"><text font-size="2"><tspan>rit.</tspan></text></g></g>'
+            '</svg>';
+        final sem = LilyPondScore.read(semSvg, semData);
+        final semMeta = ScoreMetadata.read(sem.musicXML);
+        expect(semMeta.tempo, 120);
+        // Written C4 in B♭ (-2) = MIDI 58; CueVoice in bar 2 skipped; written C4 in A (-3) = MIDI 57.
+        final semNotes = soundingNotes(sem.musicXML, [0, 4, 8, 12]).toList();
+        expect([for (final n in semNotes) (n.midi, n.start)], [(58, 0.0), (57, 8.0)]);
+        expect(sem.musicXML, allOf(contains('<cue/>'), contains('<lyric number="1"><text>Hi</text></lyric>'), contains('<dashes type="start"/>')));
+        // Mid-bar KeyCancellation (x=35*20=700) positions the C-major key change accurately.
+        final cMaj = sem.engraving.signatures.whereType<KeySignature>().last;
+        expect((cMaj.fifths, cMaj.x), (0, 700.0));
+        // LilyPondBook layoutPositionIn reads explicit "top" field when present.
+        expect(LilyPondBook.layoutPositionIn('{"t":"picked","s":-1,"index":12,"top":10}\n'), 10);
+        expect(LilyPondBook.layoutPositionIn('{"t":"picked","s":-1,"index":2}\n'), 2);
+      }
+
+      // FrozenZone renders LilyPond's native vector signatures (including mixed-accidental custom
+      // keys whose net fifths == 0) and aligns per-staff line spacing (e.g. TabStaff 1.5x).
+      {
+        final zone = FrozenZone(data, const RenderStyle());
+        expect(zone.maxKeyColumn, greaterThan(0));
+        final recorder = PictureRecorder();
+        final canvas = Canvas(recorder);
+        for (final st in data.staves) {
+          zone.paintStaff(canvas, st, left: 0, top: st.top, scoreX: 0, keyColumn: zone.maxKeyColumn, fadeWidth: 16);
+        }
+        recorder.endRecording().dispose();
+        zone.dispose();
+
+        // A non-standard key (1 sharp + 1 flat -> fifths == 0) still gets keyColumn width from its native paths.
+        const customKeyData = '{"t":"ctx","s":0,"k":0,"n":"Score","id":"","p":-1}\n'
+            '{"t":"ctx","s":0,"k":2,"n":"Staff","id":"","p":0}\n'
+            '{"t":"StaffSymbol","s":0,"c":1,"l":2,"k":2,"m":"0","g":"0","lines":"(4 2 0 -2 -4)"}\n'
+            '{"t":"Clef","s":0,"c":2,"l":2,"k":2,"m":"0","g":"0","glyph":"clefs.G","pos":-2,"oct":0}\n'
+            '{"t":"KeySignature","s":0,"c":3,"l":2,"k":2,"m":"0","g":"0","alts":"((3 . 1/2) (6 . -1/2))"}\n'
+            '{"t":"end","s":0,"m":"1"}\n';
+        const customKeySvg = '<svg>'
+            '<g data-c="1" data-g="StaffSymbol" data-l="2">'
+            '<line x1="0" y1="0" x2="40" y2="0" stroke="currentColor" stroke-width="0.1"/>'
+            '<line x1="0" y1="1.5" x2="40" y2="1.5" stroke="currentColor" stroke-width="0.1"/>'
+            '<line x1="0" y1="3.0" x2="40" y2="3.0" stroke="currentColor" stroke-width="0.1"/>'
+            '<line x1="0" y1="4.5" x2="40" y2="4.5" stroke="currentColor" stroke-width="0.1"/>'
+            '<line x1="0" y1="6.0" x2="40" y2="6.0" stroke="currentColor" stroke-width="0.1"/></g>'
+            '<g data-c="2" data-g="Clef" data-l="2"><rect x="1" y="0" width="2" height="6" fill="currentColor"/></g>'
+            '<g data-c="3" data-g="KeySignature" data-l="2"><rect x="4" y="1" width="2.5" height="3" fill="currentColor"/></g>'
+            '</svg>';
+        final custom = LilyPondScore.read(customKeySvg, customKeyData);
+        final cz = FrozenZone(custom.engraving, const RenderStyle());
+        expect(custom.engraving.signatures.whereType<KeySignature>().single.fifths, 0);
+        expect(cz.maxKeyColumn, greaterThan(2.5));
+        cz.dispose();
+      }
+
+      // Binary CCLP cache round-trips LilyPondScore (engraving, musicXML, links, and spacer data).
+      {
+        final bytes = score.toBytes();
+        final restored = LilyPondScore.fromBytes(bytes);
+        expect(restored, isNotNull);
+        expect(restored!.musicXML, score.musicXML);
+        expect(restored.engraving.commandCount, score.engraving.commandCount);
+        expect(restored.engraving.staves.length, score.engraving.staves.length);
+        expect(restored.links.length, score.links.length);
+        expect(restored.linksOnLine('/score/fixture.ly', 14), hasLength(score.linksOnLine('/score/fixture.ly', 14).length));
+        const spacer = VerticalSpacer(id: 'spacer-c', key: SpacerKey.bFlat, lines: true);
+        final spaced = LoadedScore.fromLilyPond(restored, const EngraveRequest(spacers: [spacer]));
+        expect(spaced.engraving.staves.length, 7);
+        expect(LilyPondScore.fromBytes(null), isNull);
+        expect(LilyPondScore.fromBytes(Uint8List.fromList([1, 2, 3, 4])), isNull);
       }
     }
   });

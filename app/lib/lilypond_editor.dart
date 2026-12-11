@@ -23,6 +23,7 @@ import 'lilypond_cura.dart';
 import 'lilypond_dialog.dart';
 import 'lilypond_language.dart';
 import 'menu_kit.dart';
+import 'project_state.dart' show LilyPondProject;
 import 'remote_ai.dart';
 import 'ui_kit.dart';
 
@@ -143,14 +144,26 @@ class _LilyPondEditorState extends State<LilyPondEditor> with DiscardGuard<LilyP
   /// Where what the caret's line wrote is drawn (engraving units).
   final _marked = ValueNotifier<List<Rect>>(const []);
 
-  /// The preview's height: dragged by its top edge.
+  /// The preview's size (height when stacked, width when side-by-side) and zoom factor.
   double _previewHeight = 220;
+  double _previewWidth = 440;
+  double _zoom = 1.0;
+  bool _sideBySide = false;
+  bool _showFiles = false;
+
+  /// Optional debounced live auto-engrave (only while LilyPond is installed and not updating syntax).
+  bool _autoEngrave = false;
+  Timer? _autoTimer;
+
+  /// Whether Cura is allowed to run Engrave to verify edits (only allowed when [curaLilyPondIsSafe]).
+  bool _curaCanEngrave = false;
 
   late final _prompts = LilyPondPrompts(() => [for (final c in _code.values) c.text].join('\n'));
 
   @override
   void initState() {
     super.initState();
+    _showFiles = _paths.length > 1;
     for (final c in _code.values) {
       c.addListener(_codeChanged);
     }
@@ -174,6 +187,7 @@ class _LilyPondEditorState extends State<LilyPondEditor> with DiscardGuard<LilyP
 
   @override
   void dispose() {
+    _autoTimer?.cancel();
     widget.cura
       ?..removeListener(_curaFollowed)
       ..detach(_site);
@@ -217,7 +231,10 @@ class _LilyPondEditorState extends State<LilyPondEditor> with DiscardGuard<LilyP
         folder: _source.folder,
         origin: _source.origin,
         files: {
-          for (final p in _paths.skip(1)) p: _code[p]!.text == _opened[p] ? _source.files[p]! : utf8.encode(_code[p]!.text),
+          for (final p in _paths.skip(1))
+            p: _opened.containsKey(p) && _code[p]!.text == _opened[p] && _source.files.containsKey(p)
+                ? _source.files[p]!
+                : utf8.encode(_code[p]!.text),
         },
       );
 
@@ -226,6 +243,12 @@ class _LilyPondEditorState extends State<LilyPondEditor> with DiscardGuard<LilyP
   /// built: then after that frame.
   void _codeChanged() {
     _olderKnown = null;
+    if (_autoEngrave && LilyPond.installed && !_updating && _stale) {
+      _autoTimer?.cancel();
+      _autoTimer = Timer(const Duration(milliseconds: 900), () {
+        if (mounted && _autoEngrave && _stale && _engraving == null && !_updating) unawaited(_engrave());
+      });
+    }
     if (SchedulerBinding.instance.schedulerPhase != SchedulerPhase.persistentCallbacks) return _showChange();
     if (_changePending) return;
     _changePending = true;
@@ -249,6 +272,7 @@ class _LilyPondEditorState extends State<LilyPondEditor> with DiscardGuard<LilyP
   /// stays chosen where the scores moved ([followLilyPondScore]), an engraving that failed between
   /// passed over; [_lost] where which it is can't be told.
   Future<void> _engrave() async {
+    _autoTimer?.cancel();
     if (_engraving != null || _updating) return;
     final source = _current(), texts = _texts();
     LilyPondRun run;
@@ -427,10 +451,7 @@ class _LilyPondEditorState extends State<LilyPondEditor> with DiscardGuard<LilyP
     final drawing = _drawing, c = _code[_shown]!;
     if (drawing == null) return;
     final line = c.selection.extentIndex + 1;
-    final rects = [
-      for (final link in drawing.score.links)
-        if (link.line == line && link.file == _shown) link.bounds,
-    ];
+    final rects = drawing.score.linksOnLine(_shown, line);
     if (listEquals(rects, _marked.value)) return;
     _marked.value = rects;
     if (rects.isEmpty || !_hScroll.hasClients) return;
@@ -509,16 +530,138 @@ class _LilyPondEditorState extends State<LilyPondEditor> with DiscardGuard<LilyP
   final _curaChanged = <String, int>{};
 
   /// [text] in [path]'s place, as the guard lets it ([curaLilyPondGuard]): one step of the
-  /// file's Undo; null when done, else why not.
+  /// file's Undo; creates new `.ily`/`.ly` files when asked; null when done, else why not.
   String? _curaPut(String path, String? text) {
-    final c = _code[path];
-    if (c == null) return 'there is no file $path: a score’s files are its own (${_paths.join(', ')})';
-    if (text == null) return '$path stays: the score is its files';
     if (_updating) return 'not while Update Syntax updates the score’s files: change $path once it is done';
+    final existing = _code[path];
+    if (text == null) return '$path stays: removing score files is the user’s';
+    if (existing == null) {
+      if (!LilyPondProject.isPath(path) || (!path.endsWith('.ily') && !path.endsWith('.ly'))) {
+        return '$path is not a valid LilyPond file path (.ily or .ly)';
+      }
+      if (_paths.length >= LilyPondProject.maxFiles) return 'the score already has the maximum number of files';
+      final others = _texts();
+      if (curaLilyPondGuard('', text, path: path, files: {..._paths, path}, others: others) case final refused?) return refused;
+      final c = lilyPondCode(text)..addListener(_codeChanged);
+      setState(() {
+        _paths.add(path);
+        _code[path] = c;
+        _showFiles = true;
+      });
+      _olderKnown = null;
+      _curaChanged[path] = 0;
+      return null;
+    }
     final others = {for (final p in _paths) if (p != path) p: _code[p]!.text};
-    if (curaLilyPondGuard(c.text, text, path: path, files: {..._paths}, others: others) case final refused?) return refused;
-    _curaChanged[path] = putText(c, text) ?? _curaChanged[path] ?? 0;
+    if (curaLilyPondGuard(existing.text, text, path: path, files: {..._paths}, others: others) case final refused?) return refused;
+    _curaChanged[path] = putText(existing, text) ?? _curaChanged[path] ?? 0;
     return null;
+  }
+
+  /// Invoked by Cura's `run` tool when the user enabled auto-check and the score passes
+  /// [curaLilyPondIsSafe]. Returns null once engraved, else why not.
+  Future<String?> _engraveFromCura() async {
+    if (!_curaCanEngrave) return 'LilyPond engraves only as the user chooses Engrave (or turns on Cura Verify for safe scores)';
+    if (!LilyPond.installed) return 'LilyPond is not installed';
+    if (_updating) return 'Update Syntax is currently running';
+    if (!curaLilyPondIsSafe(_texts())) {
+      if (mounted) setState(() => _curaCanEngrave = false);
+      return 'the score now contains custom Scheme or external file commands outside the safe subset, so engraving is the user’s';
+    }
+    await _engrave();
+    return null;
+  }
+
+  // MARK: Included file management
+
+  Future<void> _addFile() async {
+    if (_paths.length >= LilyPondProject.maxFiles) return;
+    final name = await _askFileName(title: 'New File'.tr, initial: 'part.ily');
+    if (name == null || !mounted) return;
+    final c = lilyPondCode('')..addListener(_codeChanged);
+    setState(() {
+      _paths.add(name);
+      _code[name] = c;
+      _shown = name;
+      _showFiles = true;
+    });
+    _olderKnown = null;
+    _editorFocus.requestFocus();
+  }
+
+  Future<void> _renameFile(String oldPath) async {
+    if (oldPath == _source.path) return;
+    final name = await _askFileName(title: 'Rename File'.tr, initial: oldPath, excluding: oldPath);
+    if (name == null || name == oldPath || !mounted) return;
+    setState(() {
+      final idx = _paths.indexOf(oldPath);
+      if (idx >= 0) _paths[idx] = name;
+      final c = _code.remove(oldPath)!;
+      _code[name] = c;
+      if (_findControllers.remove(oldPath) case final f?) _findControllers[name] = f;
+      if (_curaChanged.remove(oldPath) case final n?) _curaChanged[name] = n;
+      if (_shown == oldPath) _shown = name;
+    });
+    _olderKnown = null;
+  }
+
+  void _deleteFile(String path) {
+    if (path == _source.path) return;
+    setState(() {
+      _paths.remove(path);
+      _code.remove(path)
+        ?..removeListener(_codeChanged)
+        ..dispose();
+      _findControllers.remove(path)?.dispose();
+      _curaChanged.remove(path);
+      if (_shown == path) _shown = _paths.first;
+    });
+    _olderKnown = null;
+  }
+
+  Future<String?> _askFileName({required String title, required String initial, String? excluding}) async {
+    final field = TextEditingController(text: initial);
+    String? error;
+    final result = await showAppDialog<String>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setLocal) {
+          void submit() {
+            final clean = field.text.trim().replaceAll(r'\', '/');
+            if (!LilyPondProject.isPath(clean)) {
+              setLocal(() => error = 'Enter a relative file path (e.g. parts/flute.ily).'.tr);
+              return;
+            }
+            if (clean != excluding && _code.containsKey(clean)) {
+              setLocal(() => error = 'A file with that name already exists.'.tr);
+              return;
+            }
+            Navigator.pop(context, clean);
+          }
+
+          return AppDialog(
+            title: Text(title),
+            content: SizedBox(
+              width: dialogWidth(context, 380),
+              child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, spacing: 8, children: [
+                TextField(
+                  controller: field,
+                  autofocus: true,
+                  decoration: InputDecoration(hintText: 'parts/flute.ily', errorText: error),
+                  onSubmitted: (_) => submit(),
+                ),
+              ]),
+            ),
+            actions: [
+              OutlinedButton(onPressed: () => Navigator.pop(context), child: Text('Cancel'.tr)),
+              FilledButton(onPressed: submit, child: Text('OK'.tr)),
+            ],
+          );
+        },
+      ),
+    );
+    field.dispose();
+    return result;
   }
 
   ({String path, int from, int to, String text})? get _curaSelection {
@@ -559,11 +702,15 @@ class _LilyPondEditorState extends State<LilyPondEditor> with DiscardGuard<LilyP
 
   // MARK: Building
 
-  /// Points a staff space in the preview.
-  static const _scale = 5.5 / LilyPondScore.unit;
+  /// Points a staff space in the preview, scaled by [_zoom].
+  double get _scale => (5.5 * _zoom) / LilyPondScore.unit;
 
-  /// What the preview shows of [drawing]: its ink, and a margin.
-  static Rect _extent(LilyPondDrawing drawing) => drawing.bounds.inflate(2 * LilyPondScore.unit);
+  void _setZoom(double next) => setState(() => _zoom = next.clamp(0.5, 2.5));
+
+  /// What the preview shows of [drawing]: its ink, and a margin (with room for bar numbers above).
+  static Rect _extent(LilyPondDrawing drawing) =>
+      Rect.fromLTRB(drawing.bounds.left - 2 * LilyPondScore.unit, drawing.bounds.top - 3.5 * LilyPondScore.unit,
+          drawing.bounds.right + 2 * LilyPondScore.unit, drawing.bounds.bottom + 2 * LilyPondScore.unit);
 
   @override
   Widget build(BuildContext context) {
@@ -573,6 +720,12 @@ class _LilyPondEditorState extends State<LilyPondEditor> with DiscardGuard<LilyP
         if (cura != null) for (final k in KeyCommand.codeCura.defaults) k.activator: _curaKey,
         const SingleActivator(LogicalKeyboardKey.keyR, meta: true): _engrave,
         const SingleActivator(LogicalKeyboardKey.keyR, control: true): _engrave,
+        const SingleActivator(LogicalKeyboardKey.equal, meta: true): () => _setZoom(_zoom + 0.2),
+        const SingleActivator(LogicalKeyboardKey.equal, control: true): () => _setZoom(_zoom + 0.2),
+        const SingleActivator(LogicalKeyboardKey.minus, meta: true): () => _setZoom(_zoom - 0.2),
+        const SingleActivator(LogicalKeyboardKey.minus, control: true): () => _setZoom(_zoom - 0.2),
+        const SingleActivator(LogicalKeyboardKey.digit0, meta: true): () => _setZoom(1.0),
+        const SingleActivator(LogicalKeyboardKey.digit0, control: true): () => _setZoom(1.0),
       },
       child: PopScope(
       canPop: false,
@@ -586,15 +739,28 @@ class _LilyPondEditorState extends State<LilyPondEditor> with DiscardGuard<LilyP
             Divider(height: 1, color: colors.line),
             Expanded(
               child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                if (_paths.length > 1) ...[_files(context), VerticalDivider(width: 1, color: colors.line)],
+                if (_showFiles || _paths.length > 1) ...[_files(context), VerticalDivider(width: 1, color: colors.line)],
                 Expanded(
                   child: LayoutBuilder(
                     builder: (context, constraints) {
-                      final preview = _previewHeight.clamp(80.0, math.max(80.0, constraints.maxHeight - 120)).toDouble();
+                      if (_sideBySide && constraints.maxWidth >= 600) {
+                        final preview = _previewWidth.clamp(220.0, math.max(220.0, constraints.maxWidth - 260)).toDouble();
+                        return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                          Expanded(
+                            child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                              Expanded(child: _editor(context)),
+                              _vDivider(context, constraints.maxWidth),
+                              SizedBox(width: preview, child: _previewPane(context)),
+                            ]),
+                          ),
+                          if (_problems.isNotEmpty || _lost) ...[Divider(height: 1, color: colors.line), _problemList(context)],
+                        ]);
+                      }
+                      final preview = _previewHeight.clamp(110.0, math.max(110.0, constraints.maxHeight - 120)).toDouble();
                       return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                         Expanded(child: _editor(context)),
                         _divider(context, constraints.maxHeight),
-                        SizedBox(height: preview, child: _preview(context)),
+                        SizedBox(height: preview, child: _previewPane(context)),
                         if (_problems.isNotEmpty || _lost) ...[Divider(height: 1, color: colors.line), _problemList(context)],
                       ]);
                     },
@@ -644,14 +810,49 @@ class _LilyPondEditorState extends State<LilyPondEditor> with DiscardGuard<LilyP
           ],
         ...undoRedoButtons(context, undo: c.canUndo && !_updating ? c.undo : null, redo: c.canRedo && !_updating ? c.redo : null),
         ToolbarButton(icon: AppIcon.search.of(context), tooltip: 'Find ({key})'.fill({'key': shortcut('⌘F')}), onPressed: _find),
-        if (_cura != null)
+        ToolbarButton(
+          icon: AppIcon.code.of(context),
+          tooltip: 'Files'.tr,
+          selected: _showFiles || _paths.length > 1,
+          onPressed: _paths.length > 1 ? null : () => setState(() => _showFiles = !_showFiles),
+        ),
+        if (_cura != null) ...[
           ToolbarButton(
             icon: AppIcon.cura.of(context),
             tooltip: 'Cura ({key})'.fill({'key': shortcut('⌘\\')}),
             selected: _curaShown,
             onPressed: () => _curaShown ? setState(() => _curaShown = false) : _curaKey(),
           ),
+          if (_curaShown && LilyPond.installed)
+            ToolbarButton(
+              icon: AppIcon.check.of(context),
+              tooltip: 'Allow Cura to engrave (safe scores only)'.tr,
+              selected: _curaCanEngrave,
+              onPressed: () {
+                if (_curaCanEngrave) {
+                  setState(() => _curaCanEngrave = false);
+                } else if (curaLilyPondIsSafe(_texts())) {
+                  setState(() => _curaCanEngrave = true);
+                } else {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text('Score contains custom Scheme; only you can engrave it.'.tr)));
+                }
+              },
+            ),
+        ],
         const ToolbarDivider(),
+        if (LilyPond.installed) ...[
+          ToolbarButton(
+            icon: AppIcon.fetch.of(context),
+            tooltip: 'Auto-engrave as you type'.tr,
+            selected: _autoEngrave,
+            onPressed: () {
+              setState(() => _autoEngrave = !_autoEngrave);
+              if (!_autoEngrave) _autoTimer?.cancel();
+            },
+          ),
+          const SizedBox(width: 4),
+        ],
         if (LilyPond.canConvert && _older.isNotEmpty) ...[
           Tip(
             message: 'Written for LilyPond {version}'.fill({'version': _older[_source.path] ?? _older.values.first}),
@@ -671,21 +872,61 @@ class _LilyPondEditorState extends State<LilyPondEditor> with DiscardGuard<LilyP
     );
   }
 
-  /// The files the score is made of, to choose the one shown: the main one first.
+  /// The files the score is made of, to choose the one shown: the main one first, with controls
+  /// to create, rename, or delete included `.ily` files.
   Widget _files(BuildContext context) {
     final colors = context.colors;
     return Container(
-      width: 200,
+      width: 210,
       color: colors.chrome,
-      child: ListView(padding: const EdgeInsets.all(8), children: [
-        for (final p in _paths)
-          SidebarTile(
-            icon: AppIcon.code.of(context),
-            label: p,
-            selected: p == _shown,
-            onTap: () => setState(() => _shown = p),
-            trailing: _code[p]!.text != _opened[p] ? Text('•', style: TextStyle(color: colors.accent)) : null,
-          ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 8, 6, 4),
+          child: Row(children: [
+            Expanded(child: Text('Files'.tr, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: colors.textMuted))),
+            ToolbarButton(
+              icon: AppIcon.add.of(context),
+              tooltip: 'New File'.tr,
+              onPressed: _updating || _paths.length >= LilyPondProject.maxFiles ? null : _addFile,
+            ),
+          ]),
+        ),
+        Expanded(
+          child: ListView(padding: const EdgeInsets.fromLTRB(8, 0, 8, 8), children: [
+            for (final p in _paths)
+              SidebarTile(
+                icon: AppIcon.code.of(context),
+                label: p,
+                selected: p == _shown,
+                onTap: () => setState(() => _shown = p),
+                trailing: Row(mainAxisSize: MainAxisSize.min, spacing: 2, children: [
+                  if (_code[p]!.text != _opened[p]) Text('•', style: TextStyle(color: colors.accent)),
+                  if (p != _source.path) ...[
+                    Tip(
+                      message: 'Rename'.tr,
+                      child: InkWell(
+                        onTap: _updating ? null : () => _renameFile(p),
+                        child: Padding(
+                          padding: const EdgeInsets.all(2),
+                          child: Icon(AppIcon.draw.of(context), size: 13, color: colors.textMuted),
+                        ),
+                      ),
+                    ),
+                    Tip(
+                      message: 'Delete'.tr,
+                      child: InkWell(
+                        onTap: _updating ? null : () => _deleteFile(p),
+                        child: Padding(
+                          padding: const EdgeInsets.all(2),
+                          child: Icon(AppIcon.delete.of(context), size: 13, color: colors.textMuted),
+                        ),
+                      ),
+                    ),
+                  ],
+                ]),
+              ),
+          ]),
+        ),
       ]),
     );
   }
@@ -728,7 +969,7 @@ class _LilyPondEditorState extends State<LilyPondEditor> with DiscardGuard<LilyP
           LilyPondKind.command => 'command'.trIn('lilypond'),
         };
 
-  /// The preview's top edge: dragged, the preview is taller or shorter.
+  /// The preview's top edge (stacked): dragged, the preview is taller or shorter.
   Widget _divider(BuildContext context, double height) {
     final colors = context.colors;
     return MouseRegion(
@@ -736,10 +977,71 @@ class _LilyPondEditorState extends State<LilyPondEditor> with DiscardGuard<LilyP
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onVerticalDragUpdate: (d) =>
-            setState(() => _previewHeight = (_previewHeight - d.delta.dy).clamp(80.0, math.max(80.0, height - 120)).toDouble()),
+            setState(() => _previewHeight = (_previewHeight - d.delta.dy).clamp(110.0, math.max(110.0, height - 120)).toDouble()),
         child: SizedBox(height: 7, child: Center(child: Divider(height: 1, color: colors.line))),
       ),
     );
+  }
+
+  /// The preview's left edge (side-by-side): dragged, the preview is wider or narrower.
+  Widget _vDivider(BuildContext context, double width) {
+    final colors = context.colors;
+    return MouseRegion(
+      cursor: SystemMouseCursors.resizeColumn,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onHorizontalDragUpdate: (d) =>
+            setState(() => _previewWidth = (_previewWidth - d.delta.dx).clamp(220.0, math.max(220.0, width - 260)).toDouble()),
+        child: SizedBox(width: 7, child: Center(child: VerticalDivider(width: 1, color: colors.line))),
+      ),
+    );
+  }
+
+  /// Compact preview header (zoom controls + split layout toggle) over [_preview].
+  Widget _previewPane(BuildContext context) {
+    final colors = context.colors;
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Container(
+        height: 28,
+        color: colors.chrome,
+        padding: const EdgeInsets.symmetric(horizontal: 10),
+        child: Row(children: [
+          Text('Preview'.tr, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: colors.textMuted)),
+          const Spacer(),
+          Tip(
+            message: 'Zoom Out'.tr,
+            child: InkWell(
+              onTap: _zoom > 0.5 ? () => _setZoom(_zoom - 0.2) : null,
+              child: Padding(padding: const EdgeInsets.all(4), child: Icon(AppIcon.zoomOut.of(context), size: 15, color: colors.textMuted)),
+            ),
+          ),
+          InkWell(
+            onTap: _zoom != 1.0 ? () => _setZoom(1.0) : null,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+              child: Text('${(_zoom * 100).round()}%', style: TextStyle(fontSize: 11.5, color: colors.textMuted)),
+            ),
+          ),
+          Tip(
+            message: 'Zoom In'.tr,
+            child: InkWell(
+              onTap: _zoom < 2.5 ? () => _setZoom(_zoom + 0.2) : null,
+              child: Padding(padding: const EdgeInsets.all(4), child: Icon(AppIcon.zoomIn.of(context), size: 15, color: colors.textMuted)),
+            ),
+          ),
+          const SizedBox(width: 6),
+          Tip(
+            message: _sideBySide ? 'Stack Preview Below'.tr : 'Show Preview Beside'.tr,
+            child: InkWell(
+              onTap: () => setState(() => _sideBySide = !_sideBySide),
+              child: Padding(padding: const EdgeInsets.all(4), child: Icon(AppIcon.timeline.of(context), size: 15, color: colors.textMuted)),
+            ),
+          ),
+        ]),
+      ),
+      Divider(height: 1, color: colors.line),
+      Expanded(child: _preview(context)),
+    ]);
   }
 
   Widget _preview(BuildContext context) {
@@ -782,7 +1084,9 @@ class _LilyPondEditorState extends State<LilyPondEditor> with DiscardGuard<LilyP
                     painter: _PreviewPainter(
                       drawing: drawing,
                       extent: extent,
+                      scale: _scale,
                       ink: colors.scoreInk,
+                      ruler: colors.textMuted,
                       mark: colors.accent.withValues(alpha: 0.28),
                       marked: _marked,
                       horizontal: _hScroll,
@@ -843,7 +1147,9 @@ class _PreviewPainter extends CustomPainter {
   _PreviewPainter({
     required this.drawing,
     required this.extent,
+    required this.scale,
     required this.ink,
+    required this.ruler,
     required this.mark,
     required this.marked,
     required this.horizontal,
@@ -853,20 +1159,19 @@ class _PreviewPainter extends CustomPainter {
 
   final LilyPondDrawing drawing;
   final Rect extent;
-  final Color ink, mark;
+  final double scale;
+  final Color ink, ruler, mark;
   final ValueListenable<List<Rect>> marked;
   final ScrollController horizontal, vertical;
   final Size viewport;
 
-  static const _scale = _LilyPondEditorState._scale;
-
   @override
   void paint(Canvas canvas, Size size) {
     final x = horizontal.hasClients ? horizontal.offset : 0.0, y = vertical.hasClients ? vertical.offset : 0.0;
-    final visible = Rect.fromLTWH(extent.left + x / _scale, extent.top + y / _scale, viewport.width / _scale, viewport.height / _scale);
+    final visible = Rect.fromLTWH(extent.left + x / scale, extent.top + y / scale, viewport.width / scale, viewport.height / scale);
     canvas
       ..save()
-      ..scale(_scale)
+      ..scale(scale)
       ..translate(-extent.left, -extent.top);
     final paint = Paint()..color = mark;
     const pad = LilyPondScore.unit * 0.35;
@@ -874,12 +1179,35 @@ class _PreviewPainter extends CustomPainter {
       if (r.overlaps(visible)) canvas.drawRRect(RRect.fromRectAndRadius(r.inflate(pad), const Radius.circular(pad)), paint);
     }
     drawing.paint(canvas, visible.inflate(2 * LilyPondScore.unit), ink);
+    // Bar number ruler above the top staff for visible measures.
+    final measures = drawing.score.engraving.measures;
+    final topY = (drawing.score.engraving.staves.firstOrNull?.top ?? extent.top) - 2.2 * LilyPondScore.unit;
+    if (measures.isNotEmpty && topY + 2 * LilyPondScore.unit >= visible.top && topY <= visible.bottom) {
+      final fontSize = 10.5 / scale;
+      for (var i = 0; i < measures.length; i++) {
+        final m = measures[i];
+        if (m.right < visible.left) continue;
+        if (m.left > visible.right) break;
+        final tp = TextPainter(
+          text: TextSpan(text: '${i + 1}', style: TextStyle(fontSize: fontSize, color: ruler, fontFeatures: const [FontFeature.tabularFigures()])),
+          textDirection: TextDirection.ltr,
+        )..layout();
+        tp.paint(canvas, Offset(m.left + 0.25 * LilyPondScore.unit, topY - tp.height / 2));
+        tp.dispose();
+      }
+    }
     canvas.restore();
   }
 
   @override
   bool shouldRepaint(_PreviewPainter old) =>
-      old.drawing != drawing || old.ink != ink || old.mark != mark || old.viewport != viewport || old.extent != extent;
+      old.drawing != drawing ||
+      old.scale != scale ||
+      old.ink != ink ||
+      old.ruler != ruler ||
+      old.mark != mark ||
+      old.viewport != viewport ||
+      old.extent != extent;
 }
 
 /// What the LilyPond editor gives Cura ([CodeSite]): the score's files, put through the guard
@@ -911,9 +1239,9 @@ class _LilyPondSite extends CodeSite {
   @override
   List<CuraFile> get files => [for (final p in s._paths) (path: p, writes: true)];
   @override
-  String? get newFiles => null;
+  String? get newFiles => 'included .ily or .ly files (relative paths)';
   @override
-  bool isNewFile(String path) => false;
+  bool isNewFile(String path) => !s._code.containsKey(path);
   @override
   String? text(String path) => switch (s._code[path]) { final c? => codeText(c), null => null };
   @override
@@ -933,7 +1261,7 @@ class _LilyPondSite extends CodeSite {
   @override
   int get logged => 0;
   @override
-  Future<String?> run() async => 'LilyPond engraves only as the user chooses Engrave';
+  Future<String?> run() => s._engraveFromCura();
   @override
   List<String> get topics => [for (final d in _docs ?? const <({String topic, String text})>[]) d.topic];
   @override

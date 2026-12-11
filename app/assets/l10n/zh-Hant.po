@@ -380,7 +380,6 @@ msgstr "動畫"
 msgid "Another score was opened meanwhile."
 msgstr "期間已打開了另一份樂譜。"
 
-#: lib/phrase_search_window.dart
 msgid "Any key"
 msgstr "任意調"
 
@@ -878,7 +877,7 @@ msgstr "虛線長度"
 msgid "Default"
 msgstr "預設"
 
-#: lib/ai_settings.dart lib/app_menus.dart lib/macros.dart lib/player_map_view.dart lib/script_editor.dart lib/settings_dialog.dart
+#: lib/ai_settings.dart lib/app_menus.dart lib/lilypond_editor.dart lib/macros.dart lib/player_map_view.dart lib/script_editor.dart lib/settings_dialog.dart
 msgid "Delete"
 msgstr "刪除"
 
@@ -1046,7 +1045,7 @@ msgstr "精確"
 msgid "Expand"
 msgstr "展開"
 
-#: lib/editor_toolbar.dart
+#: lib/editor_toolbar.dart lib/main.dart
 msgid "Export"
 msgstr "匯出"
 
@@ -1582,7 +1581,7 @@ msgstr "八度記號"
 msgid "Off"
 msgstr "關閉"
 
-#: lib/ai_settings.dart lib/daw_follow_dialog.dart lib/dialog_kit.dart lib/edit_dialogs.dart lib/lilypond_dialog.dart lib/main.dart lib/pdf_import_changes.dart lib/settings_dialog.dart
+#: lib/ai_settings.dart lib/daw_follow_dialog.dart lib/dialog_kit.dart lib/edit_dialogs.dart lib/lilypond_dialog.dart lib/lilypond_editor.dart lib/main.dart lib/pdf_import_changes.dart lib/settings_dialog.dart
 msgid "OK"
 msgstr "好"
 
@@ -1821,7 +1820,7 @@ msgstr "移除未使用的"
 msgid "Removed: {names}"
 msgstr "移除：{names}"
 
-#: lib/edit_dialogs.dart lib/extensions/connector_view.dart lib/script_editor.dart
+#: lib/edit_dialogs.dart lib/extensions/connector_view.dart lib/lilypond_editor.dart lib/script_editor.dart
 msgid "Rename"
 msgstr "重新命名"
 
@@ -1898,7 +1897,6 @@ msgstr "恢復樂譜順序"
 msgid "Rests"
 msgstr "休止符"
 
-#: lib/phrase_search_window.dart
 msgid "Rhythm"
 msgstr "節奏"
 
@@ -3009,11 +3007,11 @@ msgstr "連音（;）"
 msgid "Whole"
 msgstr "全音符"
 
-#: lib/pdf_import.dart lib/score_editor.dart
+#: lib/lilypond_editor.dart lib/pdf_import.dart lib/score_editor.dart
 msgid "Zoom In"
 msgstr "放大"
 
-#: lib/pdf_import.dart lib/score_editor.dart
+#: lib/lilypond_editor.dart lib/pdf_import.dart lib/score_editor.dart
 msgid "Zoom Out"
 msgstr "縮小"
 
@@ -3693,7 +3691,7 @@ msgstr "測試一個模型"
 msgid "Remove model"
 msgstr "移除模型"
 
-#: lib/ai_settings.dart
+#: lib/ai_settings.dart lib/macros.dart
 msgid "Delete “{name}”?"
 msgstr "刪除「{name}」？"
 
@@ -4589,6 +4587,7 @@ msgstr "播放 / 暫停"
 msgid "Go to end"
 msgstr "跳到結尾"
 
+#: lib/main.dart
 msgid "Go to bar or time"
 msgstr "跳到小節或時間"
 
@@ -4963,11 +4962,11 @@ msgstr "使用字母、數字和 _，以 .lua 結尾"
 msgid "Another file has this name"
 msgstr "已有檔案使用此名稱"
 
-#: lib/script_editor.dart
+#: lib/lilypond_editor.dart lib/script_editor.dart
 msgid "New File"
 msgstr "新增檔案"
 
-#: lib/script_editor.dart
+#: lib/lilypond_editor.dart lib/script_editor.dart
 msgid "Rename File"
 msgstr "重新命名檔案"
 
@@ -5179,7 +5178,7 @@ msgstr "還沒有排練記號或書籤"
 msgid "Go to Place"
 msgstr "前往位置"
 
-#: assets/plugins/navigator/src/main.lua
+#: lib/main.dart assets/plugins/navigator/src/main.lua
 msgid "Go"
 msgstr "前往"
 
@@ -5295,7 +5294,7 @@ msgstr "顯示樂手位置圖"
 msgid "Player Map"
 msgstr "樂手位置圖"
 
-#: lib/panel_bar.dart lib/player_map_view.dart
+#: lib/panel_bar.dart lib/player_map_view.dart lib/video_panel.dart
 msgid "No player map"
 msgstr "沒有樂手位置圖"
 
@@ -7114,3 +7113,109 @@ msgstr "靜音"
 #: lib/web_player/player_controls.dart
 msgid "Volume"
 msgstr "音量"
+
+msgid "LilyPond path"
+msgstr "LilyPond 路徑"
+
+msgid "Include folders"
+msgstr "包含資料夾"
+
+#: lib/main.dart
+msgid "Some included files were left out (too many or too large)."
+msgstr "部分包含的檔案已略過（數量過多或體積過大）。"
+
+#: lib/main.dart
+msgid "Exported “{name}”."
+msgstr "已匯出「{name}」。"
+
+#: lib/main.dart
+msgid "Couldn’t Export Source"
+msgstr "無法匯出原始碼"
+
+#: lib/main.dart
+msgid "Stopped watching LilyPond file."
+msgstr "已停止監聽 LilyPond 檔案。"
+
+#: lib/main.dart
+msgid "Watching “{name}” for changes."
+msgstr "正在監聽「{name}」的變更。"
+
+#: lib/main.dart
+msgid "LilyPond found an error."
+msgstr "LilyPond 發現錯誤。"
+
+#: lib/main.dart
+msgid "Reloaded “{name}”."
+msgstr "已重新載入「{name}」。"
+
+#: lib/settings_dialog.dart
+msgid "Uses the downloaded build."
+msgstr "使用已下載的版本。"
+
+#: lib/settings_dialog.dart
+msgid "Extra folders searched by \\include."
+msgstr "供 \\include 搜尋的額外資料夾。"
+
+#: lib/settings_dialog.dart
+msgid "1 folder"
+msgstr "1 個資料夾"
+
+#: lib/settings_dialog.dart
+msgid "{n} folders"
+msgstr "{n} 個資料夾"
+
+#: lib/settings_dialog.dart
+msgid "Export Source…"
+msgstr "匯出原始碼…"
+
+#: lib/settings_dialog.dart
+msgid "Stop Watching"
+msgstr "停止監聽"
+
+#: lib/settings_dialog.dart
+msgid "Watch File…"
+msgstr "監聽檔案…"
+
+#: lib/settings_dialog.dart
+msgid "Use System"
+msgstr "使用系統版本"
+
+#: lib/settings_dialog.dart
+msgid "Choose…"
+msgstr "選擇…"
+
+#: lib/lilypond_editor.dart
+msgid "Enter a relative file path (e.g. parts/flute.ily)."
+msgstr "請輸入相對檔案路徑（如 parts/flute.ily）。"
+
+#: lib/lilypond_editor.dart
+msgid "A file with that name already exists."
+msgstr "已存在同名檔案。"
+
+#: lib/lilypond_editor.dart
+msgid "Files"
+msgstr "檔案"
+
+#: lib/lilypond_editor.dart
+msgid "Allow Cura to engrave (safe scores only)"
+msgstr "允許 Cura 刻譜（僅限安全樂譜）"
+
+#: lib/lilypond_editor.dart
+msgid "Score contains custom Scheme; only you can engrave it."
+msgstr "樂譜包含自訂 Scheme，僅可由你手動刻譜。"
+
+#: lib/lilypond_editor.dart
+msgid "Auto-engrave as you type"
+msgstr "輸入時自動刻譜"
+
+#: lib/lilypond_editor.dart
+msgid "Preview"
+msgstr "預覽"
+
+#: lib/lilypond_editor.dart
+msgid "Stack Preview Below"
+msgstr "將預覽移至下方"
+
+#: lib/lilypond_editor.dart
+msgid "Show Preview Beside"
+msgstr "將預覽移至右側"

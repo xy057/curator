@@ -28,5 +28,6 @@ abstract final class VBFlag {
       italic = 1 << 6,
       bold = 1 << 7,
       smuflText = 1 << 8,
-      newTextBlock = 1 << 9;
+      newTextBlock = 1 << 9,
+      paper = 1 << 10; // painted in the paper colour (LilyPond whiteout), never in Verovio's
 }

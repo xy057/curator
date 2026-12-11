@@ -21,18 +21,21 @@
                (if files (string-split files #\newline) '()))
      (or family "serif")))
 
-%% Every score on a line of its own, a page apiece, as Curator reads them: also where the score's own
-%% \paper (its file's, a \book's or a \bookpart's) breaks its pages otherwise, each way LilyPond
-%% has of breaking them, named, being this one here.
-#(define ly:optimal-breaking ly:one-line-breaking)
-#(define ly:minimal-breaking ly:one-line-breaking)
-#(define ly:page-turn-breaking ly:one-line-breaking)
-#(define ly:one-page-breaking ly:one-line-breaking)
-#(define ly:one-line-auto-height-breaking ly:one-line-breaking)
+%% Every score on a line of its own, a page apiece, sized to the score's own height (so large
+%% orchestral scores are never vertically squashed into A4): also where the score's own \paper
+%% (its file's, a \book's or a \bookpart's) breaks its pages otherwise, each way LilyPond has of
+%% breaking them, named, being this one here.
+#(define curator:breaking ly:one-line-auto-height-breaking)
+#(define ly:optimal-breaking curator:breaking)
+#(define ly:minimal-breaking curator:breaking)
+#(define ly:page-turn-breaking curator:breaking)
+#(define ly:one-page-breaking curator:breaking)
+#(define ly:one-line-breaking curator:breaking)
+#(define ly:one-line-auto-height-breaking curator:breaking)
 
 \paper {
   property-defaults.fonts.serif = #curator:serif
-  page-breaking = #ly:one-line-breaking
+  page-breaking = #curator:breaking
   bookTitleMarkup = ##f
   scoreTitleMarkup = ##f
   oddHeaderMarkup = ##f
@@ -342,6 +345,7 @@
               (ly:context-property ctx 'clefTransposition 0)))
      ((KeySignature)
       (format #f ",\"alts\":~a" (curator:str (ly:context-property ctx 'keyAlterations '()))))
+     ((KeyCancellation) "")
      ((TimeSignature)
       (format #f ",\"sig\":~a,\"style\":~a"
               (curator:str (ly:grob-property grob 'time-signature))
@@ -363,20 +367,27 @@
      ((Hairpin DynamicTextSpanner)
       (format #f ",\"grow\":~a"
               (if (and ev (memq 'decrescendo-event (ly:event-property ev 'class '()))) -1 1)))
-     ((RehearsalMark TextMark SectionLabel VoltaBracket TextScript)
+     ((RehearsalMark TextMark SectionLabel VoltaBracket TextScript LyricText)
       (format #f ",\"text\":~a" (curator:markup (ly:grob-property grob 'text #f))))
+     ((TextSpanner)
+      (let* ((bd (ly:grob-property grob 'bound-details '()))
+             (left (if (pair? bd) (assq-ref bd 'left) #f))
+             (txt (if (pair? left) (assq-ref left 'text) #f)))
+        (if (markup? txt) (format #f ",\"text\":~a" (curator:markup txt)) #f)))
      ((InstrumentName)
       (format #f ",\"long\":~a,\"short\":~a"
               (curator:markup (ly:grob-property grob 'long-text #f))
               (curator:markup (ly:grob-property grob 'short-text #f))))
      ((StaffSymbol)
-      (format #f ",\"lines\":~a" (curator:str (ly:grob-property grob 'line-positions '()))))
+      (format #f ",\"lines\":~a,\"sp\":~a"
+              (curator:str (ly:grob-property grob 'line-positions '()))
+              (let ((sp (ly:grob-property grob 'staff-space 1.0))) (if (number? sp) sp 1.0))))
      ((VerticalAxisGroup)
       (format #f ",\"aff\":~a" (curator:str (ly:grob-property grob 'staff-affinity '()))))
      (else #f)))
 
 #(define (Curator_engraver context)
-   (let ((pending '()) (spanners '()) (ties '()) (first #t) (measured #f))
+   (let ((pending '()) (spanners '()) (ties '()) (first #t) (measured #f) (last-tempo #f))
      ;; A bar starting now: where in the bar it is, the bar's length, number and time.
      (define (measure now pos)
        (set! first #f)
@@ -394,10 +405,27 @@
        (set! curator:engraving context)
        (set! curator:percent-starts '())
        (curator:safely (curator:key context)))
+      ((start-translation-timestep engraver)
+       ;; Never compress multi-measure rests (e.g. \compressMMRests / \compressEmptyMeasures):
+       ;; Curator's timeline needs every bar distinct.
+       (curator:safely
+        (if (ly:context-property context 'skipBars #f)
+            (ly:context-set-property! context 'skipBars #f))))
       ((process-music engraver)
        (curator:safely
+        (if (ly:context-property context 'skipBars #f)
+            (ly:context-set-property! context 'skipBars #f))
         (let ((pos (ly:context-property context 'measurePosition))
-              (now (ly:context-current-moment context)))
+              (now (ly:context-current-moment context))
+              (twpm (ly:context-property context 'tempoWholesPerMinute #f)))
+          (if (and twpm (not (equal? twpm last-tempo)))
+              (let ((val (cond ((ly:moment? twpm) (ly:moment-main twpm))
+                               ((number? twpm) twpm)
+                               (else #f))))
+                (set! last-tempo twpm)
+                (if (and val (> val 0) (finite? val))
+                    (curator:emit (format #f "{\"t\":\"tempo\",\"s\":~a,\"m\":~a,\"wpm\":~a}"
+                                          curator:score (curator:moment now) (curator:str val))))))
           ;; A bar starts where the position in the bar is 0 again (in a cadenza, timing off, it
           ;; stays where it was: there where a barline is drawn, stop-translation-timestep).
           (if (and (ly:moment? pos) (= 0 (ly:moment-grace now))
@@ -456,7 +484,7 @@
                (ly:grob-set-property! grob 'output-attributes
                  (append (list (cons 'data-c id) (cons 'data-g name) (cons 'data-l line))
                          (ly:grob-property grob 'output-attributes '())))
-               (if (memq name '(VoltaBracket Hairpin DynamicTextSpanner)) (set! spanners (cons (cons id grob) spanners)))
+               (if (memq name '(VoltaBracket Hairpin DynamicTextSpanner TextSpanner)) (set! spanners (cons (cons id grob) spanners)))
                (if (eq? name 'Tie) (set! ties (cons grob ties)))
                (let ((extra (curator:describe name grob ctx ev)))
                  (if extra
@@ -506,6 +534,7 @@
   \context {
     \Score
     \consists #Curator_engraver
+    skipBars = ##f
   }
 }
 
@@ -534,17 +563,57 @@
 %% <out>-curator-book<k> (LilyPond's own, <out>-1 for the second, drew its only page over the
 %% first's first, <out>-1.svg). Its scores' percent repeats are numbered first, and those with
 %% repeats played unfolded (curator:unfold).
+%% Whether a score has a layout output-def (or none, which uses $defaultlayout), as opposed to a
+%% \midi-only score block which produces no SVG page and needs neither percent-marking nor unfolding.
+#(define (curator:layout-score? score)
+   (let ((defs (ly:score-output-defs score)))
+     (or (null? defs)
+         (any (lambda (od) (eq? (ly:output-def-lookup od 'output-def-kind #f) 'layout)) defs))))
+
 #(define (curator:prepare score)
-   (curator:safely (curator:mark-percents (ly:score-music score)))
-   (curator:unfold score))
+   (if (curator:layout-score? score)
+       (begin
+         (curator:safely (curator:mark-percents (ly:score-music score)))
+         (curator:unfold score))))
+
+%% When CURATOR_LILYPOND_SCORE names a 0-based layout-score index, only that one score is prepared
+%% and engraved (skipping every other movement in a multi-score file).
+#(define curator:only-score
+   (let ((v (getenv "CURATOR_LILYPOND_SCORE")))
+     (if v (string->number v) #f)))
 
 #(define toplevel-book-handler
-   (let ((books 0))
+   (let ((books 0) (seen 0))
      (lambda (book)
-       (let ((name (if (= books 0)
-                       (ly:parser-output-name)
-                       (format #f "~a-curator-book~a" (ly:parser-output-name) books))))
-         (set! books (1+ books))
-         (for-each curator:prepare (ly:book-scores book))
-         (for-each (lambda (part) (for-each curator:prepare (ly:book-scores part))) (ly:book-book-parts book))
-         (ly:book-process book (ly:parser-lookup '$defaultpaper) (ly:parser-lookup '$defaultlayout) name)))))
+       (if (integer? curator:only-score)
+           (let ((found #f) (found-paper #f) (found-header #f))
+             (define (check-scores scores paper header)
+               (for-each
+                (lambda (score)
+                  (if (curator:layout-score? score)
+                      (begin
+                        (if (= seen curator:only-score)
+                            (begin (set! found score) (set! found-paper paper) (set! found-header header)))
+                        (set! seen (1+ seen)))))
+                (reverse scores)))
+             (check-scores (ly:book-scores book) (ly:book-paper book) (ly:book-header book))
+             (for-each
+              (lambda (part)
+                (check-scores (ly:book-scores part)
+                              (or (ly:book-paper part) (ly:book-paper book))
+                              (or (ly:book-header part) (ly:book-header book))))
+              (reverse (ly:book-book-parts book)))
+             (if found
+                 (let ((single (ly:make-book (or found-paper (ly:parser-lookup '$defaultpaper))
+                                             (or found-header (ly:book-header book))
+                                             found)))
+                   (curator:prepare found)
+                   (ly:book-process single (ly:parser-lookup '$defaultpaper) (ly:parser-lookup '$defaultlayout)
+                                    (ly:parser-output-name)))))
+           (let ((name (if (= books 0)
+                           (ly:parser-output-name)
+                           (format #f "~a-curator-book~a" (ly:parser-output-name) books))))
+             (set! books (1+ books))
+             (for-each curator:prepare (reverse (ly:book-scores book)))
+             (for-each (lambda (part) (for-each curator:prepare (reverse (ly:book-scores part)))) (reverse (ly:book-book-parts book)))
+             (ly:book-process book (ly:parser-lookup '$defaultpaper) (ly:parser-lookup '$defaultlayout) name))))))

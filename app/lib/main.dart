@@ -31,6 +31,7 @@ import 'cura_bar.dart';
 import 'cura_code.dart' show CuraCodeKinds, CuraCodeRuns;
 import 'cura_mcp.dart';
 import 'dialog_kit.dart';
+import 'downloader.dart' show DownloadCancel, DownloadException;
 import 'edit_dialogs.dart';
 import 'editor_controller.dart';
 import 'editor_toolbar.dart';
@@ -1567,6 +1568,8 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
 
   @override
   void dispose() {
+    _lilyWatcher?.dispose();
+    _lilyWatchCancel?.cancel();
     controller.text.unapplied.removeListener(_unappliedChanged);
     if (_unapplied case final way?) QuitGuards.remove(way.ask);
     _resumed.dispose();
@@ -1954,7 +1957,11 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
       if (_letGo) return;
     }
     if (controller.fonts.music.isMissing && mounted) _fontMissing(controller.fonts.music.name); // the default's
-    final left = [...lilyPondErrors(run), ...?controller.score?.warnings];
+    final left = [
+      if (read.truncated) 'Some included files were left out (too many or too large).'.tr,
+      ...lilyPondErrors(run),
+      ...?controller.score?.warnings,
+    ];
     if (left.isNotEmpty && mounted) await showImportWarnings(context, source.name, left);
   }
 
@@ -2345,7 +2352,13 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
 
   void _projectSettings() =>
       showProjectSettingsDialog(context, settings, controller,
-          editScore: _editScore, engraveAgain: _engraveAgain, replaceScore: _replaceScore, downloadHub: widget.onDownloadHub);
+          editScore: _editScore,
+          engraveAgain: _engraveAgain,
+          exportLilyPond: _exportLilyPondSource,
+          watchLilyPond: _watchLilyPondSource,
+          watchedLilyPond: () => _lilyWatcher?.filePath,
+          replaceScore: _replaceScore,
+          downloadHub: widget.onDownloadHub);
 
   /// Project Settings ▸ Project Info ▸ Score ▸ Replace…: another score file under this project's
   /// edits and recording, read over the settings window ([leave] unused); or another PDF, set
@@ -2617,7 +2630,10 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
     final textFont = await LilyPond.textFontFor(controller.fonts.text);
     if (!mounted) return;
     LilyPondRun? run;
-    await _guard(() async => run = await engraveWithLilyPond(context, source, textFont: textFont, downloadHub: widget.onDownloadHub),
+    final picked = LilyPondBook.pickedIn(lilypond.data), top = LilyPondBook.layoutPositionIn(lilypond.data);
+    await _guard(
+        () async => run = await engraveWithLilyPond(context, source,
+            textFont: textFont, onlyScore: top, pickedIndex: picked, downloadHub: widget.onDownloadHub),
         title: 'Couldn’t Edit Score'.tr);
     // Another score put in meanwhile: this one's engraving isn't its.
     if (run == null || !mounted || !identical(controller.lilypond, lilypond)) return;
@@ -2631,6 +2647,90 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
     final kept = run!.keep(source, score: LilyPondBook.pickedIn(lilypond.data));
     await _guard(() => _onItsWay((way) async => _putInPlace(await document.prepareReplacementWith(name, bytes, lilypond: kept), way: way)),
         title: 'Couldn’t Edit Score'.tr);
+  }
+
+  /// Active watcher syncing an external LilyPond file on disk into this project on save.
+  LilySourceWatcher? _lilyWatcher;
+  DownloadCancel? _lilyWatchCancel;
+
+  /// Project Info ▸ Score ▸ Export Source…: writes the LilyPond main file and included files into
+  /// a chosen folder on disk.
+  Future<void> _exportLilyPondSource() async {
+    final lilypond = controller.lilypond, bytes = controller.source?.bytes;
+    if (lilypond == null || bytes == null) return;
+    final dir = await getDirectoryPath(confirmButtonText: 'Export'.tr);
+    if (dir == null || !mounted) return;
+    final name = controller.fileName ?? 'score.ly';
+    final source = LilySource.of(name, utf8.decode(bytes, allowMalformed: true), lilypond);
+    await _guard(() async {
+      source.exportTo(Directory(dir));
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Exported “{name}”.'.fill({'name': name}))));
+      }
+    }, title: 'Couldn’t Export Source'.tr);
+  }
+
+  /// Project Info ▸ Score ▸ Watch File… / Stop Watching: links an external `.ly` file on disk so
+  /// saving it in Frescobaldi, VS Code, or Neovim automatically re-engraves and reloads here.
+  Future<void> _watchLilyPondSource() async {
+    if (_lilyWatcher != null) {
+      _lilyWatcher?.dispose();
+      _lilyWatcher = null;
+      _lilyWatchCancel?.cancel();
+      _lilyWatchCancel = null;
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Stopped watching LilyPond file.'.tr)));
+      }
+      return;
+    }
+    final file = await openFile(acceptedTypeGroups: [_AppWindowState._lilyPondTypes]);
+    if (file == null || !mounted || !controller.isLilyPond) return;
+    if (!await ensureLilyPond(context, downloadHub: widget.onDownloadHub) || !mounted) return;
+    final initial = await LilySource.readApart(file.path);
+    if (!mounted) return;
+    final watcher = LilySourceWatcher(filePath: file.path, onChanged: _reloadWatchedLilyPond);
+    await watcher.start(initial: initial);
+    _lilyWatcher = watcher;
+    if (mounted) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('Watching “{name}” for changes.'.fill({'name': fileNameOf(file.path)}))));
+    }
+  }
+
+  Future<void> _reloadWatchedLilyPond(LilySource fresh) async {
+    final lilypond = controller.lilypond;
+    if (!mounted || lilypond == null) return;
+    _lilyWatchCancel?.cancel();
+    final cancel = _lilyWatchCancel = DownloadCancel();
+    try {
+      final textFont = await LilyPond.textFontFor(controller.fonts.text);
+      final picked = LilyPondBook.pickedIn(lilypond.data), top = LilyPondBook.layoutPositionIn(lilypond.data);
+      var run = await LilyPond.engrave(fresh, textFont: textFont, onlyScore: top, pickedIndex: picked, cancel: cancel);
+      if (!run.engraved && !cancel.cancelled) {
+        run = await LilyPond.engrave(fresh, textFont: textFont, cancel: cancel);
+      }
+      if (!mounted || cancel.cancelled || !identical(controller.lilypond, lilypond)) return;
+      if (!run.engraved) {
+        final msg = lilyPondErrors(run).firstOrNull ?? 'LilyPond found an error.'.tr;
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+        return;
+      }
+      final kept = run.keep(fresh, score: picked);
+      final replacement = await document.prepareReplacementWith(fresh.name, utf8.encode(fresh.text), lilypond: kept);
+      if (!mounted || cancel.cancelled) return controller.discardReplacement(replacement);
+      await controller.replaceScore(replacement);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Reloaded “{name}”.'.fill({'name': fresh.name}))));
+      }
+    } on DownloadException {
+      // superseded by a newer save
+    } catch (e) {
+      if (mounted && !cancel.cancelled) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(describeError(e))));
+      }
+    } finally {
+      if (_lilyWatchCancel == cancel) _lilyWatchCancel = null;
+    }
   }
 
   /// File ▸ Export Video… (⌘E): offers the project's (or the score's) name for the video.

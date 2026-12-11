@@ -18,6 +18,9 @@ class CommandWriter {
     w._paths.addAll(data.pathInts);
     w._text.add(data.text);
     w.classNames.addAll(data.classNames);
+    w.fontNames
+      ..clear()
+      ..addAll(data.fontNames);
     w.sourceIds.addAll(data.sourceIds);
     return w;
   }
@@ -29,8 +32,8 @@ class CommandWriter {
   final classNames = <String>[];
   final sourceIds = <String>[];
 
-  /// The fonts its text names (a LilyPond score's: the one it was spaced in).
-  List<String> fontNames = const ['serif'];
+  /// The fonts its text names (index 0: the score's default serif; further entries: explicit families).
+  List<String> fontNames = ['serif'];
   static final _bits = ByteData(4);
 
   int get count => _ints.length ~/ Cmd.words;
@@ -42,6 +45,15 @@ class CommandWriter {
     if (i >= 0) return i;
     classNames.add(name);
     return classNames.length - 1;
+  }
+
+  int fontOf(String family) {
+    final clean = family.trim();
+    if (clean.isEmpty || clean == 'serif') return 0;
+    final i = fontNames.indexOf(clean);
+    if (i >= 0) return i;
+    fontNames.add(clean);
+    return fontNames.length - 1;
   }
 
   int sourceOf(String? id) {
@@ -63,16 +75,18 @@ class CommandWriter {
     double x = 0,
     double y = 0,
     double size = 0,
+    int codepoint = 0,
     int alignment = 0,
     int start = 0,
     int count = 0,
+    int fontIndex = 0,
     ui.Rect bounds = ui.Rect.zero,
     int source = -1,
     double fitWidth = 0,
     double fade = 0,
   }) {
     _ints.addAll([
-      kind, staff, flags, classIndex, _f(strokeWidth), _f(dash), _f(gap), _f(x), _f(y), _f(size), 0, alignment, start, count, 0, //
+      kind, staff, flags, classIndex, _f(strokeWidth), _f(dash), _f(gap), _f(x), _f(y), _f(size), codepoint, alignment, start, count, fontIndex, //
       _f(bounds.left), _f(bounds.top), _f(bounds.width), _f(bounds.height), source, _f(fitWidth), _f(fade),
     ]);
   }
@@ -88,7 +102,7 @@ class CommandWriter {
     _command(
         kind: VBKind.path,
         staff: staff,
-        flags: (p.fill ? VBFlag.fill : 0) | (p.stroke ? VBFlag.stroke | p.flags : 0),
+        flags: (p.fill ? VBFlag.fill : 0) | (p.stroke ? VBFlag.stroke | p.flags : 0) | (p.paper ? VBFlag.paper : 0),
         classIndex: classIndex,
         strokeWidth: p.width,
         dash: p.dash,
@@ -138,9 +152,11 @@ class CommandWriter {
         x: t.x,
         y: t.y,
         size: t.size,
+        codepoint: t.rotation == 0 ? 0 : _f(t.rotation),
         alignment: t.anchor,
         start: start,
         count: bytes.length,
+        fontIndex: fontOf(t.family),
         bounds: t.bounds,
         source: source,
         fitWidth: fitWidth);
@@ -196,7 +212,7 @@ class CommandWriter {
       pathBytes: paths,
       text: _text.toBytes(),
       classNames: List.unmodifiable(classNames),
-      fontNames: fontNames,
+      fontNames: List.unmodifiable(fontNames),
       signatures: List.unmodifiable(signatures ?? like!.signatures),
       sourceIds: List.unmodifiable(sourceIds),
       warnings: warnings ?? like!.warnings,
