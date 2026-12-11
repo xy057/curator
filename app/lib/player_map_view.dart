@@ -13,6 +13,7 @@ import 'dialog_kit.dart';
 import 'edit_dialogs.dart' show saveFileAs;
 import 'editor_controller.dart';
 import 'error_text.dart';
+import 'lanes_common.dart' show DragEscape, dragStart;
 import 'menu_kit.dart';
 import 'ui_kit.dart';
 import 'l10n/l10n.dart';
@@ -227,6 +228,7 @@ class _PlayerMapEditorState extends State<PlayerMapEditor> with DiscardGuard<Pla
 
   @override
   void dispose() {
+    _dragEscape.stop();
     _name.dispose();
     _focus.dispose();
     _nameFocus.dispose();
@@ -255,6 +257,7 @@ class _PlayerMapEditorState extends State<PlayerMapEditor> with DiscardGuard<Pla
   }
 
   void _stepBack() {
+    _cancelDrag();
     if (_undo.isEmpty) return;
     _run = null;
     _redo.add(_map);
@@ -265,6 +268,7 @@ class _PlayerMapEditorState extends State<PlayerMapEditor> with DiscardGuard<Pla
   }
 
   void _stepOn() {
+    _cancelDrag();
     if (_redo.isEmpty) return;
     _run = null;
     _undo.add(_map);
@@ -322,6 +326,7 @@ class _PlayerMapEditorState extends State<PlayerMapEditor> with DiscardGuard<Pla
   }
 
   void _delete() {
+    _cancelDrag();
     final k = _section;
     if (k == null) return;
     if (_seat case final i? when _mode == _Mode.players && _map.sections[k].seats.length > 1) {
@@ -377,6 +382,23 @@ class _PlayerMapEditorState extends State<PlayerMapEditor> with DiscardGuard<Pla
 
   /// What the drag under way moves: a section, one seat of it, or its name.
   ({int section, int? seat, bool label, Offset from, PlayerMap start})? _drag;
+  bool _dragMoved = false;
+  late final _dragEscape = DragEscape(_cancelDrag);
+
+  void _cancelDrag() {
+    final drag = _drag;
+    if (drag == null) return;
+    _dragEscape.stop();
+    setState(() {
+      _drag = null;
+      _dragMoved = false;
+      if (identical(_run, drag)) {
+        _map = _undo.isNotEmpty ? _undo.removeLast() : drag.start;
+        _run = null;
+        _keepSelection();
+      }
+    });
+  }
 
   void _down(Offset p, Size size) {
     final hit = _hit(p, size);
@@ -386,12 +408,16 @@ class _PlayerMapEditorState extends State<PlayerMapEditor> with DiscardGuard<Pla
     }
     final (k, i) = hit;
     _select(k, seat: i);
+    _dragMoved = false;
     _drag = (section: k, seat: _mode == _Mode.players ? i : null, label: i == null, from: p, start: _map);
+    _dragEscape.start();
   }
 
   void _move(Offset p, Size size) {
     final drag = _drag;
     if (drag == null) return;
+    _dragMoved |= (p - drag.from).distance >= dragStart;
+    if (!_dragMoved) return;
     final stage = _stage(size);
     final dx = (p.dx - drag.from.dx) / stage.rect.width, dy = (p.dy - drag.from.dy) / stage.rect.height;
     final s = drag.start.sections[drag.section];
@@ -513,10 +539,17 @@ class _PlayerMapEditorState extends State<PlayerMapEditor> with DiscardGuard<Pla
           final size = constraints.biggest;
           return GestureDetector(
             behavior: HitTestBehavior.opaque,
+            supportedDevices: kDragDevices,
             onPanDown: (d) => _down(d.localPosition, size),
             onPanUpdate: (d) => _move(d.localPosition, size),
-            onPanEnd: (_) => setState(() => _drag = null),
-            onPanCancel: () => _drag = null,
+            onPanEnd: (_) {
+              _dragEscape.stop();
+              setState(() {
+                _drag = null;
+                _dragMoved = false;
+              });
+            },
+            onPanCancel: _cancelDrag,
             // Its first click selected what is there.
             onDoubleTap: _rename,
             child: Padding(

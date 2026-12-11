@@ -1,7 +1,9 @@
 part of '../timeline_panel.dart';
 
 /// Lanes moved by holding their names, and lanes that slide to their new places.
-mixin _LaneMoving on _LaneGeometry, SingleTickerProviderStateMixin<InstrumentLanes> {
+mixin _LaneMoving on _LaneGeometry, TickerProviderStateMixin<InstrumentLanes> {
+  late final _liftEscape = DragEscape(_cancelLifted);
+
   @override
   void initState() {
     super.initState();
@@ -11,6 +13,7 @@ mixin _LaneMoving on _LaneGeometry, SingleTickerProviderStateMixin<InstrumentLan
 
   @override
   void dispose() {
+    _liftEscape.stop();
     c.removeListener(_orderChanged);
     _motion.dispose();
     _frame.dispose();
@@ -104,12 +107,14 @@ mixin _LaneMoving on _LaneGeometry, SingleTickerProviderStateMixin<InstrumentLan
       _held = held;
       _reordered = lanes;
     });
+    _liftEscape.start();
     _animate();
   }
 
   void _dragLifted(Offset global) => _liftPointer = global;
 
   void _dropLifted() {
+    _liftEscape.stop();
     final held = _held, lanes = _reordered;
     setState(() {
       _lifted = null;
@@ -127,6 +132,7 @@ mixin _LaneMoving on _LaneGeometry, SingleTickerProviderStateMixin<InstrumentLan
   /// The system took the pointer from the held name: nothing moves, and the held lanes go
   /// back to their places.
   void _cancelLifted() {
+    _liftEscape.stop();
     if (_lifted == null) return;
     setState(() {
       _lifted = null;

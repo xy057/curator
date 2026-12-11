@@ -266,6 +266,7 @@ class LaneEditing {
     delta = delta.clamp(-first, total - last).toDouble();
     if (delta.abs() < 1e-9) return;
     _editSelected((r, _) => r.withBounds(r.start + delta, r.end + delta));
+    _editor.viewport.follow(_editor.timeline.secondsAtQuarter(direction > 0 ? last + delta : first + delta));
   }
 
   /// [ / ]: the selected regions now start (or end) at the beat nearest the playhead; those

@@ -102,7 +102,7 @@ class _Drag {
 const _edgeGrab = 6.0;
 const _minLength = 0.25;
 
-class _SpanLaneState extends State<SpanLane> with LaneCursor<SpanLane> {
+class _SpanLaneState extends State<SpanLane> with SingleTickerProviderStateMixin, LaneCursor<SpanLane> {
   EditorController get c => widget.controller;
   SpanLaneModel get model => widget.model;
   ScoreTimeline get tl => c.timeline;
@@ -119,9 +119,32 @@ class _SpanLaneState extends State<SpanLane> with LaneCursor<SpanLane> {
   /// The stretch being drawn or erased (score quarters), drawn as a band.
   final _band = ValueNotifier<({double q0, double q1, bool draw})?>(null);
   final _clicks = DoubleClicks();
+  double _width = 800;
+  late final _autoScroll = EdgeAutoScroll(this, viewport: c.viewport, onStep: _moveAt);
+  late final _dragEscape = DragEscape(_cancelDrag);
+
+  void _cancelDrag() {
+    final drag = _drag;
+    if (drag == null) return;
+    _drag = null;
+    _working = null;
+    _pieces = null;
+    _autoScroll.stop();
+    if (mounted) _band.value = null;
+    if (drag.kind == _Kind.scrub) {
+      c.playback.endScrub();
+    } else if (model.live && drag.kind != _Kind.draw) {
+      c.cancelEdit();
+    } else if (mounted) {
+      setState(() {});
+    }
+    if (mounted) showCursor(SystemMouseCursors.basic);
+  }
 
   @override
   void dispose() {
+    _dragEscape.stop();
+    _autoScroll.dispose();
     if (_drag case final drag?) {
       _drag = null;
       if (drag.kind == _Kind.scrub) {
@@ -202,6 +225,7 @@ class _SpanLaneState extends State<SpanLane> with LaneCursor<SpanLane> {
       if (!draw && model.live) c.beginEdit();
       model.begin();
       _drag = _Drag(draw ? _Kind.draw : _Kind.erase, downAt: p, downQ: snapInLanes(c, q, pass: pass), pass: pass, from: model.spans);
+      _dragEscape.start();
       return;
     }
 
@@ -209,6 +233,7 @@ class _SpanLaneState extends State<SpanLane> with LaneCursor<SpanLane> {
     if (hit == null) {
       c.clearSelection();
       _drag = _Drag(_Kind.scrub, downAt: p, downQ: q, pass: pass);
+      _dragEscape.start();
       c.playback.scrub(c.viewport.seconds(p.dx));
       return;
     }
@@ -221,14 +246,23 @@ class _SpanLaneState extends State<SpanLane> with LaneCursor<SpanLane> {
     if (model.live) c.beginEdit();
     model.begin();
     _drag = _Drag(hit.kind, downAt: p, downQ: q, pass: pass, index: hit.index, from: model.spans);
+    _dragEscape.start();
     if (hit.kind == _Kind.move) showCursor(SystemMouseCursors.grabbing);
   }
 
   void _onMove(PointerMoveEvent e) {
     final drag = _drag;
     if (drag == null || !mounted) return;
-    final p = e.localPosition, q = c.laneQuarter(p.dx, pass: drag.pass);
+    final p = e.localPosition;
     drag.moved |= (p - drag.downAt).distance >= dragStart;
+    _moveAt(p);
+    _autoScroll.update(p, Size(_width, SpanLane.height));
+  }
+
+  void _moveAt(Offset p) {
+    final drag = _drag;
+    if (drag == null || !mounted) return;
+    final q = c.laneQuarter(p.dx, pass: drag.pass);
     switch (drag.kind) {
       case _Kind.scrub:
         c.playback.scrub(c.viewport.seconds(p.dx));
@@ -276,6 +310,8 @@ class _SpanLaneState extends State<SpanLane> with LaneCursor<SpanLane> {
   void _onUp(PointerEvent e) {
     final drag = _drag;
     _drag = null;
+    _dragEscape.stop();
+    _autoScroll.stop();
     final band = mounted ? _band.value : null, working = _working;
     if (mounted) _band.value = null;
     if (drag == null) return;
@@ -358,6 +394,8 @@ class _SpanLaneState extends State<SpanLane> with LaneCursor<SpanLane> {
   void _onCancel(PointerCancelEvent e) {
     final drag = _drag;
     _drag = null;
+    _dragEscape.stop();
+    _autoScroll.stop();
     if (mounted) _band.value = null;
     switch (drag?.kind) {
       case _Kind.erase:
@@ -386,28 +424,31 @@ class _SpanLaneState extends State<SpanLane> with LaneCursor<SpanLane> {
       child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         SizedBox(width: kLaneHeaderWidth, child: widget.header),
         Expanded(
-          child: MouseRegion(
-            cursor: laneCursor,
-            onHover: cursorHover,
-            onExit: cursorExit,
-            child: Listener(
-              behavior: HitTestBehavior.opaque,
-              onPointerDown: _onDown,
-              onPointerMove: _onMove,
-              onPointerUp: _onUp,
-              onPointerCancel: _onCancel,
-              child: DecoratedBox(
-                decoration: BoxDecoration(border: Border(bottom: BorderSide(color: colors.line))),
-                child: WithPlayhead(
-                  controller: c,
-                  child: CustomPaint(
-                    size: Size.infinite,
-                    painter: _SpanLanePainter(this, colors, AppStyle.of(context).rounded, Listenable.merge([c, c.viewport, _band])),
+          child: LayoutBuilder(builder: (context, constraints) {
+            _width = constraints.maxWidth;
+            return MouseRegion(
+              cursor: laneCursor,
+              onHover: cursorHover,
+              onExit: cursorExit,
+              child: Listener(
+                behavior: HitTestBehavior.opaque,
+                onPointerDown: _onDown,
+                onPointerMove: _onMove,
+                onPointerUp: _onUp,
+                onPointerCancel: _onCancel,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(border: Border(bottom: BorderSide(color: colors.line))),
+                  child: WithPlayhead(
+                    controller: c,
+                    child: CustomPaint(
+                      size: Size.infinite,
+                      painter: _SpanLanePainter(this, colors, AppStyle.of(context).rounded, Listenable.merge([c, c.viewport, _band])),
+                    ),
                   ),
                 ),
               ),
-            ),
-          ),
+            );
+          }),
         ),
       ]),
     );

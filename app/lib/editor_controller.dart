@@ -2703,6 +2703,17 @@ class EditorController extends ChangeNotifier {
     if (_gestures == 0) _gesturesOver();
   }
 
+  /// Aborts the gesture under way and puts back the last recorded state without adding an Undo step.
+  void cancelEdit() {
+    if (_gestures == 0 || _disposed) return;
+    _gestures--;
+    _holdBarRow();
+    if (_gestures == 0) {
+      if (_committed case final committed? when _score != null) _restore(committed);
+      _gesturesOver();
+    }
+  }
+
   /// Done once no gesture lasts (at once where none does): what waited for something (a script
   /// that heard the recording) is done between the user's gestures, never inside one, where
   /// it would be undone by the gesture's next move and folded into its Undo step.
@@ -2857,11 +2868,11 @@ class EditorController extends ChangeNotifier {
 
   // Nothing open (⌘Z on the start screen) has no state to step from.
   void undo() {
-    if (_score != null) _restore(_history.undo(_editState));
+    if (_score != null && _gestures == 0) _restore(_history.undo(_editState));
   }
 
   void redo() {
-    if (_score != null) _restore(_history.redo(_editState));
+    if (_score != null && _gestures == 0) _restore(_history.redo(_editState));
   }
 
   void _restore(EditState? state) {

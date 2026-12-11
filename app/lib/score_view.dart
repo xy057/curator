@@ -13,7 +13,7 @@ import 'editor_controller.dart';
 import 'edit_dialogs.dart';
 import 'error_text.dart';
 import 'image_patch.dart';
-import 'lanes_common.dart' show SideSwipe, dragStart, isCommandPressed, isZoomModifierPressed;
+import 'lanes_common.dart' show DragEscape, SideSwipe, dragStart, isCommandPressed, isZoomModifierPressed;
 import 'player_map_paint.dart';
 import 'plugins/plugins.dart';
 import 'scene_views.dart';
@@ -74,9 +74,24 @@ class ScoreViewState extends State<ScoreView> with _SpacerHandles, _AttachImage,
 
   /// Playing, the music waits for the swipe and its glide to be over ([Playback.scrub]).
   late final _swipe = SideSwipe(this, onMove: _swiped, onEnd: () => c.playback.endScrub());
+  late final _dragEscape = DragEscape(_cancelActiveDrag);
+
+  void _cancelActiveDrag() {
+    if (_drag != null) {
+      _drag = null;
+      c.cancelEdit();
+      return;
+    }
+    if (_spacerDrag case final sdrag?) {
+      _spacerDrag = null;
+      _spacerTick.value++;
+      if (sdrag.vertical != null && sdrag.grip != _Grip.body) c.cancelEdit();
+    }
+  }
 
   @override
   void dispose() {
+    _dragEscape.stop();
     final editing = _drag != null || (_spacerDrag != null && _spacerDrag!.vertical != null && _spacerDrag!.grip != _Grip.body);
     _drag = null;
     _spacerDrag = null;
@@ -365,6 +380,7 @@ class ScoreViewState extends State<ScoreView> with _SpacerHandles, _AttachImage,
                           if (_pinTook) return; // an ⌥-click's: it pinned an anchor
                           _onPanStart(d, frame);
                           if (_drag == null) _spacerPanStart(d, frame);
+                          if (_drag != null || _spacerDrag != null) _dragEscape.start();
                         }
                       : null,
                   onPanUpdate: panning
@@ -372,12 +388,14 @@ class ScoreViewState extends State<ScoreView> with _SpacerHandles, _AttachImage,
                       : null,
                   onPanEnd: panning
                       ? (_) {
+                          _dragEscape.stop();
                           _onPanEnd();
                           _spacerPanEnd();
                         }
                       : null,
                   onPanCancel: panning
                       ? () {
+                          _dragEscape.stop();
                           _onPanEnd();
                           _spacerPanEnd(commit: false);
                         }

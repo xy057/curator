@@ -56,18 +56,39 @@ const _minLength = 0.25; // a sixteenth: regions never collapse to nothing
 /// The lanes' state, in parts: where things are ([_LaneGeometry]), lanes moved by their
 /// names ([_LaneMoving]), and the pointer in the lanes ([_RegionDrags]).
 class _InstrumentLanesState extends State<InstrumentLanes>
-    with SingleTickerProviderStateMixin, LaneCursor<InstrumentLanes>, _LaneGeometry, _LaneMoving, _RegionDrags {
+    with TickerProviderStateMixin, LaneCursor<InstrumentLanes>, _LaneGeometry, _LaneMoving, _RegionDrags {
   @override
   List<ScorePart> get parts => _reordered ?? c.laneRows;
 
   /// ⌘ (Ctrl) held: scrolling zooms the time axis (see [ViewportGestures]), so the lanes
   /// must not scroll vertically at the same time.
   final _zooming = ValueNotifier(false);
+  Set<String> _seenSelectedLanes = const {};
 
   @override
   void initState() {
     super.initState();
     HardwareKeyboard.instance.addHandler(_onKey);
+    c.addListener(_followLaneSelection);
+  }
+
+  void _followLaneSelection() {
+    final next = c.lanes.selectedPartIds;
+    if (setEquals(next, _seenSelectedLanes)) return;
+    final prev = _seenSelectedLanes;
+    _seenSelectedLanes = next;
+    if (_drag != null || _lifted != null || next.isEmpty || !_vScroll.hasClients) return;
+    final added = next.difference(prev);
+    final ids = [for (final p in parts) p.id];
+    final rows = [for (final id in added.isNotEmpty ? added : next) ids.indexOf(id)]..removeWhere((i) => i < 0);
+    if (rows.isEmpty) return;
+    rows.sort();
+    final pos = _vScroll.position, top = rows.first * _laneHeight, bottom = (rows.last + 1) * _laneHeight;
+    if (top < pos.pixels) {
+      _vScroll.jumpTo(top);
+    } else if (bottom > pos.pixels + pos.viewportDimension) {
+      _vScroll.jumpTo(math.min(pos.maxScrollExtent, bottom - pos.viewportDimension));
+    }
   }
 
   bool _onKey(KeyEvent _) {
@@ -92,6 +113,7 @@ class _InstrumentLanesState extends State<InstrumentLanes>
 
   @override
   void dispose() {
+    c.removeListener(_followLaneSelection);
     HardwareKeyboard.instance.removeHandler(_onKey);
     _zooming.dispose();
     super.dispose();
@@ -199,24 +221,27 @@ class _InstrumentLanesState extends State<InstrumentLanes>
             ),
           ),
           Expanded(
-            child: MouseRegion(
-              cursor: laneCursor,
-              onHover: cursorHover,
-              onExit: cursorExit,
-              child: Listener(
-                onPointerDown: _onDown,
-                onPointerMove: _onMove,
-                onPointerUp: _onUp,
-                onPointerCancel: (e) => _onUp(e, cancelled: true),
-                child: WithPlayhead(
-                  controller: c,
-                  child: CustomPaint(
-                    size: Size(double.infinity, parts.length * _laneHeight),
-                    painter: _LanesPainter(this, context.colors, AppStyle.of(context).rounded, Listenable.merge([curation, c.viewport, c, _band, _vScroll, _frame])),
+            child: LayoutBuilder(builder: (context, constraints) {
+              _laneWidth = constraints.maxWidth;
+              return MouseRegion(
+                cursor: laneCursor,
+                onHover: cursorHover,
+                onExit: cursorExit,
+                child: Listener(
+                  onPointerDown: _onDown,
+                  onPointerMove: _onMove,
+                  onPointerUp: _onUp,
+                  onPointerCancel: (e) => _onUp(e, cancelled: true),
+                  child: WithPlayhead(
+                    controller: c,
+                    child: CustomPaint(
+                      size: Size(double.infinity, parts.length * _laneHeight),
+                      painter: _LanesPainter(this, context.colors, AppStyle.of(context).rounded, Listenable.merge([curation, c.viewport, c, _band, _vScroll, _frame])),
+                    ),
                   ),
                 ),
-              ),
-            ),
+              );
+            }),
           ),
         ],
       ),

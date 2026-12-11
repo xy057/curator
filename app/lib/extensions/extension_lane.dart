@@ -51,7 +51,7 @@ class _Drag {
   bool moved = false;
 }
 
-class _ExtensionLaneState extends State<ExtensionLane> with LaneCursor<ExtensionLane> {
+class _ExtensionLaneState extends State<ExtensionLane> with SingleTickerProviderStateMixin, LaneCursor<ExtensionLane> {
   EditorController get c => widget.controller;
   ExtensionRuntime get runtime => widget.runtime;
   String get lane => widget.node.id;
@@ -66,12 +66,31 @@ class _ExtensionLaneState extends State<ExtensionLane> with LaneCursor<Extension
   /// Where the Draw tool was pressed: a new item's start, the extension's once let go.
   double? _drawAt;
   final _clicks = DoubleClicks();
+  double _width = 800;
+  late final _autoScroll = EdgeAutoScroll(this, viewport: c.viewport, onStep: _moveAt);
+  late final _dragEscape = DragEscape(_cancelDrag);
+
+  void _cancelDrag() {
+    _drawAt = null;
+    final drag = _drag;
+    if (drag == null) return;
+    _drag = null;
+    _autoScroll.stop();
+    if (drag.index == null) {
+      c.playback.endScrub();
+    } else {
+      c.cancelEdit();
+    }
+    if (mounted) showCursor(SystemMouseCursors.basic);
+  }
 
   /// Labels as laid out in the lane, kept: playback repaints it every frame.
   final _labels = LabelCache(limit: 64);
 
   @override
   void dispose() {
+    _dragEscape.stop();
+    _autoScroll.dispose();
     if (_drag case final drag?) {
       _drag = null;
       scheduleMicrotask(drag.index == null ? c.playback.endScrub : c.endEdit);
@@ -119,6 +138,7 @@ class _ExtensionLaneState extends State<ExtensionLane> with LaneCursor<Extension
       case LaneTool.select:
         if (hit == null) {
           _drag = _Drag(index: null, downAt: p, downQ: q, pass: pass, from: 0);
+          _dragEscape.start();
           c.playback.scrub(c.viewport.seconds(p.dx));
           return;
         }
@@ -129,17 +149,25 @@ class _ExtensionLaneState extends State<ExtensionLane> with LaneCursor<Extension
         }
         c.beginEdit();
         _drag = _Drag(index: hit, downAt: p, downQ: q, pass: pass, from: items[hit].at);
+        _dragEscape.start();
         showCursor(SystemMouseCursors.grabbing);
     }
   }
 
   void _onMove(PointerMoveEvent e) {
     final drag = _drag;
-    if (drag == null) return;
+    if (drag == null || !mounted) return;
     final p = e.localPosition;
+    if (drag.index != null) drag.moved |= (p - drag.downAt).distance >= dragStart;
+    _moveAt(p);
+    _autoScroll.update(p, Size(_width, ExtensionLane.height));
+  }
+
+  void _moveAt(Offset p) {
+    final drag = _drag;
+    if (drag == null || !mounted) return;
     final i = drag.index;
     if (i == null) return c.playback.scrub(c.viewport.seconds(p.dx));
-    drag.moved |= (p - drag.downAt).distance >= dragStart;
     final items = this.items;
     if (!drag.moved || i >= items.length) return;
     // Never past the items either side: which is which stays.
@@ -155,6 +183,8 @@ class _ExtensionLaneState extends State<ExtensionLane> with LaneCursor<Extension
     final drag = _drag, drawAt = _drawAt;
     _drag = null;
     _drawAt = null;
+    _dragEscape.stop();
+    _autoScroll.stop();
     if (drawAt != null && e is PointerUpEvent) runtime.fire(lane, 'add', args: [drawAt]);
     if (drag == null) return;
     if (drag.index == null) return c.playback.endScrub();
@@ -170,28 +200,31 @@ class _ExtensionLaneState extends State<ExtensionLane> with LaneCursor<Extension
       child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         SizedBox(width: kLaneHeaderWidth, child: ExtensionLaneName(controller: c, runtime: runtime, node: widget.node)),
         Expanded(
-          child: MouseRegion(
-            cursor: laneCursor,
-            onHover: cursorHover,
-            onExit: cursorExit,
-            child: Listener(
-              behavior: HitTestBehavior.opaque,
-              onPointerDown: _onDown,
-              onPointerMove: _onMove,
-              onPointerUp: _onUp,
-              onPointerCancel: _onUp,
-              child: DecoratedBox(
-                decoration: BoxDecoration(border: Border(bottom: BorderSide(color: colors.line))),
-                child: WithPlayhead(
-                  controller: c,
-                  child: CustomPaint(
-                    size: Size.infinite,
-                    painter: _MarkersPainter(this, colors, AppStyle.of(context).rounded, Listenable.merge([c, c.viewport])),
+          child: LayoutBuilder(builder: (context, constraints) {
+            _width = constraints.maxWidth;
+            return MouseRegion(
+              cursor: laneCursor,
+              onHover: cursorHover,
+              onExit: cursorExit,
+              child: Listener(
+                behavior: HitTestBehavior.opaque,
+                onPointerDown: _onDown,
+                onPointerMove: _onMove,
+                onPointerUp: _onUp,
+                onPointerCancel: _onUp,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(border: Border(bottom: BorderSide(color: colors.line))),
+                  child: WithPlayhead(
+                    controller: c,
+                    child: CustomPaint(
+                      size: Size.infinite,
+                      painter: _MarkersPainter(this, colors, AppStyle.of(context).rounded, Listenable.merge([c, c.viewport])),
+                    ),
                   ),
                 ),
               ),
-            ),
-          ),
+            );
+          }),
         ),
       ]),
     );

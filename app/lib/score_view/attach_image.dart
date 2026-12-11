@@ -64,13 +64,15 @@ mixin _AttachImage on State<ScoreView>, _SpacerHandles {
     final rect = i == null ? null : _rectOf(i, frame);
     if (i == null || grip == null || rect == null) return;
     c.beginEdit();
-    _drag = _PatchDrag(i, grip, c.images.patches[i], rect, frame.toLayout(d.localPosition), cropping: c.images.cropping);
+    _drag = _PatchDrag(i, grip, c.images.patches[i], rect, frame.toLayout(d.localPosition), d.localPosition, cropping: c.images.cropping);
   }
 
   void _onPanUpdate(DragUpdateDetails d, VideoFrame frame) {
     final drag = _drag, scene = c.scene;
     if (drag == null || scene == null) return;
     if (!c.images.enabled) return _onPanEnd(); // turned off under it: what it moved so far stays
+    drag.moved |= (d.localPosition - drag.viewOrigin).distance >= dragStart;
+    if (!drag.moved) return;
     final rect = drag.rectFor(frame.toLayout(d.localPosition));
     final sp = scene.style.staffSpace;
     final crop = drag.cropping ? drag.cropFor(rect) : drag.start.crop;
@@ -186,13 +188,15 @@ enum _Grip {
 /// A drag of patch [index] by [grip], from [origin] (layout points), the patch then [start]
 /// drawn at [rect].
 class _PatchDrag {
-  _PatchDrag(this.index, this.grip, this.start, this.rect, this.origin, {required this.cropping});
+  _PatchDrag(this.index, this.grip, this.start, this.rect, this.origin, this.viewOrigin, {required this.cropping});
   final int index;
   final _Grip grip;
   final ImagePatch start;
   final Rect rect;
   final Offset origin;
+  final Offset viewOrigin;
   final bool cropping;
+  bool moved = false;
 
   /// The smallest a patch gets, in layout points.
   static const minSide = 8.0;

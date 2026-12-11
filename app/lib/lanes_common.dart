@@ -11,9 +11,120 @@ import 'package:score_engine/score_engine.dart';
 
 import 'app_colors.dart';
 import 'app_icons.dart';
+import 'time_viewport.dart';
 import 'ui_kit.dart';
 import 'editor_controller.dart';
 import 'l10n/l10n.dart';
+
+/// Intercepts Esc while a drag is active so it reverts and ends the drag without clearing
+/// selection or dismissing an enclosing dialog.
+class DragEscape {
+  DragEscape(this.onEscape);
+  final VoidCallback onEscape;
+  bool _active = false;
+
+  void start() {
+    if (_active) return;
+    _active = true;
+    HardwareKeyboard.instance.addHandler(_handle);
+  }
+
+  void stop() {
+    if (!_active) return;
+    _active = false;
+    HardwareKeyboard.instance.removeHandler(_handle);
+  }
+
+  bool _handle(KeyEvent event) {
+    if (!_active || event is! KeyDownEvent || event.logicalKey != LogicalKeyboardKey.escape) return false;
+    stop();
+    onEscape();
+    return true;
+  }
+}
+
+/// Smoothly pans [viewport] (and optionally scrolls [vScroll]) while a drag's pointer stays near
+/// the viewport's edges, invoking [onStep] after each scroll so the active drag tracks it.
+class EdgeAutoScroll {
+  EdgeAutoScroll(TickerProvider vsync, {required this.viewport, this.vScroll, required this.onStep}) {
+    _ticker = vsync.createTicker(_tick);
+  }
+
+  final TimeViewport viewport;
+  final ScrollController? vScroll;
+  final void Function(Offset local) onStep;
+
+  late final Ticker _ticker;
+  Duration _last = Duration.zero;
+  Offset? _local;
+  Size _size = Size.zero;
+
+  static const _edge = 28.0, _hSpeed = 520.0, _vSpeed = 420.0;
+
+  double _verticalDepth(Offset local) {
+    final vs = vScroll;
+    if (vs == null || !vs.hasClients) return 0;
+    final pos = vs.position, vy = local.dy - pos.pixels, vh = pos.viewportDimension;
+    return vy < _edge ? vy - _edge : vy > vh - _edge ? vy - (vh - _edge) : 0.0;
+  }
+
+  void update(Offset local, Size size) {
+    _local = local;
+    _size = size;
+    final nearH = local.dx < _edge || local.dx > size.width - _edge;
+    final nearV = _verticalDepth(local) != 0;
+    if (nearH || nearV) {
+      if (!_ticker.isActive) {
+        _last = Duration.zero;
+        _ticker.start();
+      }
+    } else {
+      stop();
+    }
+  }
+
+  void stop() {
+    _local = null;
+    if (_ticker.isActive) _ticker.stop();
+  }
+
+  void dispose() {
+    _ticker.dispose();
+  }
+
+  void _tick(Duration elapsed) {
+    final dt = ((elapsed - _last).inMicroseconds / 1e6).clamp(0.0, 0.05);
+    _last = elapsed;
+    final local = _local;
+    if (local == null || dt <= 0) return;
+    var moved = false;
+    final hx = local.dx < _edge
+        ? local.dx - _edge
+        : local.dx > _size.width - _edge
+            ? local.dx - (_size.width - _edge)
+            : 0.0;
+    if (hx != 0) {
+      final before = viewport.origin;
+      viewport.pan((hx / _edge).clamp(-1.0, 1.0) * _hSpeed * dt);
+      if (viewport.origin != before) moved = true;
+    }
+    var nextLocal = local;
+    if (vScroll case final vs? when vs.hasClients) {
+      final pos = vs.position, hy = _verticalDepth(local);
+      if (hy != 0) {
+        final to = (pos.pixels + (hy / _edge).clamp(-1.0, 1.0) * _vSpeed * dt).clamp(pos.minScrollExtent, pos.maxScrollExtent);
+        if (to != pos.pixels) {
+          final deltaY = to - pos.pixels;
+          vs.jumpTo(to);
+          nextLocal = Offset(local.dx, local.dy + deltaY);
+          _local = nextLocal;
+          moved = true;
+        }
+      }
+    }
+    if (moved) onStep(nextLocal);
+  }
+}
 
 /// The cursor over a lane, which says what a press there would do ([cursorAt]). That changes as
 /// the mouse moves, and as a key does with the mouse at rest: ⌥ swaps the tool, and V, D or E
@@ -301,13 +412,46 @@ class _ViewportGesturesState extends State<ViewportGestures> with SingleTickerPr
 /// ticks, and the playhead. Click or drag to move the playhead (the selection stays). In the
 /// Instruments tab, while what the preview shows (the score, or its MIDI view; never the player
 /// map) runs off the video's frame, it is red there, and a warning by its name says at which bars.
-class BarRuler extends StatelessWidget {
+class BarRuler extends StatefulWidget {
   const BarRuler({super.key, required this.controller});
   final EditorController controller;
 
   @override
+  State<BarRuler> createState() => _BarRulerState();
+}
+
+class _BarRulerState extends State<BarRuler> with SingleTickerProviderStateMixin {
+  EditorController get c => widget.controller;
+  late final _autoScroll = EdgeAutoScroll(this, viewport: c.viewport, onStep: (p) => c.playback.scrub(c.viewport.seconds(p.dx)));
+  late final _escape = DragEscape(() {
+    _scrubbing = false;
+    _autoScroll.stop();
+    c.playback.endScrub();
+  });
+  bool _scrubbing = false;
+  double _width = 0;
+
+  @override
+  void dispose() {
+    _escape.stop();
+    _autoScroll.dispose();
+    if (_scrubbing) {
+      _scrubbing = false;
+      scheduleMicrotask(c.playback.endScrub);
+    }
+    super.dispose();
+  }
+
+  void _end() {
+    if (!_scrubbing) return;
+    _scrubbing = false;
+    _escape.stop();
+    _autoScroll.stop();
+    c.playback.endScrub();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final c = controller;
     final colors = context.colors;
     final warn = Theme.of(context).colorScheme.error;
     // (The panel builds it again as its tab changes.)
@@ -341,28 +485,35 @@ class BarRuler extends StatelessWidget {
           ]),
         ),
         Expanded(
-          child: Listener(
-            // The primary button only, as in the lanes: a right-click leaves the playhead be.
-            // What is selected stays so: the playhead is put where the selection is then
-            // trimmed to ([ and ]), or where what was copied is pasted into the lane selected.
-            onPointerDown: (e) {
-              if (e.buttons != kPrimaryButton) return;
-              c.playback.scrub(c.viewport.seconds(e.localPosition.dx));
-            },
-            onPointerMove: (e) {
-              if (e.buttons == kPrimaryButton) c.playback.scrub(c.viewport.seconds(e.localPosition.dx));
-            },
-            onPointerUp: (_) => c.playback.endScrub(),
-            onPointerCancel: (_) => c.playback.endScrub(),
-            child: WithPlayhead(
-              controller: c,
-              handle: true,
-              child: CustomPaint(
-                size: Size.infinite,
-                painter: _RulerPainter(c, colors, warns ? warn : null),
+          child: LayoutBuilder(builder: (context, constraints) {
+            _width = constraints.maxWidth;
+            return Listener(
+              // The primary button only, as in the lanes: a right-click leaves the playhead be.
+              // What is selected stays so: the playhead is put where the selection is then
+              // trimmed to ([ and ]), or where what was copied is pasted into the lane selected.
+              onPointerDown: (e) {
+                if (_scrubbing || e.buttons != kPrimaryButton) return;
+                _scrubbing = true;
+                _escape.start();
+                c.playback.scrub(c.viewport.seconds(e.localPosition.dx));
+              },
+              onPointerMove: (e) {
+                if (!_scrubbing || e.buttons != kPrimaryButton) return;
+                c.playback.scrub(c.viewport.seconds(e.localPosition.dx));
+                _autoScroll.update(e.localPosition, Size(_width, kRulerHeight));
+              },
+              onPointerUp: (_) => _end(),
+              onPointerCancel: (_) => _end(),
+              child: WithPlayhead(
+                controller: c,
+                handle: true,
+                child: CustomPaint(
+                  size: Size.infinite,
+                  painter: _RulerPainter(c, colors, warns ? warn : null),
+                ),
               ),
-            ),
-          ),
+            );
+          }),
         ),
       ]),
     );

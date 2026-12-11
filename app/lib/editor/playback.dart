@@ -192,7 +192,10 @@ class Playback {
     _markDirty();
   }
 
-  void skip(double seconds) => seek(time.value + seconds);
+  void skip(double seconds) {
+    seek(time.value + seconds);
+    _editor.viewport.follow(time.value);
+  }
 
   bool _scrubbing = false;
 
