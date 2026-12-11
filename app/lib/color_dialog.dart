@@ -109,7 +109,7 @@ class _ColorDialogState extends State<_ColorDialog> {
 }
 
 /// A gradient to click or drag along, its [value] (0–1) a ring on it.
-class _Strip extends StatelessWidget {
+class _Strip extends StatefulWidget {
   const _Strip({required this.value, required this.colors, required this.onChanged, required this.label});
   final double value;
   final List<Color> colors;
@@ -117,30 +117,71 @@ class _Strip extends StatelessWidget {
   final String label;
 
   @override
+  State<_Strip> createState() => _StripState();
+}
+
+class _StripState extends State<_Strip> {
+  bool _focused = false;
+
+  void _step(double delta) => widget.onChanged((widget.value + delta).clamp(0.0, 1.0));
+
+  @override
   Widget build(BuildContext context) {
     final style = AppStyle.of(context);
+    final k = SkyColors.maybeOf(context);
+    final focusColor = k?.focus ?? context.colors.accent;
     return LayoutBuilder(builder: (context, box) {
-      void at(Offset p) => onChanged((p.dx / box.maxWidth).clamp(0.0, 1.0));
+      void at(Offset p) => widget.onChanged((p.dx / box.maxWidth).clamp(0.0, 1.0));
       return Semantics(
-        label: label,
-        value: '${(value * 100).round()}%',
+        label: widget.label,
+        value: '${(widget.value * 100).round()}%',
         slider: true,
-        child: MouseRegion(
-          cursor: SystemMouseCursors.click,
+        onIncrease: () => _step(0.02),
+        onDecrease: () => _step(-0.02),
+        child: FocusableActionDetector(
+          mouseCursor: SystemMouseCursors.click,
+          onShowFocusHighlight: (v) => setState(() => _focused = v),
+          shortcuts: const {
+            SingleActivator(LogicalKeyboardKey.arrowLeft): _StripStepIntent(-0.02),
+            SingleActivator(LogicalKeyboardKey.arrowDown): _StripStepIntent(-0.02),
+            SingleActivator(LogicalKeyboardKey.arrowRight): _StripStepIntent(0.02),
+            SingleActivator(LogicalKeyboardKey.arrowUp): _StripStepIntent(0.02),
+            SingleActivator(LogicalKeyboardKey.arrowLeft, shift: true): _StripStepIntent(-0.1),
+            SingleActivator(LogicalKeyboardKey.arrowDown, shift: true): _StripStepIntent(-0.1),
+            SingleActivator(LogicalKeyboardKey.arrowRight, shift: true): _StripStepIntent(0.1),
+            SingleActivator(LogicalKeyboardKey.arrowUp, shift: true): _StripStepIntent(0.1),
+          },
+          actions: {
+            _StripStepIntent: CallbackAction<_StripStepIntent>(onInvoke: (intent) => _step(intent.delta)),
+          },
           child: GestureDetector(
             supportedDevices: kDragDevices,
             onTapDown: (d) => at(d.localPosition),
             onHorizontalDragStart: (d) => at(d.localPosition),
             onHorizontalDragUpdate: (d) => at(d.localPosition),
-            child: CustomPaint(
-              size: Size(box.maxWidth, 20),
-              painter: _StripPainter(value, colors, style.corner(5), context.colors.line),
+            child: DecoratedBox(
+              position: DecorationPosition.foreground,
+              decoration: _focused
+                  ? BoxDecoration(
+                      border: Border.all(color: focusColor, width: k != null ? 2 : 1.5),
+                      borderRadius: style.radius(5),
+                    )
+                  : const BoxDecoration(),
+              child: CustomPaint(
+                size: Size(box.maxWidth, 20),
+                painter: _StripPainter(widget.value, widget.colors, style.corner(5), context.colors.line),
+              ),
             ),
           ),
         ),
       );
     });
   }
+}
+
+class _StripStepIntent extends Intent {
+  const _StripStepIntent(this.delta);
+  final double delta;
 }
 
 class _StripPainter extends CustomPainter {

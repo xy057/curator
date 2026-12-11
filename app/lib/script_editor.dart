@@ -592,7 +592,7 @@ abstract class ScriptEditorState<W extends ScriptEditor<P>, P extends PackageMan
           ),
         const ToolbarDivider(),
         if (readOnly)
-          FilledButton(onPressed: () => Navigator.of(context).pop(), child: Text('Close'.tr))
+          FilledButton(onPressed: _cancel, child: Text('Close'.tr))
         else ...[
           if (onRun != null) ...[
             Tip(
@@ -698,13 +698,20 @@ abstract class ScriptEditorState<W extends ScriptEditor<P>, P extends PackageMan
       changed();
     }
 
-    Widget field(String key, String label, {String? hint, String? helper, bool locked = false}) => Padding(
-          padding: const EdgeInsets.only(bottom: 14),
+    Widget field(String key, String label, {String? hint, String? helper, bool locked = false}) {
+      final frozen = readOnly || locked;
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 14),
+        child: ExcludeFocus(
+          excluding: frozen,
           child: IgnorePointer(
-            ignoring: readOnly || locked,
-            child: AppTextField(controller: fields[key]!, label: label, hint: hint, helper: helper, onChanged: (v) => set(key, v)),
+            ignoring: frozen,
+            child: AppTextField(
+                controller: fields[key]!, label: label, hint: hint, helper: helper, readOnly: frozen, onChanged: (v) => set(key, v)),
           ),
-        );
+        ),
+      );
+    }
     return ListView(padding: const EdgeInsets.fromLTRB(28, 22, 28, 28), children: [
       Align(
         alignment: Alignment.topLeft,
@@ -753,6 +760,7 @@ Future<String?> askLuaFileName(BuildContext context, {String? from, required boo
             label: 'Name',
             hint: 'util.lua',
             autofocus: true,
+            bad: problem != null && problem.isNotEmpty,
             onChanged: (_) => setState(() {}),
             onSubmitted: (_) => problem == null ? Navigator.pop(context, text) : null,
           ),

@@ -965,7 +965,7 @@ class _Segment extends StatefulWidget {
 }
 
 class _SegmentState extends State<_Segment> {
-  bool _hovered = false, _pressed = false;
+  bool _hovered = false, _pressed = false, _focused = false;
 
   @override
   Widget build(BuildContext context) {
@@ -1000,10 +1000,8 @@ class _SegmentState extends State<_Segment> {
       inMutuallyExclusiveGroup: true,
       child: InkWell(
         borderRadius: radius,
-        // Only a keyboard's focus, as the accent's tint.
-        overlayColor: WidgetStateProperty.resolveWith((states) => states.contains(WidgetState.focused) && !widget.chosen
-            ? colors.accent.withValues(alpha: 0.14)
-            : Colors.transparent),
+        overlayColor: const WidgetStatePropertyAll(Colors.transparent),
+        onFocusChange: (v) => setState(() => _focused = v),
         onTap: s.enabled ? widget.onTap : null,
         onHover: (v) => setState(() => _hovered = v),
         onHighlightChanged: (v) => setState(() => _pressed = v),
@@ -1011,6 +1009,15 @@ class _SegmentState extends State<_Segment> {
           duration: stateDuration(motion(context, 150)),
           curve: style.curve,
           decoration: BoxDecoration(color: shade, borderRadius: radius),
+          foregroundDecoration: _focused
+              ? BoxDecoration(
+                  borderRadius: radius,
+                  border: Border.all(
+                    color: sky != null ? (widget.chosen ? sky.textInverse : sky.focus) : colors.accent,
+                    width: sky != null ? 2 : 1.5,
+                  ),
+                )
+              : null,
           child: IconTheme.merge(
             data: IconThemeData(color: widget.color, size: sky != null ? 16 : 15),
             child: DefaultTextStyle.merge(
@@ -1080,7 +1087,7 @@ class SidebarTile extends StatefulWidget {
 }
 
 class _SidebarTileState extends State<SidebarTile> {
-  bool _hover = false;
+  bool _hover = false, _focus = false;
 
   @override
   Widget build(BuildContext context) {
@@ -1125,10 +1132,12 @@ class _SidebarTileState extends State<SidebarTile> {
         button: true,
         enabled: !off,
         selected: selected,
-        child: MouseRegion(
-          cursor: off ? SystemMouseCursors.basic : SystemMouseCursors.click,
-          onEnter: (_) => setState(() => _hover = true),
-          onExit: (_) => setState(() => _hover = false),
+        child: FocusableActionDetector(
+          enabled: !off,
+          mouseCursor: off ? SystemMouseCursors.basic : SystemMouseCursors.click,
+          onShowHoverHighlight: (v) => setState(() => _hover = v),
+          onShowFocusHighlight: (v) => setState(() => _focus = v),
+          actions: off ? null : {ActivateIntent: CallbackAction<ActivateIntent>(onInvoke: (_) => widget.onTap!())},
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
             onTap: widget.onTap,
@@ -1138,6 +1147,12 @@ class _SidebarTileState extends State<SidebarTile> {
               height: k != null ? 32 : 30,
               padding: EdgeInsets.only(left: k != null ? 12 : 8, right: 8),
               decoration: BoxDecoration(color: fill, borderRadius: style.radius(5)),
+              foregroundDecoration: _focus
+                  ? BoxDecoration(
+                      borderRadius: style.radius(5),
+                      border: Border.all(color: k != null ? (selected ? k.textInverse : k.focus) : colors.accent, width: k != null ? 2 : 1.5),
+                    )
+                  : null,
               child: Row(children: [
                 if (widget.icon case final icon?) ...[
                   Icon(icon, size: 16, color: k != null || tinted || off ? ink : colors.textMuted),

@@ -80,6 +80,7 @@ class _VerticalSpacerDialogState extends State<_VerticalSpacerDialog> {
               child: AppTextField(
                 controller: _height,
                 label: 'Height (staff spaces)',
+                bad: error != null,
                 keyboardType: const TextInputType.numberWithOptions(decimal: true),
                 onChanged: (_) => setState(() {}),
                 onSubmitted: (_) => save(),
@@ -152,6 +153,7 @@ class _HorizontalSpacerDialogState extends State<_HorizontalSpacerDialog> {
           controller: _width,
           label: 'Extra width (staff spaces)',
           autofocus: true,
+          bad: error != null,
           keyboardType: const TextInputType.numberWithOptions(decimal: true),
           onChanged: (_) => setState(() {}),
           onSubmitted: (_) => save(),

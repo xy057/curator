@@ -45,6 +45,7 @@ Future<bool> confirmReplaceScore(BuildContext context, String fileName, List<Str
     await showAppDialog<bool>(
       context: context,
       builder: (context) => AppDialog(
+        confirmsOnReturn: false,
         title: Text('Replace with “{name}”?'.fill({'name': fileName})),
         content: SizedBox(
           width: dialogWidth(context, 460),
@@ -151,11 +152,26 @@ class _RenameDialog extends StatefulWidget {
 class _RenameDialogState extends State<_RenameDialog> {
   late final _name = TextEditingController(text: widget.controller.partName(widget.part));
   late final _short = TextEditingController(text: widget.controller.partAbbreviation(widget.part));
+  final _nameFocus = FocusNode(), _shortFocus = FocusNode();
+  bool _editingShort = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _nameFocus.addListener(() {
+      if (_nameFocus.hasFocus) _editingShort = false;
+    });
+    _shortFocus.addListener(() {
+      if (_shortFocus.hasFocus) _editingShort = true;
+    });
+  }
 
   @override
   void dispose() {
     _name.dispose();
     _short.dispose();
+    _nameFocus.dispose();
+    _shortFocus.dispose();
     super.dispose();
   }
 
@@ -165,12 +181,15 @@ class _RenameDialogState extends State<_RenameDialog> {
   }
 
   void _insert(String symbol) {
-    final sel = _name.selection;
-    final at = sel.isValid ? sel.start : _name.text.length;
-    _name.value = TextEditingValue(
-      text: _name.text.replaceRange(at, sel.isValid ? sel.end : at, symbol),
+    final field = _editingShort ? _short : _name;
+    final focus = _editingShort ? _shortFocus : _nameFocus;
+    final sel = field.selection;
+    final at = sel.isValid ? sel.start : field.text.length;
+    field.value = TextEditingValue(
+      text: field.text.replaceRange(at, sel.isValid ? sel.end : at, symbol),
       selection: TextSelection.collapsed(offset: at + symbol.length),
     );
+    focus.requestFocus();
   }
 
   @override
@@ -182,6 +201,7 @@ class _RenameDialogState extends State<_RenameDialog> {
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           AppTextField(
             controller: _name,
+            focusNode: _nameFocus,
             label: 'Name',
             autofocus: true,
             onSubmitted: (_) => _rename(),
@@ -189,6 +209,7 @@ class _RenameDialogState extends State<_RenameDialog> {
           SizedBox(height: dialogGap(context)),
           AppTextField(
             controller: _short,
+            focusNode: _shortFocus,
             label: 'Short name',
             onSubmitted: (_) => _rename(),
           ),
@@ -266,6 +287,7 @@ class _RegionDialogState extends State<_RegionDialog> {
                 controller: _from,
                 label: 'From',
                 autofocus: true,
+                bad: a == null || (b != null && b <= a),
                 onChanged: (_) => setState(() {}),
                 onSubmitted: (_) => save(),
               ),
@@ -275,6 +297,7 @@ class _RegionDialogState extends State<_RegionDialog> {
               child: AppTextField(
                 controller: _to,
                 label: 'Until',
+                bad: b == null || (a != null && b <= a),
                 onChanged: (_) => setState(() {}),
                 onSubmitted: (_) => save(),
               ),
@@ -502,6 +525,7 @@ Future<String?> confirmSavePath(BuildContext context, String path, String extens
   final replace = await showAppDialog<bool>(
     context: context,
     builder: (context) => AppDialog(
+      confirmsOnReturn: false,
       title: Text('“{name}” already exists. Replace it?'.fill({'name': name})),
       actions: [
         TextButton(onPressed: () => Navigator.pop(context, false), child: Text('Cancel'.tr)),
@@ -573,15 +597,17 @@ class _NameGroupDialogState extends State<_NameGroupDialog> {
       title: Text((adding ? 'Add Group' : widget.title ?? 'Rename Group').tr),
       content: SizedBox(
         width: dialogWidth(context, 320),
-        child: AppTextField(controller: _name, label: 'Name', autofocus: true, onSubmitted: (_) => _done()),
+        child: AppTextField(
+          controller: _name,
+          label: 'Name',
+          autofocus: true,
+          onChanged: (_) => setState(() {}),
+          onSubmitted: (_) => _done(),
+        ),
       ),
       actions: [
         TextButton(onPressed: () => Navigator.pop(context), child: Text('Cancel'.tr)),
-        ListenableBuilder(
-          listenable: _name,
-          builder: (context, _) => FilledButton(
-              onPressed: _name.text.trim().isEmpty ? null : _done, child: Text((adding ? 'Add' : 'Rename').tr)),
-        ),
+        FilledButton(onPressed: _name.text.trim().isEmpty ? null : _done, child: Text((adding ? 'Add' : 'Rename').tr)),
       ],
     );
   }

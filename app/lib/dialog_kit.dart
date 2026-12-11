@@ -361,23 +361,32 @@ class AppCheckRow extends StatelessWidget {
     final onChanged = this.onChanged;
     final style = TextStyle(fontWeight: bold ? FontWeight.w600 : null, color: onChanged == null ? context.colors.textMuted : null);
     final sky = AppStyle.of(context).isSky;
-    Widget box = IgnorePointer(child: Checkbox(tristate: tristate, value: value, onChanged: onChanged == null ? null : (_) {}));
+    Widget box = ExcludeFocus(
+      child: ExcludeSemantics(
+        child: IgnorePointer(child: Checkbox(tristate: tristate, value: value, onChanged: onChanged == null ? null : (_) {})),
+      ),
+    );
     // Sky's box is 16 px, as its switch is tall; Material's 18.
     if (sky) box = Transform.scale(scale: 16 / 18, child: box);
     // Flush with the dialog's other content: no inset, and no hover tint that would need one.
-    return InkWell(
-      hoverColor: Colors.transparent,
-      highlightColor: Colors.transparent,
-      // As a checkbox goes: off, on, then (tristate) the middle, then off.
-      onTap: onChanged == null ? null : () => onChanged(switch (value) { false => true, true => tristate ? null : false, null => false }),
-      child: SizedBox(
-        height: dialogRowHeight(context),
-        child: Row(children: [
-          SizedBox.square(dimension: 18, child: box),
-          SizedBox(width: sky ? 8 : 10),
-          Expanded(child: Text(named ? label : label.tr, style: style, overflow: TextOverflow.ellipsis)),
-          ?trailing,
-        ]),
+    return Semantics(
+      checked: value == true,
+      mixed: tristate && value == null,
+      enabled: onChanged != null,
+      child: InkWell(
+        hoverColor: Colors.transparent,
+        highlightColor: Colors.transparent,
+        // As a checkbox goes: off, on, then (tristate) the middle, then off.
+        onTap: onChanged == null ? null : () => onChanged(switch (value) { false => true, true => tristate ? null : false, null => false }),
+        child: SizedBox(
+          height: dialogRowHeight(context),
+          child: Row(children: [
+            SizedBox.square(dimension: 18, child: box),
+            SizedBox(width: sky ? 8 : 10),
+            Expanded(child: Text(named ? label : label.tr, style: style, overflow: TextOverflow.ellipsis)),
+            ?trailing,
+          ]),
+        ),
       ),
     );
   }
@@ -673,6 +682,8 @@ class _Progress extends StatelessWidget {
   @override
   Widget build(BuildContext context) => AppDialog(
         title: Text(title),
+        confirmsOnReturn: false,
+        onEscape: onCancel,
         content: SizedBox(
           width: dialogWidth(context, 320),
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [

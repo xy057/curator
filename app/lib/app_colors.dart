@@ -983,7 +983,7 @@ class AppColors extends ThemeExtension<AppColors> {
       // A slider's knob: white with a hairline and a soft shadow, no halo while dragged, no dots
       // along the track for its steps.
       sliderTheme: theme.sliderTheme.copyWith(
-        thumbShape: _KnobThumbShape(outline: outline),
+        thumbShape: _KnobThumbShape(outline: outline, focus: strong),
         tickMarkShape: SliderTickMarkShape.noTickMark,
         overlayColor: Colors.transparent,
         trackHeight: 4,
@@ -994,8 +994,9 @@ class AppColors extends ThemeExtension<AppColors> {
             s.contains(WidgetState.selected) ? BorderSide.none : BorderSide(color: outline, width: 1.5)),
         fillColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? strong : null),
         checkColor: WidgetStatePropertyAll(dark ? c.surface : Colors.white),
-        overlayColor: const WidgetStatePropertyAll(Colors.transparent),
-        splashRadius: 0,
+        overlayColor: WidgetStateProperty.resolveWith(
+            (s) => s.contains(WidgetState.focused) ? strong.withValues(alpha: 0.16) : Colors.transparent),
+        splashRadius: 14,
         visualDensity: VisualDensity.compact,
       ),
       progressIndicatorTheme: ProgressIndicatorThemeData(
@@ -1217,8 +1218,9 @@ class AppColors extends ThemeExtension<AppColors> {
             ? (s.contains(WidgetState.disabled) ? k.textDisabled : k.selectedInverse)
             : Colors.transparent),
         checkColor: WidgetStatePropertyAll(k.textInverse),
-        overlayColor: const WidgetStatePropertyAll(Colors.transparent),
-        splashRadius: 0,
+        overlayColor: WidgetStateProperty.resolveWith(
+            (s) => s.contains(WidgetState.focused) ? k.focus.withValues(alpha: 0.16) : Colors.transparent),
+        splashRadius: 14,
         visualDensity: VisualDensity.compact,
       ),
       radioTheme: RadioThemeData(
@@ -1325,8 +1327,8 @@ class AppColors extends ThemeExtension<AppColors> {
 /// [UiStyle.refined]'s slider knob: a white disc with a hairline outline and a soft shadow, the
 /// same size pressed or not (its value shows in the bubble instead).
 class _KnobThumbShape extends SliderComponentShape {
-  const _KnobThumbShape({required this.outline});
-  final Color outline;
+  const _KnobThumbShape({required this.outline, required this.focus});
+  final Color outline, focus;
   static const _radius = 8.0;
 
   @override
@@ -1348,7 +1350,14 @@ class _KnobThumbShape extends SliderComponentShape {
     required Size sizeWithOverflow,
   }) {
     final canvas = context.canvas;
-    final enabled = enableAnimation.value;
+    final enabled = enableAnimation.value, active = activationAnimation.value;
+    if (active > 0) {
+      canvas.drawCircle(
+        center,
+        _radius + 2.5,
+        Paint()..color = focus.withValues(alpha: 0.35 * active)..style = PaintingStyle.stroke..strokeWidth = 2,
+      );
+    }
     canvas.drawCircle(center.translate(0, 0.8), _radius,
         Paint()..color = Color.fromRGBO(0, 0, 0, 0.22 * enabled)..maskFilter = const MaskFilter.blur(BlurStyle.normal, 1.5));
     canvas.drawCircle(center, _radius, Paint()..color = Color.lerp(outline, Colors.white, 0.4 + 0.6 * enabled)!);
