@@ -37,7 +37,7 @@ part 'instrument_lanes/region_drags.dart';
 /// a click does one beat when zoomed in far enough to snap to beats, otherwise one bar.
 /// ⌥ swaps the two.
 /// Edges snap to beats (bars when zoomed out); hold ⌘ while dragging for free placement.
-/// An instrument's name: click selects its lane, ⇧-click adds it, ⌘-click selects every lane
+/// An instrument's name: click selects its lane, ⌘-click toggles it, ⇧-click selects every lane
 /// from the last one clicked; double-click renames. Click and hold, then drag up or down, to
 /// move it (its staff moves with it in the preview): Violin I at the top, say. Holding a
 /// selected lane moves every selected lane, together.

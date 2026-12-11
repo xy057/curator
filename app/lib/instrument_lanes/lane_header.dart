@@ -81,10 +81,10 @@ class _LaneHeaderState extends State<_LaneHeader> {
       showVerticalSpacerDialog(context, controller, part.id);
     } else if (doubleClick && controller.condensedGroupOf(part.id) == null) {
       showRenameDialog(context, controller, instrument);
-    } else if (isCommandPressed) {
+    } else if (HardwareKeyboard.instance.isShiftPressed) {
       controller.lanes.selectLaneRange(part.id);
     } else {
-      controller.lanes.selectLane(part.id, add: HardwareKeyboard.instance.isShiftPressed);
+      controller.lanes.selectLane(part.id, toggle: isCommandPressed);
     }
   }
 
@@ -192,6 +192,7 @@ class _LaneHeaderState extends State<_LaneHeader> {
     final colors = context.colors;
     final label = LaneLabel(
       height: _laneHeight,
+      padding: EdgeInsets.zero,
       color: widget.lifted
           ? colors.accentSoft
           : widget.selected
@@ -211,17 +212,25 @@ class _LaneHeaderState extends State<_LaneHeader> {
           Tip(message: 'Spacer'.tr, child: Icon(AppIcon.verticalSpacer.of(context), size: 14, color: context.colors.textMuted)),
         menu,
       ]),
-      child: Listener(
-        onPointerDown: _down,
-        onPointerUp: _up,
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onSecondaryTapUp: (d) => _contextMenu(d.globalPosition),
-          onLongPressStart: (d) => widget.onLift(d.globalPosition),
-          onLongPressMoveUpdate: (d) => widget.onDrag(d.globalPosition),
-          onLongPressEnd: (_) => widget.onDrop(),
-          onLongPressCancel: widget.onCancel,
-          child: Text(controller.laneName(part)),
+      child: MouseRegion(
+        cursor: widget.lifted ? SystemMouseCursors.grabbing : SystemMouseCursors.click,
+        child: Listener(
+          onPointerDown: _down,
+          onPointerUp: _up,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onSecondaryTapUp: (d) => _contextMenu(d.globalPosition),
+            onLongPressStart: (d) => widget.onLift(d.globalPosition),
+            onLongPressMoveUpdate: (d) => widget.onDrag(d.globalPosition),
+            onLongPressEnd: (_) => widget.onDrop(),
+            onLongPressCancel: widget.onCancel,
+            child: Container(
+              height: _laneHeight,
+              padding: const EdgeInsets.only(left: 12),
+              alignment: Alignment.centerLeft,
+              child: Text(controller.laneName(part)),
+            ),
+          ),
         ),
       ),
     );

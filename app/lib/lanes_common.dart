@@ -823,11 +823,12 @@ void paintBarGrid(Canvas canvas, Size size, EditorController c, AppColors colors
 /// A lane's name cell in the left column: on the [AppColors.chrome] (in the refined style a
 /// column apart from the lanes, as a desktop editor's track headers are), [color] over it.
 class LaneLabel extends StatelessWidget {
-  const LaneLabel({super.key, required this.height, required this.child, this.trailing, this.color});
+  const LaneLabel({super.key, required this.height, required this.child, this.trailing, this.color, this.padding = const EdgeInsets.only(left: 12)});
   final double height;
   final Widget child;
   final Widget? trailing;
   final Color? color;
+  final EdgeInsetsGeometry padding;
 
   @override
   Widget build(BuildContext context) {
@@ -835,7 +836,7 @@ class LaneLabel extends StatelessWidget {
     return AnimatedContainer(
         duration: stateDuration(motion(context, 120)),
         height: height,
-        padding: const EdgeInsets.only(left: 12),
+        padding: padding,
         decoration: BoxDecoration(
           color: Color.alphaBlend(color ?? Colors.transparent, colors.chrome),
           border: Border(right: BorderSide(color: colors.line), bottom: BorderSide(color: colors.line)),
@@ -856,15 +857,16 @@ class LaneLabel extends StatelessWidget {
 
 /// A small button in a lane's name.
 class LaneButton extends StatelessWidget {
-  const LaneButton({super.key, required this.icon, required this.tooltip, required this.onPressed});
+  const LaneButton({super.key, required this.icon, required this.tooltip, required this.onPressed, this.named = false});
   final AppIcon icon;
   final String tooltip;
   final VoidCallback? onPressed;
+  final bool named;
 
   @override
   Widget build(BuildContext context) => OverlaySemantics(
         child: IconButton(
-          tooltip: tooltip.tr,
+          tooltip: named ? tooltip : tooltip.tr,
           onPressed: onPressed,
           iconSize: 14,
           padding: EdgeInsets.zero,

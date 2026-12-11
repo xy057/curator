@@ -246,6 +246,7 @@ class ExtensionLaneName extends StatefulWidget {
 
 class _ExtensionLaneNameState extends State<ExtensionLaneName> {
   final _clicks = DoubleClicks();
+  bool _primaryDown = false;
 
   @override
   Widget build(BuildContext context) {
@@ -254,8 +255,12 @@ class _ExtensionLaneNameState extends State<ExtensionLaneName> {
       listenable: c,
       builder: (context, _) {
         final commands = c.extensions.commands(runtime, lane: node.id).toList();
-        final name = LaneLabel(
+        final title = Text(runtime.translate(_text(node.props['title'])), style: const TextStyle(fontWeight: FontWeight.w500));
+        // Double-click the name for everything in the lane (`details`).
+        final details = runtime.wired(node.id, 'details');
+        return LaneLabel(
           height: ExtensionLane.height,
+          padding: EdgeInsets.zero,
           color: context.colors.accentWash,
           // Its buttons; a lane without any shows that it is pinned, as the app's own do.
           trailing: commands.isEmpty
@@ -270,19 +275,29 @@ class _ExtensionLaneNameState extends State<ExtensionLaneName> {
                       LaneButton(
                         icon: extensionIcon(command.props['icon']),
                         tooltip: runtime.translate(_text(command.props['title'])),
+                        named: true,
                         onPressed: c.extensions.canRun(runtime, command) ? () => runtime.fire(command.id, 'run') : null,
                       ),
                   ]),
                 ),
-          child: Text(runtime.translate(_text(node.props['title'])), style: TextStyle(fontWeight: FontWeight.w500)),
-        );
-        // Double-click the name for everything in the lane (`details`).
-        if (!runtime.wired(node.id, 'details')) return name;
-        return Listener(
-          onPointerUp: (e) {
-            if (_clicks.press(e.timeStamp, e.position)) runtime.fire(node.id, 'details');
-          },
-          child: name,
+          child: details
+              ? Listener(
+                  behavior: HitTestBehavior.opaque,
+                  onPointerDown: (e) => _primaryDown = e.buttons == kPrimaryButton,
+                  onPointerCancel: (_) => _primaryDown = false,
+                  onPointerUp: (e) {
+                    final primary = _primaryDown;
+                    _primaryDown = false;
+                    if (primary && _clicks.press(e.timeStamp, e.position)) runtime.fire(node.id, 'details');
+                  },
+                  child: Container(
+                    height: ExtensionLane.height,
+                    padding: const EdgeInsets.only(left: 12),
+                    alignment: Alignment.centerLeft,
+                    child: title,
+                  ),
+                )
+              : Padding(padding: const EdgeInsets.only(left: 12), child: title),
         );
       },
     );

@@ -168,11 +168,27 @@ mixin _LaneMoving on _LaneGeometry, TickerProviderStateMixin<InstrumentLanes> {
         for (final (k, id) in _held.indexed) {
           _rowY[id] = blockTop + k * _laneHeight + (_gatherFrom[id] ?? 0) * closing;
         }
-        final to = ((blockTop + _laneHeight / 2) / _laneHeight).floor().clamp(0, others.length);
+        final blocks = <List<ScorePart>>[];
+        for (final p in others) {
+          final inst = c.instrumentOfLane(p.id);
+          if (blocks.isNotEmpty && c.instrumentOfLane(blocks.last.first.id) == inst) {
+            blocks.last.add(p);
+          } else {
+            blocks.add([p]);
+          }
+        }
+        var before = 0;
+        var y = 0.0;
+        for (final b in blocks) {
+          final h = b.length * _laneHeight;
+          if (blockTop < y + h / 2) break;
+          before += b.length;
+          y += h;
+        }
         final next = [
-          ...others.take(to),
+          ...others.take(before),
           for (final p in lanes) if (_held.contains(p.id)) p,
-          ...others.skip(to),
+          ...others.skip(before),
         ];
         if (!listEquals([for (final p in next) p.id], [for (final p in lanes) p.id])) {
           _slideFrom([for (final p in lanes) p.id]);

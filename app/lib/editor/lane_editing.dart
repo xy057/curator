@@ -157,10 +157,18 @@ class LaneEditing {
   /// The lane last selected by its name: where a range of lanes ([selectLaneRange]) starts.
   String? _laneAnchor;
 
-  /// Every region in one lane (added to the selection with [add]).
-  void selectLane(String partId, {bool add = false}) {
+  /// Every region in one lane (added to the selection with [add]; toggled on/off with [toggle]).
+  void selectLane(String partId, {bool add = false, bool toggle = false}) {
+    if (toggle && _lanes.contains(partId)) {
+      _editor._clearOtherSelections(keepLanes: true);
+      _lanes = {..._lanes}..remove(partId);
+      _laneAnchor = _laneAnchor == partId ? (_lanes.isEmpty ? null : _lanes.last) : _laneAnchor;
+      _selected = {for (final MapEntry(:key, :value) in _valid.entries) if (key.partId != partId) key: value};
+      _editor._changed();
+      return;
+    }
     _laneAnchor = partId;
-    _selectLanes([partId], add: add);
+    _selectLanes([partId], add: add || toggle);
   }
 
   /// Selects [partIds] by their names, and every region in them.
@@ -175,7 +183,7 @@ class LaneEditing {
     _lanes = lanes;
   }
 
-  /// ⌘-click on a lane's name: every region in the lanes from the one last selected by its
+  /// ⇧-click on a lane's name: every region in the lanes from the one last selected by its
   /// name to [partId], top to bottom, and nothing else.
   void selectLaneRange(String partId) {
     final curation = _curation;
@@ -646,7 +654,15 @@ class LaneEditing {
   }
 
   ({List<MacroProblem> problems, bool changed}) _macroRan(({List<LaneScriptProblem> problems, bool changed}) ran, List<int> order, Set<String> lanes) {
-    if (ran.problems.isEmpty && lanes.isNotEmpty) _selectLanes([for (final row in _editor.laneRows) if (lanes.contains(row.id)) row.id]);
+    if (ran.problems.isEmpty && lanes.isNotEmpty) {
+      final rows = _editor.laneRows;
+      final rowIds = {for (final row in rows) row.id};
+      final goneInstruments = {for (final id in lanes) if (!rowIds.contains(id)) _editor.instrumentOfLane(id)};
+      _selectLanes([
+        for (final row in rows)
+          if (lanes.contains(row.id) || goneInstruments.contains(_editor.instrumentOfLane(row.id))) row.id,
+      ]);
+    }
     return (problems: LaneMacro.problemsOf(ran.problems, order), changed: ran.changed);
   }
 

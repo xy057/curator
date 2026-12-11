@@ -1,7 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show listEquals;
-import 'package:flutter/gestures.dart' show PointerScrollEvent;
+import 'package:flutter/gestures.dart' show GestureBinding, PointerScrollEvent;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:score_engine/score_engine.dart'
@@ -334,6 +334,23 @@ class _MacrosDialogState extends State<_MacrosDialog> {
     _keep([for (final (i, m) in _macros.indexed) if (i != gone) m], at: gone, moved: (at) => at == gone ? null : (at > gone ? at - 1 : at));
   }
 
+  Future<void> _confirmRemove() async {
+    final macro = _macro;
+    if (macro == null) return;
+    final sure = await showAppDialog<bool>(
+      context: context,
+      builder: (context) => AppDialog(
+        title: Text('Delete “{name}”?'.fill({'name': _nameOf(macro)})),
+        confirmsOnReturn: false,
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: Text('Cancel'.tr)),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: Text('Delete'.tr)),
+        ],
+      ),
+    );
+    if (sure == true && mounted) _remove();
+  }
+
   /// The chosen macro's button, if it can have one (the first nine do), and whether a toolbar
   /// has it, on its bar or in its menu.
   BarItem? get _button => _at < BarItem.macroButtons.length ? BarItem.macroButtons[_at] : null;
@@ -445,7 +462,7 @@ class _MacrosDialogState extends State<_MacrosDialog> {
         ToolbarButton(
           icon: AppIcon.delete.of(context),
           tooltip: 'Delete'.tr,
-          onPressed: _macro == null ? null : _remove,
+          onPressed: _macro == null ? null : _confirmRemove,
         ),
       ]),
     ]);
@@ -588,8 +605,43 @@ class _GraphState extends State<_Graph> {
 
   /// Where the node being moved was taken from.
   Offset? _from;
+  bool _cancelledMove = false;
 
   LaneMacro get _macro => widget.macro;
+
+  @override
+  void initState() {
+    super.initState();
+    HardwareKeyboard.instance.addHandler(_onKey);
+  }
+
+  @override
+  void dispose() {
+    HardwareKeyboard.instance.removeHandler(_onKey);
+    super.dispose();
+  }
+
+  bool _onKey(KeyEvent event) {
+    if (!mounted || event is! KeyDownEvent || ModalRoute.of(context)?.isCurrent != true) return false;
+    if (event.logicalKey == LogicalKeyboardKey.escape) {
+      if (_wiring == null && _moving == null) return false;
+      setState(() {
+        if (_moving != null) _cancelledMove = true;
+        _wiring = null;
+        _moving = _from = null;
+      });
+      return true;
+    }
+    if (event.logicalKey == LogicalKeyboardKey.delete || event.logicalKey == LogicalKeyboardKey.backspace) {
+      if (textFieldFocused || _moving != null || _wiring != null) return false;
+      final i = _selected;
+      if (i == null || i >= _macro.steps.length) return false;
+      setState(() => _selected = null);
+      widget.onChanged(_macro.withoutStep(i));
+      return true;
+    }
+    return false;
+  }
 
   /// Where each node is: where it was put, else where the graph's layout has it.
   List<Offset> get _places {
@@ -614,6 +666,10 @@ class _GraphState extends State<_Graph> {
     for (final p in places) {
       right = math.max(right, p.dx + _nodeWidth + 2 * _inset.dx);
       bottom = math.max(bottom, p.dy + 260);
+    }
+    if (_from case final from?) {
+      right = math.max(right, from.dx + _nodeWidth + 2 * _inset.dx);
+      bottom = math.max(bottom, from.dy + 260);
     }
     return Offset(pan.dx.clamp(math.min(0.0, _view.width - right), 0.0), pan.dy.clamp(math.min(0.0, _view.height - bottom), 0.0));
   }
@@ -649,7 +705,12 @@ class _GraphState extends State<_Graph> {
       _view = box.biggest;
       final pan = _held(_pan, places), origin = _inset + pan;
       // (From the pan as it is: several moves may come between two frames.)
-      void move(Offset by) => setState(() => _pan = _held(_held(_pan, places) + by, places));
+      void move(Offset by) => setState(() {
+            final prev = _held(_pan, places);
+            final next = _held(prev + by, places);
+            _pan = next;
+            if (_wiring case (final from, final end)) _wiring = (from, end - (next - prev));
+          });
       final target = switch (_wiring) { (final from, final end) => _target(from, end, places), null => null };
       return DecoratedBox(
         decoration: BoxDecoration(color: colors.well, border: Border.all(color: colors.line), borderRadius: style.radius(8)),
@@ -657,7 +718,9 @@ class _GraphState extends State<_Graph> {
           borderRadius: style.radius(8),
           child: Listener(
             onPointerSignal: (signal) {
-              if (signal is PointerScrollEvent) move(-signal.scrollDelta);
+              if (signal is PointerScrollEvent) {
+                GestureBinding.instance.pointerSignalResolver.register(signal, (_) => move(-signal.scrollDelta));
+              }
             },
             onPointerPanZoomUpdate: (swipe) => move(swipe.panDelta),
             // (A drag is a pointer's: a trackpad's swipe is the Listener's, which pans, and moves nothing it passes over.)
@@ -701,14 +764,29 @@ class _GraphState extends State<_Graph> {
                         widget.onChanged(macro.withoutStep(i));
                       },
                       onSelect: () => setState(() => _selected = i),
-                      onMove: (by) => setState(() {
-                        final to = (_from ??= places[i]) + by;
-                        _moving = (i, Offset(math.max(0, to.dx), math.max(0, to.dy)));
-                      }),
+                      onMoveStart: () => _cancelledMove = false,
+                      onMove: (by) {
+                        if (_cancelledMove) return;
+                        setState(() {
+                          final to = (_from ??= places[i]) + by;
+                          _moving = (i, Offset(math.max(0, to.dx), math.max(0, to.dy)));
+                        });
+                      },
                       onMoved: () {
+                        _cancelledMove = false;
                         final at = _moving?.$2;
-                        setState(() => _moving = _from = null);
+                        setState(() {
+                          _moving = _from = null;
+                          _pan = _held(_pan, _places);
+                        });
                         if (at != null) widget.onChanged(macro.withStepAt(i, step.copyWith(at: (at.dx, at.dy))));
+                      },
+                      onMoveCancel: () {
+                        _cancelledMove = false;
+                        setState(() {
+                          _moving = _from = null;
+                          _pan = _held(_pan, _places);
+                        });
                       },
                     ),
                   ),
@@ -734,12 +812,18 @@ class _GraphState extends State<_Graph> {
                         key: ValueKey('macro out ${i + 1}'),
                         behavior: HitTestBehavior.opaque,
                         supportedDevices: kDragDevices,
-                        onPanStart: (_) => setState(() => _wiring = (i, _out(place))),
-                        onPanUpdate: (drag) => setState(() => _wiring = (i, (_wiring?.$2 ?? _out(place)) + drag.delta)),
+                        onPanStart: (drag) => setState(() => _wiring = (i, _out(place) + drag.localPosition - const Offset(2, 12))),
+                        onPanUpdate: (drag) {
+                          if (_wiring case (final from, final end) when from == i) {
+                            setState(() => _wiring = (from, end + drag.delta));
+                          }
+                        },
                         onPanCancel: () => setState(() => _wiring = null),
                         onPanEnd: (_) {
+                          final wiring = _wiring;
                           setState(() => _wiring = null);
-                          if (target != null) widget.onChanged(macro.withWire(i, target));
+                          final to = wiring == null ? null : _target(wiring.$1, wiring.$2, _places);
+                          if (to != null) widget.onChanged(macro.withWire(i, to));
                         },
                         child: const SizedBox(width: 16, height: 24),
                       ),
@@ -883,14 +967,17 @@ class _Node extends StatefulWidget {
     required this.onChanged,
     required this.onRemove,
     required this.onSelect,
+    this.onMoveStart,
     required this.onMove,
     required this.onMoved,
+    required this.onMoveCancel,
   });
   final int number;
   final MacroStep step;
   final bool selected;
   final ValueChanged<MacroStep> onChanged;
-  final VoidCallback onRemove, onSelect, onMoved;
+  final VoidCallback? onMoveStart;
+  final VoidCallback onRemove, onSelect, onMoved, onMoveCancel;
   final ValueChanged<Offset> onMove;
 
   @override
@@ -904,6 +991,7 @@ class _NodeState extends State<_Node> {
 
   /// How far the node has been dragged since its head was taken.
   Offset _dragged = Offset.zero;
+  bool _dragging = false;
 
   static String _numberText(MacroStep step) => step.number == null ? '' : LaneScript.number(step.amount);
   static List<String> _split(String names) => [for (final name in names.split(RegExp('[,，、]'))) if (name.trim().isNotEmpty) name.trim()];
@@ -977,29 +1065,40 @@ class _NodeState extends State<_Node> {
       ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
         // The head: taken anywhere but its ×, it moves the node; a click chooses it.
-        GestureDetector(
-          key: ValueKey('macro node ${widget.number}'),
-          behavior: HitTestBehavior.opaque,
-          supportedDevices: kDragDevices,
-          onTap: widget.onSelect,
-          onPanStart: (_) {
-            _dragged = Offset.zero;
-            widget.onSelect();
-          },
-          onPanUpdate: (drag) => widget.onMove(_dragged += drag.delta),
-          onPanEnd: (_) => widget.onMoved(),
-          onPanCancel: widget.onMoved,
-          child: SizedBox(
-            height: _nodeHead,
-            child: Row(children: [
-              SizedBox(
-                width: 30,
-                child: Center(child: Text('${widget.number}', style: TextStyle(fontSize: 12, color: colors.textMuted, fontFeatures: const [FontFeature.tabularFigures()]))),
-              ),
-              Expanded(child: _choice(step.action, MacroAction.values, macroActionLabel, (action) => widget.onChanged(step.copyWith(action: action)), boxed: false)),
-              ToolbarButton(icon: AppIcon.close.of(context), tooltip: 'Remove'.tr, onPressed: widget.onRemove),
-              const SizedBox(width: 2),
-            ]),
+        MouseRegion(
+          cursor: _dragging ? SystemMouseCursors.grabbing : SystemMouseCursors.grab,
+          child: GestureDetector(
+            key: ValueKey('macro node ${widget.number}'),
+            behavior: HitTestBehavior.opaque,
+            supportedDevices: kDragDevices,
+            onTap: widget.onSelect,
+            onPanStart: (_) {
+              _dragged = Offset.zero;
+              setState(() => _dragging = true);
+              widget.onSelect();
+              widget.onMoveStart?.call();
+            },
+            onPanUpdate: (drag) => widget.onMove(_dragged += drag.delta),
+            onPanEnd: (_) {
+              setState(() => _dragging = false);
+              widget.onMoved();
+            },
+            onPanCancel: () {
+              setState(() => _dragging = false);
+              widget.onMoveCancel();
+            },
+            child: SizedBox(
+              height: _nodeHead,
+              child: Row(children: [
+                SizedBox(
+                  width: 30,
+                  child: Center(child: Text('${widget.number}', style: TextStyle(fontSize: 12, color: colors.textMuted, fontFeatures: const [FontFeature.tabularFigures()]))),
+                ),
+                Expanded(child: _choice(step.action, MacroAction.values, macroActionLabel, (action) => widget.onChanged(step.copyWith(action: action)), boxed: false)),
+                ToolbarButton(icon: AppIcon.close.of(context), tooltip: 'Remove'.tr, onPressed: widget.onRemove),
+                const SizedBox(width: 2),
+              ]),
+            ),
           ),
         ),
         if (rows.isNotEmpty) ...[
