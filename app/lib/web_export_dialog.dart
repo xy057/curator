@@ -88,6 +88,9 @@ class _WebExportDialogState extends State<_WebExportDialog> {
   @override
   void initState() {
     super.initState();
+    WebExport.available().then((ok) {
+      if (mounted) setState(() => _available = ok);
+    });
     WebPlugins.load(widget.settings).then((plugins) {
       if (!mounted) return plugins.dispose();
       setState(() => _plugins = plugins..addListener(_pluginsChanged));
@@ -98,7 +101,7 @@ class _WebExportDialogState extends State<_WebExportDialog> {
 
   var _stage = _Stage.setup;
   String? _error, _output;
-  late final Future<bool> _available = WebExport.available();
+  bool? _available;
 
   /// The page's folder, once written.
   String? get _folder => _stage == _Stage.done ? File(_output!).parent.path : null;
@@ -124,8 +127,10 @@ class _WebExportDialogState extends State<_WebExportDialog> {
   }
 
   Future<void> _start() async {
+    if (_stage != _Stage.setup || _available != true || !_barsOk) return;
     final location = await getSaveLocation(suggestedName: _title.text.trim().isEmpty ? widget.suggestedName : _title.text.trim());
     if (location == null || !mounted) return;
+    FocusManager.instance.primaryFocus?.unfocus();
     setState(() {
       _stage = _Stage.writing;
       _error = null;
@@ -189,16 +194,16 @@ class _WebExportDialogState extends State<_WebExportDialog> {
       ]),
       content: SizedBox(
         width: dialogWidth(context, 440),
-        child: IgnorePointer(
-          ignoring: _stage != _Stage.setup,
-          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: _fields(context)),
+        child: ExcludeFocus(
+          excluding: _stage != _Stage.setup,
+          child: IgnorePointer(
+            ignoring: _stage != _Stage.setup,
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: _fields(context)),
+          ),
         ),
       ),
       status: switch (_stage) {
-        _Stage.setup => FutureBuilder(
-            future: _available,
-            builder: (context, ok) => ok.data == false ? Text('This build of Curator has no web player.'.tr) : _fontsNotice(),
-          ),
+        _Stage.setup => _available == false ? Text('This build of Curator has no web player.'.tr) : _fontsNotice(),
         _Stage.writing => Row(children: [
             const SizedBox.square(dimension: 14, child: CircularProgressIndicator(strokeWidth: 2)),
             const SizedBox(width: 10),
@@ -213,11 +218,7 @@ class _WebExportDialogState extends State<_WebExportDialog> {
       actions: switch (_stage) {
         _Stage.setup || _Stage.writing => [
             TextButton(onPressed: busy ? null : () => Navigator.pop(context), child: Text('Cancel'.tr)),
-            FutureBuilder(
-              future: _available,
-              builder: (context, ok) =>
-                  FilledButton(onPressed: !busy && ok.data == true && _barsOk ? _start : null, child: Text('Export…'.tr)),
-            ),
+            FilledButton(onPressed: !busy && _available == true && _barsOk ? _start : null, child: Text('Export…'.tr)),
           ],
         _Stage.done => [
             TextButton(onPressed: () => revealInFileManager(_output!), child: Text(revealLabel)),
@@ -256,12 +257,13 @@ class _WebExportDialogState extends State<_WebExportDialog> {
             keyboardType: TextInputType.number,
             inputFormatters: formatters,
             onChanged: (_) => setState(() {}),
+            onSubmitted: (_) => _start(),
           ),
         );
     final choices = _recordings;
     return [
       const ExportHeading('Page'),
-      AppTextField(label: 'Title', controller: _title),
+      AppTextField(label: 'Title', controller: _title, autofocus: true, onSubmitted: (_) => _start()),
       SizedBox(height: dialogGap(context)),
       Row(children: [bar('From bar', _from), const SizedBox(width: 12), bar('To bar', _to)]),
       const SizedBox(height: 6),

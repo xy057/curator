@@ -453,6 +453,8 @@ class _CuraLinesState extends State<CuraLines> {
     if (old.chat == widget.chat) return;
     old.chat.removeListener(_changed);
     widget.chat.addListener(_changed);
+    _seen = (widget.chat.lines.length, widget.chat.lines.lastOrNull);
+    _end();
   }
 
   @override
@@ -464,11 +466,12 @@ class _CuraLinesState extends State<CuraLines> {
 
   void _changed() {
     if (!mounted) return;
+    final pinned = !_scroll.hasClients || _scroll.position.maxScrollExtent - _scroll.offset <= 36;
     setState(() {});
     final seen = (widget.chat.lines.length, widget.chat.lines.lastOrNull);
     if (seen == _seen) return;
     _seen = seen;
-    _end();
+    if (pinned || seen.$2?.kind == CuraLineKind.prompt) _end();
   }
 
   void _end() => WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -581,7 +584,7 @@ class CuraPromptField extends StatelessWidget {
   static KeyEventResult onKey(CuraChat chat, KeyEvent event, {FocusNode? field}) {
     if (event is! KeyDownEvent && event is! KeyRepeatEvent) return KeyEventResult.ignored;
     final key = event.logicalKey, keys = HardwareKeyboard.instance;
-    final composing = chat.draft.value.composing.isValid;
+    final composing = isComposing(chat.draft);
     final enter = (key == LogicalKeyboardKey.enter || key == LogicalKeyboardKey.numpadEnter) && !keys.isShiftPressed && !keys.isAltPressed;
     // A held ↩ does nothing past its first press: one that took a command would run it.
     if (enter && event is KeyRepeatEvent) return composing ? KeyEventResult.ignored : KeyEventResult.handled;
@@ -651,31 +654,74 @@ class CuraCommandList extends StatelessWidget {
               padding: const EdgeInsets.symmetric(vertical: 4),
               child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                 for (final (i, c) in typing.indexed.skip(first).take(_rows))
-                  MouseRegion(
-                    cursor: SystemMouseCursors.click,
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: () => chat.complete(c.name),
-                      child: Container(
-                        height: _row,
-                        decoration: BoxDecoration(color: i == at ? chosen : null, borderRadius: AppStyle.of(context).radius(4)),
-                        padding: const EdgeInsets.symmetric(horizontal: 8),
-                        child: Row(children: [
-                          Text('/${c.name}', style: monospace.copyWith(fontSize: 13, color: i == at ? onChosen : colors.text)),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Text(c.about,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(fontSize: 12.5, color: i == at && k != null ? onChosen.withValues(alpha: 0.75) : colors.textMuted)),
-                          ),
-                        ]),
-                      ),
-                    ),
+                  _CommandRow(
+                    name: c.name,
+                    about: c.about,
+                    selected: i == at,
+                    chosenFill: chosen,
+                    chosenInk: onChosen,
+                    onTap: () => chat.complete(c.name),
                   ),
               ]),
             ),
           );
         },
       );
+}
+
+class _CommandRow extends StatefulWidget {
+  const _CommandRow({
+    required this.name,
+    required this.about,
+    required this.selected,
+    required this.chosenFill,
+    required this.chosenInk,
+    required this.onTap,
+  });
+  final String name, about;
+  final bool selected;
+  final Color chosenFill, chosenInk;
+  final VoidCallback onTap;
+
+  @override
+  State<_CommandRow> createState() => _CommandRowState();
+}
+
+class _CommandRowState extends State<_CommandRow> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors, k = SkyColors.maybeOf(context);
+    final selected = widget.selected;
+    final hoverFill = k?.layerHover ?? colors.line.withValues(alpha: 0.45);
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: widget.onTap,
+        child: Container(
+          height: CuraCommandList._row,
+          decoration: BoxDecoration(
+            color: selected ? widget.chosenFill : _hovered ? hoverFill : null,
+            borderRadius: AppStyle.of(context).radius(4),
+          ),
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          child: Row(children: [
+            Text('/${widget.name}', style: monospace.copyWith(fontSize: 13, color: selected ? widget.chosenInk : colors.text)),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(widget.about,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                      fontSize: 12.5, color: selected && k != null ? widget.chosenInk.withValues(alpha: 0.75) : colors.textMuted)),
+            ),
+          ]),
+        ),
+      ),
+    );
+  }
 }

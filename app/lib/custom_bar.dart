@@ -68,7 +68,7 @@ class _CustomBarState extends State<CustomBar> {
 
     final strip = ToolbarStrip(
       key: _strip,
-      showMore: layout.menu.isNotEmpty,
+      showMore: layout.menu.any((item) => items.entries(context, item).isNotEmpty),
       // Every rule is there to be dragged.
       collapse: !customizing,
       insertAt: _insertAt,
@@ -164,15 +164,17 @@ class _CustomBarState extends State<CustomBar> {
             margin: const EdgeInsets.symmetric(horizontal: 2),
             decoration: BoxDecoration(border: Border.all(color: colors.line), borderRadius: AppStyle.of(context).radius(4)),
           )
-        // What isn't there now (no images, nothing selected) still has its place, a toolbar
-        // button's (compact: 8 px under the control).
-        : item.leftOut
-            ? const SizedBox.shrink()
-            : widget.items.item(context, item) ??
-            SizedBox.square(
-              dimension: AppStyle.of(context).control - 8,
-              child: Center(child: Opacity(opacity: 0.45, child: BarItemIcon(item, size: 16))),
-            );
+        : item == BarItem.divider
+            ? SizedBox(width: 17, height: AppStyle.of(context).control - 8, child: const Center(child: ToolbarDivider()))
+            // What isn't there now (no images, nothing selected) still has its place, a toolbar
+            // button's (compact: 8 px under the control).
+            : item.leftOut
+                ? const SizedBox.shrink()
+                : widget.items.item(context, item) ??
+                SizedBox.square(
+                  dimension: AppStyle.of(context).control - 8,
+                  child: Center(child: Opacity(opacity: 0.45, child: BarItemIcon(item, size: 16))),
+                );
     return Draggable<BarDrag>(
       data: (item: item, from: (area: BarArea.bar, index: i)),
       dragAnchorStrategy: pointerDragAnchorStrategy,
@@ -180,7 +182,12 @@ class _CustomBarState extends State<CustomBar> {
       childWhenDragging: Opacity(opacity: 0.25, child: AbsorbPointer(child: face)),
       child: MouseRegion(
         cursor: SystemMouseCursors.grab,
-        child: Tip(message: barItemTitle(context, item), waitDuration: const Duration(milliseconds: 600), child: AbsorbPointer(child: face)),
+        child: Tip(
+          message: barItemTitle(context, item),
+          named: true,
+          waitDuration: const Duration(milliseconds: 600),
+          child: ColoredBox(color: Colors.transparent, child: AbsorbPointer(child: face)),
+        ),
       ),
     );
   }
@@ -254,6 +261,7 @@ class BarItems {
         return ToolbarButton(
           icon: AppIcon.toStart.of(context),
           tooltip: keyed(context, KeyCommand.goToStart, (key) => 'Go to start ({key})'.fill({'key': key}), 'Go to start'.tr),
+          named: true,
           onPressed: _action(context, item),
         );
       case BarItem.playPause:
@@ -262,12 +270,14 @@ class BarItems {
         return ToolbarButton(
           icon: AppIcon.toEnd.of(context),
           tooltip: keyed(context, KeyCommand.goToEnd, (key) => 'Go to end ({key})'.fill({'key': key}), 'Go to end'.tr),
+          named: true,
           onPressed: _action(context, item),
         );
       case BarItem.metronome:
         return ToolbarButton(
           glyph: const MetronomeGlyph(),
           tooltip: keyed(context, KeyCommand.metronome, (key) => 'Metronome ({key})'.fill({'key': key}), 'Metronome'.tr),
+          named: true,
           selected: _selected(item),
           onPressed: _action(context, item),
         );
@@ -278,6 +288,7 @@ class BarItems {
           builder: (context, _) => ToolbarButton(
             icon: AppIcon.cura.of(context),
             tooltip: keyed(context, KeyCommand.cura, (key) => 'Cura ({key})'.fill({'key': key}), 'Cura'.tr),
+            named: true,
             selected: run != null && (CuraBar.shown.value == run || run.busy),
             onPressed: _action(context, item),
           ),
@@ -288,6 +299,7 @@ class BarItems {
           builder: (context, shown, _) => ToolbarButton(
             icon: AppIcon.search.of(context),
             tooltip: keyed(context, KeyCommand.findPhrase, (key) => 'Find phrase ({key})'.fill({'key': key}), 'Find phrase'.tr),
+            named: true,
             selected: shown,
             onPressed: _action(context, item),
           ),
@@ -301,10 +313,10 @@ class BarItems {
       // A macro's own button, while there is such a macro.
       case _ when item.macro != null:
         final macro = MacrosScope.of(context).elementAtOrNull(item.macro!);
-        return macro == null ? null : ToolbarButton(glyph: BarItemIcon(item), tooltip: tipOf(context, item), onPressed: macroAction(context, controller, macro));
+        return macro == null ? null : ToolbarButton(glyph: BarItemIcon(item), tooltip: tipOf(context, item), named: true, onPressed: macroAction(context, controller, macro));
       default:
         // One of the app's commands, as its menu item has it.
-        return ToolbarButton(glyph: BarItemIcon(item), tooltip: tipOf(context, item), selected: _selected(item), onPressed: _action(context, item));
+        return ToolbarButton(glyph: BarItemIcon(item), tooltip: tipOf(context, item), named: true, selected: _selected(item), onPressed: _action(context, item));
     }
   }
 

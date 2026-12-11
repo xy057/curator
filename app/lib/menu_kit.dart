@@ -1,4 +1,5 @@
 import 'package:flutter/semantics.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'app_colors.dart';
@@ -201,21 +202,36 @@ class _AppDropdownState<T> extends State<AppDropdown<T>> {
   final _menu = MenuController();
   final _focus = FocusNode();
   final _chosen = GlobalKey(); // the chosen item's row, while the menu is open
+  final _firstItem = GlobalKey(); // fallback focus target when nothing is chosen
   double _width = 0;
-  bool _open = false;
+  bool _open = false, _focused = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _focus.addListener(_focusChanged);
+  }
+
+  void _focusChanged() {
+    if (mounted && _focused != _focus.hasFocus) setState(() => _focused = _focus.hasFocus);
+  }
 
   /// The menu has opened: a long one (it scrolls past 320 px) shows its chosen item, mid-way
-  /// where it can, not its top with the choice out of sight below.
+  /// where it can, not its top with the choice out of sight below, and takes keyboard focus.
   void _opened() {
     setState(() => _open = true);
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
       final row = _chosen.currentContext;
       if (row != null) Scrollable.ensureVisible(row, alignment: 0.5);
+      final target = row ?? _firstItem.currentContext;
+      if (target != null) Focus.of(target).requestFocus();
     });
   }
 
   @override
   void dispose() {
+    _focus.removeListener(_focusChanged);
     _focus.dispose();
     super.dispose();
   }
@@ -254,16 +270,16 @@ class _AppDropdownState<T> extends State<AppDropdown<T>> {
       arrow,
     ]);
     if (inDialog) {
+      final active = _open || _focused;
       field = Container(
         height: app.field,
         padding: EdgeInsets.symmetric(horizontal: app.fieldInset),
-        color: fieldFill(context),
         // Over the field, not around it: a border in the decoration adds its width to the
         // padding, moving the text off [AppStyle.fieldInset] (and half a pixel more when open).
         foregroundDecoration: k != null
-            ? BoxDecoration(border: Border.all(color: _open ? k.focus : k.borderStrong, width: _open ? 2 : 1))
+            ? BoxDecoration(border: Border.all(color: active ? k.focus : k.borderStrong, width: active ? 2 : 1))
             : BoxDecoration(
-                border: Border.all(color: _open ? colors.accent : colors.line, width: _open ? 1.5 : 1),
+                border: Border.all(color: active ? colors.accent : colors.line, width: active ? 1.5 : 1),
                 borderRadius: BorderRadius.circular(8),
               ),
         child: field,
@@ -277,11 +293,20 @@ class _AppDropdownState<T> extends State<AppDropdown<T>> {
     // Sky sets the chosen item medium as well as checking it.
     final chosenRow = k == null ? null : ButtonStyle(textStyle: WidgetStatePropertyAll(
         theme.textTheme.bodyMedium!.copyWith(fontSize: inDialog ? 14 : 13, fontWeight: FontWeight.w500, letterSpacing: 0)));
+    final firstEnabled = w.items.indexWhere((item) => item.enabled && item.value != w.value);
+    final borderRadius = inDialog ? BorderRadius.circular(k != null ? 0 : 8) : app.radius(5);
     final menu = MenuAnchor(
       controller: _menu,
       childFocusNode: _focus,
       onOpen: _opened,
-      onClose: () => setState(() => _open = false),
+      onClose: () {
+        setState(() => _open = false);
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted || !(ModalRoute.of(context)?.isCurrent ?? true)) return;
+          final primary = FocusManager.instance.primaryFocus;
+          if (primary == null || primary is FocusScopeNode || primary.context == null) _focus.requestFocus();
+        });
+      },
       alignmentOffset: const Offset(0, 2),
       // The anchor's own panel is bare: [_MenuCard] draws the theme's, so it can fade in whole.
       clipBehavior: Clip.none,
@@ -297,9 +322,8 @@ class _AppDropdownState<T> extends State<AppDropdown<T>> {
         _MenuCard(
           minWidth: _width,
           children: [
-            for (final item in w.items)
+            for (final (i, item) in w.items.indexed)
               MenuItemButton(
-                key: item.value == w.value ? _chosen : null,
                 style: switch ((inDialog ? dialogRow : null, item.value == w.value ? chosenRow : null)) {
                   (final row?, final chosen?) => chosen.merge(row),
                   (final row, final chosen) => row ?? chosen,
@@ -314,19 +338,36 @@ class _AppDropdownState<T> extends State<AppDropdown<T>> {
                   width: 16,
                   child: item.value == w.value ? Icon(AppIcon.check.of(context), size: 16, color: k?.textPrimary ?? colors.text) : null,
                 ),
-                child: item.child,
+                child: KeyedSubtree(
+                  key: item.value == w.value ? _chosen : i == firstEnabled ? _firstItem : null,
+                  child: item.child,
+                ),
               ),
           ],
         ),
       ],
-      child: InkWell(
-        focusNode: _focus,
-        onTap: enabled ? _toggle : null,
-        borderRadius: app.radius(5),
-        child: field,
+      child: Material(
+        color: inDialog ? fieldFill(context) ?? Colors.transparent : Colors.transparent,
+        borderRadius: borderRadius,
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          focusNode: _focus,
+          onTap: enabled ? _toggle : null,
+          borderRadius: borderRadius,
+          child: field,
+        ),
       ),
     );
-    return w.label == null ? menu : FieldLabel(label: w.label!, child: menu);
+    final dropdown = CallbackShortcuts(
+      bindings: enabled && !_open
+          ? {
+              const SingleActivator(LogicalKeyboardKey.arrowDown): _toggle,
+              const SingleActivator(LogicalKeyboardKey.arrowUp): _toggle,
+            }
+          : const {},
+      child: menu,
+    );
+    return w.label == null ? dropdown : FieldLabel(label: w.label!, child: dropdown);
   }
 }
 
@@ -348,22 +389,28 @@ class SettingsDropdown<T> extends StatelessWidget {
     final colors = context.colors;
     final k = SkyColors.maybeOf(context);
     final onChanged = this.onChanged;
+    final radius = k != null ? BorderRadius.zero : BorderRadius.circular(8);
     // Sky: a white field framed in ink, as its text fields are.
-    final field = Container(
-      height: 32,
-      width: width,
-      padding: k != null ? const EdgeInsets.only(left: 12, right: 8) : const EdgeInsets.only(left: 10, right: 4),
-      decoration: k != null
-          ? BoxDecoration(color: k.field, border: Border.all(color: k.borderStrong))
-          : BoxDecoration(border: Border.all(color: colors.line), borderRadius: BorderRadius.circular(8)),
-      child: AppDropdown<T>(
-        value: value,
-        dense: true,
-        isExpanded: width != null,
-        icon: Icon(AppIcon.select.of(context), size: 16, color: k?.textPrimary ?? colors.textMuted),
-        style: k != null ? TextStyle(fontSize: 14, color: k.textPrimary) : TextStyle(fontSize: 13, color: colors.text),
-        onChanged: onChanged == null ? null : (v) => onChanged(v as T),
-        items: items,
+    final field = Material(
+      color: k?.field ?? Colors.transparent,
+      borderRadius: radius,
+      clipBehavior: Clip.antiAlias,
+      child: Container(
+        height: 32,
+        width: width,
+        padding: k != null ? const EdgeInsets.only(left: 12, right: 8) : const EdgeInsets.only(left: 10, right: 4),
+        foregroundDecoration: k != null
+            ? BoxDecoration(border: Border.all(color: k.borderStrong))
+            : BoxDecoration(border: Border.all(color: colors.line), borderRadius: radius),
+        child: AppDropdown<T>(
+          value: value,
+          dense: true,
+          isExpanded: width != null,
+          icon: Icon(AppIcon.select.of(context), size: 16, color: k?.textPrimary ?? colors.textMuted),
+          style: k != null ? TextStyle(fontSize: 14, color: k.textPrimary) : TextStyle(fontSize: 13, color: colors.text),
+          onChanged: onChanged == null ? null : (v) => onChanged(v as T),
+          items: items,
+        ),
       ),
     );
     final error = this.error;

@@ -166,7 +166,7 @@ class _ExportDialogState extends State<_ExportDialog> {
       });
 
   Future<void> _start() async {
-    if (!_writable) return;
+    if (_stage != _Stage.setup || !_writable) return;
     final codec = _format.codec, name = '${widget.suggestedName}${_whole ? '' : ' ${'(bars {from}–{to})'.fill({'from': _first + _by, 'to': _last + _by})}'}';
     final location = await getSaveLocation(
       acceptedTypeGroups: [if (!codec.isSequence) XTypeGroup(label: codec.typeLabel.tr, extensions: [codec.extension])],
@@ -178,6 +178,7 @@ class _ExportDialogState extends State<_ExportDialog> {
     final path = codec.isSequence ? location.path : await confirmSavePath(context, location.path, codec.extension);
     if (path == null || !mounted) return;
     final format = _format, start = _export.span.start;
+    FocusManager.instance.primaryFocus?.unfocus();
     setState(() {
       _stage = _Stage.writing;
       _output = path;
@@ -284,13 +285,16 @@ class _ExportDialogState extends State<_ExportDialog> {
                   SizedBox(
                     width: _sidebarWidth,
                     // Nothing changes while the video is written, or once it is.
-                    child: IgnorePointer(
-                      ignoring: !setup,
-                      child: AnimatedOpacity(
-                        opacity: setup ? 1 : 0.5,
-                        duration: motion(context, 200),
-                        alwaysIncludeSemantics: true,
-                        child: Padding(padding: const EdgeInsets.fromLTRB(20, 18, 20, 20), child: _sidebar(context)),
+                    child: ExcludeFocus(
+                      excluding: !setup,
+                      child: IgnorePointer(
+                        ignoring: !setup,
+                        child: AnimatedOpacity(
+                          opacity: setup ? 1 : 0.5,
+                          duration: motion(context, 200),
+                          alwaysIncludeSemantics: true,
+                          child: Padding(padding: const EdgeInsets.fromLTRB(20, 18, 20, 20), child: _sidebar(context)),
+                        ),
                       ),
                     ),
                   ),
@@ -389,8 +393,10 @@ class _ExportDialogState extends State<_ExportDialog> {
         Text(_clock(still), style: figures),
       ]),
       const SizedBox(height: 14),
-      IgnorePointer(
-        ignoring: !setup,
+      ExcludeFocus(
+        excluding: !setup,
+        child: IgnorePointer(
+          ignoring: !setup,
         child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
           SizedBox(
             width: 96,
@@ -417,6 +423,7 @@ class _ExportDialogState extends State<_ExportDialog> {
             child: ToolbarButton(icon: AppIcon.reset.of(context), tooltip: 'Whole piece'.tr, onPressed: _whole ? null : _setWhole),
           ),
         ]),
+      ),
       ),
       if (_ffmpeg == null) ...[
         const SizedBox(height: 16),
@@ -828,8 +835,10 @@ class _TrimmerState extends State<_Trimmer> {
               : null,
           onHorizontalDragUpdate: active ? (d) => _drag(d.localPosition.dx, width) : null,
           onHorizontalDragEnd: active ? (_) => setState(() => _grip = null) : null,
+          onHorizontalDragCancel: active ? () => setState(() => _grip = null) : null,
           onTapDown: active
               ? (d) {
+                  if (_gripAt(d.localPosition.dx, width) != _Grip.still) return;
                   _grip = _Grip.still;
                   _drag(d.localPosition.dx, width);
                   _grip = null;
@@ -1150,7 +1159,7 @@ class ExportHeading extends StatelessWidget {
 }
 
 /// A bar number, typed; red while it isn't one the range can take.
-class _BarField extends StatelessWidget {
+class _BarField extends StatefulWidget {
   const _BarField({
     required this.label,
     required this.controller,
@@ -1165,19 +1174,51 @@ class _BarField extends StatelessWidget {
   final VoidCallback? onSubmitted;
 
   @override
+  State<_BarField> createState() => _BarFieldState();
+}
+
+class _BarFieldState extends State<_BarField> {
+  final _focus = FocusNode();
+  bool _clicked = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _focus.addListener(_focusChanged);
+  }
+
+  @override
+  void dispose() {
+    _focus.dispose();
+    super.dispose();
+  }
+
+  void _selectAll() => widget.controller.selection = TextSelection(baseOffset: 0, extentOffset: widget.controller.text.length);
+
+  void _focusChanged() {
+    if (_focus.hasFocus) {
+      _selectAll();
+      _clicked = true;
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     final formatters = [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(5)];
-    void selectAll() => controller.selection = TextSelection(baseOffset: 0, extentOffset: controller.text.length);
     return AppTextField(
-        label: label,
-        controller: controller,
-        bad: wrong,
-        keyboardType: TextInputType.number,
-        inputFormatters: formatters,
-        onChanged: (_) => onChanged(),
-        onSubmitted: onSubmitted == null ? null : (_) => onSubmitted!(),
-        onTap: selectAll,
-      );
+      label: widget.label,
+      controller: widget.controller,
+      focusNode: _focus,
+      bad: widget.wrong,
+      keyboardType: TextInputType.number,
+      inputFormatters: formatters,
+      onChanged: (_) => widget.onChanged(),
+      onSubmitted: widget.onSubmitted == null ? null : (_) => widget.onSubmitted!(),
+      onTap: () {
+        if (_clicked) _selectAll();
+        _clicked = false;
+      },
+    );
   }
 }
 

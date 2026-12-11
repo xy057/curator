@@ -112,7 +112,7 @@ class Playback {
         _playAnchor = elapsed;
         _ranFrom(seconds);
         _ranChanged();
-      } else {
+      } else if (!_scrubbing) {
         _glide(seconds, _clockAt(elapsed), elapsed, jump: 0.1, rate: 0.2);
       }
     } else if (_daw || seconds != _dawAt) {
@@ -188,11 +188,14 @@ class Playback {
     _playAnchor = _now;
     _timeAnchor = time.value;
     _ranFrom(time.value);
-    if (_playing) _audio.play(time.value);
+    if (_playing && !_scrubbing) _audio.play(time.value);
     _markDirty();
   }
 
-  void skip(double seconds) => seek(time.value + seconds);
+  void skip(double seconds) {
+    seek(time.value + seconds);
+    _editor.viewport.follow(time.value);
+  }
 
   bool _scrubbing = false;
 
@@ -216,7 +219,7 @@ class Playback {
     _ranFrom(time.value);
     _playAnchor = _now;
     _timeAnchor = time.value;
-    if (_playing) _audio.play(time.value);
+    if (_playing && !_scrubbing) _audio.play(time.value);
   }
 
   /// Moves the playhead to [text]: a bar ("12", "12.2", as [BeatGrid.parse] reads it; where it
@@ -310,7 +313,7 @@ class Playback {
       if (_metronome && _playing) _clickAt(time.value);
       _dirty = true;
     }
-    if (_daw) {
+    if (_daw && !_scrubbing) {
       time.value = _clockAt(elapsed).clamp(0, math.max(0, duration));
       _editor.viewport.follow(time.value);
       _dirty = true;

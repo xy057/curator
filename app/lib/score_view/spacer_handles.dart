@@ -91,10 +91,14 @@ mixin _SpacerHandles on State<ScoreView> {
     final s = _selectedSpacer(frame);
     if (s == null) return null;
     final r = frame.toView(s.rect);
+    _Grip? grip;
+    var distance = _PatchOverlay.handle;
     for (final g in _spacerGrips(s.vertical)) {
-      if ((g.on(r) - view).distance <= _PatchOverlay.handle) return g;
+      final d = (g.on(r) - view).distance;
+      if (d <= distance) (grip, distance) = (g, d);
     }
-    return (s.vertical ? r : _gapHit(r)).contains(view) ? _Grip.body : null;
+    final hit = s.vertical ? r : _gapHit(r);
+    return hit.contains(view) && (grip == null || (hit.center - view).distance < distance) ? _Grip.body : grip;
   }
 
   /// Selects the spacer pressed at [view] (view points), or lets go of the one selected; true
@@ -124,7 +128,7 @@ mixin _SpacerHandles on State<ScoreView> {
       _hoveredSpacer = hovered;
       _spacerTick.value++;
     }
-    return _spacerGripAt(view, frame)?.cursor;
+    return _spacerGripAt(view, frame)?.cursor ?? (hovered != null ? SystemMouseCursors.click : null);
   }
 
   /// No spacer is under the pointer (the score isn't in its place there).
@@ -149,6 +153,7 @@ mixin _SpacerHandles on State<ScoreView> {
       width: s.vertical ? 0 : c.spacers.horizontal[gap!].width,
     );
     _spacerTick.value++;
+    setState(() {});
   }
 
   void _spacerPanUpdate(DragUpdateDetails d, VideoFrame frame) {
@@ -202,6 +207,7 @@ mixin _SpacerHandles on State<ScoreView> {
     if (drag == null) return;
     _spacerDrag = null;
     _spacerTick.value++;
+    if (mounted) setState(() {});
     switch ((drag.vertical, drag.gap)) {
       case (_?, _) when drag.grip != _Grip.body:
         c.endEdit();

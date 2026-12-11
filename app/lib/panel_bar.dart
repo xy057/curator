@@ -177,7 +177,7 @@ class PanelItems extends BarItems {
     if (!_own(item)) return super.item(context, item, first: first);
     if (_buttons.contains(item) && item != BarItem.align) {
       final button = _button(context, item);
-      return button == null ? null : ToolbarButton(glyph: BarItemIcon(item), tooltip: button.tip, onPressed: button.action);
+      return button == null ? null : ToolbarButton(glyph: BarItemIcon(item), tooltip: button.tip, named: true, onPressed: button.action);
     }
     final syncs = c.editsSync, taps = syncs && !c.usesMidiTempo;
     return switch (item) {
@@ -289,24 +289,31 @@ class _TabSwitch extends StatelessWidget {
             ),
           ),
         ),
-        Row(mainAxisSize: MainAxisSize.min, children: [
-          for (final (tab, icon, tip) in _tabs)
-            Tip(
-              message: tip,
-              child: InkWell(
-                borderRadius: style.radius(5),
-                onTap: () => onChanged(tab),
-                child: SizedBox.square(
-                  dimension: size,
-                  child: TweenAnimationBuilder<Color?>(
-                    duration: stateDuration(motion(context, 200)),
-                    tween: ColorTween(end: tab == value ? chosen : k?.textSecondary ?? colors.textMuted),
-                    builder: (context, color, _) => Icon(icon.of(context), size: 16, color: color),
+        Material(
+          type: MaterialType.transparency,
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            for (final (tab, icon, tip) in _tabs)
+              Semantics(
+                selected: tab == value,
+                button: true,
+                child: Tip(
+                  message: tip,
+                  child: InkWell(
+                    borderRadius: style.radius(5),
+                    onTap: () => onChanged(tab),
+                    child: SizedBox.square(
+                      dimension: size,
+                      child: TweenAnimationBuilder<Color?>(
+                        duration: stateDuration(motion(context, 200)),
+                        tween: ColorTween(end: tab == value ? chosen : k?.textSecondary ?? colors.textMuted),
+                        builder: (context, color, _) => Icon(icon.of(context), size: 16, color: color),
+                      ),
+                    ),
                   ),
                 ),
               ),
-            ),
-        ]),
+          ]),
+        ),
       ]),
     );
   }

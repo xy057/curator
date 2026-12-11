@@ -124,28 +124,30 @@ Future<void> _showWindow(BuildContext context, _SettingsWindow window) {
   return _presentWindow(context, window);
 }
 
-Future<void> _presentWindow(BuildContext context, _SettingsWindow window) => showGeneralDialog<void>(
-      context: context,
-      barrierDismissible: true,
-      barrierLabel: 'Close settings'.tr,
-      // The shade over the window is drawn below, in the style as it is now: Settings ▸ Appearance
-      // changes it under the window, and a route's barrier keeps the colour it opened with.
-      barrierColor: Colors.transparent,
-      transitionDuration: motion(context, 160),
-      pageBuilder: (context, _, _) => window,
-      transitionBuilder: (context, animation, _, child) {
-        final curved = CurvedAnimation(parent: animation, curve: Curves.easeOutCubic, reverseCurve: Curves.easeOutCubic.flipped);
-        // Sky's overlay, as under its dialogs; a light shade in Refined.
-        final shade = SkyColors.maybeOf(context)?.overlay ?? Colors.black.withValues(alpha: 0.2);
-        return FadeTransition(
-          opacity: curved,
-          alwaysIncludeSemantics: true, // see showAppDialog
-          child: Stack(fit: StackFit.expand, children: [
-            IgnorePointer(child: ColoredBox(color: shade)), // a click on it reaches the barrier, which closes the window
-            ScaleTransition(scale: Tween(begin: 0.985, end: 1.0).animate(curved), child: child),
-          ]),
-        );
-      },
+Future<void> _presentWindow(BuildContext context, _SettingsWindow window) => Navigator.of(context, rootNavigator: true).push<void>(
+      RawDialogRoute<void>(
+        barrierDismissible: true,
+        barrierLabel: 'Close settings'.tr,
+        traversalEdgeBehavior: TraversalEdgeBehavior.closedLoop,
+        // The shade over the window is drawn below, in the style as it is now: Settings ▸ Appearance
+        // changes it under the window, and a route's barrier keeps the colour it opened with.
+        barrierColor: Colors.transparent,
+        transitionDuration: motion(context, 160),
+        pageBuilder: (context, _, _) => window,
+        transitionBuilder: (context, animation, _, child) {
+          final curved = CurvedAnimation(parent: animation, curve: Curves.easeOutCubic, reverseCurve: Curves.easeOutCubic.flipped);
+          // Sky's overlay, as under its dialogs; a light shade in Refined.
+          final shade = SkyColors.maybeOf(context)?.overlay ?? Colors.black.withValues(alpha: 0.2);
+          return FadeTransition(
+            opacity: curved,
+            alwaysIncludeSemantics: true, // see showAppDialog
+            child: Stack(fit: StackFit.expand, children: [
+              IgnorePointer(child: ColoredBox(color: shade)), // a click on it reaches the barrier, which closes the window
+              ScaleTransition(scale: Tween(begin: 0.985, end: 1.0).animate(curved), child: child),
+            ]),
+          );
+        },
+      ),
     );
 
 /// Which settings a window shows: the app's or the open project's.
@@ -1794,6 +1796,7 @@ class _EngravingWindowState extends State<_EngravingWindow> {
 
   /// Its top left, once moved: at first by the editor's right edge, under the toolbar.
   Offset? _at;
+  final _scope = FocusScopeNode(debugLabel: 'Engraving window');
 
   EditorController get _controller => widget.ctx.controller!;
 
@@ -1806,6 +1809,7 @@ class _EngravingWindowState extends State<_EngravingWindow> {
   @override
   void dispose() {
     _controller.removeListener(_controllerChanged);
+    _scope.dispose();
     super.dispose();
   }
 
@@ -1840,6 +1844,8 @@ class _EngravingWindowState extends State<_EngravingWindow> {
       child: CallbackShortcuts(
         bindings: {const SingleActivator(LogicalKeyboardKey.escape): widget.onClose},
         child: FocusScope(
+          node: _scope,
+          autofocus: true,
           // Apart from the editor's frames: playback repaints the score under it every frame.
           child: RepaintBoundary(
             child: Material(
@@ -1858,6 +1864,7 @@ class _EngravingWindowState extends State<_EngravingWindow> {
                         GestureDetector(
                           behavior: HitTestBehavior.opaque,
                           supportedDevices: kDragDevices,
+                          onTapDown: (_) => _scope.requestFocus(),
                           onPanUpdate: (d) => setState(() => _at = clamp(at + d.delta)),
                           child: Container(height: 52, padding: const EdgeInsets.only(left: 24, right: 10), child: title),
                         ),
@@ -2532,6 +2539,9 @@ class _AgentPortState extends State<_AgentPort> {
           bad: _bad,
           keyboardType: TextInputType.number,
           inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(5)],
+          onChanged: (_) {
+            if (_bad) setState(() => _bad = _port == null);
+          },
           onSubmitted: (_) => _take(),
         ),
       );

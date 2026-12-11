@@ -177,6 +177,9 @@ abstract class ScriptEditorState<W extends ScriptEditor<P>, P extends PackageMan
         ..addListener(_curaFollowed);
       _ScriptSite.load(guideAsset, docsOf, examples);
     }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) focus.requestFocus();
+    });
   }
 
   @override
@@ -497,18 +500,17 @@ abstract class ScriptEditorState<W extends ScriptEditor<P>, P extends PackageMan
   Widget build(BuildContext context) {
     final colors = context.colors;
     return DialogKeys(
-      keys: {if (cura != null) for (final k in KeyCommand.codeCura.defaults) k.activator: _curaKey},
+      keys: {
+        if (cura != null) for (final k in KeyCommand.codeCura.defaults) k.activator: _curaKey,
+        const SingleActivator(LogicalKeyboardKey.keyR, meta: true): _run,
+        const SingleActivator(LogicalKeyboardKey.keyR, control: true): _run,
+      },
       child: PopScope(
       canPop: false,
       onPopInvokedWithResult: (popped, _) {
         if (!popped) _cancel();
       },
-      child: CallbackShortcuts(
-        bindings: {
-          const SingleActivator(LogicalKeyboardKey.keyR, meta: true): _run,
-          const SingleActivator(LogicalKeyboardKey.keyR, control: true): _run,
-        },
-        child: Material(
+      child: Material(
           color: colors.surface,
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             _toolbar(context),
@@ -546,7 +548,6 @@ abstract class ScriptEditorState<W extends ScriptEditor<P>, P extends PackageMan
           ]),
         ),
       ),
-    ),
     );
   }
 
@@ -592,7 +593,7 @@ abstract class ScriptEditorState<W extends ScriptEditor<P>, P extends PackageMan
           ),
         const ToolbarDivider(),
         if (readOnly)
-          FilledButton(onPressed: () => Navigator.of(context).pop(), child: Text('Close'.tr))
+          FilledButton(onPressed: _cancel, child: Text('Close'.tr))
         else ...[
           if (onRun != null) ...[
             Tip(
@@ -698,13 +699,20 @@ abstract class ScriptEditorState<W extends ScriptEditor<P>, P extends PackageMan
       changed();
     }
 
-    Widget field(String key, String label, {String? hint, String? helper, bool locked = false}) => Padding(
-          padding: const EdgeInsets.only(bottom: 14),
+    Widget field(String key, String label, {String? hint, String? helper, bool locked = false}) {
+      final frozen = readOnly || locked;
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 14),
+        child: ExcludeFocus(
+          excluding: frozen,
           child: IgnorePointer(
-            ignoring: readOnly || locked,
-            child: AppTextField(controller: fields[key]!, label: label, hint: hint, helper: helper, onChanged: (v) => set(key, v)),
+            ignoring: frozen,
+            child: AppTextField(
+                controller: fields[key]!, label: label, hint: hint, helper: helper, readOnly: frozen, onChanged: (v) => set(key, v)),
           ),
-        );
+        ),
+      );
+    }
     return ListView(padding: const EdgeInsets.fromLTRB(28, 22, 28, 28), children: [
       Align(
         alignment: Alignment.topLeft,
@@ -753,6 +761,7 @@ Future<String?> askLuaFileName(BuildContext context, {String? from, required boo
             label: 'Name',
             hint: 'util.lua',
             autofocus: true,
+            bad: problem != null && problem.isNotEmpty,
             onChanged: (_) => setState(() {}),
             onSubmitted: (_) => problem == null ? Navigator.pop(context, text) : null,
           ),

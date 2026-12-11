@@ -60,14 +60,15 @@ class OverlaySemantics extends StatelessWidget {
 
 /// A [Tooltip] for the app: always use it rather than [Tooltip] (see [OverlaySemantics]).
 class Tip extends StatelessWidget {
-  const Tip({super.key, required this.message, this.waitDuration, required this.child});
+  const Tip({super.key, required this.message, this.waitDuration, this.named = false, required this.child});
   final String message;
   final Duration? waitDuration;
+  final bool named;
   final Widget child;
 
   @override
   Widget build(BuildContext context) =>
-      OverlaySemantics(child: Tooltip(message: message.tr, waitDuration: waitDuration, child: child));
+      OverlaySemantics(child: Tooltip(message: named ? message : message.tr, waitDuration: waitDuration, child: child));
 }
 
 /// [showDialog] for the app: always use it rather than [showDialog].
@@ -116,6 +117,9 @@ bool get textFieldFocused => switch (FocusManager.instance.primaryFocus?.context
       final context? => context.findAncestorWidgetOfExactType<EditableText>() != null || context.findAncestorWidgetOfExactType<TypingArea>() != null,
       null => false,
     };
+
+/// Whether [controller] has an active non-collapsed IME composition range.
+bool isComposing(TextEditingController controller) => controller.value.composing.isValid && !controller.value.composing.isCollapsed;
 
 /// Something typed in that isn't a text field (a code editor in a page): while the keyboard is
 /// in it, its keys are its own ([textFieldFocused]).
@@ -262,6 +266,7 @@ class ToolbarButton extends StatelessWidget {
     required this.tooltip,
     required this.onPressed,
     this.selected = false,
+    this.named = false,
     this.color,
   }) : assert((icon == null) != (glyph == null));
 
@@ -274,6 +279,7 @@ class ToolbarButton extends StatelessWidget {
   final String? tooltip;
   final VoidCallback? onPressed;
   final bool selected;
+  final bool named;
 
   /// The icon's colour when not selected (default: the text colour).
   final Color? color;
@@ -313,7 +319,7 @@ class ToolbarButton extends StatelessWidget {
     final size = AppStyle.of(context).control;
     return OverlaySemantics(
       child: IconButton(
-        tooltip: tooltip?.tr,
+        tooltip: named ? tooltip : tooltip?.tr,
         onPressed: onPressed,
         isSelected: selected,
         iconSize: 16,
@@ -965,7 +971,7 @@ class _Segment extends StatefulWidget {
 }
 
 class _SegmentState extends State<_Segment> {
-  bool _hovered = false, _pressed = false;
+  bool _hovered = false, _pressed = false, _focused = false;
 
   @override
   Widget build(BuildContext context) {
@@ -1000,10 +1006,8 @@ class _SegmentState extends State<_Segment> {
       inMutuallyExclusiveGroup: true,
       child: InkWell(
         borderRadius: radius,
-        // Only a keyboard's focus, as the accent's tint.
-        overlayColor: WidgetStateProperty.resolveWith((states) => states.contains(WidgetState.focused) && !widget.chosen
-            ? colors.accent.withValues(alpha: 0.14)
-            : Colors.transparent),
+        overlayColor: const WidgetStatePropertyAll(Colors.transparent),
+        onFocusChange: (v) => setState(() => _focused = v),
         onTap: s.enabled ? widget.onTap : null,
         onHover: (v) => setState(() => _hovered = v),
         onHighlightChanged: (v) => setState(() => _pressed = v),
@@ -1011,6 +1015,15 @@ class _SegmentState extends State<_Segment> {
           duration: stateDuration(motion(context, 150)),
           curve: style.curve,
           decoration: BoxDecoration(color: shade, borderRadius: radius),
+          foregroundDecoration: _focused
+              ? BoxDecoration(
+                  borderRadius: radius,
+                  border: Border.all(
+                    color: sky != null ? (widget.chosen ? sky.textInverse : sky.focus) : colors.accent,
+                    width: sky != null ? 2 : 1.5,
+                  ),
+                )
+              : null,
           child: IconTheme.merge(
             data: IconThemeData(color: widget.color, size: sky != null ? 16 : 15),
             child: DefaultTextStyle.merge(
@@ -1080,7 +1093,7 @@ class SidebarTile extends StatefulWidget {
 }
 
 class _SidebarTileState extends State<SidebarTile> {
-  bool _hover = false;
+  bool _hover = false, _focus = false;
 
   @override
   Widget build(BuildContext context) {
@@ -1125,10 +1138,12 @@ class _SidebarTileState extends State<SidebarTile> {
         button: true,
         enabled: !off,
         selected: selected,
-        child: MouseRegion(
-          cursor: off ? SystemMouseCursors.basic : SystemMouseCursors.click,
-          onEnter: (_) => setState(() => _hover = true),
-          onExit: (_) => setState(() => _hover = false),
+        child: FocusableActionDetector(
+          enabled: !off,
+          mouseCursor: off ? SystemMouseCursors.basic : SystemMouseCursors.click,
+          onShowHoverHighlight: (v) => setState(() => _hover = v),
+          onShowFocusHighlight: (v) => setState(() => _focus = v),
+          actions: off ? null : {ActivateIntent: CallbackAction<ActivateIntent>(onInvoke: (_) => widget.onTap!())},
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
             onTap: widget.onTap,
@@ -1138,6 +1153,12 @@ class _SidebarTileState extends State<SidebarTile> {
               height: k != null ? 32 : 30,
               padding: EdgeInsets.only(left: k != null ? 12 : 8, right: 8),
               decoration: BoxDecoration(color: fill, borderRadius: style.radius(5)),
+              foregroundDecoration: _focus
+                  ? BoxDecoration(
+                      borderRadius: style.radius(5),
+                      border: Border.all(color: k != null ? (selected ? k.textInverse : k.focus) : colors.accent, width: k != null ? 2 : 1.5),
+                    )
+                  : null,
               child: Row(children: [
                 if (widget.icon case final icon?) ...[
                   Icon(icon, size: 16, color: k != null || tinted || off ? ink : colors.textMuted),

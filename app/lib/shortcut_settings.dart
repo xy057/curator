@@ -211,8 +211,8 @@ class _KeyFieldState extends State<_KeyField> {
                 isHovering: _hovered,
                 decoration: InputDecoration(
                   isDense: true,
-                  filled: fill != null,
-                  fillColor: fill,
+                  filled: true,
+                  fillColor: fill ?? (_hovered ? colors.line.withValues(alpha: 0.35) : Colors.transparent),
                   contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
                   border: borders.rest,
                   enabledBorder: borders.rest,

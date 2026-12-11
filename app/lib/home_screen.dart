@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:material_ui/material_ui.dart';
 
 import 'app_colors.dart';
@@ -208,6 +209,9 @@ class _RecentRow extends StatefulWidget {
 
 class _RecentRowState extends State<_RecentRow> {
   bool _hover = false;
+  bool _focused = false;
+  bool _showFocus = false;
+  bool _removeFocused = false;
 
   /// Whether its file is there. Looked at again when Home shows again and when the pointer
   /// comes over the row: a file on a drive connected since, or put back, opens after all.
@@ -238,60 +242,98 @@ class _RecentRowState extends State<_RecentRow> {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    return MouseRegion(
-      onEnter: (_) {
-        setState(() => _hover = true);
-        _look();
+    final showRemove = _hover || _focused || _removeFocused || !_exists;
+    return FocusableActionDetector(
+      enabled: _exists,
+      onFocusChange: (f) => setState(() => _focused = f),
+      onShowFocusHighlight: (f) => setState(() => _showFocus = f),
+      shortcuts: const {
+        SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
+        SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
       },
-      onExit: (_) => setState(() => _hover = false),
-      cursor: _exists ? SystemMouseCursors.click : SystemMouseCursors.basic,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: _exists ? widget.onOpen : null,
-        child: AnimatedContainer(
-          duration: stateDuration(motion(context, 120)),
-          // From the wash at no opacity, not Colors.transparent (black): a fade from black dims the
-          // row through grey on the way.
-          color: colors.accentWash.withValues(alpha: _hover && _exists ? 1 : 0),
-          padding: const EdgeInsets.fromLTRB(12, 9, 6, 9),
-          child: Row(children: [
-            Container(
-              width: 30,
-              height: 30,
-              decoration: BoxDecoration(
-                color: _exists ? colors.accentSoft : colors.grid,
-                borderRadius: AppStyle.of(context).radius(8),
-              ),
-              child: Icon(
-                _isProject ? AppIcon.project.of(context) : AppIcon.score.of(context),
-                size: 17,
-                color: _exists ? colors.accentStrong : colors.textMuted,
-              ),
+      actions: {
+        ActivateIntent: CallbackAction<ActivateIntent>(onInvoke: (_) {
+          if (_exists) widget.onOpen();
+          return null;
+        }),
+      },
+      child: MouseRegion(
+        onEnter: (_) {
+          setState(() => _hover = true);
+          _look();
+        },
+        onExit: (_) => setState(() => _hover = false),
+        cursor: _exists ? SystemMouseCursors.click : SystemMouseCursors.basic,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: _exists ? widget.onOpen : null,
+          child: DecoratedBox(
+            position: DecorationPosition.foreground,
+            decoration: BoxDecoration(
+              border: _showFocus && !_removeFocused && _exists ? Border.all(color: colors.accent, width: 1.5) : null,
+              borderRadius: AppStyle.of(context).radius(8),
             ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(_name,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: _exists ? colors.text : colors.textMuted)),
-                const SizedBox(height: 1),
-                Text(_exists ? _folder : 'Not found · {folder}'.fill({'folder': _folder}),
-                    overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11.5, color: colors.textMuted)),
+            child: AnimatedContainer(
+              duration: stateDuration(motion(context, 120)),
+              // From the wash at no opacity, not Colors.transparent (black): a fade from black dims the
+              // row through grey on the way.
+              color: colors.accentWash.withValues(alpha: (_hover || (_focused && !_removeFocused)) && _exists ? 1 : 0),
+              padding: const EdgeInsets.fromLTRB(12, 9, 6, 9),
+              child: Row(children: [
+                Expanded(
+                  child: Semantics(
+                    button: true,
+                    enabled: _exists,
+                    onTap: _exists ? widget.onOpen : null,
+                    child: Row(children: [
+                      Container(
+                        width: 30,
+                        height: 30,
+                        decoration: BoxDecoration(
+                          color: _exists ? colors.accentSoft : colors.grid,
+                          borderRadius: AppStyle.of(context).radius(8),
+                        ),
+                        child: Icon(
+                          _isProject ? AppIcon.project.of(context) : AppIcon.score.of(context),
+                          size: 17,
+                          color: _exists ? colors.accentStrong : colors.textMuted,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          Text(_name,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: _exists ? colors.text : colors.textMuted)),
+                          const SizedBox(height: 1),
+                          Text(_exists ? _folder : 'Not found · {folder}'.fill({'folder': _folder}),
+                              overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11.5, color: colors.textMuted)),
+                        ]),
+                      ),
+                    ]),
+                  ),
+                ),
+                Focus(
+                  canRequestFocus: false,
+                  skipTraversal: true,
+                  onFocusChange: (f) => setState(() => _removeFocused = f),
+                  child: AnimatedOpacity(
+                    opacity: showRemove ? 1 : 0,
+                    duration: motion(context, 120),
+                    // Hidden until hovered/focused, but always there for VoiceOver (and its tooltip's overlay).
+                    alwaysIncludeSemantics: true,
+                    child: ToolbarButton(
+                      icon: AppIcon.close.of(context),
+                      tooltip: 'Remove from Recent'.tr,
+                      named: true,
+                      color: colors.textMuted,
+                      onPressed: widget.onRemove,
+                    ),
+                  ),
+                ),
               ]),
             ),
-            AnimatedOpacity(
-              opacity: _hover || !_exists ? 1 : 0,
-              duration: motion(context, 120),
-              // Hidden until hovered, but always there for VoiceOver (and its tooltip's overlay).
-              alwaysIncludeSemantics: true,
-              child: ToolbarButton(
-                icon: AppIcon.close.of(context),
-                tooltip: 'Remove from Recent'.tr,
-                color: colors.textMuted,
-                onPressed: widget.onRemove,
-              ),
-            ),
-          ]),
+          ),
         ),
       ),
     );

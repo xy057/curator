@@ -58,8 +58,10 @@ abstract final class VideoToolbar {
     void set(SceneView v) => stretch != null ? a.setSelectedView(v) : a.drawing = v;
     switch (item) {
       case BarItem.viewKind:
+        final baseTip = stretch != null ? 'View'.trIn('video') : 'View to draw'.tr;
+        final noMap = c.playerMap.map == null && view.kind != ViewKind.score && !view.kind.showsRows;
         return _Menu<ViewKind>(
-          tooltip: stretch != null ? 'View'.trIn('video') : 'View to draw'.tr,
+          tooltip: noMap ? '$baseTip\n${'No player map'.tr}' : baseTip,
           label: viewName(view.kind),
           swatch: _viewColor(view.kind),
           // The MIDI view only of a score whose notes can be drawn in rows (not one that is rows already).

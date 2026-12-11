@@ -40,6 +40,7 @@ class AppMenus extends StatelessWidget {
     this.plugins,
     this.free = true,
     this.typing = false,
+    this.onMenuClosed,
   });
 
   /// The app's plugins: what they add to the menus and change in them; null: none (a test).
@@ -48,6 +49,9 @@ class AppMenus extends StatelessWidget {
   /// Whether no dialog is over the window, and whether a text field has the keyboard: what
   /// plugins added is off under a dialog, and a key of theirs without ⌘ or ⌃ while typing.
   final bool free, typing;
+
+  /// Called on non-macOS when all top-level menus close and focus remained in the menu bar.
+  final VoidCallback? onMenuClosed;
 
   /// The keys of the items the user can give others (Settings ▸ Shortcuts).
   final KeyMap keys;
@@ -406,17 +410,7 @@ class AppMenus extends StatelessWidget {
           decoration: BoxDecoration(border: Border(bottom: BorderSide(color: Theme.of(context).dividerColor))),
           child: Row(children: [
             Expanded(
-              child: MenuBar(
-                style: MenuStyle(
-                  backgroundColor: WidgetStatePropertyAll(
-                      Theme.of(context).extension<AppColors>()?.chrome ?? Theme.of(context).colorScheme.surface),
-                  elevation: const WidgetStatePropertyAll(0),
-                  shape: const WidgetStatePropertyAll(RoundedRectangleBorder()),
-                  padding: const WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 6)),
-                ),
-                // The bar's own buttons keep their height; the theme's 22 px rows are its menus'.
-                children: _material(menus, bar: _barButton),
-              ),
+              child: _MaterialMenuBar(menus: menus, bar: _barButton, onClosed: onMenuClosed),
             ),
           ]),
         ),
@@ -443,11 +437,11 @@ class AppMenus extends StatelessWidget {
   );
 
   /// [items] as material menus; [bar], the style of the top level's buttons (a menu bar's).
-  static List<Widget> _material(List<PlatformMenuItem> items, {ButtonStyle? bar}) => [
+  static List<Widget> _material(List<PlatformMenuItem> items, {ButtonStyle? bar, VoidCallback? onOpen, VoidCallback? onClose}) => [
         for (final (i, item) in items.indexed)
           ...switch (item) {
             PlatformMenu(:final label, :final menus) => [
-                SubmenuButton(style: bar, menuChildren: _material(menus), child: Text(label)),
+                SubmenuButton(style: bar, onOpen: onOpen, onClose: onClose, menuChildren: _material(menus), child: Text(label)),
               ],
             PlatformMenuItemGroup(:final members) => [if (i > 0) const Divider(height: 1), ..._material(members)],
             PlatformProvidedMenuItem() => const <Widget>[],
@@ -460,6 +454,56 @@ class AppMenus extends StatelessWidget {
               ],
           },
       ];
+}
+
+class _MaterialMenuBar extends StatefulWidget {
+  const _MaterialMenuBar({required this.menus, required this.bar, this.onClosed});
+  final List<PlatformMenuItem> menus;
+  final ButtonStyle bar;
+  final VoidCallback? onClosed;
+
+  @override
+  State<_MaterialMenuBar> createState() => _MaterialMenuBarState();
+}
+
+class _MaterialMenuBarState extends State<_MaterialMenuBar> {
+  final _focus = FocusNode(skipTraversal: true, canRequestFocus: false, debugLabel: 'MenuBar');
+  int _openMenus = 0;
+
+  @override
+  void dispose() {
+    _focus.dispose();
+    super.dispose();
+  }
+
+  void _opened() => _openMenus++;
+
+  void _closed() {
+    if (_openMenus > 0) _openMenus--;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _openMenus > 0) return;
+      if (!(ModalRoute.of(context)?.isCurrent ?? true)) return;
+      if (_focus.hasFocus || FocusManager.instance.primaryFocus == null) widget.onClosed?.call();
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => Focus(
+        focusNode: _focus,
+        skipTraversal: true,
+        canRequestFocus: false,
+        child: MenuBar(
+          style: MenuStyle(
+            backgroundColor: WidgetStatePropertyAll(
+                Theme.of(context).extension<AppColors>()?.chrome ?? Theme.of(context).colorScheme.surface),
+            elevation: const WidgetStatePropertyAll(0),
+            shape: const WidgetStatePropertyAll(RoundedRectangleBorder()),
+            padding: const WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 6)),
+          ),
+          // The bar's own buttons keep their height; the theme's 22 px rows are its menus'.
+          children: AppMenus._material(widget.menus, bar: widget.bar, onOpen: _opened, onClose: _closed),
+        ),
+      );
 }
 
 /// One of the app's menus, by its name in English: what a plugin's command names to be in it.

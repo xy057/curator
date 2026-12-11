@@ -1,7 +1,9 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/gestures.dart' show GestureBinding, PointerScrollEvent, PointerSignalEvent, kMiddleMouseButton;
+import 'package:flutter/scheduler.dart' show Ticker;
 import 'package:material_ui/material_ui.dart';
 
 import 'app_colors.dart';
@@ -48,7 +50,7 @@ class ProjectTabs extends StatefulWidget {
   State<ProjectTabs> createState() => _ProjectTabsState();
 }
 
-class _ProjectTabsState extends State<ProjectTabs> {
+class _ProjectTabsState extends State<ProjectTabs> with SingleTickerProviderStateMixin {
   final _scroll = ScrollController();
 
   /// How wide each project's tab is laid out.
@@ -56,12 +58,16 @@ class _ProjectTabsState extends State<ProjectTabs> {
 
   // MARK: Dragging a tab
 
+  final _stripKey = GlobalKey();
   final _row = GlobalKey();
 
   /// The tab held, and where its left edge is dragged to (in the row of tabs).
   ValueListenable<ProjectTabLabel>? _held;
   double _heldLeft = 0;
   double _grab = 0; // from the tab's left edge to the pointer
+  Offset? _dragGlobal;
+  late final Ticker _edgeTicker = createTicker(_edgeTick);
+  Duration _lastEdgeTick = Duration.zero;
 
   /// How far the held tab is drawn from its place, following the pointer.
   double _offsetOf(int index) => _heldLeft - index * _tabWidth;
@@ -80,14 +86,19 @@ class _ProjectTabsState extends State<ProjectTabs> {
       _grab = d.localPosition.dx;
       _heldLeft = index * _tabWidth;
     });
+    _dragGlobal = d.globalPosition;
+    if (!_edgeTicker.isActive) {
+      _lastEdgeTick = Duration.zero;
+      _edgeTicker.start();
+    }
   }
 
-  void _dragUpdate(DragUpdateDetails d) {
+  void _syncHeld(Offset global) {
     final held = _held, row = _row.currentContext?.findRenderObject() as RenderBox?;
     final index = held == null ? -1 : widget.labels.indexOf(held);
     if (index < 0 || row == null) return;
     final last = widget.labels.length - 1;
-    setState(() => _heldLeft = (row.globalToLocal(d.globalPosition).dx - _grab).clamp(0.0, last * _tabWidth));
+    setState(() => _heldLeft = (row.globalToLocal(global).dx - _grab).clamp(0.0, last * _tabWidth));
     // Past the middle of the tab beside it: they change places (the strip is built again in
     // the new order, the held tab still under the pointer).
     final offset = _offsetOf(index);
@@ -95,15 +106,45 @@ class _ProjectTabsState extends State<ProjectTabs> {
     if (offset < -_tabWidth / 2 && index > 0) widget.onMove?.call(index, index - 1);
   }
 
+  void _dragUpdate(DragUpdateDetails d) {
+    _dragGlobal = d.globalPosition;
+    _syncHeld(d.globalPosition);
+  }
+
   void _dragEnd() {
+    _dragGlobal = null;
+    _edgeTicker.stop();
     setState(() => _held = null);
     _settled = Timer(const Duration(milliseconds: 250), () {
       if (mounted) setState(() => _sliding = false);
     });
   }
 
+  void _edgeTick(Duration elapsed) {
+    final dt = ((elapsed - _lastEdgeTick).inMicroseconds / 1e6).clamp(0.0, 0.05);
+    _lastEdgeTick = elapsed;
+    final global = _dragGlobal, box = _stripKey.currentContext?.findRenderObject() as RenderBox?;
+    if (_held == null || global == null || box == null || !_scroll.hasClients) return;
+    final pos = _scroll.position;
+    if (pos.maxScrollExtent <= 0) return;
+    const edge = 36.0, speed = 480.0;
+    final x = box.globalToLocal(global).dx, w = box.size.width;
+    var by = 0.0;
+    if (x < edge) {
+      by = -((edge - math.max(0.0, x)) / edge) * speed * dt;
+    } else if (x > w - edge) {
+      by = ((edge - math.max(0.0, w - x)) / edge) * speed * dt;
+    }
+    if (by == 0) return;
+    final next = (pos.pixels + by).clamp(pos.minScrollExtent, pos.maxScrollExtent).toDouble();
+    if (next == pos.pixels) return;
+    pos.jumpTo(next);
+    _syncHeld(global);
+  }
+
   @override
   void dispose() {
+    _edgeTicker.dispose();
     _settled?.cancel();
     _scroll.dispose();
     super.dispose();
@@ -175,6 +216,7 @@ class _ProjectTabsState extends State<ProjectTabs> {
                 final width = (constraints.maxWidth / labels.length).clamp(ProjectTabs._minWidth, ProjectTabs._maxWidth);
                 _tabWidth = width;
                 return Listener(
+                  key: _stripKey,
                   onPointerSignal: _wheel,
                   child: SingleChildScrollView(
                     controller: _scroll,
@@ -214,6 +256,7 @@ class _ProjectTabsState extends State<ProjectTabs> {
                                 onDragStart: widget.onMove == null || labels.length < 2 ? null : (d) => _dragStart(i, d),
                                 onDragUpdate: _dragUpdate,
                                 onDragEnd: _dragEnd,
+                                dragging: identical(label, _held),
                                 edited: label.edited,
                                 child: Text(label.name, maxLines: 1, overflow: TextOverflow.ellipsis, softWrap: false),
                               ),
@@ -244,6 +287,7 @@ class _Tab extends StatefulWidget {
     this.onDragStart,
     this.onDragUpdate,
     this.onDragEnd,
+    this.dragging = false,
     this.edited = false,
   });
 
@@ -251,6 +295,7 @@ class _Tab extends StatefulWidget {
   final GestureDragStartCallback? onDragStart;
   final GestureDragUpdateCallback? onDragUpdate;
   final VoidCallback? onDragEnd;
+  final bool dragging;
 
   final bool selected;
 
@@ -272,6 +317,8 @@ class _Tab extends StatefulWidget {
 
 class _TabState extends State<_Tab> {
   bool _hover = false;
+  bool _middleDown = false;
+  bool _closeFocused = false;
 
   @override
   Widget build(BuildContext context) {
@@ -312,27 +359,46 @@ class _TabState extends State<_Tab> {
                   const SizedBox(width: 4),
                   SizedBox.square(
                     dimension: 20,
-                    child: _hover || selected && !widget.edited
-                        // Its tooltip apart from the tab's (see OverlaySemantics).
-                        ? OverlaySemantics(child: IconButton(
-                            tooltip: keyed(context, KeyCommand.close, (key) => 'Close tab ({key})'.fill({'key': key}), 'Close tab'.tr),
-                            onPressed: onClose,
-                            iconSize: 12,
-                            padding: EdgeInsets.zero,
-                            visualDensity: VisualDensity.compact,
-                            constraints: const BoxConstraints.tightFor(width: 20, height: 20),
-                            style: IconButton.styleFrom(shape: RoundedRectangleBorder(borderRadius: AppStyle.of(context).radius(4))),
-                            icon: Icon(AppIcon.close.of(context)),
-                          ))
-                        : widget.edited
-                            ? Center(
-                                child: Container(
-                                  width: 7,
-                                  height: 7,
-                                  decoration: BoxDecoration(color: colors.textMuted, shape: BoxShape.circle),
+                    child: Stack(alignment: Alignment.center, children: [
+                      if (widget.edited && !_hover && !_closeFocused)
+                        IgnorePointer(
+                          child: Container(
+                            width: 7,
+                            height: 7,
+                            decoration: BoxDecoration(color: colors.textMuted, shape: BoxShape.circle),
+                          ),
+                        ),
+                      Focus(
+                        canRequestFocus: false,
+                        skipTraversal: true,
+                        onFocusChange: (f) => setState(() => _closeFocused = f),
+                        child: Builder(builder: (context) {
+                          final showClose = _hover || _closeFocused || (selected && !widget.edited);
+                          return IgnorePointer(
+                            ignoring: !showClose,
+                            child: Opacity(
+                              opacity: showClose ? 1 : 0,
+                              alwaysIncludeSemantics: true,
+                              // Its tooltip apart from the tab's (see OverlaySemantics).
+                              child: OverlaySemantics(
+                                child: IconButton(
+                                  tooltip: selected
+                                      ? keyed(context, KeyCommand.close, (key) => 'Close tab ({key})'.fill({'key': key}), 'Close tab'.tr)
+                                      : 'Close tab'.tr,
+                                  onPressed: onClose,
+                                  iconSize: 12,
+                                  padding: EdgeInsets.zero,
+                                  visualDensity: VisualDensity.compact,
+                                  constraints: const BoxConstraints.tightFor(width: 20, height: 20),
+                                  style: IconButton.styleFrom(shape: RoundedRectangleBorder(borderRadius: AppStyle.of(context).radius(4))),
+                                  icon: Icon(AppIcon.close.of(context)),
                                 ),
-                              )
-                            : null,
+                              ),
+                            ),
+                          );
+                        }),
+                      ),
+                    ]),
                   ),
                 ]),
         ),
@@ -345,12 +411,20 @@ class _TabState extends State<_Tab> {
       button: true,
       selected: selected,
       child: MouseRegion(
+        cursor: widget.dragging ? SystemMouseCursors.grabbing : SystemMouseCursors.click,
         onEnter: (_) => setState(() => _hover = true),
         onExit: (_) => setState(() => _hover = false),
         child: Listener(
           onPointerDown: (e) {
-            if (e.buttons == kMiddleMouseButton) onClose?.call();
+            if (e.buttons == kMiddleMouseButton) _middleDown = true;
           },
+          onPointerUp: (e) {
+            if (!_middleDown) return;
+            _middleDown = false;
+            final size = context.size;
+            if (size != null && (Offset.zero & size).contains(e.localPosition)) onClose?.call();
+          },
+          onPointerCancel: (_) => _middleDown = false,
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
             onTap: widget.onShow,

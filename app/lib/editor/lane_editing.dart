@@ -121,6 +121,7 @@ class LaneEditing {
   /// Click: select just this region, or just one of its [edges]. ⇧ ([add]): add it. ⌘
   /// ([toggle]): add or remove it.
   void select(String partId, Region region, {bool add = false, bool toggle = false, RegionEdges edges = RegionEdges.both}) {
+    _editor._clearOtherSelections(keepLanes: true);
     final ref = (partId: partId, region: region);
     if (!add && !toggle) _lanes = {};
     final own = _valid[ref];
@@ -138,6 +139,7 @@ class LaneEditing {
   /// Replaces the selection with the whole of [regions] (plus [keep]); lanes selected by
   /// their names stay only with [keepLanes].
   void selectMany(Iterable<RegionRef> regions, {Map<RegionRef, RegionEdges> keep = const {}, bool keepLanes = false}) {
+    _editor._clearOtherSelections(keepLanes: true);
     _selected = {...keep, for (final r in regions) r: RegionEdges.both};
     if (!keepLanes) _lanes = {};
     _editor._changed();
@@ -146,6 +148,7 @@ class LaneEditing {
   /// Replaces the selection with [selection]: regions with the edges selected (a drag's
   /// regions, as they go).
   void selectEdges(Map<RegionRef, RegionEdges> selection) {
+    _editor._clearOtherSelections(keepLanes: true);
     _selected = {...selection};
     _lanes = {};
     _editor._changed();
@@ -154,10 +157,18 @@ class LaneEditing {
   /// The lane last selected by its name: where a range of lanes ([selectLaneRange]) starts.
   String? _laneAnchor;
 
-  /// Every region in one lane (added to the selection with [add]).
-  void selectLane(String partId, {bool add = false}) {
+  /// Every region in one lane (added to the selection with [add]; toggled on/off with [toggle]).
+  void selectLane(String partId, {bool add = false, bool toggle = false}) {
+    if (toggle && _lanes.contains(partId)) {
+      _editor._clearOtherSelections(keepLanes: true);
+      _lanes = {..._lanes}..remove(partId);
+      _laneAnchor = _laneAnchor == partId ? (_lanes.isEmpty ? null : _lanes.last) : _laneAnchor;
+      _selected = {for (final MapEntry(:key, :value) in _valid.entries) if (key.partId != partId) key: value};
+      _editor._changed();
+      return;
+    }
     _laneAnchor = partId;
-    _selectLanes([partId], add: add);
+    _selectLanes([partId], add: add || toggle);
   }
 
   /// Selects [partIds] by their names, and every region in them.
@@ -172,7 +183,7 @@ class LaneEditing {
     _lanes = lanes;
   }
 
-  /// ⌘-click on a lane's name: every region in the lanes from the one last selected by its
+  /// ⇧-click on a lane's name: every region in the lanes from the one last selected by its
   /// name to [partId], top to bottom, and nothing else.
   void selectLaneRange(String partId) {
     final curation = _curation;
@@ -263,6 +274,7 @@ class LaneEditing {
     delta = delta.clamp(-first, total - last).toDouble();
     if (delta.abs() < 1e-9) return;
     _editSelected((r, _) => r.withBounds(r.start + delta, r.end + delta));
+    _editor.viewport.follow(_editor.timeline.secondsAtQuarter(direction > 0 ? last + delta : first + delta));
   }
 
   /// [ / ]: the selected regions now start (or end) at the beat nearest the playhead; those
@@ -642,7 +654,15 @@ class LaneEditing {
   }
 
   ({List<MacroProblem> problems, bool changed}) _macroRan(({List<LaneScriptProblem> problems, bool changed}) ran, List<int> order, Set<String> lanes) {
-    if (ran.problems.isEmpty && lanes.isNotEmpty) _selectLanes([for (final row in _editor.laneRows) if (lanes.contains(row.id)) row.id]);
+    if (ran.problems.isEmpty && lanes.isNotEmpty) {
+      final rows = _editor.laneRows;
+      final rowIds = {for (final row in rows) row.id};
+      final goneInstruments = {for (final id in lanes) if (!rowIds.contains(id)) _editor.instrumentOfLane(id)};
+      _selectLanes([
+        for (final row in rows)
+          if (lanes.contains(row.id) || goneInstruments.contains(_editor.instrumentOfLane(row.id))) row.id,
+      ]);
+    }
     return (problems: LaneMacro.problemsOf(ran.problems, order), changed: ran.changed);
   }
 

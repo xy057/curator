@@ -104,10 +104,17 @@ class CuraBar extends StatefulWidget {
       ..scheduleFrame();
   }
 
+  static bool _restoreFocus = true;
+
+  static bool _ownsFocus(FocusNode node) => node == _focus || node == _field || _focus.descendants.contains(node);
+
   /// The toolbar's button: closes [run]'s bar, or shows it.
   static void toggle(CuraRun run) => shown.value == run ? close() : show(run);
 
-  static void close() => shown.value = null;
+  static void close({bool restoreFocus = true}) {
+    _restoreFocus = restoreFocus;
+    shown.value = null;
+  }
 
   @override
   State<CuraBar> createState() => _CuraBarState();
@@ -117,8 +124,9 @@ class CuraBar extends StatefulWidget {
 /// under a dialog opened over that (an entry of the bar's own in the overlay would be put back
 /// over every dialog as one opens).
 class CuraBarPortal extends StatefulWidget {
-  const CuraBarPortal({super.key, required this.run, required this.child});
+  const CuraBarPortal({super.key, required this.run, this.onClosed, required this.child});
   final CuraRun run;
+  final VoidCallback? onClosed;
   final Widget child;
 
   @override
@@ -127,6 +135,7 @@ class CuraBarPortal extends StatefulWidget {
 
 class _CuraBarPortalState extends State<CuraBarPortal> {
   final _portal = OverlayPortalController();
+  FocusNode? _before;
 
   @override
   void initState() {
@@ -144,7 +153,28 @@ class _CuraBarPortalState extends State<CuraBarPortal> {
   void _shown() {
     final shows = CuraBar.shown.value == widget.run;
     if (shows == _portal.isShowing) return;
-    shows ? _portal.show() : _portal.hide();
+    if (shows) {
+      final current = FocusManager.instance.primaryFocus;
+      _before = current != null && !CuraBar._ownsFocus(current) ? current : null;
+      _portal.show();
+    } else {
+      final restore = CuraBar._restoreFocus;
+      CuraBar._restoreFocus = true;
+      final hadFocus = CuraBar._focus.hasFocus;
+      final before = _before;
+      _before = null;
+      _portal.hide();
+      if (restore && hadFocus) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+          if (before != null && before.context != null && before.canRequestFocus) {
+            before.requestFocus();
+          } else {
+            widget.onClosed?.call();
+          }
+        });
+      }
+    }
   }
 
   @override
@@ -206,6 +236,7 @@ class _CuraBarState extends State<CuraBar> {
   KeyEventResult _key(FocusNode _, KeyEvent event) {
     // The bar's Focus hears its conversation's text and buttons too: the picker only the prompt's.
     if (CuraPromptField.onKey(_run, event, field: CuraBar._field) == KeyEventResult.handled) return KeyEventResult.handled;
+    if (CuraBar._field.hasPrimaryFocus && isComposing(_run.draft)) return KeyEventResult.ignored;
     if (event is KeyDownEvent && event.logicalKey == LogicalKeyboardKey.escape) {
       widget.onClose();
       return KeyEventResult.handled;
@@ -331,11 +362,11 @@ class _CuraBarState extends State<CuraBar> {
     if (last == null || last.kind == CuraLineKind.prompt) return null;
     final colors = context.colors;
     final failed = last.kind == CuraLineKind.failed;
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
+    return InkWell(
       onTap: () => CuraBar._expanded.value = true,
+      hoverColor: colors.line.withValues(alpha: 0.35),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(42, 0, 16, 10),
+        padding: const EdgeInsets.fromLTRB(42, 2, 16, 10),
         child: Text(
           curaPlain(last.text),
           maxLines: 1,

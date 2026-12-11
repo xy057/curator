@@ -49,13 +49,16 @@ mixin _AttachImage on State<ScoreView>, _SpacerHandles {
   }
 
   void _onPointerDown(PointerDownEvent e, VideoFrame frame) {
-    if (!c.images.enabled || e.buttons != kPrimaryButton) return;
+    if ((!c.images.enabled && !c.spacers.enabled) || e.buttons != kPrimaryButton) return;
     // Only where the score is in its place: elsewhere what is pressed isn't where the score has it.
     if (!c.automation.scoreInPlace.value) return;
-    if (_gripAt(e.localPosition, frame) != null) return; // the selected one, to drag
-    final hit = _patchAt(frame.toLayout(e.localPosition), frame);
-    if (hit == null && _spacerPointerDown(e.localPosition, frame)) return c.images.select(null);
-    c.images.select(hit, crop: hit != null && hit == c.images.selected && c.images.cropping);
+    if (c.images.enabled && _gripAt(e.localPosition, frame) != null) return; // the selected one, to drag
+    final hit = c.images.enabled ? _patchAt(frame.toLayout(e.localPosition), frame) : null;
+    if (hit == null && _spacerPointerDown(e.localPosition, frame)) {
+      if (c.images.enabled) c.images.select(null);
+      return;
+    }
+    if (c.images.enabled) c.images.select(hit, crop: hit != null && hit == c.images.selected && c.images.cropping);
   }
 
   void _onPanStart(DragStartDetails d, VideoFrame frame) {
@@ -64,13 +67,15 @@ mixin _AttachImage on State<ScoreView>, _SpacerHandles {
     final rect = i == null ? null : _rectOf(i, frame);
     if (i == null || grip == null || rect == null) return;
     c.beginEdit();
-    _drag = _PatchDrag(i, grip, c.images.patches[i], rect, frame.toLayout(d.localPosition), cropping: c.images.cropping);
+    _drag = _PatchDrag(i, grip, c.images.patches[i], rect, frame.toLayout(d.localPosition), d.localPosition, cropping: c.images.cropping);
   }
 
   void _onPanUpdate(DragUpdateDetails d, VideoFrame frame) {
     final drag = _drag, scene = c.scene;
     if (drag == null || scene == null) return;
     if (!c.images.enabled) return _onPanEnd(); // turned off under it: what it moved so far stays
+    drag.moved |= (d.localPosition - drag.viewOrigin).distance >= dragStart;
+    if (!drag.moved) return;
     final rect = drag.rectFor(frame.toLayout(d.localPosition));
     final sp = scene.style.staffSpace;
     final crop = drag.cropping ? drag.cropFor(rect) : drag.start.crop;
@@ -93,11 +98,14 @@ mixin _AttachImage on State<ScoreView>, _SpacerHandles {
   }
 
   void _onHover(PointerHoverEvent e, VideoFrame frame) {
-    final handled = c.images.enabled && c.automation.scoreInPlace.value;
-    if (!handled) _spacerLeft();
-    final cursor = handled
-        ? (_gripAt(e.localPosition, frame)?.cursor ?? _spacerHover(e.localPosition, frame) ?? MouseCursor.defer)
-        : MouseCursor.defer;
+    final handled = (c.images.enabled || c.spacers.enabled) && c.automation.scoreInPlace.value;
+    final imageCursor = handled && c.images.enabled
+        ? (_gripAt(e.localPosition, frame)?.cursor ??
+            (_patchAt(frame.toLayout(e.localPosition), frame) != null ? SystemMouseCursors.click : null))
+        : null;
+    final spacerCursor = handled && imageCursor == null ? _spacerHover(e.localPosition, frame) : null;
+    if (!handled || imageCursor != null) _spacerLeft();
+    final cursor = handled ? (imageCursor ?? spacerCursor ?? MouseCursor.defer) : MouseCursor.defer;
     if (cursor != _cursor) setState(() => _cursor = cursor);
   }
 
@@ -186,13 +194,15 @@ enum _Grip {
 /// A drag of patch [index] by [grip], from [origin] (layout points), the patch then [start]
 /// drawn at [rect].
 class _PatchDrag {
-  _PatchDrag(this.index, this.grip, this.start, this.rect, this.origin, {required this.cropping});
+  _PatchDrag(this.index, this.grip, this.start, this.rect, this.origin, this.viewOrigin, {required this.cropping});
   final int index;
   final _Grip grip;
   final ImagePatch start;
   final Rect rect;
   final Offset origin;
+  final Offset viewOrigin;
   final bool cropping;
+  bool moved = false;
 
   /// The smallest a patch gets, in layout points.
   static const minSide = 8.0;

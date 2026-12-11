@@ -1,7 +1,9 @@
 part of '../timeline_panel.dart';
 
 /// Lanes moved by holding their names, and lanes that slide to their new places.
-mixin _LaneMoving on _LaneGeometry, SingleTickerProviderStateMixin<InstrumentLanes> {
+mixin _LaneMoving on _LaneGeometry, TickerProviderStateMixin<InstrumentLanes> {
+  late final _liftEscape = DragEscape(_cancelLifted);
+
   @override
   void initState() {
     super.initState();
@@ -11,6 +13,7 @@ mixin _LaneMoving on _LaneGeometry, SingleTickerProviderStateMixin<InstrumentLan
 
   @override
   void dispose() {
+    _liftEscape.stop();
     c.removeListener(_orderChanged);
     _motion.dispose();
     _frame.dispose();
@@ -104,12 +107,14 @@ mixin _LaneMoving on _LaneGeometry, SingleTickerProviderStateMixin<InstrumentLan
       _held = held;
       _reordered = lanes;
     });
+    _liftEscape.start();
     _animate();
   }
 
   void _dragLifted(Offset global) => _liftPointer = global;
 
   void _dropLifted() {
+    _liftEscape.stop();
     final held = _held, lanes = _reordered;
     setState(() {
       _lifted = null;
@@ -127,6 +132,7 @@ mixin _LaneMoving on _LaneGeometry, SingleTickerProviderStateMixin<InstrumentLan
   /// The system took the pointer from the held name: nothing moves, and the held lanes go
   /// back to their places.
   void _cancelLifted() {
+    _liftEscape.stop();
     if (_lifted == null) return;
     setState(() {
       _lifted = null;
@@ -162,11 +168,27 @@ mixin _LaneMoving on _LaneGeometry, SingleTickerProviderStateMixin<InstrumentLan
         for (final (k, id) in _held.indexed) {
           _rowY[id] = blockTop + k * _laneHeight + (_gatherFrom[id] ?? 0) * closing;
         }
-        final to = ((blockTop + _laneHeight / 2) / _laneHeight).floor().clamp(0, others.length);
+        final blocks = <List<ScorePart>>[];
+        for (final p in others) {
+          final inst = c.instrumentOfLane(p.id);
+          if (blocks.isNotEmpty && c.instrumentOfLane(blocks.last.first.id) == inst) {
+            blocks.last.add(p);
+          } else {
+            blocks.add([p]);
+          }
+        }
+        var before = 0;
+        var y = 0.0;
+        for (final b in blocks) {
+          final h = b.length * _laneHeight;
+          if (blockTop < y + h / 2) break;
+          before += b.length;
+          y += h;
+        }
         final next = [
-          ...others.take(to),
+          ...others.take(before),
           for (final p in lanes) if (_held.contains(p.id)) p,
-          ...others.skip(to),
+          ...others.skip(before),
         ];
         if (!listEquals([for (final p in next) p.id], [for (final p in lanes) p.id])) {
           _slideFrom([for (final p in lanes) p.id]);

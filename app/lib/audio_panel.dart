@@ -55,7 +55,7 @@ class AudioLanes extends StatefulWidget {
   State<AudioLanes> createState() => _AudioLanesState();
 }
 
-class _AudioLanesState extends State<AudioLanes> with LaneCursor<AudioLanes> {
+class _AudioLanesState extends State<AudioLanes> with SingleTickerProviderStateMixin, LaneCursor<AudioLanes> {
   EditorController get c => widget.controller;
   SyncMap get sync => c.sync!;
 
@@ -63,29 +63,63 @@ class _AudioLanesState extends State<AudioLanes> with LaneCursor<AudioLanes> {
   List<SyncAnchor>? _dragFrom;
   int? _grabbed;
   bool _scrubbing = false;
+  bool _moved = false;
+  Offset _downAt = Offset.zero;
+  Size _lanesSize = const Size(800, 120);
 
   /// Box selection in progress (seconds); painted as a band across the lanes.
   final _marquee = ValueNotifier<(double, double)?>(null);
   Set<int> _marqueeKeep = const {};
 
   final _clicks = DoubleClicks();
+  late final _autoScroll = EdgeAutoScroll(this, viewport: c.viewport, onStep: _moveAt);
+  late final _dragEscape = DragEscape(_cancelDrag);
 
   /// Where the pointer was (in seconds) when the current drag began: kept, as the view may
   /// scroll under the drag (it follows the playhead).
   double _downSeconds = 0;
 
+  void _cancelDrag() {
+    _autoScroll.stop();
+    if (_dragFrom != null) {
+      _dragFrom = null;
+      _grabbed = null;
+      _moved = false;
+      c.cancelEdit();
+    } else if (_marquee.value != null) {
+      if (mounted) _marquee.value = null;
+      c.anchors.selectBetween(0, -1, keep: _marqueeKeep);
+    } else if (_scrubbing) {
+      _scrubbing = false;
+      c.playback.endScrub();
+    }
+    if (mounted) showCursor(SystemMouseCursors.basic);
+  }
+
   @override
   void dispose() {
+    _dragEscape.stop();
+    _autoScroll.dispose();
+    if (_dragFrom != null) {
+      _dragFrom = null;
+      _grabbed = null;
+      scheduleMicrotask(c.endEdit);
+    }
+    if (_scrubbing) {
+      _scrubbing = false;
+      scheduleMicrotask(c.playback.endScrub);
+    }
     _marquee.dispose();
     super.dispose();
   }
 
-  int? _anchorAt(double x) {
+  int? _anchorAt(Offset p) {
+    if (p.dy >= _lanesSize.height - _tempoLaneHeight) return null;
     final anchors = sync.anchors;
     int? best;
     for (var i = 0; i < anchors.length; i++) {
-      final d = (c.viewport.x(anchors[i].seconds) - x).abs();
-      if (d <= _grab && (best == null || d < (c.viewport.x(anchors[best].seconds) - x).abs())) best = i;
+      final d = (c.viewport.x(anchors[i].seconds) - p.dx).abs();
+      if (d <= _grab && (best == null || d < (c.viewport.x(anchors[best].seconds) - p.dx).abs())) best = i;
     }
     return best;
   }
@@ -97,14 +131,15 @@ class _AudioLanesState extends State<AudioLanes> with LaneCursor<AudioLanes> {
   }
 
   void _onDown(PointerDownEvent e) {
-    c.extensions.deselect(); // the Delete key goes to what was clicked here
-    if (e.buttons != kPrimaryButton) return;
+    if (_dragFrom != null || _marquee.value != null || _scrubbing || e.buttons != kPrimaryButton) return;
     final keys = HardwareKeyboard.instance;
     final x = e.localPosition.dx;
     final seconds = c.viewport.seconds(x);
-    final hit = _anchorAt(x);
+    final hit = _anchorAt(e.localPosition);
     final doubleClick = _clicks.press(e.timeStamp, e.localPosition);
     _downSeconds = seconds;
+    _downAt = e.localPosition;
+    _moved = false;
 
     if (hit != null) {
       if (isCommandPressed) {
@@ -121,10 +156,15 @@ class _AudioLanesState extends State<AudioLanes> with LaneCursor<AudioLanes> {
         return;
       }
       // Grabbing an unselected anchor selects just it; grabbing a selected one drags them all.
-      if (!c.anchors.selected.contains(hit)) c.anchors.select(hit);
+      if (!c.anchors.selected.contains(hit)) {
+        c.anchors.select(hit);
+      } else {
+        c.clearOtherSelections(keepAnchors: true);
+      }
       c.beginEdit();
       _dragFrom = sync.anchors;
       _grabbed = hit;
+      _dragEscape.start();
       showCursor(SystemMouseCursors.grabbing);
     } else if (keys.isAltPressed) {
       final at = _snapToOnset(seconds);
@@ -133,18 +173,29 @@ class _AudioLanesState extends State<AudioLanes> with LaneCursor<AudioLanes> {
       // Box selection: drag across the anchor lane (or ⇧/⌘-drag anywhere); ⇧/⌘ adds to it.
       _marqueeKeep = keys.isShiftPressed || isCommandPressed ? {...c.anchors.selected} : const {};
       _marquee.value = (seconds, seconds);
+      _dragEscape.start();
       c.anchors.selectBetween(seconds, seconds, keep: _marqueeKeep);
     } else {
       c.anchors.select(null);
       _scrubbing = true;
+      _dragEscape.start();
       c.playback.scrub(seconds);
     }
   }
 
   void _onMove(PointerMoveEvent e) {
-    final seconds = c.viewport.seconds(e.localPosition.dx);
+    if (!mounted) return;
+    _moved |= (e.localPosition - _downAt).distance >= dragStart;
+    _moveAt(e.localPosition);
+    _autoScroll.update(e.localPosition, _lanesSize);
+  }
+
+  void _moveAt(Offset p) {
+    if (!mounted) return;
+    final seconds = c.viewport.seconds(p.dx);
     final from = _dragFrom, grabbed = _grabbed;
     if (from != null && grabbed != null) {
+      if (!_moved) return;
       final delta = _snapToOnset(seconds - (_downSeconds - from[grabbed].seconds)) - from[grabbed].seconds;
       c.anchors.drag(delta, from: from);
     } else if (_marquee.value != null) {
@@ -158,22 +209,25 @@ class _AudioLanesState extends State<AudioLanes> with LaneCursor<AudioLanes> {
   /// (The release still comes here when the lanes went mid-drag, the tab closed under it: the
   /// edit and the scrub end all the same, and nothing of this state is touched.)
   void _onUp(PointerEvent e) {
+    _dragEscape.stop();
+    _autoScroll.stop();
+    _moved = false;
     if (_dragFrom != null) {
       c.endEdit();
       _dragFrom = null;
       _grabbed = null;
-      if (mounted) showCursor(SystemMouseCursors.basic);
     }
     if (mounted) _marquee.value = null;
     if (_scrubbing) c.playback.endScrub();
     _scrubbing = false;
+    if (mounted) showCursor(e is PointerCancelEvent ? SystemMouseCursors.basic : cursorAt(e.localPosition));
   }
 
   @override
   bool get cursorHeld => _dragFrom != null;
 
   @override
-  MouseCursor cursorAt(Offset local) => _anchorAt(local.dx) != null
+  MouseCursor cursorAt(Offset local) => _anchorAt(local) != null
       ? SystemMouseCursors.grab
       : HardwareKeyboard.instance.isAltPressed
           ? SystemMouseCursors.precise
@@ -205,43 +259,46 @@ class _AudioLanesState extends State<AudioLanes> with LaneCursor<AudioLanes> {
     final track = c.track;
     final colors = context.colors;
     final repaint = Listenable.merge([c.viewport, sync, c, _marquee]);
-    final lanes = MouseRegion(
-      cursor: laneCursor,
-      onHover: cursorHover,
-      onExit: cursorExit,
-      child: Listener(
-        onPointerDown: _onDown,
-        onPointerMove: _onMove,
-        onPointerUp: _onUp,
-        onPointerCancel: _onUp,
-        // One playhead through the three lanes.
-        child: WithPlayhead(controller: c, child: Column(children: [
-          SizedBox(
-            height: _anchorLaneHeight,
-            child: CustomPaint(size: Size.infinite, painter: _AnchorPainter(c, colors, _marquee, repaint)),
-          ),
-          Expanded(
-            child: Stack(fit: StackFit.expand, children: [
-              CustomPaint(painter: _WaveformPainter(c, colors, _marquee, repaint)),
-              if (track == null)
-                Center(
-                  child: Text(
-                    (c.isLoadingAudio
-                            ? 'Reading the recording…'
-                            : 'Drop a recording or a MIDI file')
-                        .tr,
-                    style: TextStyle(color: colors.textMuted, fontSize: 12),
+    final lanes = LayoutBuilder(builder: (context, constraints) {
+      _lanesSize = constraints.biggest;
+      return MouseRegion(
+        cursor: laneCursor,
+        onHover: cursorHover,
+        onExit: cursorExit,
+        child: Listener(
+          onPointerDown: _onDown,
+          onPointerMove: _onMove,
+          onPointerUp: _onUp,
+          onPointerCancel: _onUp,
+          // One playhead through the three lanes.
+          child: WithPlayhead(controller: c, child: Column(children: [
+            SizedBox(
+              height: _anchorLaneHeight,
+              child: CustomPaint(size: Size.infinite, painter: _AnchorPainter(c, colors, _marquee, repaint)),
+            ),
+            Expanded(
+              child: Stack(fit: StackFit.expand, children: [
+                CustomPaint(painter: _WaveformPainter(c, colors, _marquee, repaint)),
+                if (track == null)
+                  Center(
+                    child: Text(
+                      (c.isLoadingAudio
+                              ? 'Reading the recording…'
+                              : 'Drop a recording or a MIDI file')
+                          .tr,
+                      style: TextStyle(color: colors.textMuted, fontSize: 12),
+                    ),
                   ),
-                ),
-            ]),
-          ),
-          SizedBox(
-            height: _tempoLaneHeight,
-            child: CustomPaint(size: Size.infinite, painter: _TempoPainter(c, colors, repaint)),
-          ),
-        ])),
-      ),
-    );
+              ]),
+            ),
+            SizedBox(
+              height: _tempoLaneHeight,
+              child: CustomPaint(size: Size.infinite, painter: _TempoPainter(c, colors, repaint)),
+            ),
+          ])),
+        ),
+      );
+    });
 
     return Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       SizedBox(
@@ -299,13 +356,30 @@ class _MidiTempoLane extends StatefulWidget {
   State<_MidiTempoLane> createState() => _MidiTempoLaneState();
 }
 
-class _MidiTempoLaneState extends State<_MidiTempoLane> with LaneCursor<_MidiTempoLane> {
+class _MidiTempoLaneState extends State<_MidiTempoLane> with SingleTickerProviderStateMixin, LaneCursor<_MidiTempoLane> {
   EditorController get c => widget.controller;
 
   /// The scale held while a gesture lasts, so the lane doesn't re-fit under the pointer.
   final _scale = ValueNotifier<_TempoScale?>(null);
   Size _size = Size.zero;
   bool _scrubbing = false;
+  bool _moved = false;
+  late final _autoScroll = EdgeAutoScroll(this, viewport: c.viewport, onStep: _moveAt);
+  late final _dragEscape = DragEscape(_cancelDrag);
+
+  void _cancelDrag() {
+    _autoScroll.stop();
+    if (_editing) {
+      _from = _drawFrom = null;
+      _moved = false;
+      if (mounted) _scale.value = null;
+      c.cancelEdit();
+    } else if (_scrubbing) {
+      _scrubbing = false;
+      c.playback.endScrub();
+    }
+    if (mounted) showCursor(SystemMouseCursors.basic);
+  }
 
   // Dragging change [_index] of [_from]: taken by its dot ([_byDot]), also sideways
   // ([_sideways], once past a few pixels).
@@ -339,17 +413,23 @@ class _MidiTempoLaneState extends State<_MidiTempoLane> with LaneCursor<_MidiTem
     if (!_editing) return;
     c.endEdit();
     _from = _drawFrom = null;
-    _scale.value = null;
+    if (mounted) _scale.value = null;
   }
 
   @override
   void dispose() {
+    _dragEscape.stop();
+    _autoScroll.dispose();
     // Gone mid-gesture (Undo back past the MIDI file): the gesture ends here, after this frame
     // (ending it tells the controller's listeners), not at the pointer's release, which still
     // comes to this state's handlers.
     if (_editing) {
       _from = _drawFrom = null;
       scheduleMicrotask(c.endEdit);
+    }
+    if (_scrubbing) {
+      _scrubbing = false;
+      scheduleMicrotask(c.playback.endScrub);
     }
     _scale.dispose();
     super.dispose();
@@ -361,7 +441,7 @@ class _MidiTempoLaneState extends State<_MidiTempoLane> with LaneCursor<_MidiTem
   MidiInScore get _placed => MidiInScore(c.midiTempo!, c.sync!);
 
   static double _bpmOf(double value) =>
-      (isCommandPressed ? (value * 10).roundToDouble() / 10 : value.roundToDouble()).clamp(10.0, 600.0);
+      !value.isFinite ? 120.0 : (isCommandPressed ? (value * 10).roundToDouble() / 10 : value.roundToDouble()).clamp(10.0, 600.0);
 
   double _x(MidiTempoMap midi, double quarter) => c.viewport.x(c.sync!.startSeconds + midi.secondsAt(quarter));
 
@@ -385,7 +465,7 @@ class _MidiTempoLaneState extends State<_MidiTempoLane> with LaneCursor<_MidiTem
   /// The warp (its place among the map's warps) whose line is under [p].
   int? _warpAt(Offset p) {
     for (final (i, seconds) in _placed.warpSeconds.indexed) {
-      if ((c.viewport.x(seconds) - p.dx).abs() <= 4) return i;
+      if ((c.viewport.x(seconds) - p.dx).abs() <= 6) return i;
     }
     return null;
   }
@@ -393,9 +473,8 @@ class _MidiTempoLaneState extends State<_MidiTempoLane> with LaneCursor<_MidiTem
   final _clicks = DoubleClicks();
 
   void _onDown(PointerDownEvent e) {
-    c.extensions.deselect(); // the Delete key goes to what was clicked here
     final midi = c.midiTempo;
-    if (e.buttons != kPrimaryButton || midi == null) return;
+    if (_editing || _scrubbing || e.buttons != kPrimaryButton || midi == null) return;
     final doubleClick = _clicks.press(e.timeStamp, e.localPosition);
     final hit = _hit(e.localPosition);
     final warp = hit == null ? _warpAt(e.localPosition) : null;
@@ -411,6 +490,7 @@ class _MidiTempoLaneState extends State<_MidiTempoLane> with LaneCursor<_MidiTem
       _drawn.clear();
       _last = null;
       _down = e.localPosition;
+      _moved = false;
       _inserting = hit != null;
       if (_inserting) {
         // On the line: a change at the beat nearest, keeping its tempo; drawing once it moves.
@@ -424,6 +504,7 @@ class _MidiTempoLaneState extends State<_MidiTempoLane> with LaneCursor<_MidiTem
         c.anchors.selectTempo(null);
         _draw(e.localPosition);
       }
+      _dragEscape.start();
     } else if (hit != null) {
       c.anchors.selectTempo(hit.index);
       c.beginEdit();
@@ -432,18 +513,28 @@ class _MidiTempoLaneState extends State<_MidiTempoLane> with LaneCursor<_MidiTem
       _index = hit.index;
       _byDot = hit.dot;
       _sideways = false;
+      _moved = false;
       _down = e.localPosition;
       final t = midi.tempos[hit.index];
       _downBpm = t.quartersPerMinute / _placed.beatLength(t.quarter);
+      _dragEscape.start();
     } else {
       c.anchors.selectTempo(null);
       _scrubbing = true;
+      _dragEscape.start();
       c.playback.scrub(c.viewport.seconds(e.localPosition.dx));
     }
   }
 
   void _onMove(PointerMoveEvent e) {
-    final p = e.localPosition;
+    if (!mounted) return;
+    _moved |= (e.localPosition - _down).distance >= dragStart;
+    _moveAt(e.localPosition);
+    _autoScroll.update(e.localPosition, _size);
+  }
+
+  void _moveAt(Offset p) {
+    if (!mounted) return;
     if (_editing && c.midiTempo != _made) return _endEdit(); // undone meanwhile: what it began from is gone
     if (_drawFrom != null) {
       if (_inserting) {
@@ -454,6 +545,7 @@ class _MidiTempoLaneState extends State<_MidiTempoLane> with LaneCursor<_MidiTem
       }
       _draw(p);
     } else if (_from case final from?) {
+      if (!_moved) return;
       final scale = _scale.value!, t = from.tempos[_index];
       final bpm = _bpmOf(_downBpm + scale.bpm(p.dy, _size) - scale.bpm(_down.dy, _size));
       var quarter = t.quarter;
@@ -500,9 +592,13 @@ class _MidiTempoLaneState extends State<_MidiTempoLane> with LaneCursor<_MidiTem
   }
 
   void _onUp(PointerEvent e) {
+    _dragEscape.stop();
+    _autoScroll.stop();
+    _moved = false;
     _endEdit();
     if (_scrubbing) c.playback.endScrub();
     _scrubbing = false;
+    if (mounted) showCursor(e is PointerCancelEvent ? SystemMouseCursors.basic : cursorAt(e.localPosition));
   }
 
   @override
@@ -1317,8 +1413,12 @@ class _TempoScale {
   double get _margin => large ? 24.0 : 8.0;
   double get _top => large ? 30.0 : 14.0;
 
-  double y(double bpm, Size size) => size.height - _margin - (bpm - lo) / (hi - lo) * (size.height - _margin - _top);
-  double bpm(double y, Size size) => lo + (size.height - _margin - y) / (size.height - _margin - _top) * (hi - lo);
+  double _scaledMargin(double height) => height >= 64 ? _margin : (_margin * height / 64).clamp(2.0, _margin);
+  double _scaledTop(double height) => height >= 64 ? _top : (_top * height / 64).clamp(2.0, _top);
+  double _span(double height) => math.max(1.0, height - _scaledMargin(height) - _scaledTop(height));
+
+  double y(double bpm, Size size) => size.height - _scaledMargin(size.height) - (bpm - lo) / (hi - lo) * _span(size.height);
+  double bpm(double y, Size size) => lo + (size.height - _scaledMargin(size.height) - y) / _span(size.height) * (hi - lo);
 }
 
 /// The tempo track: one step per segment between anchors (dashed where it is extrapolated), in

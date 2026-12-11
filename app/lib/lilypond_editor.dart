@@ -167,6 +167,9 @@ class _LilyPondEditorState extends State<LilyPondEditor> with DiscardGuard<LilyP
       _drawnWhole = !run.kept;
       if (run.engraved) _read(run);
     }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _editorFocus.requestFocus();
+    });
   }
 
   @override
@@ -566,18 +569,17 @@ class _LilyPondEditorState extends State<LilyPondEditor> with DiscardGuard<LilyP
   Widget build(BuildContext context) {
     final colors = context.colors, cura = _cura;
     return DialogKeys(
-      keys: {if (cura != null) for (final k in KeyCommand.codeCura.defaults) k.activator: _curaKey},
+      keys: {
+        if (cura != null) for (final k in KeyCommand.codeCura.defaults) k.activator: _curaKey,
+        const SingleActivator(LogicalKeyboardKey.keyR, meta: true): _engrave,
+        const SingleActivator(LogicalKeyboardKey.keyR, control: true): _engrave,
+      },
       child: PopScope(
       canPop: false,
       onPopInvokedWithResult: (popped, _) {
         if (!popped) _cancel();
       },
-      child: CallbackShortcuts(
-        bindings: {
-          const SingleActivator(LogicalKeyboardKey.keyR, meta: true): _engrave,
-          const SingleActivator(LogicalKeyboardKey.keyR, control: true): _engrave,
-        },
-        child: Material(
+      child: Material(
           color: colors.surface,
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             _toolbar(context),
@@ -607,7 +609,6 @@ class _LilyPondEditorState extends State<LilyPondEditor> with DiscardGuard<LilyP
           ]),
         ),
       ),
-    ),
     );
   }
 
