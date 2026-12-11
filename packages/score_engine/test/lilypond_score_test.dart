@@ -465,6 +465,56 @@ void main() {
           (60, false), (62, false), (60, false), (62, false), (62, true), //
         ]);
       }
+
+      // CueVoice notes emit <cue/> (skipped by soundingNotes), mid-score \transposition changes
+      // update concert pitch, TextSpanner emits extended dashes, tempoWholesPerMinute sets tempo,
+      // LyricText emits <lyric>, and KeyCancellation positions mid-bar C-major changes.
+      {
+        const semData = '{"t":"ctx","s":0,"k":0,"n":"Score","id":"","p":-1}\n'
+            '{"t":"ctx","s":0,"k":2,"n":"Staff","id":"","p":0}\n'
+            '{"t":"ctx","s":0,"k":3,"n":"Voice","id":"","p":2}\n'
+            '{"t":"ctx","s":0,"k":4,"n":"CueVoice","id":"","p":2}\n'
+            '{"t":"ctx","s":0,"k":5,"n":"Lyrics","id":"","p":0}\n'
+            '{"t":"VerticalAxisGroup","s":0,"c":1,"l":5,"k":5,"m":"0","g":"0","aff":"1"}\n'
+            '{"t":"StaffSymbol","s":0,"c":2,"l":2,"k":2,"m":"0","g":"0","lines":"(4 2 0 -2 -4)","sp":1.0}\n'
+            '{"t":"tempo","s":0,"m":"0","wpm":"30"}\n'
+            '{"t":"measure","s":0,"m":"0","pos":"0","len":"1","bar":1,"sig":"(4 . 4)","timing":true}\n'
+            '{"t":"KeySignature","s":0,"c":3,"l":2,"k":2,"m":"0","g":"0","alts":"((3 . 1/2))"}\n'
+            '{"t":"NoteHead","s":0,"c":4,"l":2,"k":3,"m":"0","g":"0","cn":"Voice","st":2,"p":[0,0,"0"],"d":"1","tr":[-1,6,"-1/2"],"drum":"","sp":-6,"dl":0,"dd":0,"ds":"1"}\n'
+            '{"t":"LyricText","s":0,"c":5,"l":5,"k":5,"m":"0","g":"0","text":"Hi"}\n'
+            '{"t":"measure","s":0,"m":"1","pos":"0","len":"1","bar":2,"sig":"(4 . 4)","timing":true}\n'
+            '{"t":"NoteHead","s":0,"c":6,"l":2,"k":4,"m":"1","g":"0","cn":"CueVoice","st":2,"p":[1,0,"0"],"d":"1","tr":[-1,6,"-1/2"],"drum":"","sp":1,"dl":0,"dd":0,"ds":"1"}\n'
+            '{"t":"Rest","s":0,"c":7,"l":2,"k":3,"m":"1","g":"0","st":2,"d":"1","dl":0,"dd":0,"ds":"1"}\n'
+            '{"t":"KeyCancellation","s":0,"c":8,"l":2,"k":2,"m":"3/2","g":"0"}\n'
+            '{"t":"KeySignature","s":0,"c":9,"l":2,"k":2,"m":"3/2","g":"0","alts":"()"}\n'
+            '{"t":"measure","s":0,"m":"2","pos":"0","len":"1","bar":3,"sig":"(4 . 4)","timing":true}\n'
+            '{"t":"NoteHead","s":0,"c":10,"l":2,"k":3,"m":"2","g":"0","cn":"Voice","st":2,"p":[0,0,"0"],"d":"1","tr":[-1,5,"0"],"drum":"","sp":-6,"dl":0,"dd":0,"ds":"1"}\n'
+            '{"t":"TextSpanner","s":0,"c":11,"l":2,"k":3,"m":"2","g":"0","text":"rit."}\n'
+            '{"t":"end","s":0,"m":"3"}\n';
+        const semSvg = '<svg>'
+            '<g data-c="2" data-g="StaffSymbol" data-l="2">'
+            '<line x1="0" y1="0" x2="60" y2="0" stroke="currentColor" stroke-width="0.1"/>'
+            '<line x1="0" y1="4" x2="60" y2="4" stroke="currentColor" stroke-width="0.1"/></g>'
+            '<g data-c="4" data-g="NoteHead" data-l="2"><rect x="5" y="2" width="1" height="1" fill="currentColor"/></g>'
+            '<g data-c="5" data-g="LyricText" data-l="5"><g transform="translate(5, 6)"><text font-size="2"><tspan>Hi</tspan></text></g></g>'
+            '<g data-c="8" data-g="KeyCancellation" data-l="2"><rect x="35" y="1" width="1" height="2" fill="currentColor"/></g>'
+            '<g data-c="10" data-g="NoteHead" data-l="2"><rect x="45" y="2" width="1" height="1" fill="currentColor"/></g>'
+            '<g data-c="11" data-g="TextSpanner" data-l="2"><g transform="translate(45, -2)"><text font-size="2"><tspan>rit.</tspan></text></g></g>'
+            '</svg>';
+        final sem = LilyPondScore.read(semSvg, semData);
+        final semMeta = ScoreMetadata.read(sem.musicXML);
+        expect(semMeta.tempo, 120);
+        // Written C4 in B♭ (-2) = MIDI 58; CueVoice in bar 2 skipped; written C4 in A (-3) = MIDI 57.
+        final semNotes = soundingNotes(sem.musicXML, [0, 4, 8, 12]).toList();
+        expect([for (final n in semNotes) (n.midi, n.start)], [(58, 0.0), (57, 8.0)]);
+        expect(sem.musicXML, allOf(contains('<cue/>'), contains('<lyric number="1"><text>Hi</text></lyric>'), contains('<dashes type="start"/>')));
+        // Mid-bar KeyCancellation (x=35*20=700) positions the C-major key change accurately.
+        final cMaj = sem.engraving.signatures.whereType<KeySignature>().last;
+        expect((cMaj.fifths, cMaj.x), (0, 700.0));
+        // LilyPondBook layoutPositionIn reads explicit "top" field when present.
+        expect(LilyPondBook.layoutPositionIn('{"t":"picked","s":-1,"index":12,"top":10}\n'), 10);
+        expect(LilyPondBook.layoutPositionIn('{"t":"picked","s":-1,"index":2}\n'), 2);
+      }
     }
   });
 }

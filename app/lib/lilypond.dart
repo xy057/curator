@@ -279,14 +279,16 @@ abstract final class LilyPond {
   static const version = '2.26.0';
 
   /// The revision of Curator's settings ([settingsAsset]) a project's engraving was made with:
-  /// one older than this build's can be engraved again from its source. 8: a line a score however
+  /// one older than this build's can be engraved again from its source. 9: auto-height one-line
+  /// breaking, uncompressed multi-measure rests, selective single-score engraving, TextSpanner,
+  /// LyricText, tempoWholesPerMinute, and per-staff staff-space; 8: a line a score however
   /// the score's own \paper breaks its pages; 7: the order it is played
   /// in written, as LilyPond unfolds it (a percent repeat's copy, a cadenza's bars, where a repeat
   /// is written too); 6: titles written; 5:
   /// hairpins written; 4: the score's form written (repeats' times, segni, codas, D.S., D.C. and
   /// Fine); 3: text set in the project's text font ([engrave]); 2 in Academico; 1 in the system's
   /// serif.
-  static const settingsVersion = 8;
+  static const settingsVersion = 9;
 
   /// [svg] and [data] (a run's, or a project's) read as a score on another isolate: a long
   /// score's takes a while. Static, so its closure takes nothing else along ([LilySource.readApart]).
@@ -343,9 +345,11 @@ abstract final class LilyPond {
 
   /// Engraves [source] with Curator's settings, its text in [textFont] (Academico, or a family
   /// installed here: see [textFontFor]), from the very files Curator draws it with, so that it
-  /// is spaced as it is drawn; [cancel] stops it. Throws a [StateError] when LilyPond isn't
+  /// is spaced as it is drawn; [onlyScore] (0-based layout-score position) engraves only that
+  /// score of a multi-score file; [cancel] stops it. Throws a [StateError] when LilyPond isn't
   /// installed.
-  static Future<LilyPondRun> engrave(LilySource source, {String textFont = TextFonts.academico, DownloadCancel? cancel}) async {
+  static Future<LilyPondRun> engrave(LilySource source,
+      {String textFont = TextFonts.academico, int? onlyScore, DownloadCancel? cancel}) async {
     final program = executable;
     if (program == null) throw StateError('LilyPond is not installed.');
     final work = ScratchSpace.folder('lilypond');
@@ -392,7 +396,12 @@ abstract final class LilyPond {
           main.path,
         ],
         workingDirectory: work.path,
-        environment: {'CURATOR_LILYPOND_DATA': dataFile.path, 'CURATOR_LILYPOND_FONTS': fonts.join('\n'), 'CURATOR_LILYPOND_SERIF': serif},
+        environment: {
+          'CURATOR_LILYPOND_DATA': dataFile.path,
+          'CURATOR_LILYPOND_FONTS': fonts.join('\n'),
+          'CURATOR_LILYPOND_SERIF': serif,
+          if (onlyScore != null) 'CURATOR_LILYPOND_SCORE': '$onlyScore',
+        },
       );
       cancel?.whenCancelled(process.kill);
       final log = StringBuffer();
