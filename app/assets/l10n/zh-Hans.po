@@ -15,7 +15,7 @@ msgstr ""
 "X-Crowdin-File-ID: 21\n"
 "Language-Team: Chinese Simplified\n"
 "Language: zh_CN\n"
-"PO-Revision-Date: 2026-12-10 12:54\n"
+"PO-Revision-Date: 2026-12-12 01:54\n"
 
 #: lib/condensing_editor.dart lib/instrument_lanes/lane_header.dart
 msgid " and "
@@ -378,7 +378,6 @@ msgstr "动画"
 msgid "Another score was opened meanwhile."
 msgstr "期间已打开了另一份乐谱。"
 
-#: lib/phrase_search_window.dart
 msgid "Any key"
 msgstr "任意调"
 
@@ -876,7 +875,7 @@ msgstr "虚线长度"
 msgid "Default"
 msgstr "默认"
 
-#: lib/ai_settings.dart lib/app_menus.dart lib/macros.dart lib/player_map_view.dart lib/script_editor.dart lib/settings_dialog.dart
+#: lib/ai_settings.dart lib/app_menus.dart lib/lilypond_editor.dart lib/macros.dart lib/player_map_view.dart lib/script_editor.dart lib/settings_dialog.dart
 msgid "Delete"
 msgstr "删除"
 
@@ -1044,7 +1043,7 @@ msgstr "精确"
 msgid "Expand"
 msgstr "展开"
 
-#: lib/editor_toolbar.dart
+#: lib/editor_toolbar.dart lib/main.dart
 msgid "Export"
 msgstr "导出"
 
@@ -1580,7 +1579,7 @@ msgstr "八度记号"
 msgid "Off"
 msgstr "关闭"
 
-#: lib/ai_settings.dart lib/daw_follow_dialog.dart lib/dialog_kit.dart lib/edit_dialogs.dart lib/lilypond_dialog.dart lib/main.dart lib/pdf_import_changes.dart lib/settings_dialog.dart
+#: lib/ai_settings.dart lib/daw_follow_dialog.dart lib/dialog_kit.dart lib/edit_dialogs.dart lib/lilypond_dialog.dart lib/lilypond_editor.dart lib/main.dart lib/pdf_import_changes.dart lib/settings_dialog.dart
 msgid "OK"
 msgstr "好"
 
@@ -1819,7 +1818,7 @@ msgstr "移除未使用的"
 msgid "Removed: {names}"
 msgstr "移除：{names}"
 
-#: lib/edit_dialogs.dart lib/extensions/connector_view.dart lib/script_editor.dart
+#: lib/edit_dialogs.dart lib/extensions/connector_view.dart lib/lilypond_editor.dart lib/script_editor.dart
 msgid "Rename"
 msgstr "重命名"
 
@@ -1896,7 +1895,6 @@ msgstr "恢复乐谱顺序"
 msgid "Rests"
 msgstr "休止符"
 
-#: lib/phrase_search_window.dart
 msgid "Rhythm"
 msgstr "节奏"
 
@@ -3007,11 +3005,11 @@ msgstr "连音（;）"
 msgid "Whole"
 msgstr "全音符"
 
-#: lib/pdf_import.dart lib/score_editor.dart
+#: lib/lilypond_editor.dart lib/pdf_import.dart lib/score_editor.dart
 msgid "Zoom In"
 msgstr "放大"
 
-#: lib/pdf_import.dart lib/score_editor.dart
+#: lib/lilypond_editor.dart lib/pdf_import.dart lib/score_editor.dart
 msgid "Zoom Out"
 msgstr "缩小"
 
@@ -3679,7 +3677,7 @@ msgstr "测试一个模型"
 msgid "Remove model"
 msgstr "移除模型"
 
-#: lib/ai_settings.dart
+#: lib/ai_settings.dart lib/macros.dart
 msgid "Delete “{name}”?"
 msgstr "删除“{name}”？"
 
@@ -4575,6 +4573,7 @@ msgstr "播放 / 暂停"
 msgid "Go to end"
 msgstr "跳到结尾"
 
+#: lib/main.dart
 msgid "Go to bar or time"
 msgstr "跳到小节或时间"
 
@@ -4949,11 +4948,11 @@ msgstr "使用字母、数字和 _，以 .lua 结尾"
 msgid "Another file has this name"
 msgstr "已有文件使用此名称"
 
-#: lib/script_editor.dart
+#: lib/lilypond_editor.dart lib/script_editor.dart
 msgid "New File"
 msgstr "新建文件"
 
-#: lib/script_editor.dart
+#: lib/lilypond_editor.dart lib/script_editor.dart
 msgid "Rename File"
 msgstr "重命名文件"
 
@@ -5165,7 +5164,7 @@ msgstr ""
 msgid "Go to Place"
 msgstr ""
 
-#: assets/plugins/navigator/src/main.lua
+#: lib/main.dart assets/plugins/navigator/src/main.lua
 msgid "Go"
 msgstr ""
 
@@ -5281,7 +5280,7 @@ msgstr ""
 msgid "Player Map"
 msgstr ""
 
-#: lib/panel_bar.dart lib/player_map_view.dart
+#: lib/panel_bar.dart lib/player_map_view.dart lib/video_panel.dart
 msgid "No player map"
 msgstr ""
 
@@ -7096,5 +7095,111 @@ msgstr ""
 
 #: lib/web_player/player_controls.dart
 msgid "Volume"
+msgstr ""
+
+msgid "LilyPond path"
+msgstr ""
+
+msgid "Include folders"
+msgstr ""
+
+#: lib/main.dart
+msgid "Some included files were left out (too many or too large)."
+msgstr ""
+
+#: lib/main.dart
+msgid "Exported “{name}”."
+msgstr ""
+
+#: lib/main.dart
+msgid "Couldn’t Export Source"
+msgstr ""
+
+#: lib/main.dart
+msgid "Stopped watching LilyPond file."
+msgstr ""
+
+#: lib/main.dart
+msgid "Watching “{name}” for changes."
+msgstr ""
+
+#: lib/main.dart
+msgid "LilyPond found an error."
+msgstr ""
+
+#: lib/main.dart
+msgid "Reloaded “{name}”."
+msgstr ""
+
+#: lib/settings_dialog.dart
+msgid "Uses the downloaded build."
+msgstr ""
+
+#: lib/settings_dialog.dart
+msgid "Extra folders searched by \\include."
+msgstr ""
+
+#: lib/settings_dialog.dart
+msgid "1 folder"
+msgstr ""
+
+#: lib/settings_dialog.dart
+msgid "{n} folders"
+msgstr ""
+
+#: lib/settings_dialog.dart
+msgid "Export Source…"
+msgstr ""
+
+#: lib/settings_dialog.dart
+msgid "Stop Watching"
+msgstr ""
+
+#: lib/settings_dialog.dart
+msgid "Watch File…"
+msgstr ""
+
+#: lib/settings_dialog.dart
+msgid "Use System"
+msgstr ""
+
+#: lib/settings_dialog.dart
+msgid "Choose…"
+msgstr ""
+
+#: lib/lilypond_editor.dart
+msgid "Enter a relative file path (e.g. parts/flute.ily)."
+msgstr ""
+
+#: lib/lilypond_editor.dart
+msgid "A file with that name already exists."
+msgstr ""
+
+#: lib/lilypond_editor.dart
+msgid "Files"
+msgstr ""
+
+#: lib/lilypond_editor.dart
+msgid "Allow Cura to engrave (safe scores only)"
+msgstr ""
+
+#: lib/lilypond_editor.dart
+msgid "Score contains custom Scheme; only you can engrave it."
+msgstr ""
+
+#: lib/lilypond_editor.dart
+msgid "Auto-engrave as you type"
+msgstr ""
+
+#: lib/lilypond_editor.dart
+msgid "Preview"
+msgstr ""
+
+#: lib/lilypond_editor.dart
+msgid "Stack Preview Below"
+msgstr ""
+
+#: lib/lilypond_editor.dart
+msgid "Show Preview Beside"
 msgstr ""
 
