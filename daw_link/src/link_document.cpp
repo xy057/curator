@@ -214,6 +214,30 @@ void LinkAudioSource::stopReading ()
 
 // MARK: - LinkPlaybackRenderer
 
+void LinkPlaybackRenderer::willAddPlaybackRegion (ARA::PlugIn::PlaybackRegion*) noexcept
+{
+    if (auto* controller = getDocumentController<LinkDocumentController> ())
+        controller->lockOutRenderers ();
+}
+
+void LinkPlaybackRenderer::didAddPlaybackRegion (ARA::PlugIn::PlaybackRegion*) noexcept
+{
+    if (auto* controller = getDocumentController<LinkDocumentController> ())
+        controller->letRenderersIn ();
+}
+
+void LinkPlaybackRenderer::willRemovePlaybackRegion (ARA::PlugIn::PlaybackRegion*) noexcept
+{
+    if (auto* controller = getDocumentController<LinkDocumentController> ())
+        controller->lockOutRenderers ();
+}
+
+void LinkPlaybackRenderer::didRemovePlaybackRegion (ARA::PlugIn::PlaybackRegion*) noexcept
+{
+    if (auto* controller = getDocumentController<LinkDocumentController> ())
+        controller->letRenderersIn ();
+}
+
 void LinkPlaybackRenderer::render (float* const* out, int channels, double sampleRate, int64_t songSample, int64_t frames, bool playing) noexcept
 {
     // (As many channels as the host gives buffers for this block, whatever it was set up with.)
@@ -701,14 +725,21 @@ void LinkDocumentController::onMessage (const Message& message)
     {
         const bool stem = field ("track") != nullptr;
         const std::string id = stem ? *field ("track") : *field ("source");
+        const std::string req = field ("req") ? *field ("req") : std::string ();
         std::lock_guard<std::mutex> lock (exportMutex_);
-        pending_.erase (std::remove_if (pending_.begin (), pending_.end (), [&] (const ExportJob& j) { return j.stem == stem && j.id == id; }),
+        pending_.erase (std::remove_if (pending_.begin (), pending_.end (),
+                                        [&] (const ExportJob& j) {
+                                            return req.empty () ? (j.stem == stem && j.id == id) : (j.req == req);
+                                        }),
                         pending_.end ());
-        if (exporting_ == (stem ? "track:" : "source:") + id)
+        const bool matchesCurrent = req.empty () ? (exporting_ == (stem ? "track:" : "source:") + id) : (exportingReq_ == req);
+        if (matchesCurrent)
             cancelExport_.store (true);
         return;
     }
     ExportJob job;
+    if (field ("req"))
+        job.req = *field ("req");
     if (*t == "export" && field ("source"))
     {
         job.id = *field ("source");
@@ -775,8 +806,8 @@ void LinkDocumentController::startPendingExport ()
 
 void LinkDocumentController::startRecording (const ExportJob& job)
 {
-    const std::string sourceID = job.id;
-    auto reply = [this, sourceID] (const char* key, const std::string& value) { client_.answer ("exported", id_, "source", sourceID, key, value); };
+    const std::string sourceID = job.id, req = job.req;
+    auto reply = [this, sourceID, req] (const char* key, const std::string& value) { client_.answer ("exported", id_, "source", sourceID, key, value, req); };
 
     LinkAudioSource* found = nullptr;
     for (auto* source : getDocument ()->getAudioSources<LinkAudioSource> ())
@@ -801,7 +832,7 @@ void LinkDocumentController::startRecording (const ExportJob& job)
     // Its channels in WAV's order, each where the DAW says it is heard (read here, as the DAW asks
     // for updates, where ARA lets the model be read).
     const SpeakerLayout layout = layoutOf (*found, found->channels ());
-    auto write = [this, found, path, reply, sourceID, layout] {
+    auto write = [this, found, path, reply, sourceID, req, layout] {
         // Written once every sample is read.
         while (found->framesRead () < found->frames () && !cancelExport_.load ())
             std::this_thread::sleep_for (std::chrono::milliseconds (50));
@@ -813,8 +844,8 @@ void LinkDocumentController::startRecording (const ExportJob& job)
                     for (int c = 0; c < channels; ++c)
                         block[static_cast<size_t> (i * channels + c)] = found->channel (layout.hostChannel (c))[at + i];
             },
-            [this, sourceID] (double done) {
-                client_.progress (id_, "source", sourceID, done);
+            [this, sourceID, req] (double done) {
+                client_.progress (id_, "source", sourceID, done, req);
             });
         if (!written.empty ())
             reply ("path", written);
@@ -828,6 +859,7 @@ void LinkDocumentController::startRecording (const ExportJob& job)
         return;
     cancelExport_.store (false);
     exporting_ = "source:" + sourceID;
+    exportingReq_ = req;
     busy_.store (true);
     try
     {
@@ -845,8 +877,8 @@ void LinkDocumentController::startRecording (const ExportJob& job)
 
 void LinkDocumentController::startStem (const ExportJob& job)
 {
-    const std::string trackID = job.id;
-    auto reply = [this, trackID] (const char* key, const std::string& value) { client_.answer ("stemmed", id_, "track", trackID, key, value); };
+    const std::string trackID = job.id, req = job.req;
+    auto reply = [this, trackID, req] (const char* key, const std::string& value) { client_.answer ("stemmed", id_, "track", trackID, key, value, req); };
 
     const ARA::PlugIn::RegionSequence* track = nullptr;
     for (const auto* t : getDocument ()->getRegionSequences ())
@@ -910,7 +942,7 @@ void LinkDocumentController::startStem (const ExportJob& job)
     const std::string path = nativePath (folder + "/" + safeName (trackName && *trackName ? trackName : "Track") + ".wav");
     const double from = job.from;
 
-    auto write = [this, pieces, sources, path, reply, trackID, rate, channels, frames, from, layout, toFile] {
+    auto write = [this, pieces, sources, path, reply, trackID, req, rate, channels, frames, from, layout, toFile] {
         for (const auto* source : sources)
         {
             while (source->framesRead () < source->frames () && !cancelExport_.load ())
@@ -930,8 +962,8 @@ void LinkDocumentController::startStem (const ExportJob& job)
                         [block, channels, &toFile] (int64_t i, int c, float v) { block[i * channels + toFile[static_cast<size_t> (c)]] += v; });
                 }
             },
-            [this, trackID] (double done) {
-                client_.progress (id_, "track", trackID, done);
+            [this, trackID, req] (double done) {
+                client_.progress (id_, "track", trackID, done, req);
             });
         if (!written.empty ())
             reply ("path", written);
@@ -945,6 +977,7 @@ void LinkDocumentController::startStem (const ExportJob& job)
         return;
     cancelExport_.store (false);
     exporting_ = "track:" + trackID;
+    exportingReq_ = req;
     busy_.store (true);
     try
     {

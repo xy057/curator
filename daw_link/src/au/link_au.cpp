@@ -14,6 +14,7 @@ _Pragma ("GCC diagnostic pop")
 #include <AudioToolbox/AudioUnitProperties.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -95,14 +96,22 @@ public:
 
 protected:
     // Whether the host is playing, and where: by its newer callback where it gives one (the SDK
-    // asks only the older).
-    void readTransport (Boolean& playing, Float64& sample)
+    // asks only the older). Returns false if the host reports an error or provides no callback.
+    bool readTransport (Boolean& playing, Float64& sample)
     {
         const HostCallbackInfo& host = GetHostCallbackInfo ();
+        OSStatus status = kAudioUnitErr_NoConnection;
         if (host.transportStateProc2)
-            host.transportStateProc2 (host.hostUserData, &playing, nullptr, nullptr, &sample, nullptr, nullptr, nullptr);
+            status = host.transportStateProc2 (host.hostUserData, &playing, nullptr, nullptr, &sample, nullptr, nullptr, nullptr);
         else
-            CallHostTransportState (&playing, nullptr, &sample, nullptr, nullptr, nullptr);
+            status = CallHostTransportState (&playing, nullptr, &sample, nullptr, nullptr, nullptr);
+        if (status != noErr)
+        {
+            playing = false;
+            sample = 0;
+            return false;
+        }
+        return true;
     }
 
     // What comes in, passed out as it is; an output channel nothing comes in for, silent rather
@@ -127,8 +136,16 @@ protected:
 // what comes in; tells Curator where the DAW is playing.
 class LinkAudioUnit : public AttaccaEffect {
 public:
-    explicit LinkAudioUnit (AudioComponentInstance component) : AttaccaEffect (component), client_ (LinkClient::retain ()) { CreateElements (); }
-    ~LinkAudioUnit () override { LinkClient::release (); }
+    explicit LinkAudioUnit (AudioComponentInstance component) : AttaccaEffect (component), client_ (LinkClient::retain ())
+    {
+        CreateElements ();
+        registerViewHost (component, [this] { return extension_.isBoundToARA () ? 1 : 0; }, {});
+    }
+    ~LinkAudioUnit () override
+    {
+        unregisterViewHost (GetComponentInstance ());
+        LinkClient::release ();
+    }
 
     OSStatus GetPropertyInfo (AudioUnitPropertyID id, AudioUnitScope scope, AudioUnitElement element, UInt32& size, bool& writable) override
     {
@@ -195,12 +212,16 @@ public:
     {
         Boolean playing = false;
         Float64 sample = 0;
-        readTransport (playing, sample);
+        const bool hasTransport = readTransport (playing, sample);
         Float64 beat = -1, tempo = 0;
         if (CallHostBeatAndTempo (&beat, &tempo) != noErr)
             beat = -1, tempo = 0;
         const double rate = GetSampleRate ();
-        client_.setTransport (playing, rate > 0 ? sample / rate : 0, beat, tempo);
+        if (hasTransport)
+        {
+            const auto* controller = extension_.getDocumentController<LinkDocumentController> ();
+            client_.setTransport (playing, rate > 0 ? sample / rate : 0, beat, tempo, controller ? controller->id ().c_str () : nullptr);
+        }
 
         const UInt32 channels = out.mNumberBuffers;
         float* outputs[64];
@@ -209,7 +230,7 @@ public:
             outputs[c] = static_cast<float*> (out.mBuffers[c].mData);
         if (auto* renderer = extension_.getPlaybackRenderer<LinkPlaybackRenderer> ())
         {
-            renderer->render (outputs, static_cast<int> (n), rate, static_cast<int64_t> (sample), frames, playing);
+            renderer->render (outputs, static_cast<int> (n), rate, std::llround (sample), frames, playing);
         }
         else
         {
@@ -242,7 +263,7 @@ public:
     OSStatus RestoreState (CFPropertyListRef data) override
     {
         const OSStatus result = AUEffectBase::RestoreState (data);
-        if (std::string id; restoredText (data, id))
+        if (std::string id; restoredText (data, id) && !id.empty ())
             client_.setLinkedCapturer (id);
         return result;
     }
@@ -256,7 +277,12 @@ private:
 // hears through untouched and keeps it for Curator by song time (link_capture.h).
 class CaptureAudioUnit : public AttaccaEffect {
 public:
-    explicit CaptureAudioUnit (AudioComponentInstance component) : AttaccaEffect (component) { CreateElements (); }
+    explicit CaptureAudioUnit (AudioComponentInstance component) : AttaccaEffect (component)
+    {
+        CreateElements ();
+        registerViewHost (component, {}, [this] { return capturer_.id (); });
+    }
+    ~CaptureAudioUnit () override { unregisterViewHost (GetComponentInstance ()); }
 
     OSStatus Initialize () override
     {
@@ -358,12 +384,13 @@ public:
     {
         Boolean playing = false;
         Float64 sample = 0;
-        readTransport (playing, sample);
+        const bool hasTransport = readTransport (playing, sample);
         const float* inputs[64];
         const UInt32 n = std::min<UInt32> (in.mNumberBuffers, 64);
         for (UInt32 c = 0; c < n; ++c)
             inputs[c] = static_cast<const float*> (in.mBuffers[c].mData);
-        capturer_.process (inputs, static_cast<int> (n), frames, playing, static_cast<int64_t> (sample));
+        if (hasTransport)
+            capturer_.process (inputs, static_cast<int> (n), frames, playing, std::llround (sample));
         passThrough (in, out, frames);
         return noErr;
     }

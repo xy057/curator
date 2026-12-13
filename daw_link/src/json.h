@@ -120,6 +120,7 @@ private:
 // one object.
 inline bool readFlatObject (const std::string& text, std::map<std::string, std::string>& out)
 {
+    out.clear ();
     size_t i = 0;
     const size_t n = text.size ();
     auto space = [&] { while (i < n && (text[i] == ' ' || text[i] == '\t' || text[i] == '\r' || text[i] == '\n')) ++i; };
@@ -147,21 +148,65 @@ inline bool readFlatObject (const std::string& text, std::map<std::string, std::
                 case 'f': s += '\f'; break;
                 case 'u':
                 {
-                    if (i + 4 > n)
+                    auto readHex4 = [&] (unsigned& code) -> bool {
+                        if (i + 4 > n)
+                            return false;
+                        unsigned v = 0;
+                        for (size_t k = 0; k < 4; ++k)
+                        {
+                            const char h = text[i + k];
+                            unsigned d = 0;
+                            if (h >= '0' && h <= '9')
+                                d = static_cast<unsigned> (h - '0');
+                            else if (h >= 'a' && h <= 'f')
+                                d = static_cast<unsigned> (h - 'a' + 10);
+                            else if (h >= 'A' && h <= 'F')
+                                d = static_cast<unsigned> (h - 'A' + 10);
+                            else
+                                return false;
+                            v = (v << 4) | d;
+                        }
+                        i += 4;
+                        code = v;
+                        return true;
+                    };
+                    unsigned code = 0;
+                    if (!readHex4 (code))
                         return false;
-                    unsigned code = static_cast<unsigned> (std::strtoul (text.substr (i, 4).c_str (), nullptr, 16));
-                    i += 4;
-                    // UTF-8 of one code unit (paths Curator sends are its own, so no surrogate pairs are needed).
+                    // UTF-16 surrogate pair (\uD800..\uDBFF followed by \uDC00..\uDFFF) -> 4-byte UTF-8.
+                    if (code >= 0xd800 && code <= 0xdbff)
+                    {
+                        if (i + 2 > n || text[i] != '\\' || text[i + 1] != 'u')
+                            return false;
+                        i += 2;
+                        unsigned low = 0;
+                        if (!readHex4 (low) || low < 0xdc00 || low > 0xdfff)
+                            return false;
+                        code = 0x10000 + (((code - 0xd800) << 10) | (low - 0xdc00));
+                    }
+                    else if (code >= 0xdc00 && code <= 0xdfff)
+                    {
+                        return false;
+                    }
                     if (code < 0x80)
+                    {
                         s += static_cast<char> (code);
+                    }
                     else if (code < 0x800)
                     {
                         s += static_cast<char> (0xc0 | (code >> 6));
                         s += static_cast<char> (0x80 | (code & 0x3f));
                     }
-                    else
+                    else if (code < 0x10000)
                     {
                         s += static_cast<char> (0xe0 | (code >> 12));
+                        s += static_cast<char> (0x80 | ((code >> 6) & 0x3f));
+                        s += static_cast<char> (0x80 | (code & 0x3f));
+                    }
+                    else
+                    {
+                        s += static_cast<char> (0xf0 | (code >> 18));
+                        s += static_cast<char> (0x80 | ((code >> 12) & 0x3f));
                         s += static_cast<char> (0x80 | ((code >> 6) & 0x3f));
                         s += static_cast<char> (0x80 | (code & 0x3f));
                     }
@@ -235,7 +280,7 @@ inline bool readFlatObject (const std::string& text, std::map<std::string, std::
         else
         {
             const size_t start = i;
-            while (i < n && text[i] != ',' && text[i] != '}' && text[i] != ' ' && text[i] != '\n')
+            while (i < n && text[i] != ',' && text[i] != '}' && text[i] != ' ' && text[i] != '\t' && text[i] != '\r' && text[i] != '\n')
                 ++i;
             out[name] = text.substr (start, i - start);
         }

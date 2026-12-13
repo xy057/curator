@@ -57,6 +57,14 @@ public:
     // On the audio thread: [frames] frames into the [channels] buffers of [out], as the host
     // gives them for this block at [sampleRate], the first at song sample [songSample].
     void render (float* const* out, int channels, double sampleRate, int64_t songSample, int64_t frames, bool playing) noexcept;
+
+protected:
+    // ARA 2 allows add/removePlaybackRegion outside beginEditing/endEditing while rendering:
+    // isolate audio threads while _playbackRegions mutates.
+    void willAddPlaybackRegion (ARA::PlugIn::PlaybackRegion*) noexcept override;
+    void didAddPlaybackRegion (ARA::PlugIn::PlaybackRegion*) noexcept override;
+    void willRemovePlaybackRegion (ARA::PlugIn::PlaybackRegion*) noexcept override;
+    void didRemovePlaybackRegion (ARA::PlugIn::PlaybackRegion*) noexcept override;
 };
 
 // One DAW document as Curator sees it. After every edit the host makes it is read whole (the
@@ -75,9 +83,12 @@ public:
     // that gives its model-update interface; this one hears it from every DAW (ARA has each ask).
     void notifyModelUpdates () noexcept override;
 
-    // Renderers stay out of the model while the host edits it (and while samples are reallocated).
+    // Renderers stay out of the model while the host edits it (and while samples or regions mutate).
     bool rendererWillAccessModel () noexcept;
     void rendererDidAccessModel () noexcept;
+    void lockOutRenderers () noexcept;
+    void letRenderersIn () noexcept;
+    const std::string& id () const noexcept { return id_; }
 
 protected:
     void willBeginEditing () noexcept override;
@@ -107,6 +118,7 @@ private:
     struct ExportJob {
         bool stem { false };
         std::string id;
+        std::string req;
         double from { 0 }, length { 0 };
         uint64_t asked { 0 };
     };
@@ -114,8 +126,6 @@ private:
     void startRecording (const ExportJob& job);
     void startStem (const ExportJob& job);
     void stopExport (const LinkAudioSource* source);
-    void lockOutRenderers () noexcept;
-    void letRenderersIn () noexcept;
 
     std::string id_;
     LinkClient& client_;
@@ -153,9 +163,10 @@ private:
     std::vector<const LinkAudioSource*> using_;
     std::atomic<bool> busy_ { false };
     std::atomic<bool> cancelExport_ { false };
-    // The file being written, or last ("source:<id>", "track:<id>"): what Curator's `cancel` of
-    // a file ends. Under [exportMutex_].
+    // The file being written, or last ("source:<id>", "track:<id>") and its optional request ID:
+    // what Curator's `cancel` of a file ends. Under [exportMutex_].
     std::string exporting_;
+    std::string exportingReq_;
     // Which of Curator's connections this is (raised as one ends): a file asked on one gone
     // meanwhile is no one's to write, though it was taken up before word came. Under [exportMutex_].
     uint64_t connection_ { 0 };

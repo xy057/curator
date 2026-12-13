@@ -7,6 +7,7 @@
 #include <ws2tcpip.h>
 #else
 #include <arpa/inet.h>
+#include <fcntl.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
 #include <poll.h>
@@ -47,6 +48,18 @@ inline void close (Socket socket)
     ::closesocket (static_cast<SOCKET> (socket));
 #else
     ::close (static_cast<int> (socket));
+#endif
+}
+
+// Stops any send or receive under way on [socket] (before closing or shutting down).
+inline void shutdown (Socket socket)
+{
+    if (socket < 0)
+        return;
+#if defined(_WIN32)
+    ::shutdown (static_cast<SOCKET> (socket), SD_BOTH);
+#else
+    ::shutdown (static_cast<int> (socket), SHUT_RDWR);
 #endif
 }
 
@@ -140,6 +153,140 @@ inline bool readable (Socket socket, int milliseconds)
 #else
     pollfd p { static_cast<int> (socket), POLLIN, 0 };
     return ::poll (&p, 1, milliseconds) > 0 && (p.revents & (POLLIN | POLLHUP | POLLERR)) != 0;
+#endif
+}
+
+// Wakes a thread waiting in [waitReadable] without busy-polling: a non-blocking self-pipe on
+// POSIX, or a non-blocking loopback socket pair on Windows.
+class Waker {
+public:
+    Waker () = default;
+    ~Waker () { closeAll (); }
+    Waker (const Waker&) = delete;
+    Waker& operator= (const Waker&) = delete;
+
+    void open ()
+    {
+        if (read_ >= 0)
+            return;
+#if defined(_WIN32)
+        const Socket listener = ::socket (AF_INET, SOCK_STREAM, 0);
+        if (listener == static_cast<Socket> (INVALID_SOCKET))
+            return;
+        const uint16_t port = listen (listener);
+        if (port == 0)
+        {
+            close (listener);
+            return;
+        }
+        const Socket writer = ::socket (AF_INET, SOCK_STREAM, 0);
+        if (writer == static_cast<Socket> (INVALID_SOCKET) || !connect (writer, port))
+        {
+            if (writer != static_cast<Socket> (INVALID_SOCKET))
+                close (writer);
+            close (listener);
+            return;
+        }
+        const Socket reader = accept (listener);
+        close (listener);
+        if (reader < 0)
+        {
+            close (writer);
+            return;
+        }
+        u_long nonBlocking = 1;
+        ::ioctlsocket (static_cast<SOCKET> (reader), FIONBIO, &nonBlocking);
+        ::ioctlsocket (static_cast<SOCKET> (writer), FIONBIO, &nonBlocking);
+        read_ = reader;
+        write_ = writer;
+#else
+        int fds[2] { -1, -1 };
+        if (::pipe (fds) != 0)
+            return;
+        for (int fd : fds)
+        {
+            const int flags = ::fcntl (fd, F_GETFL, 0);
+            if (flags >= 0)
+                ::fcntl (fd, F_SETFL, flags | O_NONBLOCK);
+            ::fcntl (fd, F_SETFD, FD_CLOEXEC);
+        }
+        read_ = fds[0];
+        write_ = fds[1];
+#endif
+    }
+
+    void closeAll ()
+    {
+        if (read_ >= 0)
+            close (read_);
+        if (write_ >= 0)
+            close (write_);
+        read_ = write_ = none;
+    }
+
+    Socket readFd () const noexcept { return read_; }
+
+    void wake () noexcept
+    {
+        if (write_ < 0)
+            return;
+        const char b = 1;
+#if defined(_WIN32)
+        ::send (static_cast<SOCKET> (write_), &b, 1, 0);
+#else
+        (void) ::write (static_cast<int> (write_), &b, 1);
+#endif
+    }
+
+    void drain () noexcept
+    {
+        if (read_ < 0)
+            return;
+        char buf[64];
+#if defined(_WIN32)
+        while (::recv (static_cast<SOCKET> (read_), buf, sizeof buf, 0) > 0)
+        {
+        }
+#else
+        while (::read (static_cast<int> (read_), buf, sizeof buf) > 0)
+        {
+        }
+#endif
+    }
+
+private:
+    Socket read_ { none }, write_ { none };
+};
+
+// Waits up to [milliseconds] (< 0: indefinitely) until [socket] is readable/closed or [waker]
+// is signalled. Returns true when [socket] has something to read (or closed/failed).
+inline bool waitReadable (Socket socket, Waker& waker, int milliseconds)
+{
+    const Socket wakeFd = waker.readFd ();
+    if (wakeFd < 0)
+        return readable (socket, milliseconds < 0 ? 50 : milliseconds);
+#if defined(_WIN32)
+    WSAPOLLFD p[2] {
+        { static_cast<SOCKET> (socket), POLLRDNORM, 0 },
+        { static_cast<SOCKET> (wakeFd), POLLRDNORM, 0 },
+    };
+    const int r = ::WSAPoll (p, 2, milliseconds);
+    if (r <= 0)
+        return false;
+    if (p[1].revents & (POLLRDNORM | POLLHUP | POLLERR))
+        waker.drain ();
+    return (p[0].revents & (POLLRDNORM | POLLHUP | POLLERR)) != 0;
+#else
+    pollfd p[2] {
+        { static_cast<int> (socket), POLLIN, 0 },
+        { static_cast<int> (wakeFd), POLLIN, 0 },
+    };
+    const int r = ::poll (p, 2, milliseconds);
+    if (r <= 0)
+        return false;
+    if (p[1].revents & (POLLIN | POLLHUP | POLLERR))
+        waker.drain ();
+    return (p[0].revents & (POLLIN | POLLHUP | POLLERR)) != 0;
 #endif
 }
 

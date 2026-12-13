@@ -297,16 +297,25 @@ public:
     static FUnknown* create (void*) { return static_cast<Vst::IAudioProcessor*> (new LinkProcessor); }
     static FUnknown* createController (void*) { return static_cast<Vst::IEditController*> (new LinkController); }
 
+    tresult PLUGIN_API setBusArrangements (Vst::SpeakerArrangement* inputs, int32 numIns, Vst::SpeakerArrangement* outputs, int32 numOuts) override
+    {
+        // ARA playback renderers may have 0 inputs and 1 output; otherwise match in and out.
+        if (numIns == 0 && numOuts == 1 && Vst::SpeakerArr::getChannelCount (outputs[0]) != 0)
+            return AudioEffect::setBusArrangements (inputs, numIns, outputs, numOuts);
+        return LinkEffect::setBusArrangements (inputs, numIns, outputs, numOuts);
+    }
+
     tresult PLUGIN_API process (Vst::ProcessData& data) override
     {
-        if (const auto* context = data.processContext)
+        if (const auto* context = data.processContext; context && data.processMode != Vst::kOffline)
         {
             const bool playing = (context->state & Vst::ProcessContext::kPlaying) != 0;
             const double rate = context->sampleRate > 0 ? context->sampleRate : processSetup.sampleRate;
             const double seconds = rate > 0 ? static_cast<double> (context->projectTimeSamples) / rate : 0;
             const double quarters = (context->state & Vst::ProcessContext::kProjectTimeMusicValid) ? context->projectTimeMusic : -1;
             const double tempo = (context->state & Vst::ProcessContext::kTempoValid) ? context->tempo : 0;
-            client_.setTransport (playing, seconds, quarters, tempo);
+            const auto* controller = extension_.getDocumentController<LinkDocumentController> ();
+            client_.setTransport (playing, seconds, quarters, tempo, controller ? controller->id ().c_str () : nullptr);
         }
 
         if (!data.outputs || data.numOutputs == 0 || data.outputs[0].numChannels == 0)
@@ -352,7 +361,7 @@ public:
     tresult PLUGIN_API setState (IBStream* stream) override
     {
         std::string id;
-        if (readState (stream, id))
+        if (readState (stream, id) && !id.empty ())
             client_.setLinkedCapturer (id);
         return kResultOk;
     }
@@ -500,14 +509,16 @@ DEF_CLASS_IID (ARA::IPlugInEntryPoint2)
 BEGIN_FACTORY_DEF (LINK_VENDOR, LINK_URL, LINK_EMAIL)
 
 #if LINK_VST3_CAPTURER
+    // Not kDistributable: the edit controller view shares in-process LinkClient/Capturer state
+    // with the processor.
     DEF_CLASS2 (INLINE_UID_FROM_FUID (attacca::CaptureProcessor::classID ()), PClassInfo::kManyInstances, kVstAudioEffectClass, LINK_CAPTURER_NAME,
-                Vst::kDistributable, "Fx|Analyzer", LINK_VERSION_TEXT, kVstVersionString, attacca::CaptureProcessor::create)
+                0, "Fx|Analyzer", LINK_VERSION_TEXT, kVstVersionString, attacca::CaptureProcessor::create)
 
     DEF_CLASS2 (INLINE_UID_FROM_FUID (attacca::CaptureProcessor::controllerID ()), PClassInfo::kManyInstances, kVstComponentControllerClass, LINK_CAPTURER_NAME,
                 0, "", LINK_VERSION_TEXT, kVstVersionString, attacca::CaptureProcessor::createController)
 #else
     DEF_CLASS2 (INLINE_UID_FROM_FUID (attacca::LinkProcessor::classID ()), PClassInfo::kManyInstances, kVstAudioEffectClass, LINK_NAME,
-                Vst::kDistributable, "Fx|OnlyARA", LINK_VERSION_TEXT, kVstVersionString, attacca::LinkProcessor::create)
+                0, "Fx|OnlyARA", LINK_VERSION_TEXT, kVstVersionString, attacca::LinkProcessor::create)
 
     DEF_CLASS2 (INLINE_UID_FROM_FUID (attacca::LinkProcessor::controllerID ()), PClassInfo::kManyInstances, kVstComponentControllerClass, LINK_NAME,
                 0, "", LINK_VERSION_TEXT, kVstVersionString, attacca::LinkProcessor::createController)

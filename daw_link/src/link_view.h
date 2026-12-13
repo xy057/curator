@@ -34,4 +34,12 @@ constexpr unsigned audioUnitPropertyBoundToARA = 70001;
 // The Audio Unit property (global scope, a CFStringRef the caller releases): Attacca Capturer's ID.
 constexpr unsigned audioUnitPropertyCapturerID = 70002;
 
+// Thread-safe host-instance registry for views that outlive their Audio Unit instance: each AU
+// registers its callbacks on creation and unregisters on destruction (synchronised with queries),
+// so a Cocoa view's timer never dereferences a disposed AudioUnit pointer.
+void registerViewHost (void* key, std::function<int ()> bound, std::function<std::string ()> capturerId);
+void unregisterViewHost (void* key);
+int queryViewHostBound (void* key);
+std::string queryViewHostCapturerId (void* key);
+
 }  // namespace attacca

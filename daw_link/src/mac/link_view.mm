@@ -330,26 +330,16 @@ int installedVersion ()
         CFRelease (name);
     }
     LinkStatusView* view = [[LinkStatusView alloc] initWithFrame:NSMakeRect (0, 0, attacca::statusViewWidth, attacca::statusViewHeight) capturer:capturer];
-    // Attacca's own: bound to ARA or on an insert only, as the instance says.
+    // Attacca's own: bound to ARA or on an insert only, queried via the liveness registry so a
+    // view outliving its AudioUnit never dereferences a disposed AudioComponentInstance.
     if (!capturer && unit)
     {
-        [view setBound:[unit] () -> int {
-            UInt32 bound = 0, size = sizeof bound;
-            return AudioUnitGetProperty (unit, attacca::audioUnitPropertyBoundToARA, kAudioUnitScope_Global, 0, &bound, &size) == noErr ? static_cast<int> (bound) : -1;
-        }];
+        [view setBound:[unit] () -> int { return attacca::queryViewHostBound (unit); }];
     }
-    // The Capturer's: its ID, as the instance says (whether it is linked).
+    // The Capturer's: its ID, via the liveness registry (whether it is linked).
     if (capturer && unit)
     {
-        [view setCapturerId:[unit] () -> std::string {
-            CFStringRef id = nullptr;
-            UInt32 size = sizeof id;
-            if (AudioUnitGetProperty (unit, attacca::audioUnitPropertyCapturerID, kAudioUnitScope_Global, 0, &id, &size) != noErr || !id)
-                return {};
-            std::string text = [(__bridge NSString*) id UTF8String] ?: "";
-            CFRelease (id);
-            return text;
-        }];
+        [view setCapturerId:[unit] () -> std::string { return attacca::queryViewHostCapturerId (unit); }];
     }
     return view;
 }
