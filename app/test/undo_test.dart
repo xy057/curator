@@ -822,9 +822,25 @@ void main() {
       await expectLater(lost, throwsA(isA<DawLinkException>().having((e) => e.reason, 'reason', 'gone')));
       final asked = link.recording(session, 'doc', 'take-1');
       expect(await heard.moveNext(), isTrue);
-      expect(jsonDecode(heard.current), {'t': 'export', 'document': 'doc', 'source': 'take-1'});
-      say({'t': 'exported', 'document': 'doc', 'source': 'take-1', 'path': '/tmp/Take 1.wav'});
+      final askedMsg = jsonDecode(heard.current) as Map<String, Object?>;
+      expect(askedMsg, {'t': 'export', 'document': 'doc', 'source': 'take-1', 'req': askedMsg['req']});
+      say({'t': 'exported', 'document': 'doc', 'source': 'take-1', 'req': askedMsg['req'], 'path': '/tmp/Take 1.wav'});
       expect(await asked, '/tmp/Take 1.wav');
+      // Cancel + immediate retry with `req`: stale answer from the cancelled request is ignored.
+      final first = link.recording(session, 'doc', 'take-1');
+      final firstCancelled = expectLater(first, throwsA(isA<DawLinkException>().having((e) => e.reason, 'reason', 'cancelled')));
+      expect(await heard.moveNext(), isTrue);
+      final firstReq = (jsonDecode(heard.current) as Map)['req'] as String;
+      link.cancelRecording(session, 'doc', 'take-1');
+      expect(await heard.moveNext(), isTrue);
+      expect(jsonDecode(heard.current), {'t': 'cancel', 'document': 'doc', 'source': 'take-1', 'req': firstReq});
+      await firstCancelled;
+      final second = link.recording(session, 'doc', 'take-1');
+      expect(await heard.moveNext(), isTrue);
+      final secondReq = (jsonDecode(heard.current) as Map)['req'] as String;
+      say({'t': 'exported', 'document': 'doc', 'source': 'take-1', 'req': firstReq, 'path': '/tmp/Stale.wav'});
+      say({'t': 'exported', 'document': 'doc', 'source': 'take-1', 'req': secondReq, 'path': '/tmp/Fresh.wav'});
+      expect(await second, '/tmp/Fresh.wav');
 
       // Attacca's recording, loaded: its take marked as Attacca's, one a project: taken again
       // (another take picked by then) it goes back into that take; a file's goes into the
@@ -929,23 +945,27 @@ void main() {
       // The whole recording's length (lined up with it), only the region the DAW plays to be heard.
       final mix = link.capture(session, 'doc', capturer,
           from: 0.5, length: 60, played: (start: 1, end: 60), name: 'Take 1', progress: heardSoFar.add);
-      expect(await told(toMixer),
-          {'t': 'capture', 'document': 'doc', 'capturer': 'cap', 'from': 0.5, 'length': 60, 'name': 'Take 1', 'start': 1, 'end': 60});
+      final mixMsg = await told(toMixer) as Map<String, Object?>;
+      expect(mixMsg,
+          {'t': 'capture', 'document': 'doc', 'capturer': 'cap', 'from': 0.5, 'length': 60, 'name': 'Take 1', 'start': 1, 'end': 60, 'req': mixMsg['req']});
       expect(await told(heard), {'t': 'stop', 'document': 'doc'}, reason: 'what rings from before isn’t the mix');
-      mixerSays({'t': 'ready', 'document': 'doc', 'capturer': 'cap'});
+      mixerSays({'t': 'ready', 'document': 'doc', 'capturer': 'cap', 'req': mixMsg['req']});
       expect(await told(heard), {'t': 'play', 'document': 'doc', 'at': 0}, reason: 'once ready, a second before the region');
-      mixerSays({'t': 'progress', 'document': 'doc', 'capturer': 'cap', 'done': 0.25});
-      mixerSays({'t': 'captured', 'document': 'doc', 'capturer': 'cap', 'path': '/tmp/Mix.wav'});
+      mixerSays({'t': 'progress', 'document': 'doc', 'capturer': 'cap', 'req': mixMsg['req'], 'done': 0.25});
+      mixerSays({'t': 'captured', 'document': 'doc', 'capturer': 'cap', 'req': mixMsg['req'], 'path': '/tmp/Mix.wav'});
       expect(await mix, '/tmp/Mix.wav');
       expect(heardSoFar, [0.25]);
       expect(await told(heard), {'t': 'stop', 'document': 'doc'});
       final cancelled = link.capture(session, 'doc', capturer, from: 0.5, length: 60, name: 'Take 1');
-      expect(await told(toMixer), containsPair('t', 'capture'));
+      final cancelFailed = expectLater(cancelled, throwsA(isA<DawLinkException>().having((e) => e.reason, 'reason', 'cancelled')));
+      final cancelAsk = await told(toMixer) as Map<String, Object?>;
+      expect(cancelAsk, containsPair('t', 'capture'));
       expect(await told(heard), containsPair('t', 'stop'));
       link.cancelCapture('doc', capturer);
-      expect(await told(toMixer), {'t': 'cancel', 'document': 'doc', 'capturer': 'cap'});
-      mixerSays({'t': 'captured', 'document': 'doc', 'capturer': 'cap', 'error': 'cancelled'});
-      await expectLater(cancelled, throwsA(isA<DawLinkException>().having((e) => e.reason, 'reason', 'cancelled')));
+      expect(await told(toMixer), {'t': 'cancel', 'document': 'doc', 'capturer': 'cap', 'req': cancelAsk['req']});
+      // Fails immediately without waiting for the plug-in's cancelled reply.
+      await cancelFailed;
+      mixerSays({'t': 'captured', 'document': 'doc', 'capturer': 'cap', 'req': cancelAsk['req'], 'error': 'cancelled'});
       expect(await told(heard), {'t': 'stop', 'document': 'doc'}, reason: 'cancelled before ready: never played, stopped');
       // The document closing under a capture: it fails as gone, and the Capturer is told to let it go.
       final orphan = link.capture(session, 'doc', capturer, from: 0.5, length: 60, name: 'Take 1');
@@ -1078,6 +1098,11 @@ void main() {
       final versionTxt = File('$plugIns/VST3/Attacca.vst3/Contents/Resources/version.txt');
       final changesBefore = AttaccaPlugIns.changes.value;
       expect((AttaccaPlugIns.outdated(folder: plugIns), AttaccaPlugIns.newer(folder: plugIns), await AttaccaPlugIns.update(folder: plugIns)), (false, false, false));
+      // A missing companion bundle (Attacca Capturer) is detected as incomplete and repaired.
+      Directory('$plugIns/VST3/Attacca Capturer.vst3').deleteSync(recursive: true);
+      expect(AttaccaPlugIns.outdated(folder: plugIns), isTrue);
+      File('$plugIns/VST3/Attacca Capturer.vst3/Contents/x86_64-win/Attacca Capturer.vst3').createSync(recursive: true);
+      expect(AttaccaPlugIns.outdated(folder: plugIns), isFalse);
       versionTxt.writeAsStringSync('${attaccaVersion + 1}\n');
       expect((AttaccaPlugIns.outdated(folder: plugIns), AttaccaPlugIns.newer(folder: plugIns), await AttaccaPlugIns.update(folder: plugIns)), (false, true, false));
       expect(AttaccaPlugIns.installedVersion(folder: plugIns), attaccaVersion + 1, reason: 'a newer one stays');

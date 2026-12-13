@@ -19,6 +19,7 @@ class DawEditing {
   DawLink? _link;
   DawFollow? _follow;
   DawSession? _session;
+  String? _activeRegion;
 
   /// The project's name, told the DAW followed (its Attacca window shows it).
   String get name => _name;
@@ -107,6 +108,7 @@ class DawEditing {
     _session?.transport.removeListener(_transportChanged);
     _session = null;
     _follow = null;
+    _activeRegion = null;
     _seekTimer?.cancel();
     _seekTo = _seekSent = null;
     _sinceSeek
@@ -126,8 +128,9 @@ class DawEditing {
     _take();
   }
 
-  /// The region followed in the document as it is.
-  DawRegion? _regionIn(DawDocument d) => d.region(_follow!.region) ?? d.regionsOf(_follow!.source).firstOrNull;
+  /// The region followed in the document as it is: explicit region, else the active one last
+  /// heard from the DAW's transport, else the first playing the recording.
+  DawRegion? _regionIn(DawDocument d) => d.region(_follow!.region) ?? d.region(_activeRegion) ?? d.regionsOf(_follow!.source).firstOrNull;
 
   /// The region followed, in its document as it is now; null when nothing is followed or the
   /// document isn't open.
@@ -171,8 +174,11 @@ class DawEditing {
   void _transportChanged() {
     final f = _follow, t = _session?.transport.value, found = document;
     if (f == null || !f.transport || t == null || found == null) return;
+    // Ignore transport updates explicitly tagged for a different document open in the same DAW.
+    if (t.document != null && t.document != f.document) return;
     final region = found.$2.regionAt(f.source, t.seconds);
     if (region == null) return;
+    _activeRegion = region.id;
     if (!t.playing && !_editor.playback.followsDaw && _sinceSeek.isRunning && _sinceSeek.elapsed < _echo) return;
     // The DAW is where it says, not where it was last asked to be: that place asked again is asked.
     _seekSent = null;

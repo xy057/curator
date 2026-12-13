@@ -7203,3 +7203,15 @@ msgstr ""
 #: lib/lilypond_editor.dart
 msgid "Show Preview Beside"
 msgstr ""
+
+#: lib/daw_follow_dialog.dart
+msgid "The DAW didn’t finish playing it in time."
+msgstr ""
+
+#: lib/daw_follow_dialog.dart
+msgid "Audio was dropped while capturing."
+msgstr ""
+
+#: lib/main.dart
+msgid "Couldn’t listen for Attacca: {problem}"
+msgstr ""

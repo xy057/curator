@@ -154,7 +154,24 @@ void main() {
     });
     expect(rough.contexts.single.tempo, [(seconds: 0.0, quarter: 0.0), (seconds: 2.0, quarter: 4.0), (seconds: 6.0, quarter: 10.0)]);
     expect((rough.contexts.single.bars.length, rough.regions.single.id), (1, 'r'));
-    expect(dawTransportOf({'playing': true, 'seconds': 2.5, 'quarters': -1, 'tempo': 0}), (playing: true, seconds: 2.5, quarters: null, tempo: 0.0));
+    expect(dawTransportOf({'playing': true, 'seconds': 2.5, 'quarters': -1, 'tempo': 0}),
+        (playing: true, seconds: 2.5, quarters: null, tempo: 0.0, document: null));
+    expect(dawTransportOf({'playing': true, 'seconds': 1.0, 'quarters': 2, 'tempo': 120, 'document': 'd1'}),
+        (playing: true, seconds: 1.0, quarters: 2.0, tempo: 120.0, document: 'd1'));
+    // Duplicate bar signatures at the same quarter don't waste a bar count, and a first signature
+    // after quarter 0 assumes 4/4 before it.
+    final dupBars = DawContext(id: 'dup', bars: const [(numerator: 4, denominator: 4, quarter: 0), (numerator: 3, denominator: 4, quarter: 0)]);
+    expect([for (final b in [1, 2, 3]) dupBars.barStart(b)], [0.0, 3.0, 6.0]);
+    final lateBars = DawContext(id: 'late', bars: const [(numerator: 3, denominator: 4, quarter: 4)]);
+    expect([for (final b in [1, 2, 3]) lateBars.barStart(b)], [0.0, 4.0, 7.0]);
+    final split = DawDocument.fromJson({
+      'id': 'split',
+      'regions': [
+        {'id': 'r1', 'source': 's', 'start': 1, 'length': 2, 'from': 0, 'span': 2},
+        {'id': 'r2', 'source': 's', 'start': 5, 'length': 3, 'from': 2, 'span': 3},
+      ],
+    });
+    expect(split.spanOf('s'), (start: 1.0, end: 8.0));
   });
 }
 
