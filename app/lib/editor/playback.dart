@@ -118,8 +118,10 @@ class Playback {
     } else if (_daw || seconds != _dawAt) {
       final ran = _daw;
       _daw = false;
-      _seekHere(seconds);
-      _editor.viewport.follow(time.value);
+      if (!_scrubbing) {
+        _seekHere(seconds);
+        _editor.viewport.follow(time.value);
+      }
       if (ran) _ranChanged();
     }
     _dawAt = seconds;

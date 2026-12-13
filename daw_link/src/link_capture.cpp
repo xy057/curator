@@ -32,6 +32,11 @@ constexpr float quietLevel = 1.0e-4f;
 constexpr double quietSeconds = 0.25;
 constexpr auto idleWait = std::chrono::seconds (1), longestWait = std::chrono::seconds (8);
 
+// Default inactivity timeout once a capture is listening: 30 s after playback stalls, or 60 s
+// if the DAW never starts playing at all (prevents hanging forever on a partial pass).
+constexpr double defaultStallSeconds = 30.0;
+constexpr double defaultStartSeconds = 60.0;
+
 // The audio thread hands what it hears over in blocks of at most this many frames.
 constexpr int64_t blockFrames = 512;
 
@@ -42,11 +47,13 @@ constexpr int64_t blockFrames = 512;
 // done once every frame has been heard. The audio thread puts blocks in a ring; a thread of
 // its own writes them out.
 struct Capture {
-    std::string document, path;
+    std::string document, path, req;
     int channels { 2 };
     // Where each channel is heard, the file's in WAV's order: its channel c the DAW's from[c].
     SpeakerLayout layout;
     double rate { 44100 };
+    double stallSeconds { defaultStallSeconds };
+    double startSeconds { defaultStartSeconds };
     int64_t start { 0 }, frames { 0 };
     int64_t headerBytes { 0 };  // the file's header (RF64's is longer than RIFF's): its samples after it
     std::fstream file;  // the writer's alone, once it runs
@@ -65,6 +72,8 @@ struct Capture {
     std::map<int64_t, int64_t> heard;
     int64_t heardCount { 0 }, heardAtStart { 0 };
     std::atomic<bool> cancel { false };
+    std::atomic<bool> overflow { false };
+    std::atomic<bool> sawPlaying { false };
 
     // Whether it keeps what the DAW plays yet (once the DAW stopped and fell quiet); till then,
     // how many frames the DAW has been stopped and quiet, and how many blocks it was given.
@@ -80,7 +89,11 @@ struct Capture {
         for (int c = 0; !playing && c < inChannels; ++c)
         {
             for (int64_t i = 0; in[c] && i < count; ++i)
-                peak = std::max (peak, std::abs (in[c][i]));
+            {
+                const float s = in[c][i];
+                // Treat non-finite samples (NaN/Inf from an upstream insert) as non-quiet.
+                peak = std::isfinite (s) ? std::max (peak, std::abs (s)) : 1.0f;
+            }
         }
         const int64_t q = quiet.load (std::memory_order_relaxed);
         quiet.store (playing || peak >= quietLevel ? 0 : q + count, std::memory_order_relaxed);
@@ -90,13 +103,17 @@ struct Capture {
     // The audio thread's side: the part of [frames] at song sample [song] inside the span.
     void push (const float* const* in, int inChannels, int64_t count, int64_t song) noexcept
     {
+        sawPlaying.store (true, std::memory_order_relaxed);
         const int64_t first = std::max (song, start), last = std::min (song + count, start + frames);
         for (int64_t s = first; s < last;)
         {
             const int64_t n = std::min (blockFrames, last - s);
             const uint64_t h = head.load (std::memory_order_relaxed);
             if (h - tail.load (std::memory_order_acquire) >= slots)
-                return;  // full: what isn't kept is heard again when the DAW plays it again
+            {
+                overflow.store (true, std::memory_order_release);
+                return;
+            }
             const size_t slot = static_cast<size_t> (h % slots);
             blocks[slot] = { s - start, n };
             float* out = samples.data () + slot * static_cast<size_t> (blockFrames * channels);
@@ -160,6 +177,17 @@ Capturer::~Capturer ()
 
 bool Capturer::busy () noexcept { return capturing.load () > 0; }
 
+bool Capturer::busy (const std::string& id) noexcept
+{
+    if (id.empty ())
+        return busy ();
+    std::lock_guard<std::mutex> lock (registryMutex);
+    for (const auto* c : registry)
+        if (c->id_ == id)
+            return c->capturing_.load (std::memory_order_relaxed);
+    return false;
+}
+
 std::string Capturer::id () const
 {
     std::lock_guard<std::mutex> lock (registryMutex);
@@ -198,13 +226,23 @@ void Capturer::setName (const std::string& name)
 
 void Capturer::prepare (double sampleRate, const SpeakerLayout& layout)
 {
+    bool changed = false;
     if (sampleRate > 0)
-        sampleRate_.store (sampleRate);
+    {
+        if (sampleRate_.exchange (sampleRate) != sampleRate)
+            changed = true;
+    }
     if (layout.channels > 0)
     {
         std::lock_guard<std::mutex> lock (registryMutex);
+        if (layout_.channels != layout.channels || layout_.mask != layout.mask || layout_.from != layout.from)
+            changed = true;
         layout_ = layout;
     }
+    // If the bus format changed while a capture is running, cancel it cleanly instead of writing
+    // mismatched sample-rate or channel data into the WAV.
+    if (changed)
+        requestStop ();
     publishAll ();
 }
 
@@ -242,11 +280,12 @@ void Capturer::onMessage (const Message& message)
 {
     auto field = [&] (const char* key) { return fieldOf (message, key); };
     const std::string *t = field ("t"), *capturer = field ("capturer"), *document = field ("document");
-    // Curator gone: no one waits for what it asked.
+    // Curator gone: signal any capture under way to stop without blocking the network thread.
     if (t && *t == "disconnected")
-        return finish ();
+        return requestStop ();
     if (!t || !capturer || *capturer != id () || !document)
         return;
+    const std::string req = field ("req") ? *field ("req") : std::string ();
     if (*t == "capture" && field ("from") && field ("length"))
     {
         const double from = numberOf (message, "from", 0), length = numberOf (message, "length", 0);
@@ -255,20 +294,23 @@ void Capturer::onMessage (const Message& message)
         double playedEnd = numberOf (message, "end", from + length);
         if (!std::isfinite (played) || !std::isfinite (playedEnd))
             played = from, playedEnd = from + length;
+        const double timeout = numberOf (message, "timeout", 0);
         if (std::isfinite (from) && std::isfinite (length))
-            start (*document, from, length, field ("name") ? *field ("name") : std::string (), played, playedEnd);
+            start (*document, from, length, field ("name") ? *field ("name") : std::string (), played, playedEnd, req,
+                   std::isfinite (timeout) && timeout > 0 ? timeout : 0);
     }
     else if (*t == "cancel")
     {
-        finish ();
+        requestStop (req);
     }
 }
 
-void Capturer::start (const std::string& document, double from, double length, const std::string& name, double played, double playedEnd)
+void Capturer::start (const std::string& document, double from, double length, const std::string& name, double played, double playedEnd,
+                      const std::string& req, double timeoutSeconds)
 {
     std::lock_guard<std::mutex> lock (mutex_);
     const std::string me = id ();
-    auto reply = [this, document, me] (const char* key, const std::string& value) { client_.answer ("captured", document, "capturer", me, key, value); };
+    auto reply = [this, document, me, req] (const char* key, const std::string& value) { client_.answer ("captured", document, "capturer", me, key, value, req); };
 
     // One at a time: one under way ends first.
     if (capture_)
@@ -281,6 +323,12 @@ void Capturer::start (const std::string& document, double from, double length, c
 
     auto capture = std::make_unique<Capture> ();
     capture->document = document;
+    capture->req = req;
+    if (timeoutSeconds > 0)
+    {
+        capture->stallSeconds = timeoutSeconds;
+        capture->startSeconds = timeoutSeconds;
+    }
     {
         std::lock_guard<std::mutex> lock (registryMutex);
         capture->layout = layout_;
@@ -349,25 +397,46 @@ void Capturer::start (const std::string& document, double from, double length, c
     capture->heardAtStart = capture->heardCount;
 
     Capture* c = capture.get ();
-    auto write = [this, c, reply, partial, me] {
-        bool ok = true, memory = true;
+    auto write = [this, c, reply, partial, me, req] {
+        bool ok = true, memory = true, timedOut = false, overflowed = false;
         const auto begun = std::chrono::steady_clock::now ();
-        auto said = begun, called = begun;
+        auto said = begun, called = begun, lastProgress = begun;
         uint64_t calls = 0;
+        int64_t lastHeard = c->heardCount;
         while (!c->cancel.load () && ok && c->heardCount < c->frames)
         {
+            if (c->overflow.load (std::memory_order_acquire))
+            {
+                ok = false;
+                overflowed = true;
+                break;
+            }
+            const auto now = std::chrono::steady_clock::now ();
             if (!c->listening.load (std::memory_order_relaxed))
             {
-                const auto now = std::chrono::steady_clock::now ();
                 if (const uint64_t n = c->calls.load (std::memory_order_relaxed); n != calls)
                     calls = n, called = now;
                 if (c->quiet.load (std::memory_order_relaxed) >= std::llround (quietSeconds * c->rate) || now - called > idleWait || now - begun > longestWait)
                 {
                     // Curator has the DAW play once told.
                     c->listening.store (true, std::memory_order_release);
+                    lastProgress = now;
                     JsonWriter ready;
-                    ready.object ().field ("t", "ready").field ("document", c->document).field ("capturer", me).endObject ();
+                    ready.object ().field ("t", "ready").field ("document", c->document).field ("capturer", me);
+                    if (!req.empty ())
+                        ready.field ("req", req);
+                    ready.endObject ();
                     client_.send (ready.text ());
+                }
+            }
+            else
+            {
+                const double limit = c->sawPlaying.load (std::memory_order_relaxed) ? c->stallSeconds : c->startSeconds;
+                if (std::chrono::duration<double> (now - lastProgress).count () >= limit)
+                {
+                    ok = false;
+                    timedOut = true;
+                    break;
                 }
             }
             const uint64_t t = c->tail.load (std::memory_order_relaxed);
@@ -387,6 +456,11 @@ void Capturer::start (const std::string& document, double from, double length, c
                 try
                 {
                     c->hear (block.at, block.n);
+                    if (c->heardCount > lastHeard)
+                    {
+                        lastHeard = c->heardCount;
+                        lastProgress = std::chrono::steady_clock::now ();
+                    }
                 }
                 catch (const std::bad_alloc&)
                 {
@@ -398,7 +472,8 @@ void Capturer::start (const std::string& document, double from, double length, c
             {
                 said = std::chrono::steady_clock::now ();
                 client_.progress (c->document, "capturer", me,
-                                  static_cast<double> (c->heardCount - c->heardAtStart) / static_cast<double> (std::max<int64_t> (1, c->frames - c->heardAtStart)));
+                                  static_cast<double> (c->heardCount - c->heardAtStart) / static_cast<double> (std::max<int64_t> (1, c->frames - c->heardAtStart)),
+                                  req);
             }
         }
         // The audio thread lets go of it before it goes.
@@ -415,10 +490,12 @@ void Capturer::start (const std::string& document, double from, double length, c
         else
         {
             removeFile (partial);
-            reply ("error", c->cancel.load () ? "cancelled" : !memory ? "out of memory" : "unwritable");
+            reply ("error", c->cancel.load () ? "cancelled" : overflowed ? "overflow" : timedOut ? "timeout" : !memory ? "out of memory" : "unwritable");
         }
+        capturing_.store (false, std::memory_order_relaxed);
         capturing.fetch_sub (1);
     };
+    capturing_.store (true, std::memory_order_relaxed);
     capturing.fetch_add (1);
     live_.store (c);
     try
@@ -432,12 +509,20 @@ void Capturer::start (const std::string& document, double from, double length, c
         live_.store (nullptr);
         while (processing_.load () != 0)
             std::this_thread::yield ();
+        capturing_.store (false, std::memory_order_relaxed);
         capturing.fetch_sub (1);
         c->file.close ();
         removeFile (partial);
         return reply ("error", "out of memory");
     }
     capture_ = std::move (capture);
+}
+
+void Capturer::requestStop (const std::string& req)
+{
+    std::lock_guard<std::mutex> lock (mutex_);
+    if (capture_ && (req.empty () || capture_->req == req))
+        capture_->cancel.store (true);
 }
 
 void Capturer::finish ()

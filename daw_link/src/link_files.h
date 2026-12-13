@@ -265,8 +265,12 @@ struct SpeakerLayout {
                 b = label == kAudioChannelLabel_LeftSurround ? 9 : 10;
             switch (label)
             {
-                case kAudioChannelLabel_RearSurroundLeft: b = 4; break;
-                case kAudioChannelLabel_RearSurroundRight: b = 5; break;
+                case kAudioChannelLabel_RearSurroundLeft:
+                case kAudioChannelLabel_LeftBackSurround: b = 4; break;
+                case kAudioChannelLabel_RearSurroundRight:
+                case kAudioChannelLabel_RightBackSurround: b = 5; break;
+                case kAudioChannelLabel_LeftSideSurround: b = 9; break;
+                case kAudioChannelLabel_RightSideSurround: b = 10; break;
                 case kAudioChannelLabel_Mono: b = 2; break;
                 case kAudioChannelLabel_CenterSurroundDirect: b = 8; break;
                 case kAudioChannelLabel_LeftTopRear: b = 15; break;

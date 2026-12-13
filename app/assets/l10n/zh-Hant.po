@@ -7219,3 +7219,15 @@ msgstr "將預覽移至下方"
 #: lib/lilypond_editor.dart
 msgid "Show Preview Beside"
 msgstr "將預覽移至右側"
+
+#: lib/daw_follow_dialog.dart
+msgid "The DAW didn’t finish playing it in time."
+msgstr "DAW 未在時限內播放完畢。"
+
+#: lib/daw_follow_dialog.dart
+msgid "Audio was dropped while capturing."
+msgstr "擷取期間遺失了音訊。"
+
+#: lib/main.dart
+msgid "Couldn’t listen for Attacca: {problem}"
+msgstr "無法監聽 Attacca：{problem}"

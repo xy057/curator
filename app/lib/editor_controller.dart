@@ -2970,6 +2970,7 @@ class EditorController extends ChangeNotifier {
   String? _text;
 
   bool _disposed = false;
+  bool get isDisposed => _disposed;
 
   @override
   void dispose() {

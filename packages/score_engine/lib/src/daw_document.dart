@@ -101,6 +101,19 @@ class DawDocument {
     }
     return of.lastWhere((r) => r.start <= seconds, orElse: () => of.first);
   }
+
+  /// The full song span covering all regions of [source] ([start], [end]); null when [source]
+  /// has no regions in the song.
+  ({double start, double end})? spanOf(String source) {
+    final of = regionsOf(source);
+    if (of.isEmpty) return null;
+    var start = of.first.start, end = of.first.start + of.first.length;
+    for (final r in of.skip(1)) {
+      if (r.start < start) start = r.start;
+      if (r.start + r.length > end) end = r.start + r.length;
+    }
+    return (start: start, end: end);
+  }
 }
 
 /// A DAW's musical context: one timeline of tempo, bars and keys (most DAWs have one a song).
@@ -172,15 +185,27 @@ class DawContext {
   }
 
   /// Where bar [bar] starts, in quarters: bar 1 starts at the song's start (quarter 0) when a
-  /// barline falls there, else at the first barline after it; 4/4 when the DAW gives no bars.
+  /// barline falls there, else at the first barline after it; 4/4 when the DAW gives no bars (or
+  /// before its first explicit bar signature after quarter 0).
   double barStart(int bar) {
-    final signatures = bars.isEmpty ? const [(numerator: 4, denominator: 4, quarter: 0.0)] : bars;
+    // Deduplicate entries at the same quarter (keeping the last) so `next()` always advances.
+    final signatures = <DawBar>[];
+    for (final b in bars) {
+      if (signatures.isNotEmpty && (b.quarter - signatures.last.quarter).abs() < 1e-9) {
+        signatures.last = b;
+      } else {
+        signatures.add(b);
+      }
+    }
+    if (signatures.isEmpty || signatures.first.quarter > 1e-9) {
+      signatures.insert(0, (numerator: 4, denominator: 4, quarter: 0.0));
+    }
     var s = 0, at = signatures.first.quarter;
     // On to the next barline: a bar of the signature in force, cut short where the next begins.
     void next() {
       final b = signatures[s], change = s + 1 < signatures.length ? signatures[s + 1].quarter : double.infinity;
       at = math.min(at + b.numerator * 4 / b.denominator, change);
-      if (at >= change - 1e-9) s++;
+      if (at >= change - 1e-9 && s + 1 < signatures.length) s++;
     }
 
     while (at < -1e-9) {
@@ -326,8 +351,9 @@ class DawRegion {
 }
 
 /// Where the DAW is playing, as the plug-in last heard: [seconds] from the song's start,
-/// [quarters] there (null when the DAW doesn't say), its [tempo] (0 when it doesn't).
-typedef DawTransport = ({bool playing, double seconds, double? quarters, double tempo});
+/// [quarters] there (null when the DAW doesn't say), its [tempo] (0 when it doesn't), and
+/// [document] when the plug-in reports which ARA document it came from.
+typedef DawTransport = ({bool playing, double seconds, double? quarters, double tempo, String? document});
 
 /// Reads a `transport` message.
 DawTransport dawTransportOf(Map<String, Object?> json) => (
@@ -335,6 +361,7 @@ DawTransport dawTransportOf(Map<String, Object?> json) => (
       seconds: switch (json['seconds']) { final num n when n.isFinite => n.toDouble(), _ => 0 },
       quarters: switch (json['quarters']) { final num n when n.isFinite && n >= 0 => n.toDouble(), _ => null },
       tempo: switch (json['tempo']) { final num n when n.isFinite && n > 0 => n.toDouble(), _ => 0 },
+      document: _string(json, 'document'),
     );
 
 String? _string(Map<String, Object?> json, String key) => json[key] is String ? json[key]! as String : null;

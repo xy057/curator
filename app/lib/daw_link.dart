@@ -122,9 +122,18 @@ class DawLink extends ChangeNotifier {
     try {
       await folder.create(recursive: true);
       final partial = File('${file.path}.part');
-      // Written whole, then put in place: a plug-in never reads half of it.
+      // Written whole, then put in place: a plug-in never reads half of it. Retry briefly on
+      // Windows in case a plug-in holds the file open for reading at the exact instant of rename.
       await partial.writeAsString(jsonEncode({'port': server.port, 'token': _token, 'pid': pid, 'protocol': protocol, 'build': attaccaVersion}));
-      await partial.rename(file.path);
+      for (var attempt = 0; ; attempt++) {
+        try {
+          await partial.rename(file.path);
+          break;
+        } on FileSystemException {
+          if (attempt >= 4) rethrow;
+          await Future<void>.delayed(const Duration(milliseconds: 30));
+        }
+      }
     } catch (_) {
       // No plug-in can find a port no file names: not left open.
       await server.close();
@@ -178,9 +187,16 @@ class DawLink extends ChangeNotifier {
   Stream<List<int>> _limited(Socket socket) async* {
     var sinceBreak = 0;
     await for (final chunk in socket) {
-      final at = chunk.lastIndexOf(10);
-      sinceBreak = at < 0 ? sinceBreak + chunk.length : chunk.length - at - 1;
-      if (sinceBreak > maxLine) throw const FormatException('A line too long.');
+      final first = chunk.indexOf(10);
+      if (first < 0) {
+        sinceBreak += chunk.length;
+        if (sinceBreak > maxLine) throw const FormatException('A line too long.');
+      } else {
+        if (sinceBreak + first > maxLine) throw const FormatException('A line too long.');
+        final last = chunk.lastIndexOf(10);
+        sinceBreak = chunk.length - last - 1;
+        if (sinceBreak > maxLine) throw const FormatException('A line too long.');
+      }
       yield chunk;
     }
   }
@@ -217,7 +233,9 @@ class DawLink extends ChangeNotifier {
       ({double start, double end})? played,
       void Function(double done)? progress}) async {
     final key = (document, 'capturer', capturer.id);
-    final ready = capturer.session._ready[key] = Completer<void>();
+    final req = '${++capturer.session._nextReq}';
+    final ready = Completer<void>();
+    capturer.session._ready[key] = (req: req, completer: ready);
     void go() {
       if (!ready.isCompleted) ready.complete();
     }
@@ -230,7 +248,7 @@ class DawLink extends ChangeNotifier {
       'length': length,
       'name': name,
       if (played != null) ...{'start': played.start, 'end': played.end},
-    }, progress);
+    }, progress, req: req);
     var over = false;
     unawaited(captured.then((_) {}, onError: (_) {}).whenComplete(() {
       over = true;
@@ -245,7 +263,7 @@ class DawLink extends ChangeNotifier {
       return await captured;
     } finally {
       wait.cancel();
-      capturer.session._ready.remove(key);
+      if (capturer.session._ready[key]?.req == req) capturer.session._ready.remove(key);
       session._send({'t': 'stop', 'document': document});
     }
   }
@@ -262,8 +280,9 @@ class DawLink extends ChangeNotifier {
   void cancelRecording(DawSession session, String document, String source) =>
       session._cancel((document, 'source', source), {'t': 'cancel', 'document': document, 'source': source});
 
-  /// Ends [capture] of [capturer] under way: it fails as `cancelled`.
-  void cancelCapture(String document, DawCapturer capturer) => capturer.session._send({'t': 'cancel', 'document': document, 'capturer': capturer.id});
+  /// Ends [capture] of [capturer] under way: fails as `cancelled` at once and tells the plug-in.
+  void cancelCapture(String document, DawCapturer capturer) =>
+      capturer.session._cancel((document, 'capturer', capturer.id), {'t': 'cancel', 'document': document, 'capturer': capturer.id});
 
   /// The Attacca Capturers in [session]'s DAW: its own and those of the other connections from
   /// the same process (Attacca Capturer's VST3 is a bundle of its own, with its own connection).
@@ -383,23 +402,27 @@ class DawSession extends ChangeNotifier {
   /// or a track, through ARA) are written whether or not there is one.
   List<DawCapturer> capturers = const [];
 
-  /// Files asked for and not yet written, by document, kind ("source", "track") and id.
-  final _recordings = <(String, String, String), ({Completer<String> completer, List<void Function(double)> progress})>{};
+  /// Monotonic request counter on this session (`req` echoed by Attacca >= 653 to avoid ABA races).
+  int _nextReq = 0;
+
+  /// Files asked for and not yet written, by document, kind ("source", "track", "capturer") and id.
+  final _recordings = <(String, String, String), ({String req, Completer<String> completer, List<void Function(double)> progress})>{};
 
   /// Captures asked for whose Capturer isn't `ready` yet ([DawLink.capture]), by key.
-  final _ready = <(String, String, String), Completer<void>>{};
+  final _ready = <(String, String, String), ({String req, Completer<void> completer})>{};
 
   /// What the file [key] is, sent as [message] unless it was asked for already.
-  Future<String> _ask((String, String, String) key, Map<String, Object?> message, void Function(double)? progress) {
+  Future<String> _ask((String, String, String) key, Map<String, Object?> message, void Function(double)? progress, {String? req}) {
     final asked = _recordings.containsKey(key);
-    final pending = _recordings[key] ??= (completer: Completer<String>(), progress: <void Function(double)>[]);
+    final id = req ?? '${++_nextReq}';
+    final pending = _recordings[key] ??= (req: id, completer: Completer<String>(), progress: <void Function(double)>[]);
     if (progress != null) pending.progress.add(progress);
-    if (!asked) _send(message);
+    if (!asked) _send({...message, 'req': pending.req});
     return pending.completer.future;
   }
 
-  /// Files whose ask was cancelled here ([_cancel]), until the plug-in answers it: its
-  /// `cancelled` then is that ask's, not one asked since.
+  /// Files whose ask was cancelled here ([_cancel]), until a legacy plug-in (without `req`)
+  /// answers it: its `cancelled` then is that ask's, not one asked since.
   final _cancelled = <(String, String, String)>{};
 
   /// The file [key] no longer waited for: failed as `cancelled` now, [message] telling the plug-in.
@@ -407,7 +430,7 @@ class DawSession extends ChangeNotifier {
     final pending = _recordings.remove(key);
     if (pending == null) return;
     _cancelled.add(key);
-    _send(message);
+    _send({...message, 'req': pending.req});
     pending.completer.completeError(const DawLinkException('cancelled'));
   }
 
@@ -468,21 +491,45 @@ class DawSession extends ChangeNotifier {
             if (c case {'id': final String id}) DawCapturer(this, id, name: (c['name'] as String?) ?? '', channels: (c['channels'] as num?)?.toInt() ?? 2, rate: (c['rate'] as num?)?.toDouble() ?? 0),
         ];
       case 'ready':
-        if (_ready[_keyOf(message)] case final ready? when !ready.isCompleted) ready.complete();
+        final key = _keyOf(message);
+        final req = message['req'] as String?;
+        if (key != null) {
+          if (_ready[key] case final ready? when (req == null || req.isEmpty || req == ready.req) && !ready.completer.isCompleted) {
+            ready.completer.complete();
+          }
+        }
         return;
       case 'progress':
-        final pending = _recordings[_keyOf(message)];
+        final key = _keyOf(message);
+        final pending = key == null ? null : _recordings[key];
+        final req = message['req'] as String?;
         final done = message['done'];
-        if (pending != null && done is num) {
+        if (pending != null && (req == null || req.isEmpty || req == pending.req) && done is num) {
           for (final f in pending.progress) {
             f(done.toDouble().clamp(0, 1));
           }
         }
         return;
       case 'exported' || 'stemmed' || 'captured':
-        // The answer to an ask cancelled here: not one asked since.
-        if (_cancelled.remove(_keyOf(message)) && message['error'] == 'cancelled') return;
-        final pending = _recordings.remove(_keyOf(message));
+        final key = _keyOf(message);
+        if (key == null) return;
+        final req = message['req'] as String?;
+        if (req != null && req.isNotEmpty) {
+          // Attacca >= 653 echoes `req`: stale answers from cancelled/earlier requests are ignored.
+          final current = _recordings[key];
+          if (current == null || current.req != req) return;
+          _recordings.remove(key);
+          _cancelled.remove(key);
+          if (message['path'] case final String path) {
+            current.completer.complete(path);
+          } else {
+            current.completer.completeError(DawLinkException((message['error'] as String?) ?? 'unwritable'));
+          }
+          return;
+        }
+        // Legacy plug-in without `req`: answer to an ask cancelled here is not one asked since.
+        if (_cancelled.remove(key) && message['error'] == 'cancelled') return;
+        final pending = _recordings.remove(key);
         if (pending == null) return;
         if (message['path'] case final String path) {
           pending.completer.complete(path);
@@ -520,7 +567,11 @@ class DawSession extends ChangeNotifier {
 
   void _send(Map<String, Object?> message) {
     if (_closed) return _fail((_) => true, 'disconnected');
-    _socket.write('${jsonEncode(message)}\n');
+    try {
+      _socket.write('${jsonEncode(message)}\n');
+    } catch (_) {
+      _close();
+    }
   }
 
   /// Fails the files asked for [which] keys says, for [reason] ([DawLinkException]).
@@ -653,24 +704,27 @@ abstract final class AttaccaPlugIns {
   /// (`version`, [attaccaVersion]'s; null unsaid). Null when there is none. A macOS bundle says
   /// them in its Info.plist (CFBundleShortVersionString, CFBundleVersion), a Windows one in
   /// Contents/Resources/version.txt ("630"; "0.10.625+625" before: daw_link/CMakeLists.txt).
-  static ({String name, int? version})? _installed(String? folder) {
+  static ({String name, int? version, bool complete})? _installed(String? folder) {
     folder ??= plugInsFolder;
     if (folder == null) return null;
     final contents = '$folder/VST3/$vst3/Contents';
     final plist = File('$contents/Info.plist'), text = File('$contents/Resources/version.txt');
     final String? name, version;
+    final bool complete;
     if (plist.existsSync()) {
       final said = plist.readAsStringSync();
       String? value(String key) => RegExp('<key>$key</key>\\s*<string>([^<]*)</string>').firstMatch(said)?.group(1);
       (name, version) = (value('CFBundleShortVersionString'), value('CFBundleVersion'));
+      complete = Directory('$folder/VST3/$capturerVst3').existsSync() && Directory('$folder/Components/$component').existsSync();
     } else if (text.existsSync()) {
       final raw = text.readAsStringSync();
       final said = RegExp(r'^(?:([0-9A-Za-z.-]+)\+)?(\d+)\s*$').firstMatch(raw);
       (name, version) = (said?[1] ?? said?[2] ?? raw.trim(), said?[2]); // (unread, as it is)
+      complete = Directory('$folder/VST3/$capturerVst3').existsSync();
     } else {
       return null;
     }
-    return (name: name == null ? '' : version == null || version == name ? name : '$name ($version)', version: int.tryParse(version ?? ''));
+    return (name: name == null ? '' : version == null || version == name ? name : '$name ($version)', version: int.tryParse(version ?? ''), complete: complete);
   }
 
   /// What the Attacca installed in [folder] ([plugInsFolder]) calls its version ("630"; '' when
@@ -682,12 +736,12 @@ abstract final class AttaccaPlugIns {
   static int? installedVersion({String? folder}) => _installed(folder)?.version;
 
   /// Whether an Attacca is installed in [folder] ([plugInsFolder]) older than the one this
-  /// Curator bundles ([attaccaVersion]): [update] puts this one in its place. One that says no
-  /// version at all is (a damaged bundle); one whose version this Curator can't read isn't, as
-  /// it may be a newer one's (only the user replaces it, in Settings).
+  /// Curator bundles ([attaccaVersion]), or missing a companion bundle (Capturer / Audio Unit):
+  /// [update] puts this one in its place. One that says no version at all is (a damaged bundle);
+  /// one whose version this Curator can't read or is newer isn't (only the user replaces it).
   static bool outdated({String? folder}) => switch (_installed(folder)) {
-        (name: _, version: final version?) => version < attaccaVersion,
-        (name: final name, version: null) => name.isEmpty,
+        (name: _, version: final version?, complete: final complete) => version < attaccaVersion || (version == attaccaVersion && !complete),
+        (name: final name, version: null, complete: _) => name.isEmpty,
         null => false,
       };
 
@@ -778,6 +832,10 @@ abstract final class AttaccaPlugIns {
         final from = folder ?? plugInsFolder;
         if (from == null || !Directory(from).existsSync()) return;
         await _locked(from, () => _uninstall(from));
+        try {
+          final lock = File('$from/$_lock');
+          if (lock.existsSync()) lock.deleteSync();
+        } catch (_) {}
       });
 
   static Future<void> _uninstall(String folder) async {
@@ -856,6 +914,9 @@ abstract final class AttaccaPlugIns {
       await from.rename(to);
       return;
     } on FileSystemException catch (e) {
+      // On Windows a DAW launched between `_checkFree` and `_move` locks the DLL (access denied /
+      // sharing violation): surface AttaccaInUse instead of a raw OS error.
+      if (Platform.isWindows && const {5, 32, 33}.contains(e.osError?.errorCode)) throw const AttaccaInUse();
       // EXDEV, and Windows's ERROR_NOT_SAME_DEVICE.
       if (e.osError?.errorCode != (Platform.isWindows ? 17 : 18)) rethrow;
     }
@@ -939,7 +1000,10 @@ abstract final class AttaccaPlugIns {
       }
       // (A zip with none of them would take away what is installed and put nothing there.)
       if (bundles.isEmpty) throw const FileSystemException('No Attacca in the zip.');
-      if (programs.isNotEmpty) await Process.run('chmod', ['755', ...programs]);
+      if (programs.isNotEmpty) {
+        final r = await Process.run('chmod', ['755', ...programs]);
+        if (r.exitCode != 0) throw FileSystemException('chmod failed: ${r.stderr}'.trim());
+      }
       final moved = <String>[]; // those whose place has changed, in the order it did
       try {
         // The VST3 last: its version is the one read as what is installed ([_installed]), so

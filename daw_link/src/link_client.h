@@ -67,12 +67,15 @@ public:
 
     // To Curator about what it asked of [document], the [kind] [id] ("source", "track",
     // "capturer"): what came of it, {t: [type], [key]: [value]} ("path", or "error" and why),
-    // and how far it has got, {t: "progress", done: 0–1}.
-    void answer (const char* type, const std::string& document, const char* kind, const std::string& id, const char* key, const std::string& value);
-    void progress (const std::string& document, const char* kind, const std::string& id, double done);
+    // and how far it has got, {t: "progress", done: 0–1}. [req], if non-empty, echoes Curator's
+    // request ID to prevent cancel/retry ABA races.
+    void answer (const char* type, const std::string& document, const char* kind, const std::string& id, const char* key, const std::string& value,
+                 const std::string& req = {});
+    void progress (const std::string& document, const char* kind, const std::string& id, double done, const std::string& req = {});
 
-    // Where the DAW is: from the audio thread, lock-free.
-    void setTransport (bool playing, double seconds, double quarters, double tempo) noexcept;
+    // Where the DAW is: from the audio thread, wait-free and tear-free. [document], if non-null,
+    // is the ARA document ID whose transport this is.
+    void setTransport (bool playing, double seconds, double quarters, double tempo, const char* document = nullptr) noexcept;
 
     // Calls [handler] with each message Curator sends, on the connection's thread, and with
     // {t: "disconnected"} when the connection ends (what Curator asked is no longer awaited).
@@ -123,6 +126,10 @@ private:
     // go of meanwhile is passed over. On the connection's thread alone.
     void deliver (const Message& message);
     std::string transportMessage ();
+    void wakeThread () noexcept;
+
+    struct WakerHolder;
+    std::unique_ptr<WakerHolder> waker_;
 
     std::thread thread_;
     std::mutex mutex_;
@@ -152,10 +159,18 @@ private:
     int nextHandler_ { 1 };
     int calling_ { 0 };
 
-    std::atomic<bool> playing_ { false };
-    std::atomic<double> seconds_ { 0 };
-    std::atomic<double> quarters_ { 0 };
-    std::atomic<double> tempo_ { 0 };
+    // Transport snapshot written wait-free from audio thread(s) and read tear-free via seqlock.
+    struct TransportSnapshot {
+        bool playing { false };
+        double seconds { 0 };
+        double quarters { 0 };
+        double tempo { 0 };
+        char document[24] {};
+    };
+    std::atomic_flag transportWriteLock_ = ATOMIC_FLAG_INIT;
+    std::atomic<uint64_t> transportSeq_ { 0 };
+    TransportSnapshot transport_ {};
+    std::atomic<bool> transportPlaying_ { false };
     std::atomic<uint32_t> transportStamp_ { 0 };
     uint32_t sentStamp_ { 0 };
 };

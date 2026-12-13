@@ -4,9 +4,11 @@
 #include "link_config.h"
 #include "link_socket.h"
 #include "link_system.h"
+#include "link_view.h"
 
 #include <chrono>
 #include <cstdlib>
+#include <cstring>
 #include <exception>
 #include <fstream>
 #include <sstream>
@@ -24,7 +26,48 @@ constexpr size_t maxInbox = 1 << 20;
 
 using Clock = std::chrono::steady_clock;
 
+struct ViewHostEntry {
+    std::function<int ()> bound;
+    std::function<std::string ()> capturerId;
+};
+std::mutex viewHostMutex;
+std::map<void*, ViewHostEntry> viewHosts;
+
 }  // namespace
+
+void registerViewHost (void* key, std::function<int ()> bound, std::function<std::string ()> capturerId)
+{
+    if (!key)
+        return;
+    std::lock_guard<std::mutex> lock (viewHostMutex);
+    viewHosts[key] = { std::move (bound), std::move (capturerId) };
+}
+
+void unregisterViewHost (void* key)
+{
+    if (!key)
+        return;
+    std::lock_guard<std::mutex> lock (viewHostMutex);
+    viewHosts.erase (key);
+}
+
+int queryViewHostBound (void* key)
+{
+    std::lock_guard<std::mutex> lock (viewHostMutex);
+    const auto it = viewHosts.find (key);
+    return it != viewHosts.end () && it->second.bound ? it->second.bound () : -1;
+}
+
+std::string queryViewHostCapturerId (void* key)
+{
+    std::lock_guard<std::mutex> lock (viewHostMutex);
+    const auto it = viewHosts.find (key);
+    return it != viewHosts.end () && it->second.capturerId ? it->second.capturerId () : std::string ();
+}
+
+struct LinkClient::WakerHolder {
+    net::Waker waker;
+};
 
 LinkClient& LinkClient::retain ()
 {
@@ -53,6 +96,8 @@ void LinkClient::release ()
 LinkClient::LinkClient ()
 {
     net::begin ();
+    waker_ = std::make_unique<WakerHolder> ();
+    waker_->waker.open ();
     // Where no thread can be had, no connection: the plug-in goes on without Curator rather than
     // throw into the DAW's call (a document controller's is noexcept), and is made again (and
     // tries again) once every instance has let go of it.
@@ -71,10 +116,19 @@ LinkClient::~LinkClient ()
         std::lock_guard<std::mutex> lock (mutex_);
         stop_ = true;
     }
-    wake_.notify_all ();
+    wakeThread ();
     if (thread_.joinable ())
         thread_.join ();
+    if (waker_)
+        waker_->waker.closeAll ();
     net::end ();
+}
+
+void LinkClient::wakeThread () noexcept
+{
+    wake_.notify_all ();
+    if (waker_)
+        waker_->waker.wake ();
 }
 
 void LinkClient::publish (const std::string& key, std::string message)
@@ -88,7 +142,7 @@ void LinkClient::publish (const std::string& key, std::string message)
         if (fd_.load () >= 0 && !sendAll_)
             outbox_.push_back (std::move (message));
     }
-    wake_.notify_all ();
+    wakeThread ();
 }
 
 void LinkClient::retract (const std::string& key, std::string message)
@@ -99,21 +153,27 @@ void LinkClient::retract (const std::string& key, std::string message)
         if (fd_.load () >= 0 && !sendAll_)
             outbox_.push_back (std::move (message));
     }
-    wake_.notify_all ();
+    wakeThread ();
 }
 
 void LinkClient::answer (const char* type, const std::string& document, const char* kind, const std::string& id, const char* key,
-                         const std::string& value)
+                         const std::string& value, const std::string& req)
 {
     JsonWriter w;
-    w.object ().field ("t", type).field ("document", document).field (kind, id).field (key, value).endObject ();
+    w.object ().field ("t", type).field ("document", document).field (kind, id).field (key, value);
+    if (!req.empty ())
+        w.field ("req", req);
+    w.endObject ();
     send (w.text ());
 }
 
-void LinkClient::progress (const std::string& document, const char* kind, const std::string& id, double done)
+void LinkClient::progress (const std::string& document, const char* kind, const std::string& id, double done, const std::string& req)
 {
     JsonWriter w;
-    w.object ().field ("t", "progress").field ("document", document).field (kind, id).field ("done", done).endObject ();
+    w.object ().field ("t", "progress").field ("document", document).field (kind, id).field ("done", done);
+    if (!req.empty ())
+        w.field ("req", req);
+    w.endObject ();
     send (w.text ());
 }
 
@@ -125,19 +185,35 @@ void LinkClient::send (std::string message)
             return;
         outbox_.push_back (std::move (message));
     }
-    wake_.notify_all ();
+    wakeThread ();
 }
 
-void LinkClient::setTransport (bool playing, double seconds, double quarters, double tempo) noexcept
+void LinkClient::setTransport (bool playing, double seconds, double quarters, double tempo, const char* document) noexcept
 {
-    if (playing_.load (std::memory_order_relaxed) == playing && seconds_.load (std::memory_order_relaxed) == seconds &&
-        quarters_.load (std::memory_order_relaxed) == quarters && tempo_.load (std::memory_order_relaxed) == tempo)
+    // Wait-free try-lock: if another audio worker core is writing transport right now, skip
+    // rather than spinning on a real-time audio thread.
+    if (transportWriteLock_.test_and_set (std::memory_order_acquire))
         return;
-    playing_.store (playing, std::memory_order_relaxed);
-    seconds_.store (seconds, std::memory_order_relaxed);
-    quarters_.store (quarters, std::memory_order_relaxed);
-    tempo_.store (tempo, std::memory_order_relaxed);
-    transportStamp_.fetch_add (1, std::memory_order_release);
+    char doc[sizeof (transport_.document)] {};
+    if (document)
+        std::strncpy (doc, document, sizeof (doc) - 1);
+    const bool same = transport_.playing == playing && transport_.seconds == seconds && transport_.quarters == quarters && transport_.tempo == tempo &&
+                      std::memcmp (transport_.document, doc, sizeof (doc)) == 0;
+    if (!same)
+    {
+        const uint64_t seq = transportSeq_.load (std::memory_order_relaxed);
+        transportSeq_.store (seq + 1, std::memory_order_release);
+        std::atomic_thread_fence (std::memory_order_release);
+        transport_.playing = playing;
+        transport_.seconds = seconds;
+        transport_.quarters = quarters;
+        transport_.tempo = tempo;
+        std::memcpy (transport_.document, doc, sizeof (doc));
+        transportSeq_.store (seq + 2, std::memory_order_release);
+        transportPlaying_.store (playing, std::memory_order_relaxed);
+        transportStamp_.fetch_add (1, std::memory_order_release);
+    }
+    transportWriteLock_.clear (std::memory_order_release);
 }
 
 namespace {
@@ -238,14 +314,30 @@ void LinkClient::unlisten (int id)
 
 std::string LinkClient::transportMessage ()
 {
+    TransportSnapshot snap {};
+    for (int tries = 0; tries < 64; ++tries)
+    {
+        const uint64_t s1 = transportSeq_.load (std::memory_order_acquire);
+        if (s1 & 1)
+        {
+            std::this_thread::yield ();
+            continue;
+        }
+        snap = transport_;
+        std::atomic_thread_fence (std::memory_order_acquire);
+        if (transportSeq_.load (std::memory_order_acquire) == s1)
+            break;
+    }
     JsonWriter w;
     w.object ()
         .field ("t", "transport")
-        .field ("playing", playing_.load (std::memory_order_relaxed))
-        .field ("seconds", seconds_.load (std::memory_order_relaxed))
-        .field ("quarters", quarters_.load (std::memory_order_relaxed))
-        .field ("tempo", tempo_.load (std::memory_order_relaxed))
-        .endObject ();
+        .field ("playing", snap.playing)
+        .field ("seconds", snap.seconds)
+        .field ("quarters", snap.quarters)
+        .field ("tempo", snap.tempo);
+    if (snap.document[0] != '\0')
+        w.field ("document", snap.document);
+    w.endObject ();
     return w.text ();
 }
 
@@ -458,11 +550,13 @@ void LinkClient::run ()
             break;
 
         const uint32_t stamp = transportStamp_.load (std::memory_order_acquire);
-        if (ok && stamp != sentStamp_ && Clock::now () - lastTransport >= std::chrono::milliseconds (33))
+        const auto now = Clock::now ();
+        const auto sinceTransport = std::chrono::duration_cast<std::chrono::milliseconds> (now - lastTransport);
+        if (ok && stamp != sentStamp_ && sinceTransport >= std::chrono::milliseconds (33))
         {
             ok = sendLine (transportMessage ());
             sentStamp_ = stamp;
-            lastTransport = Clock::now ();
+            lastTransport = now;
         }
         if (!ok)
         {
@@ -470,7 +564,15 @@ void LinkClient::run ()
             continue;
         }
 
-        if (const net::Socket fd = fd_.load (); fd >= 0 && net::readable (fd, 15))
+        // Event-driven wait: wakes immediately via [waker_] on publish/send/stop; uses a short
+        // timeout only while playing or waiting for the 33 ms transport throttle, and backs off
+        // when idle to avoid constant CPU wakeups.
+        int waitMs = 200;
+        if (stamp != sentStamp_)
+            waitMs = std::max (1, 33 - static_cast<int> (sinceTransport.count ()));
+        else if (transportPlaying_.load (std::memory_order_relaxed) || sinceTransport < std::chrono::seconds (1))
+            waitMs = 33;
+        if (const net::Socket fd = fd_.load (); fd >= 0 && net::waitReadable (fd, waker_->waker, waitMs))
             receive ();
     }
     disconnect ();

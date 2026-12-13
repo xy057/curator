@@ -599,50 +599,60 @@ class _AppWindowState extends State<AppWindow> implements PluginWindow {
             ),
       ];
 
-  /// Attacca: listening while Settings ▸ General ▸ DAW says so. One that can't (no port) is
-  /// left off: the plug-in waits for a Curator that can.
+  /// Attacca: listening while Settings ▸ General ▸ DAW says so.
   void _listenForDaw() {
     final link = widget.dawLink;
     if (link == null) return;
     // (Either does nothing when it is so already, and waits for one under way: asked by what
     // Settings say now, not by whether it listens yet.)
-    unawaited((settings.dawLink ? link.start() : link.stop()).catchError((_) {}));
+    unawaited((settings.dawLink ? link.start() : link.stop()).catchError((Object e) {
+      if (settings.dawLink && mounted) {
+        _messenger?.showSnackBar(SnackBar(content: Text('Couldn’t listen for Attacca: {problem}'.fill({'problem': describeError(e)}))));
+      }
+    }));
   }
 
-  /// The DAWs connected that were told of: each one Attacca doesn't support ([DawSession.supported]),
-  /// or whose Attacca is outdated ([DawSession.outdated]), is said once, as it connects (once a
-  /// process: Attacca and Attacca Capturer connect apart, [DawSession.pid]).
-  final _dawsSeen = Expando<bool>();
-  final _dawProcessesSeen = <int>{};
+  /// The DAWs connected that were told of: unsupported and outdated tracked apart so an outdated
+  /// plug-in (or Capturer connecting first) never suppresses the unsupported notice once its
+  /// document arrives, and cleaned up when a DAW disconnects.
+  final _unsupportedSeen = Expando<bool>();
+  final _outdatedSeen = Expando<bool>();
+  final _unsupportedPids = <int>{};
+  final _outdatedPids = <int>{};
 
   /// File ▸ Attacca's first line as last shown ([_attaccaState]): the menus are built again
   /// when it changes, not at every word from a DAW (a region dragged sends one an edit).
   late final _attaccaLine = ValueNotifier(_attaccaState);
 
-  /// The DAWs whose newer Attacca was looked at ([_tellNewerAttacca]): apart from [_dawsSeen], as
-  /// it is known at hello, before the documents that say whether the DAW is supported.
+  /// The DAWs whose newer Attacca was looked at ([_tellNewerAttacca]): apart from [_outdatedSeen],
+  /// as it is known at hello, before the documents that say whether the DAW is supported.
   final _newerSeen = Expando<bool>();
 
   void _dawsChanged() {
     _attaccaLine.value = _attaccaState;
-    for (final session in widget.dawLink?.sessions ?? const <DawSession>[]) {
+    final sessions = widget.dawLink?.sessions ?? const <DawSession>[];
+    final livePids = {for (final s in sessions) if (s.pid > 0) s.pid};
+    _unsupportedPids.retainAll(livePids);
+    _outdatedPids.retainAll(livePids);
+    for (final session in sessions) {
       if (session.newer && _newerSeen[session] != true) {
         _newerSeen[session] = true;
         _tellNewerAttacca();
       }
-      if (_dawsSeen[session] == true || _dawProcessesSeen.contains(session.pid)) continue;
-      if (session.supported && !session.outdated) continue;
-      _dawsSeen[session] = true;
-      if (session.pid > 0) _dawProcessesSeen.add(session.pid);
-      if (!session.supported) {
+      if (!session.supported && _unsupportedSeen[session] != true && !_unsupportedPids.contains(session.pid)) {
+        _unsupportedSeen[session] = true;
+        if (session.pid > 0) _unsupportedPids.add(session.pid);
         _messenger?.showSnackBar(SnackBar(content: Text(attaccaUnsupported(session.host))));
-        continue;
       }
-      // An older Attacca: the one installed updated first (unless it is so already), so what is
-      // said is to reopen the DAW, or, when it couldn't be, to update it in Settings.
-      unawaited(_updateAttacca(tell: false).then((_) {
-        if (mounted) _messenger?.showSnackBar(SnackBar(content: Text(attaccaOutdated(session))));
-      }));
+      if (session.outdated && _outdatedSeen[session] != true && !_outdatedPids.contains(session.pid)) {
+        _outdatedSeen[session] = true;
+        if (session.pid > 0) _outdatedPids.add(session.pid);
+        // An older Attacca: the one installed updated first (unless it is so already), so what is
+        // said is to reopen the DAW, or, when it couldn't be, to update it in Settings.
+        unawaited(_updateAttacca(tell: false).then((_) {
+          if (mounted) _messenger?.showSnackBar(SnackBar(content: Text(attaccaOutdated(session))));
+        }));
+      }
     }
   }
 

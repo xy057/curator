@@ -33,6 +33,7 @@ Future<void> showDawFollowDialog(BuildContext context, EditorController c) async
           onCancel: () => link.cancelRecording(choice.session, choice.document.id, choice.source.id))) {
     return;
   }
+  if (!context.mounted || c.isDisposed || link.find(choice.document.id) == null) return;
   final taken = c.daw.follow(link, (document: choice.document.id, source: choice.source.id, region: null, bar: choice.bar, transport: choice.playhead));
   if (!taken) say('The DAW gives no tempo for this recording yet.'.tr);
 }
@@ -61,6 +62,8 @@ Future<void> recordFromDaw(BuildContext context, EditorController c) async {
                 ? 'Put Attacca Capturer on the DAW’s output.'.tr
                 : 'Choose the Capturer in Attacca’s window in the DAW.'.tr);
   }
+  // Capture over all regions of the followed recording (union span when split across regions).
+  final span = document.spanOf(follow.source) ?? (start: region.start, end: region.start + region.length);
   await _take(
     context,
     c,
@@ -69,8 +72,8 @@ Future<void> recordFromDaw(BuildContext context, EditorController c) async {
     (progress) => link.capture(session, document.id, capturer,
         from: region.songAt(0),
         length: source.seconds,
-        // The whole recording's length, lined up with it; only the region played must be heard.
-        played: (start: region.start, end: region.start + region.length),
+        // The whole recording's length, lined up with it; every played region must be heard.
+        played: span,
         name: source.name.isEmpty ? 'Recording'.tr : source.name,
         progress: progress),
     capture: true,
@@ -164,6 +167,8 @@ String dawProblem(String reason) => switch (reason) {
       'gone' => 'It is no longer in the DAW.'.tr,
       'disconnected' => 'The DAW disconnected.'.tr,
       'cancelled' => 'The DAW stopped it.'.tr,
+      'timeout' => 'The DAW didn’t finish playing it in time.'.tr,
+      'overflow' => 'Audio was dropped while capturing.'.tr,
       _ => 'The file couldn’t be written.'.tr,
     };
 
@@ -306,6 +311,11 @@ class _FollowDialogState extends State<_FollowDialog> {
                 ),
                 SizedBox(height: dialogGap(context)),
                 AppCheckRow(value: _recording, onChanged: (v) => setState(() => _recording = v ?? false), label: 'Load ARA Clip'),
+                if (_recording && (chosen.source.problem != null || !chosen.source.readable))
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 4),
+                    child: Text(dawProblem(chosen.source.problem ?? 'unreadable'), style: muted.copyWith(color: Theme.of(context).colorScheme.error)),
+                  ),
                 AppCheckRow(value: _playhead, onChanged: (v) => setState(() => _playhead = v ?? false), label: 'Follow the DAW’s playhead'),
                 ...outdated,
               ]),
