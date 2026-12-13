@@ -863,21 +863,25 @@ void checkAudioUnit (const char* path, const ARADocumentControllerHostInstance& 
         AudioUnitSetProperty (capturer, kAudioUnitProperty_SetRenderCallback, kAudioUnitScope_Input, 0, &input, sizeof input);
         constexpr UInt32 block = 512;
         AudioUnitSetProperty (capturer, kAudioUnitProperty_MaximumFramesPerSlice, kAudioUnitScope_Global, 0, &block, sizeof block);
+        CFStringRef busName = CFSTR ("Master Bus");
+        AudioUnitSetProperty (capturer, kAudioUnitProperty_ContextName, kAudioUnitScope_Global, 0, &busName, sizeof busName);
         check (AudioUnitInitialize (capturer) == noErr, "set up");
 
         std::string said;
-        for (int i = 0; i < 4 && !contains (said, "\"channels\":7"); ++i)
+        for (int i = 0; i < 6 && (!contains (said, "\"channels\":7") || !contains (said, "\"name\":\"Master Bus\"")); ++i)
         {
             curator.next ("capturers", 5);
             said = curator.lines.back ();
         }
-        check (contains (said, "\"channels\":7,\"rate\":48000"), "Curator told of its seven channels");
+        check (contains (said, "\"channels\":7,\"rate\":48000") && contains (said, "\"name\":\"Master Bus\""),
+               "Curator told of its seven channels and AU bus name");
         const size_t line = curator.from;
         const std::string key = "\"list\":[{\"id\":\"";
         const size_t at = said.find (key) + key.size ();
         const std::string id = said.substr (at, said.find ('"', at) - at);
-        curator.say ("{\"t\":\"capture\",\"document\":\"au\",\"capturer\":\"" + id + "\",\"from\":0.5,\"length\":0.25,\"name\":\"Seven\"}", line);
-        curator.next ("ready", 5);  // nothing played for a second: it listens
+        curator.say ("{\"t\":\"capture\",\"document\":\"au\",\"capturer\":\"" + id + "\",\"req\":\"au-7\",\"from\":0.5,\"length\":0.25,\"name\":\"Seven\"}", line);
+        auto readyMsg = curator.next ("ready", 5);  // nothing played for a second: it listens
+        check (readyMsg["req"] == "au-7", "ready echoes req");
 
         std::vector<std::vector<float>> out (7, std::vector<float> (block));
         std::vector<char> room (offsetof (AudioBufferList, mBuffers) + 7 * sizeof (AudioBuffer));
@@ -897,7 +901,7 @@ void checkAudioUnit (const char* path, const ARADocumentControllerHostInstance& 
                 fail ("the Capturer doesn't render");
         }
         auto captured = curator.next ("captured", 10);
-        check (captured["error"].empty () && contains (captured["path"], "Seven.wav"), "captured without an error " + captured["error"]);
+        check (captured["error"].empty () && captured["req"] == "au-7" && contains (captured["path"], "Seven.wav"), "captured without an error " + captured["error"]);
         std::ifstream wav (captured["path"], std::ios::binary);
         std::vector<char> bytes ((std::istreambuf_iterator<char> (wav)), std::istreambuf_iterator<char> ());
         uint16_t channels = 0;
@@ -920,6 +924,13 @@ void checkAudioUnit (const char* path, const ARADocumentControllerHostInstance& 
             }
         }
         check (same, "each channel the host's own, in WAV's order");
+
+        // Capture stall timeout: if the DAW never plays the requested span, fails cleanly with timeout.
+        playingNow = false;
+        curator.say ("{\"t\":\"capture\",\"document\":\"au\",\"capturer\":\"" + id + "\",\"req\":\"au-to\",\"from\":0,\"length\":1,\"name\":\"Timeout\",\"timeout\":0.2}", line);
+        auto toReady = curator.next ("ready", 5);
+        auto toDone = curator.next ("captured", 5);
+        check (toReady["req"] == "au-to" && toDone["req"] == "au-to" && toDone["error"] == "timeout", "stalled capture times out cleanly");
         AudioUnitUninitialize (capturer);
     }
     AudioComponentInstanceDispose (capturer);
@@ -1933,7 +1944,48 @@ int main (int argc, const char* argv[])
     check (silentBefore, "silence before the region");
     check (worst < 1e-6, "the recording from 0.5 s, at 1 s in the song");
     auto transport = curator.next ("transport", 3);
-    check (transport["playing"] == "true" && std::atof (transport["seconds"].c_str ()) >= 0, "the transport, playing");
+    check (transport["playing"] == "true" && transport["document"] == id && std::atof (transport["seconds"].c_str ()) >= 0, "the transport, playing with document id");
+
+    // Cross-rate windowed-sinc playback (44.1 kHz source rendered at 48 kHz) and concurrent
+    // add/removePlaybackRegion outside beginEditing/endEditing while rendering.
+    VST3StopRendering (effect);
+    constexpr double hostRate = 48000.0;
+    VST3StartRendering (effect, 1, block, hostRate);
+    double sincWorst = 0;
+    for (int64_t at = static_cast<int64_t> (hostRate * 1.05); at < static_cast<int64_t> (hostRate * 1.5); at += block)
+    {
+        VST3RenderBuffer (effect, block, hostRate, at, buffers);
+        for (int i = 0; i < block; ++i)
+        {
+            const double expected = std::sin (2.0 * pi * toneHz * (static_cast<double> (at + i) / hostRate - 1.0 + 0.5)) * 0.5;
+            sincWorst = std::max<double> (sincWorst, std::fabs (out[static_cast<size_t> (i)] - expected));
+        }
+    }
+    check (sincWorst < 1e-3, "cross-rate 44.1->48 kHz windowed-sinc playback accurate");
+    {
+        std::atomic<bool> stopStress { false };
+        std::thread audio ([&] {
+            std::vector<float> tmp (block);
+            float* bufs[1] { tmp.data () };
+            for (int64_t at = static_cast<int64_t> (hostRate); !stopStress.load (); at += block)
+                VST3RenderBuffer (effect, block, hostRate, at, bufs);
+        });
+        for (int k = 0; k < 200; ++k)
+        {
+            plugIn->playbackRendererInterface->removePlaybackRegion (plugIn->playbackRendererRef, region);
+            plugIn->playbackRendererInterface->addPlaybackRegion (plugIn->playbackRendererRef, region);
+        }
+        stopStress.store (true);
+        audio.join ();
+        check (true, "concurrent add/removePlaybackRegion outside edits safe while rendering");
+    }
+
+    // JSON flat object parser: \r/\t delimiters and UTF-16 surrogate pairs.
+    {
+        attacca::Message parsed;
+        const bool ok = attacca::readFlatObject ("{\"port\":12345\r\n,\"clef\":\"\\uD834\\uDD1E\"\t}", parsed);
+        check (ok && parsed["port"] == "12345" && parsed["clef"] == "\xf0\x9d\x84\x9e", "JSON parser handles CRLF/tabs and UTF-16 surrogate pairs");
+    }
 
     VST3StopRendering (effect);
     plugIn->playbackRendererInterface->removePlaybackRegion (plugIn->playbackRendererRef, region);

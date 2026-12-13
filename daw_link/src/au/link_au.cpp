@@ -363,24 +363,13 @@ public:
         return AttaccaEffect::GetProperty (id, scope, element, data);
     }
 
-    // The DAW's channel/bus name ("Stereo Out"): shown in Attacca's Capturer menu.
-    OSStatus SetProperty (AudioUnitPropertyID id, AudioUnitScope scope, AudioUnitElement element, const void* data, UInt32 size) override
+    // The DAW's channel/bus name ("Stereo Out"): AUBase handles kAudioUnitProperty_ContextName
+    // inside DispatchSetProperty and calls PropertyChanged rather than SetProperty.
+    void PropertyChanged (AudioUnitPropertyID id, AudioUnitScope scope, AudioUnitElement element) override
     {
-        if (scope == kAudioUnitScope_Global && id == kAudioUnitProperty_ContextName && data && size >= sizeof (CFStringRef))
-        {
-            const CFStringRef name = *static_cast<const CFStringRef*> (data);
-            if (name && CFGetTypeID (name) == CFStringGetTypeID ())
-            {
-                char buffer[512];
-                if (CFStringGetCString (name, buffer, sizeof buffer, kCFStringEncodingUTF8))
-                    capturer_.setName (buffer);
-            }
-            else if (!name)
-            {
-                capturer_.setName ("");
-            }
-        }
-        return AttaccaEffect::SetProperty (id, scope, element, data, size);
+        if (scope == kAudioUnitScope_Global && id == kAudioUnitProperty_ContextName)
+            updateName ();
+        AUEffectBase::PropertyChanged (id, scope, element);
     }
 
     // Its ID kept in the DAW's project, so the Attacca it was linked to finds it again.
@@ -416,10 +405,25 @@ public:
     }
 
 private:
+    void updateName ()
+    {
+        if (const CFStringRef name = GetContextName ())
+        {
+            char buffer[512];
+            if (CFStringGetCString (name, buffer, sizeof buffer, kCFStringEncodingUTF8))
+                capturer_.setName (buffer);
+        }
+        else
+        {
+            capturer_.setName ("");
+        }
+    }
+
     // The Capturer told its rate, its channels and where the host says each is heard: by the
     // layout said of what comes in, else of what goes out (the same channels), else none.
     void prepare ()
     {
+        updateName ();
         const int channels = static_cast<int> (GetNumberOfChannels ());
         for (const ausdk::AUChannelLayout* layout : { &Input (0).ChannelLayout (), &Output (0).ChannelLayout () })
         {
