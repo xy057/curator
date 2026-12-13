@@ -15,7 +15,7 @@ msgstr ""
 "X-Crowdin-File-ID: 21\n"
 "Language-Team: Korean\n"
 "Language: ko_KR\n"
-"PO-Revision-Date: 2026-12-12 01:54\n"
+"PO-Revision-Date: 2026-12-13 03:15\n"
 
 #: lib/condensing_editor.dart lib/instrument_lanes/lane_header.dart
 msgid " and "
@@ -7194,5 +7194,17 @@ msgstr ""
 
 #: lib/lilypond_editor.dart
 msgid "Show Preview Beside"
+msgstr ""
+
+#: lib/daw_follow_dialog.dart
+msgid "The DAW didn’t finish playing it in time."
+msgstr ""
+
+#: lib/daw_follow_dialog.dart
+msgid "Audio was dropped while capturing."
+msgstr ""
+
+#: lib/main.dart
+msgid "Couldn’t listen for Attacca: {problem}"
 msgstr ""
 
