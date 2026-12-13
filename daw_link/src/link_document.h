@@ -2,8 +2,11 @@
 #pragma once
 
 #include "ARA_Library/PlugIn/ARAPlug.h"
+#include "link_files.h"
 
+#include <array>
 #include <atomic>
+#include <condition_variable>
 #include <cstdint>
 #include <map>
 #include <memory>
@@ -15,41 +18,75 @@
 namespace attacca {
 
 class LinkClient;
+class LinkDocumentController;
 
-// A recording in the DAW: its samples read into memory once the host lets them be read, so
-// its regions play from here (an ARA plug-in on a track plays the track's audio itself) and
-// Curator can be given it as a file.
+// A recording in the DAW: its samples read on demand into a memory-bounded page cache (served by
+// the document controller's shared background loader, never one thread per source) so its regions
+// play lock-free from any seek position without exhausting RAM, and exports stream directly
+// through the host reader at any length.
 class LinkAudioSource : public ARA::PlugIn::AudioSource {
 public:
+    static constexpr int64_t pageFrames = 65536;
+
+    struct Page {
+        std::vector<std::unique_ptr<float[]>> channels;
+        int64_t frames { 0 };
+        uint64_t lastUsed { 0 };
+    };
+
     using ARA::PlugIn::AudioSource::AudioSource;
     ~LinkAudioSource () override;
 
-    // Starts reading the samples on a thread of its own (the reader made here, as ARA asks).
-    void startReading ();
-    // Stops reading and lets the reader go (before the host takes sample access away).
-    void stopReading ();
+    // Prepares sample access (on the model thread): creates the HostAudioReader and allocates the
+    // lightweight page directory without loading the whole file into RAM.
+    void openAccess (LinkDocumentController* controller);
+    // Ends sample access (on the model thread): frees cached pages and destroys the HostAudioReader.
+    void closeAccess (LinkDocumentController* controller);
 
-    // How many frames are read and may be played or written: below it, [channel] holds them.
-    int64_t framesRead () const noexcept { return read_.load (std::memory_order_acquire); }
-    const float* channel (int c) const noexcept { return samples_[static_cast<size_t> (c)].get (); }
-    int channels () const noexcept { return static_cast<int> (samples_.size ()); }
+    // Audio-thread lock-free access: [pageFor] returns the cached page for [index] (or null on a
+    // miss), and [notePlaybackFrame] steers the shared background loader to prefetch ahead of it.
+    const Page* pageFor (int64_t index) const noexcept
+    {
+        const int64_t p = index / pageFrames;
+        return (pages_ && p >= 0 && p < pageCount_) ? pages_[static_cast<size_t> (p)].load (std::memory_order_acquire) : nullptr;
+    }
+    void notePlaybackFrame (int64_t index) noexcept;
+
+    // Streams [count] frames from [at] into non-interleaved [out] buffers (on an exporter thread):
+    // uses cached pages when resident, else reads directly from the HostAudioReader.
+    bool readFrames (int64_t at, int64_t count, float* const* out) const;
+
+    // Loader-thread helpers (called only by the controller's single background loader).
+    int64_t pageCount () const noexcept { return pageCount_; }
+    int64_t wantedPage () const noexcept { return wantedPage_.load (std::memory_order_relaxed); }
+    bool isPageLoaded (int64_t page) const noexcept;
+    std::unique_ptr<Page> loadPage (int64_t page, uint64_t tick);
+    void installPage (int64_t page, std::unique_ptr<Page> data, size_t& totalBytes);
+    std::unique_ptr<Page> evictPage (int64_t page, size_t& totalBytes);
+    bool findOldestEvictable (int64_t& bestPage, uint64_t& bestTick, int64_t keepAhead) const;
+
+    int channels () const noexcept { return channels_; }
     int64_t frames () const noexcept { return frames_; }
-    // Why the samples can't be had (too long to hold), or empty.
+    // Why the samples can't be had (out of memory), or empty.
     const std::string& problem () const noexcept { return problem_; }
 
 private:
-    // Each channel's [frames_] samples; only those below [read_] are set (and looked at).
-    std::vector<std::unique_ptr<float[]>> samples_;
+    LinkDocumentController* controller_ { nullptr };
+    int channels_ { 0 };
     int64_t frames_ { 0 };
-    std::atomic<int64_t> read_ { 0 };
-    std::atomic<bool> cancel_ { false };
-    std::thread reader_;
+    int64_t pageCount_ { 0 };
+    std::unique_ptr<std::atomic<Page*>[]> pages_;
+    // Owns installed pages (loader thread + closeAccess only, never touched on the audio thread).
+    std::vector<std::unique_ptr<Page>> ownedPages_;
+    std::atomic<int64_t> wantedPage_ { 0 };
+    mutable std::mutex readerMutex_;
     std::unique_ptr<ARA::PlugIn::HostAudioReader> hostReader_;
     std::string problem_;
 };
 
-// Plays the regions the host gives an instance, from their sources' samples as read: at the
-// source's speed (the plug-in stretches nothing, and says so), resampled when the rates differ.
+// Plays the regions the host gives an instance, from their sources' cached pages: at the source's
+// speed (the plug-in stretches nothing, and says so), with windowed-sinc resampling and smooth
+// de-click muting when the host edits the model.
 class LinkPlaybackRenderer : public ARA::PlugIn::PlaybackRenderer {
 public:
     using ARA::PlugIn::PlaybackRenderer::PlaybackRenderer;
@@ -65,6 +102,10 @@ protected:
     void didAddPlaybackRegion (ARA::PlugIn::PlaybackRegion*) noexcept override;
     void willRemovePlaybackRegion (ARA::PlugIn::PlaybackRegion*) noexcept override;
     void didRemovePlaybackRegion (ARA::PlugIn::PlaybackRegion*) noexcept override;
+
+private:
+    std::array<float, 64> lastOut_ {};
+    bool wasMuted_ { false };
 };
 
 // One DAW document as Curator sees it. After every edit the host makes it is read whole (the
@@ -90,6 +131,12 @@ public:
     void letRenderersIn () noexcept;
     const std::string& id () const noexcept { return id_; }
 
+    // Shared background page-loader coordination (audio thread calls [requestLoad] lock-free).
+    void requestLoad () noexcept { loaderRequested_.store (true, std::memory_order_release); }
+    void addActiveSource (LinkAudioSource* source);
+    void removeActiveSource (LinkAudioSource* source);
+    void noteFreedCacheBytes (size_t bytes);
+
 protected:
     void willBeginEditing () noexcept override;
     void didEndEditing () noexcept override;
@@ -100,6 +147,8 @@ protected:
     void doUpdateAudioSourceContent (ARA::PlugIn::AudioSource* source, const ARA::ARAContentTimeRange* range, ARA::ContentUpdateScopes flags) noexcept override;
     void willEnableAudioSourceSamplesAccess (ARA::PlugIn::AudioSource* source, bool enable) noexcept override;
     void didEnableAudioSourceSamplesAccess (ARA::PlugIn::AudioSource* source, bool enable) noexcept override;
+    void willDeactivateAudioSourceForUndoHistory (ARA::PlugIn::AudioSource* source, bool deactivate) noexcept override;
+    void didDeactivateAudioSourceForUndoHistory (ARA::PlugIn::AudioSource* source, bool deactivate) noexcept override;
     void willDestroyAudioSource (ARA::PlugIn::AudioSource* source) noexcept override;
 
     void willDestroyDocument (ARA::PlugIn::Document* document) noexcept override;
@@ -126,6 +175,9 @@ private:
     void startRecording (const ExportJob& job);
     void startStem (const ExportJob& job);
     void stopExport (const LinkAudioSource* source);
+    void runLoader ();
+    void stopLoader ();
+    void reclaimRetired ();
 
     std::string id_;
     LinkClient& client_;
@@ -171,6 +223,19 @@ private:
     // meanwhile is no one's to write, though it was taken up before word came. Under [exportMutex_].
     uint64_t connection_ { 0 };
 
+
+    // Shared background page loader for all active sources in this document (bounded total RAM).
+    std::mutex loaderMutex_;
+    std::condition_variable loaderWake_;
+    std::condition_variable loaderIdle_;
+    std::thread loader_;
+    bool loaderStop_ { false };
+    std::vector<LinkAudioSource*> activeSources_;
+    LinkAudioSource* loadingSource_ { nullptr };
+    size_t totalCachedBytes_ { 0 };
+    uint64_t lruTick_ { 1 };
+    std::vector<std::unique_ptr<LinkAudioSource::Page>> retiredPages_;
+    std::atomic<bool> loaderRequested_ { false };
 
     std::atomic<bool> renderersMayAccess_ { true };
     std::atomic<int> renderersAccessing_ { 0 };

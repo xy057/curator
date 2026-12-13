@@ -22,14 +22,36 @@ namespace attacca {
 
 namespace {
 
-// Longest recording held: three hours of stereo at 48 kHz (a little over 4 GB of samples).
-constexpr int64_t maxSamples = int64_t { 3 } * 3600 * 48000 * 2;
+// Global page-cache memory cap per document controller (512 MB across all active sources).
+constexpr size_t maxCachedBytes = 512ULL * 1024 * 1024;
+constexpr int64_t prefetchAhead = 4;
 constexpr int64_t chunkFrames = 32768;
+constexpr int64_t fadeFrames = 32;
+constexpr double pi = 3.14159265358979323846;
 
 // The most of Curator's asks of the transport kept until the DAW next asks for updates: the oldest
 // go first. Seeks one after another (one every 60 ms while Curator's is dragged) are kept as the
 // last, so it takes that many plays and stops to fill it.
 constexpr size_t maxTransportAsks = 16;
+
+// Where each channel of [source] is heard, as the DAW says (its channel arrangement: a VST3
+// speaker arrangement, or Core Audio's layout in an Audio Unit host), for its [channels] read;
+// mono the centre and stereo left and right where it says nothing (ARA lets a DAW leave those
+// unsaid), more unsaid.
+SpeakerLayout layoutOf (const LinkAudioSource& source, int channels)
+{
+    const ARA::ChannelFormat& format = source.getChannelFormat ();
+    if (static_cast<int> (format.getChannelCount ()) == channels && format.getChannelArrangement ())
+    {
+        if (format.getChannelArrangementDataType () == ARA::kARAChannelArrangementVST3SpeakerArrangement)
+            return SpeakerLayout::ofVst3 (*static_cast<const uint64_t*> (format.getChannelArrangement ()), channels);
+#if defined(__APPLE__)
+        if (format.getChannelArrangementDataType () == ARA::kARAChannelArrangementCoreAudioChannelLayout)
+            return SpeakerLayout::ofCoreAudio (*static_cast<const AudioChannelLayout*> (format.getChannelArrangement ()), channels);
+#endif
+    }
+    return SpeakerLayout::plain (channels);
+}
 
 std::string hexOf (const void* pointer)
 {
@@ -71,17 +93,181 @@ std::pair<int64_t, int64_t> framesWithin (double from, double to, double rate, d
     return { first > 0 ? static_cast<int64_t> (std::min (first, n)) : 0, last < n ? static_cast<int64_t> (std::max (last, 0.0)) : frames };
 }
 
+// Maps [sourceChannels] samples (in host order, described by [inLayout]) into [outChannels]
+// (described by [outLayout]): preserves speaker mapping when counts match, places stereo on front
+// L/R of surround buses (never LFE), and applies ITU-R BS.775 downmix for surround -> stereo/mono.
+inline void mixChannels (int sourceChannels, const SpeakerLayout& inLayout, const float* inSample, int outChannels, const SpeakerLayout& outLayout,
+                         float* outSample) noexcept
+{
+    for (int c = 0; c < outChannels; ++c)
+        outSample[c] = 0.0f;
+    if (sourceChannels <= 0 || outChannels <= 0)
+        return;
+
+    if (sourceChannels == outChannels)
+    {
+        if (inLayout.mask != 0 && outLayout.mask != 0 && inLayout.mask == outLayout.mask)
+        {
+            for (int w = 0; w < outChannels; ++w)
+                outSample[outLayout.hostChannel (w)] = inSample[inLayout.hostChannel (w)];
+        }
+        else
+        {
+            for (int c = 0; c < outChannels; ++c)
+                outSample[c] = inSample[c];
+        }
+        return;
+    }
+
+    if (sourceChannels == 1)
+    {
+        const float m = inSample[0];
+        if (outChannels == 2)
+        {
+            outSample[0] = m;
+            outSample[1] = m;
+        }
+        else if (outLayout.mask & 0x4u)
+        {
+            // Place mono on Centre speaker of a surround bus.
+            int w = 0;
+            for (int b = 0; b < 2; ++b)
+                if (outLayout.mask & (1u << b))
+                    ++w;
+            outSample[outLayout.hostChannel (w)] = m;
+        }
+        else
+        {
+            outSample[0] = m;
+            outSample[1] = m;
+        }
+        return;
+    }
+
+    if (sourceChannels == 2 && outChannels == 1)
+    {
+        outSample[0] = 0.5f * (inSample[0] + inSample[1]);
+        return;
+    }
+
+    if (sourceChannels == 2 && outChannels > 2)
+    {
+        // Stereo -> surround: feed Front Left and Front Right only (never LFE/surrounds).
+        if ((outLayout.mask & 0x3u) == 0x3u)
+        {
+            outSample[outLayout.hostChannel (0)] = inSample[0];
+            outSample[outLayout.hostChannel (1)] = inSample[1];
+        }
+        else
+        {
+            outSample[0] = inSample[0];
+            outSample[1] = inSample[1];
+        }
+        return;
+    }
+
+    if (outChannels <= 2)
+    {
+        // Surround -> stereo/mono: ITU-R BS.775 fold-down excluding LFE (bit 3).
+        float left = 0.0f, right = 0.0f;
+        constexpr float minus3dB = 0.70710678f;
+        if (inLayout.mask != 0)
+        {
+            int w = 0;
+            for (int b = 0; b < 18 && w < sourceChannels; ++b)
+            {
+                if ((inLayout.mask & (1u << b)) == 0)
+                    continue;
+                const float v = inSample[inLayout.hostChannel (w++)];
+                switch (b)
+                {
+                    case 0: left += v; break;  // FL
+                    case 1: right += v; break;  // FR
+                    case 2: case 8: case 11: case 13: case 16:  // C, BC, TC, TFC, TBC
+                        left += v * minus3dB;
+                        right += v * minus3dB;
+                        break;
+                    case 3: break;  // LFE excluded
+                    case 4: case 6: case 9: case 12: case 15:  // BL, FLC, SL, TFL, TBL
+                        left += v * minus3dB;
+                        break;
+                    case 5: case 7: case 10: case 14: case 17:  // BR, FRC, SR, TFR, TBR
+                        right += v * minus3dB;
+                        break;
+                    default: break;
+                }
+            }
+        }
+        else
+        {
+            for (int c = 0; c < sourceChannels; ++c)
+            {
+                const float v = inSample[c] / static_cast<float> (sourceChannels);
+                left += v;
+                right += v;
+            }
+        }
+        if (outChannels == 2)
+        {
+            outSample[0] = left;
+            outSample[1] = right;
+        }
+        else
+        {
+            outSample[0] = 0.5f * (left + right);
+        }
+        return;
+    }
+
+    // Multichannel -> multichannel with different counts: route matching WAV speakers by mask.
+    if (inLayout.mask != 0 && outLayout.mask != 0)
+    {
+        int wi = 0, wo = 0;
+        for (int b = 0; b < 18; ++b)
+        {
+            const bool hasIn = (inLayout.mask & (1u << b)) != 0;
+            const bool hasOut = (outLayout.mask & (1u << b)) != 0;
+            if (hasIn && hasOut && wi < sourceChannels && wo < outChannels)
+                outSample[outLayout.hostChannel (wo)] = inSample[inLayout.hostChannel (wi)];
+            if (hasIn)
+                ++wi;
+            if (hasOut)
+                ++wo;
+        }
+        return;
+    }
+
+    const int common = std::min (sourceChannels, outChannels);
+    for (int c = 0; c < common; ++c)
+        outSample[c] = inSample[c];
+}
+
+// 8-tap Blackman-windowed sinc weight for fractional offset [x] and low-pass cutoff [cutoff] (<= 1).
+inline float sincWeight (double x, double cutoff) noexcept
+{
+    constexpr double halfTaps = 4.0;
+    if (std::abs (x) >= halfTaps)
+        return 0.0f;
+    const double u = pi * x * cutoff;
+    const double s = std::abs (u) < 1e-8 ? 1.0 : std::sin (u) / u;
+    const double t = (x + halfTaps) / (2.0 * halfTaps);
+    const double w = 0.42 - 0.5 * std::cos (2.0 * pi * t) + 0.08 * std::cos (4.0 * pi * t);
+    return static_cast<float> (s * w * cutoff);
+}
+
 // A region as it plays its source: [start, end) of the song, [offset] from song time to the
-// source's, over what the source holds of it ([sourceStart, sourceEnd)).
+// source's, over what the source holds of it ([sourceStart, sourceEnd)), with its speaker layout.
 struct RegionPlay
 {
-    const LinkAudioSource* source;
+    LinkAudioSource* source;
+    SpeakerLayout layout;
     double start, end, offset, sourceStart, sourceEnd;
 
     static RegionPlay of (const ARA::PlugIn::PlaybackRegion* region) noexcept
     {
-        return { region->getAudioModification ()->getAudioSource<const LinkAudioSource> (), region->getStartInPlaybackTime (),
-                 region->getEndInPlaybackTime (), region->getStartInAudioModificationTime () - region->getStartInPlaybackTime (),
+        auto* src = region->getAudioModification ()->getAudioSource<LinkAudioSource> ();
+        return { src, layoutOf (*src, src->channels ()), region->getStartInPlaybackTime (), region->getEndInPlaybackTime (),
+                 region->getStartInAudioModificationTime () - region->getStartInPlaybackTime (),
                  std::max (0.0, region->getStartInAudioModificationTime ()), region->getEndInAudioModificationTime () };
     }
 
@@ -90,14 +276,23 @@ struct RegionPlay
     double to () const noexcept { return std::min (end, sourceEnd - offset); }
 
     // What it plays at frames [first, last) of a block, frame i at song time songAt (i), into
-    // [channels]: add (i, c, value) for each. Its source's first [available] frames are heard,
-    // at its own speed, resampled linearly; a source of another layout averaged into every
-    // channel.
-    template <typename SongAt, typename Add>
-    void mix (int64_t available, int channels, int64_t first, int64_t last, SongAt songAt, Add add) const noexcept
+    // [channels] (described by [outLayout]): add (i, c, value) for each. Uses [readAt(c, index)]
+    // to fetch source samples; direct copy when same-rate and sample-aligned, else 8-tap
+    // Blackman-windowed sinc with anti-aliasing cutoff when downsampling.
+    template <typename ReadAt, typename SongAt, typename Add>
+    void mix (int64_t totalFrames, int channels, const SpeakerLayout& outLayout, double outRate, int64_t first, int64_t last, ReadAt readAt, SongAt songAt,
+              Add add) const noexcept
     {
         const double rate = source->getSampleRate ();
-        const int sourceChannels = source->channels ();
+        const int sourceChannels = std::min (source->channels (), 64);
+        const int outCh = std::min (channels, 64);
+        if (sourceChannels <= 0 || outCh <= 0 || totalFrames <= 0 || rate <= 0)
+            return;
+        const bool sameRate = std::abs (rate - outRate) < 1e-6;
+        const double cutoff = outRate > 0 && rate > outRate ? outRate / rate : 1.0;
+
+        float inBuf[64];
+        float outBuf[64];
         for (int64_t i = first; i < last; ++i)
         {
             const double song = songAt (i);
@@ -107,29 +302,41 @@ struct RegionPlay
             if (at < sourceStart || at >= sourceEnd)
                 continue;
             const double position = at * rate;
-            const int64_t index = static_cast<int64_t> (position);
-            if (index < 0 || index >= available)
-                continue;
-            const float fraction = static_cast<float> (position - static_cast<double> (index));
-            const int64_t next = std::min (index + 1, available - 1);
-            auto sample = [&] (int c) {
-                const float* data = source->channel (c);
-                return data[index] + (data[next] - data[index]) * fraction;
-            };
-            if (sourceChannels == channels)
+            const int64_t nearest = static_cast<int64_t> (std::llround (position));
+            if (sameRate && std::abs (position - static_cast<double> (nearest)) < 1e-5)
             {
-                for (int c = 0; c < channels; ++c)
-                    add (i, c, sample (c));
+                if (nearest < 0 || nearest >= totalFrames)
+                    continue;
+                for (int c = 0; c < sourceChannels; ++c)
+                    inBuf[c] = readAt (c, nearest);
             }
             else
             {
-                float mono = 0;
+                const int64_t base = static_cast<int64_t> (std::floor (position));
+                if (base < 0 || base >= totalFrames)
+                    continue;
+                float weights[8];
+                float weightSum = 0.0f;
+                for (int k = 0; k < 8; ++k)
+                {
+                    weights[k] = sincWeight (position - static_cast<double> (base - 3 + k), cutoff);
+                    weightSum += weights[k];
+                }
+                const float inv = weightSum > 1e-6f ? 1.0f / weightSum : 1.0f;
                 for (int c = 0; c < sourceChannels; ++c)
-                    mono += sample (c);
-                mono /= static_cast<float> (sourceChannels);
-                for (int c = 0; c < channels; ++c)
-                    add (i, c, mono);
+                {
+                    float acc = 0.0f;
+                    for (int k = 0; k < 8; ++k)
+                    {
+                        const int64_t idx = std::clamp<int64_t> (base - 3 + k, 0, totalFrames - 1);
+                        acc += readAt (c, idx) * weights[k];
+                    }
+                    inBuf[c] = acc * inv;
+                }
             }
+            mixChannels (sourceChannels, layout, inBuf, outCh, outLayout, outBuf);
+            for (int c = 0; c < outCh; ++c)
+                add (i, c, outBuf[c]);
         }
     }
 };
@@ -140,76 +347,215 @@ struct RegionPlay
 
 LinkAudioSource::~LinkAudioSource ()
 {
-    stopReading ();
+    if (controller_)
+        closeAccess (controller_);
 }
 
-void LinkAudioSource::startReading ()
+void LinkAudioSource::openAccess (LinkDocumentController* controller)
 {
-    stopReading ();
+    closeAccess (controller);
+    controller_ = controller;
     problem_.clear ();
-    read_.store (0, std::memory_order_release);
+
     const int channels = static_cast<int> (getChannelCount ());
-    samples_.clear ();
-    // (With no channels, no frames: none to be read, played or written.)
-    frames_ = channels > 0 ? getSampleCount () : 0;
-    if (frames_ <= 0)
+    const int64_t frames = channels > 0 ? getSampleCount () : 0;
+    if (frames <= 0)
         return;
-    if (frames_ * channels > maxSamples)
+
+    const int64_t pageCount = (frames + pageFrames - 1) / pageFrames;
+    std::unique_ptr<std::atomic<Page*>[]> dir (new (std::nothrow) std::atomic<Page*>[static_cast<size_t> (pageCount)]);
+    if (!dir)
     {
-        problem_ = "too long";
-        frames_ = 0;
+        problem_ = "out of memory";
         return;
     }
-    // Room for it, left as it comes: the DAW's main thread isn't held while gigabytes are
-    // cleared, and memory is taken up only as far as the recording is read.
-    for (int c = 0; c < channels; ++c)
-    {
-        std::unique_ptr<float[]> room (new (std::nothrow) float[static_cast<size_t> (frames_)]);
-        if (!room)
-        {
-            samples_.clear ();
-            frames_ = 0;
-            problem_ = "out of memory";
-            return;
-        }
-        samples_.push_back (std::move (room));
-    }
-    auto read = [this, channels] {
-        std::vector<void*> buffers (static_cast<size_t> (channels));
-        for (int64_t at = 0; at < frames_ && !cancel_.load (); at += chunkFrames)
-        {
-            const int64_t n = std::min (chunkFrames, frames_ - at);
-            for (int c = 0; c < channels; ++c)
-                buffers[static_cast<size_t> (c)] = samples_[static_cast<size_t> (c)].get () + at;
-            // The host clears the buffers when it can't read, and tells the user why.
-            hostReader_->readAudioSamples (at, n, buffers.data ());
-            read_.store (at + n, std::memory_order_release);
-        }
-    };
-    // ARA lets a reader be made only in calls about this source (or in endEditing); it may be
-    // used from any thread after that.
+    for (int64_t p = 0; p < pageCount; ++p)
+        dir[static_cast<size_t> (p)].store (nullptr, std::memory_order_relaxed);
+
+    // ARA allows creating HostAudioReader only in audio source callbacks (here) or endEditing.
+    std::unique_ptr<ARA::PlugIn::HostAudioReader> reader;
     try
     {
-        hostReader_ = std::make_unique<ARA::PlugIn::HostAudioReader> (this);
-        cancel_.store (false);
-        reader_ = std::thread (std::move (read));
+        reader = std::make_unique<ARA::PlugIn::HostAudioReader> (this);
     }
     catch (const std::exception&)
     {
-        // No reader or thread to be had (the DAW goes on): the samples can't be either.
-        hostReader_.reset ();
-        samples_.clear ();
-        frames_ = 0;
         problem_ = "out of memory";
+        return;
     }
+
+    {
+        std::lock_guard<std::mutex> rlock (readerMutex_);
+        hostReader_ = std::move (reader);
+    }
+    ownedPages_.clear ();
+    ownedPages_.resize (static_cast<size_t> (pageCount));
+    wantedPage_.store (0, std::memory_order_relaxed);
+
+    // Swap pointer directory under lockout (microseconds: no sample allocation or I/O here).
+    controller->lockOutRenderers ();
+    channels_ = channels;
+    frames_ = frames;
+    pageCount_ = pageCount;
+    pages_ = std::move (dir);
+    controller->letRenderersIn ();
+
+    controller->addActiveSource (this);
 }
 
-void LinkAudioSource::stopReading ()
+void LinkAudioSource::closeAccess (LinkDocumentController* controller)
 {
-    cancel_.store (true);
-    if (reader_.joinable ())
-        reader_.join ();
-    hostReader_.reset ();
+    if (controller)
+        controller->removeActiveSource (this);
+
+    std::unique_ptr<std::atomic<Page*>[]> oldDir;
+    std::vector<std::unique_ptr<Page>> oldPages;
+    size_t freedBytes = 0;
+
+    if (controller)
+        controller->lockOutRenderers ();
+    oldDir = std::move (pages_);
+    oldPages = std::move (ownedPages_);
+    const int ch = channels_;
+    channels_ = 0;
+    frames_ = 0;
+    pageCount_ = 0;
+    if (controller)
+        controller->letRenderersIn ();
+
+    for (const auto& p : oldPages)
+    {
+        if (p)
+            freedBytes += static_cast<size_t> (p->frames) * static_cast<size_t> (ch) * sizeof (float);
+    }
+    oldPages.clear ();
+    oldDir.reset ();
+    if (controller && freedBytes > 0)
+        controller->noteFreedCacheBytes (freedBytes);
+
+    {
+        std::lock_guard<std::mutex> rlock (readerMutex_);
+        hostReader_.reset ();
+    }
+    controller_ = nullptr;
+}
+
+void LinkAudioSource::notePlaybackFrame (int64_t index) noexcept
+{
+    if (pageCount_ <= 0)
+        return;
+    const int64_t p = std::clamp<int64_t> (index / pageFrames, 0, pageCount_ - 1);
+    const int64_t prev = wantedPage_.exchange (p, std::memory_order_relaxed);
+    if (controller_ && (prev != p || !pageFor (index) || (p + 1 < pageCount_ && !pages_[static_cast<size_t> (p + 1)].load (std::memory_order_acquire))))
+        controller_->requestLoad ();
+}
+
+bool LinkAudioSource::isPageLoaded (int64_t page) const noexcept
+{
+    return page >= 0 && page < pageCount_ && pages_ && pages_[static_cast<size_t> (page)].load (std::memory_order_relaxed) != nullptr;
+}
+
+std::unique_ptr<LinkAudioSource::Page> LinkAudioSource::loadPage (int64_t page, uint64_t tick)
+{
+    if (page < 0 || page >= pageCount_ || channels_ <= 0)
+        return nullptr;
+    const int64_t start = page * pageFrames;
+    const int64_t count = std::min (pageFrames, frames_ - start);
+    if (count <= 0)
+        return nullptr;
+    auto data = std::make_unique<Page> ();
+    data->frames = count;
+    data->lastUsed = tick;
+    data->channels.reserve (static_cast<size_t> (channels_));
+    std::vector<void*> buffers (static_cast<size_t> (channels_));
+    for (int c = 0; c < channels_; ++c)
+    {
+        std::unique_ptr<float[]> buf (new (std::nothrow) float[static_cast<size_t> (count)]);
+        if (!buf)
+            return nullptr;
+        buffers[static_cast<size_t> (c)] = buf.get ();
+        data->channels.push_back (std::move (buf));
+    }
+    std::lock_guard<std::mutex> rlock (readerMutex_);
+    if (!hostReader_)
+        return nullptr;
+    hostReader_->readAudioSamples (start, count, buffers.data ());
+    return data;
+}
+
+void LinkAudioSource::installPage (int64_t page, std::unique_ptr<Page> data, size_t& totalBytes)
+{
+    if (!data || page < 0 || page >= pageCount_ || !pages_)
+        return;
+    if (ownedPages_[static_cast<size_t> (page)])
+        return;
+    Page* raw = data.get ();
+    totalBytes += static_cast<size_t> (data->frames) * static_cast<size_t> (channels_) * sizeof (float);
+    ownedPages_[static_cast<size_t> (page)] = std::move (data);
+    pages_[static_cast<size_t> (page)].store (raw, std::memory_order_release);
+}
+
+std::unique_ptr<LinkAudioSource::Page> LinkAudioSource::evictPage (int64_t page, size_t& totalBytes)
+{
+    if (page < 0 || page >= pageCount_ || !pages_ || !ownedPages_[static_cast<size_t> (page)])
+        return nullptr;
+    pages_[static_cast<size_t> (page)].store (nullptr, std::memory_order_seq_cst);
+    auto gone = std::move (ownedPages_[static_cast<size_t> (page)]);
+    const size_t bytes = static_cast<size_t> (gone->frames) * static_cast<size_t> (channels_) * sizeof (float);
+    totalBytes = totalBytes >= bytes ? totalBytes - bytes : 0;
+    return gone;
+}
+
+bool LinkAudioSource::findOldestEvictable (int64_t& bestPage, uint64_t& bestTick, int64_t keepAhead) const
+{
+    const int64_t w = wantedPage_.load (std::memory_order_relaxed);
+    bool found = false;
+    for (int64_t p = 0; p < pageCount_; ++p)
+    {
+        if (p >= w - 1 && p <= w + keepAhead)
+            continue;
+        const auto& owned = ownedPages_[static_cast<size_t> (p)];
+        if (owned && (!found || owned->lastUsed < bestTick))
+        {
+            bestTick = owned->lastUsed;
+            bestPage = p;
+            found = true;
+        }
+    }
+    return found;
+}
+
+bool LinkAudioSource::readFrames (int64_t at, int64_t count, float* const* out) const
+{
+    if (channels_ <= 0 || count <= 0)
+        return false;
+    int64_t done = 0;
+    std::vector<void*> ptrs (static_cast<size_t> (channels_));
+    while (done < count)
+    {
+        const int64_t pos = at + done;
+        if (pos < 0 || pos >= frames_)
+        {
+            const int64_t n = pos < 0 ? std::min (count - done, -pos) : (count - done);
+            for (int c = 0; c < channels_; ++c)
+                std::memset (out[c] + done, 0, sizeof (float) * static_cast<size_t> (n));
+            done += n;
+            continue;
+        }
+        const int64_t page = pos / pageFrames;
+        const int64_t inPage = pos - page * pageFrames;
+        const int64_t n = std::min ({ count - done, pageFrames - inPage, frames_ - pos });
+        // Always safe to read directly from HostAudioReader under readerMutex_ (streams arbitrarily
+        // long files without ever touching evicted pages).
+        std::lock_guard<std::mutex> rlock (readerMutex_);
+        if (!hostReader_)
+            return false;
+        for (int c = 0; c < channels_; ++c)
+            ptrs[static_cast<size_t> (c)] = out[c] + done;
+        hostReader_->readAudioSamples (pos, n, ptrs.data ());
+        done += n;
+    }
+    return true;
 }
 
 // MARK: - LinkPlaybackRenderer
@@ -250,26 +596,67 @@ void LinkPlaybackRenderer::render (float* const* out, int channels, double sampl
     }
     for (int c = 0; c < channels; ++c)
         std::memset (out[c], 0, sizeof (float) * static_cast<size_t> (frames));
+    const int tracked = std::min (channels, 64);
     if (!playing)
+    {
+        lastOut_.fill (0.0f);
+        wasMuted_ = false;
         return;
+    }
     const double songRate = sampleRate > 0 ? sampleRate : 44100;
 
     auto* controller = getDocumentController<LinkDocumentController> ();
     if (!controller->rendererWillAccessModel ())
+    {
+        // Smooth de-click fade-out when locked out by a host edit.
+        const int64_t ramp = std::min (frames, fadeFrames);
+        for (int c = 0; c < tracked; ++c)
+        {
+            const float start = lastOut_[static_cast<size_t> (c)];
+            if (start == 0.0f)
+                continue;
+            for (int64_t i = 0; i < ramp; ++i)
+                out[c][i] = start * static_cast<float> (ramp - i) / static_cast<float> (ramp);
+            lastOut_[static_cast<size_t> (c)] = 0.0f;
+        }
+        wasMuted_ = true;
         return;
+    }
+    const SpeakerLayout outLayout = SpeakerLayout::plain (channels);
     for (const auto* region : getPlaybackRegions ())
     {
         const auto play = RegionPlay::of (region);
-        const int64_t available = play.source->framesRead ();
-        if (available <= 0 || play.source->channels () <= 0)
+        const int64_t total = play.source->frames ();
+        if (total <= 0 || play.source->channels () <= 0)
             continue;
         // Only the frames the region can reach: a track of many regions costs a block little.
         const auto [first, last] = framesWithin (play.from (), play.to (), songRate, static_cast<double> (songSample), frames);
+        if (first >= last)
+            continue;
+        // Steer background page prefetch toward where this block is playing.
+        const double firstSourceSec = static_cast<double> (songSample + first) / songRate + play.offset;
+        play.source->notePlaybackFrame (static_cast<int64_t> (std::floor (firstSourceSec * play.source->getSampleRate ())));
+        auto readAt = [src = play.source] (int c, int64_t idx) noexcept -> float {
+            const auto* page = src->pageFor (idx);
+            return page ? page->channels[static_cast<size_t> (c)][static_cast<size_t> (idx % LinkAudioSource::pageFrames)] : 0.0f;
+        };
         play.mix (
-            available, channels, first, last, [&] (int64_t i) { return static_cast<double> (songSample + i) / songRate; },
+            total, channels, outLayout, songRate, first, last, readAt,
+            [&] (int64_t i) { return static_cast<double> (songSample + i) / songRate; },
             [out] (int64_t i, int c, float v) { out[c][i] += v; });
     }
     controller->rendererDidAccessModel ();
+
+    if (wasMuted_)
+    {
+        const int64_t ramp = std::min (frames, fadeFrames);
+        for (int c = 0; c < tracked; ++c)
+            for (int64_t i = 0; i < ramp; ++i)
+                out[c][i] *= static_cast<float> (i + 1) / static_cast<float> (ramp);
+        wasMuted_ = false;
+    }
+    for (int c = 0; c < tracked; ++c)
+        lastOut_[static_cast<size_t> (c)] = out[c][frames - 1];
 }
 
 // MARK: - LinkDocumentController
@@ -284,6 +671,7 @@ LinkDocumentController::LinkDocumentController (const ARA::PlugIn::PlugInEntry* 
 
 LinkDocumentController::~LinkDocumentController ()
 {
+    stopLoader ();
     // (Closed already: willDestroyDocument comes first, from the host's destroyDocumentController.)
     LinkClient::release ();
 }
@@ -299,6 +687,7 @@ void LinkDocumentController::willDestroyDocument (ARA::PlugIn::Document*) noexce
         transport_.clear ();
     }
     stopExport (nullptr);
+    stopLoader ();
     JsonWriter closed;
     closed.object ().field ("t", "closed").field ("id", id_).endObject ();
     client_.retract (id_, closed.text ());
@@ -332,6 +721,7 @@ void LinkDocumentController::willNotifyModelUpdates () noexcept
     // The host calls this on its main thread every so often: what Curator asked since is taken
     // up here, where the model may be read and the DAW asked.
     askTransport ();
+    reclaimRetired ();
     {
         std::lock_guard<std::mutex> lock (exportMutex_);
         if (!busy_.load () && exporter_.joinable ())
@@ -365,7 +755,7 @@ void LinkDocumentController::willEnableAudioSourceSamplesAccess (ARA::PlugIn::Au
         return;
     auto* link = static_cast<LinkAudioSource*> (source);
     stopExport (link);
-    link->stopReading ();
+    link->closeAccess (this);
 }
 
 void LinkDocumentController::didEnableAudioSourceSamplesAccess (ARA::PlugIn::AudioSource* source, bool enable) noexcept
@@ -373,21 +763,197 @@ void LinkDocumentController::didEnableAudioSourceSamplesAccess (ARA::PlugIn::Aud
     // A DAW may do this outside an edit: Curator is told (`access`, `problem`) when the edit
     // ends, or else when the DAW next asks for model updates.
     dirty_ = true;
-    if (!enable)
+    if (!enable || source->isDeactivatedForUndoHistory ())
         return;
     auto* link = static_cast<LinkAudioSource*> (source);
-    // The samples are made anew: no renderer may be reading them meanwhile.
     stopExport (link);
-    lockOutRenderers ();
-    link->startReading ();
-    letRenderersIn ();
+    link->openAccess (this);
+}
+
+void LinkDocumentController::willDeactivateAudioSourceForUndoHistory (ARA::PlugIn::AudioSource* source, bool deactivate) noexcept
+{
+    if (!deactivate)
+        return;
+    auto* link = static_cast<LinkAudioSource*> (source);
+    stopExport (link);
+    link->closeAccess (this);
+}
+
+void LinkDocumentController::didDeactivateAudioSourceForUndoHistory (ARA::PlugIn::AudioSource* source, bool deactivate) noexcept
+{
+    dirty_ = true;
+    if (deactivate || !source->isSampleAccessEnabled ())
+        return;
+    auto* link = static_cast<LinkAudioSource*> (source);
+    link->openAccess (this);
 }
 
 void LinkDocumentController::willDestroyAudioSource (ARA::PlugIn::AudioSource* source) noexcept
 {
     auto* link = static_cast<LinkAudioSource*> (source);
     stopExport (link);
-    link->stopReading ();
+    link->closeAccess (this);
+}
+
+void LinkDocumentController::addActiveSource (LinkAudioSource* source)
+{
+    std::lock_guard<std::mutex> lock (loaderMutex_);
+    if (std::find (activeSources_.begin (), activeSources_.end (), source) == activeSources_.end ())
+        activeSources_.push_back (source);
+    if (!loader_.joinable () && !loaderStop_)
+    {
+        try
+        {
+            loader_ = std::thread ([this] { runLoader (); });
+        }
+        catch (const std::exception&)
+        {
+        }
+    }
+    loaderRequested_.store (true, std::memory_order_release);
+    loaderWake_.notify_all ();
+}
+
+void LinkDocumentController::removeActiveSource (LinkAudioSource* source)
+{
+    std::unique_lock<std::mutex> lock (loaderMutex_);
+    activeSources_.erase (std::remove (activeSources_.begin (), activeSources_.end (), source), activeSources_.end ());
+    // Wait until the shared loader finishes any single-page read of [source] before destroying it.
+    loaderIdle_.wait (lock, [&] { return loadingSource_ != source; });
+}
+
+void LinkDocumentController::noteFreedCacheBytes (size_t bytes)
+{
+    std::lock_guard<std::mutex> lock (loaderMutex_);
+    totalCachedBytes_ = totalCachedBytes_ >= bytes ? totalCachedBytes_ - bytes : 0;
+}
+
+void LinkDocumentController::reclaimRetired ()
+{
+    if (renderersAccessing_.load (std::memory_order_seq_cst) != 0)
+        return;
+    std::vector<std::unique_ptr<LinkAudioSource::Page>> gone;
+    {
+        std::lock_guard<std::mutex> lock (loaderMutex_);
+        if (retiredPages_.empty () || renderersAccessing_.load (std::memory_order_seq_cst) != 0)
+            return;
+        gone.swap (retiredPages_);
+    }
+}
+
+void LinkDocumentController::stopLoader ()
+{
+    {
+        std::lock_guard<std::mutex> lock (loaderMutex_);
+        loaderStop_ = true;
+        activeSources_.clear ();
+    }
+    loaderWake_.notify_all ();
+    if (loader_.joinable ())
+        loader_.join ();
+    std::lock_guard<std::mutex> lock (loaderMutex_);
+    retiredPages_.clear ();
+    totalCachedBytes_ = 0;
+}
+
+void LinkDocumentController::runLoader ()
+{
+    while (true)
+    {
+        reclaimRetired ();
+        LinkAudioSource* target = nullptr;
+        int64_t targetPage = -1;
+        uint64_t tick = 0;
+
+        {
+            std::unique_lock<std::mutex> lock (loaderMutex_);
+            if (loaderStop_)
+                break;
+
+            // Pass 1: priority window [wantedPage, wantedPage + prefetchAhead] for every source.
+            for (LinkAudioSource* s : activeSources_)
+            {
+                const int64_t w = s->wantedPage ();
+                const int64_t end = std::min (s->pageCount (), w + prefetchAhead + 1);
+                for (int64_t p = w; p < end; ++p)
+                {
+                    if (!s->isPageLoaded (p))
+                    {
+                        target = s;
+                        targetPage = p;
+                        break;
+                    }
+                }
+                if (target)
+                    break;
+            }
+
+            // Pass 2: if under the global memory cap, opportunistically prefetch remaining pages.
+            if (!target && totalCachedBytes_ < maxCachedBytes)
+            {
+                for (LinkAudioSource* s : activeSources_)
+                {
+                    for (int64_t p = 0; p < s->pageCount (); ++p)
+                    {
+                        if (!s->isPageLoaded (p))
+                        {
+                            target = s;
+                            targetPage = p;
+                            break;
+                        }
+                    }
+                    if (target)
+                        break;
+                }
+            }
+
+            if (!target)
+            {
+                loaderRequested_.store (false, std::memory_order_relaxed);
+                const auto wait = activeSources_.empty () ? std::chrono::milliseconds (50) : std::chrono::milliseconds (5);
+                loaderWake_.wait_for (lock, wait, [&] { return loaderStop_ || loaderRequested_.load (std::memory_order_acquire); });
+                continue;
+            }
+
+            // Enforce the global memory budget before reading a new page.
+            const size_t needBytes = static_cast<size_t> (LinkAudioSource::pageFrames) * static_cast<size_t> (std::max (1, target->channels ())) * sizeof (float);
+            while (totalCachedBytes_ + needBytes > maxCachedBytes)
+            {
+                LinkAudioSource* victim = nullptr;
+                int64_t victimPage = -1;
+                uint64_t oldest = UINT64_MAX;
+                for (LinkAudioSource* s : activeSources_)
+                {
+                    int64_t p = -1;
+                    uint64_t t = oldest;
+                    if (s->findOldestEvictable (p, t, prefetchAhead) && t < oldest)
+                    {
+                        oldest = t;
+                        victim = s;
+                        victimPage = p;
+                    }
+                }
+                if (!victim)
+                    break;
+                if (auto evicted = victim->evictPage (victimPage, totalCachedBytes_))
+                    retiredPages_.push_back (std::move (evicted));
+            }
+
+            loadingSource_ = target;
+            tick = ++lruTick_;
+        }
+
+        // Read outside loaderMutex_ so source removal or model threads aren't stalled unnecessarily.
+        auto loaded = target->loadPage (targetPage, tick);
+
+        {
+            std::lock_guard<std::mutex> lock (loaderMutex_);
+            if (loaded && std::find (activeSources_.begin (), activeSources_.end (), target) != activeSources_.end ())
+                target->installPage (targetPage, std::move (loaded), totalCachedBytes_);
+            loadingSource_ = nullptr;
+        }
+        loaderIdle_.notify_all ();
+    }
 }
 
 bool LinkDocumentController::doRestoreObjectsFromArchive (ARA::PlugIn::HostArchiveReader*, const ARA::PlugIn::RestoreObjectsFilter*) noexcept
@@ -607,25 +1173,6 @@ void LinkDocumentController::publish ()
 
 namespace {
 
-// Where each channel of [source] is heard, as the DAW says (its channel arrangement: a VST3
-// speaker arrangement, or Core Audio's layout in an Audio Unit host), for its [channels] read;
-// mono the centre and stereo left and right where it says nothing (ARA lets a DAW leave those
-// unsaid), more unsaid.
-SpeakerLayout layoutOf (const LinkAudioSource& source, int channels)
-{
-    const ARA::ChannelFormat& format = source.getChannelFormat ();
-    if (static_cast<int> (format.getChannelCount ()) == channels && format.getChannelArrangement ())
-    {
-        if (format.getChannelArrangementDataType () == ARA::kARAChannelArrangementVST3SpeakerArrangement)
-            return SpeakerLayout::ofVst3 (*static_cast<const uint64_t*> (format.getChannelArrangement ()), channels);
-#if defined(__APPLE__)
-        if (format.getChannelArrangementDataType () == ARA::kARAChannelArrangementCoreAudioChannelLayout)
-            return SpeakerLayout::ofCoreAudio (*static_cast<const AudioChannelLayout*> (format.getChannelArrangement ()), channels);
-#endif
-    }
-    return SpeakerLayout::plain (channels);
-}
-
 // Writes a 32-bit float WAV (RF64 past what RIFF holds: [wavHeader]) of [frames] frames of
 // [channels] at [rate], each where [mask] says, to [path], through a file beside it put in place
 // at the end ([putInPlace]: where it is then, usually [path]); [fill] gives [n] frames from frame
@@ -819,8 +1366,10 @@ void LinkDocumentController::startRecording (const ExportJob& job)
         return reply ("error", "gone");
     if (!found->problem ().empty ())
         return reply ("error", found->problem ());
-    if (found->frames () <= 0 || !found->isSampleAccessEnabled ())
+    if (found->frames () <= 0 || found->channels () <= 0 || !found->isSampleAccessEnabled ())
         return reply ("error", "unreadable");
+    if (static_cast<double> (found->frames ()) * found->channels () > static_cast<double> (maxFileSamples))
+        return reply ("error", "too long");
 
     // A folder for each recording (by its ID), the file named as the DAW names the recording:
     // Curator calls the take it makes of it by the file's name.
@@ -832,17 +1381,26 @@ void LinkDocumentController::startRecording (const ExportJob& job)
     // Its channels in WAV's order, each where the DAW says it is heard (read here, as the DAW asks
     // for updates, where ARA lets the model be read).
     const SpeakerLayout layout = layoutOf (*found, found->channels ());
-    auto write = [this, found, path, reply, sourceID, req, layout] {
-        // Written once every sample is read.
-        while (found->framesRead () < found->frames () && !cancelExport_.load ())
-            std::this_thread::sleep_for (std::chrono::milliseconds (50));
-        const int channels = found->channels ();
+    const int channels = found->channels ();
+    const double rate = found->getSampleRate ();
+    const int64_t frames = found->frames ();
+    auto write = [this, found, path, reply, sourceID, req, layout, channels, rate, frames] {
+        // Stream directly chunk-by-chunk through HostAudioReader (constant ~1 MB RAM at any length).
+        std::vector<std::vector<float>> planar (static_cast<size_t> (channels), std::vector<float> (static_cast<size_t> (chunkFrames)));
+        std::vector<float*> ptrs (static_cast<size_t> (channels));
+        for (int c = 0; c < channels; ++c)
+            ptrs[static_cast<size_t> (c)] = planar[static_cast<size_t> (c)].data ();
         const std::string written = writeFloatWav (
-            path, channels, found->getSampleRate (), found->frames (), layout.mask, cancelExport_,
-            [found, channels, &layout] (float* block, int64_t at, int64_t n) {
+            path, channels, rate, frames, layout.mask, cancelExport_,
+            [found, channels, &layout, &planar, &ptrs] (float* block, int64_t at, int64_t n) {
+                if (!found->readFrames (at, n, ptrs.data ()))
+                {
+                    std::fill (block, block + static_cast<size_t> (n * channels), 0.0f);
+                    return;
+                }
                 for (int64_t i = 0; i < n; ++i)
                     for (int c = 0; c < channels; ++c)
-                        block[static_cast<size_t> (i * channels + c)] = found->channel (layout.hostChannel (c))[at + i];
+                        block[static_cast<size_t> (i * channels + c)] = planar[static_cast<size_t> (layout.hostChannel (c))][static_cast<size_t> (i)];
             },
             [this, sourceID, req] (double done) {
                 client_.progress (id_, "source", sourceID, done, req);
@@ -912,8 +1470,8 @@ void LinkDocumentController::startStem (const ExportJob& job)
     // (Weighed before it is counted, which a length past any song would overflow.)
     if (job.length * rate * channels > static_cast<double> (maxFileSamples))
         return reply ("error", "too long");
-    // Where each channel is heard: as the DAW says of its recordings of as many channels (those of
-    // fewer are averaged into every one), when they all say the same; else unsaid.
+    // Where each channel is heard in WAV order: as the DAW says of its max-channel recordings
+    // (each source remaps from its own SpeakerLayout into the file's WAV speaker order).
     SpeakerLayout layout = SpeakerLayout::plain (channels);
     bool first = true;
     for (const auto* source : sources)
@@ -923,14 +1481,14 @@ void LinkDocumentController::startStem (const ExportJob& job)
         const SpeakerLayout said = layoutOf (*source, channels);
         if (first)
             layout = said;
-        else if (said.mask != layout.mask || said.from != layout.from)
+        else if (said.mask != layout.mask)
             layout = SpeakerLayout::plain (channels);
         first = false;
     }
-    // The file's channel each of the recordings' is.
-    std::vector<int> toFile (static_cast<size_t> (channels));
-    for (int c = 0; c < channels; ++c)
-        toFile[static_cast<size_t> (layout.hostChannel (c))] = c;
+    // Output WAV layout: channels already in WAV speaker-mask order (from[c] = c).
+    SpeakerLayout wavLayout = layout;
+    for (int c = 0; c < wavLayout.channels; ++c)
+        wavLayout.from[static_cast<size_t> (c)] = static_cast<uint8_t> (c);
     const int64_t frames = static_cast<int64_t> (std::llround (job.length * rate));
     if (frames <= 0)
         return reply ("error", "empty");
@@ -942,24 +1500,42 @@ void LinkDocumentController::startStem (const ExportJob& job)
     const std::string path = nativePath (folder + "/" + safeName (trackName && *trackName ? trackName : "Track") + ".wav");
     const double from = job.from;
 
-    auto write = [this, pieces, sources, path, reply, trackID, req, rate, channels, frames, from, layout, toFile] {
-        for (const auto* source : sources)
-        {
-            while (source->framesRead () < source->frames () && !cancelExport_.load ())
-                std::this_thread::sleep_for (std::chrono::milliseconds (50));
-        }
-        // As the song plays the track, from [from] on: each region at its source's own speed,
-        // resampled linearly, a source of another layout averaged into every channel.
+    auto write = [this, pieces, sources, path, reply, trackID, req, rate, channels, frames, from, wavLayout] {
+        // Stream each region chunk-by-chunk from HostAudioReader, resampled with windowed sinc
+        // and mapped from each source's own speaker layout into WAV channel order.
         const std::string written = writeFloatWav (
-            path, channels, rate, frames, layout.mask, cancelExport_,
-            [&pieces, &toFile, rate, channels, from] (float* block, int64_t at, int64_t n) {
+            path, channels, rate, frames, wavLayout.mask, cancelExport_,
+            [&pieces, &wavLayout, rate, channels, from] (float* block, int64_t at, int64_t n) {
                 std::fill (block, block + n * channels, 0.0f);
                 for (const auto& p : pieces)
                 {
                     const auto [first, last] = framesWithin (p.from (), p.to (), rate, from * rate + static_cast<double> (at), n);
+                    if (first >= last)
+                        continue;
+                    const double srcRate = p.source->getSampleRate ();
+                    const int64_t srcTotal = p.source->frames ();
+                    const int srcCh = p.source->channels ();
+                    if (srcRate <= 0 || srcTotal <= 0 || srcCh <= 0)
+                        continue;
+                    const double t0 = from + static_cast<double> (at + first) / rate + p.offset;
+                    const double t1 = from + static_cast<double> (at + last - 1) / rate + p.offset;
+                    const int64_t minIdx = std::clamp<int64_t> (static_cast<int64_t> (std::floor (t0 * srcRate)) - 4, 0, srcTotal - 1);
+                    const int64_t maxIdx = std::clamp<int64_t> (static_cast<int64_t> (std::ceil (t1 * srcRate)) + 4, minIdx, srcTotal - 1);
+                    const int64_t span = maxIdx - minIdx + 1;
+                    std::vector<std::vector<float>> planar (static_cast<size_t> (srcCh), std::vector<float> (static_cast<size_t> (span)));
+                    std::vector<float*> ptrs (static_cast<size_t> (srcCh));
+                    for (int c = 0; c < srcCh; ++c)
+                        ptrs[static_cast<size_t> (c)] = planar[static_cast<size_t> (c)].data ();
+                    if (!p.source->readFrames (minIdx, span, ptrs.data ()))
+                        continue;
+                    auto readAt = [&planar, minIdx, span] (int c, int64_t idx) noexcept -> float {
+                        const int64_t rel = idx - minIdx;
+                        return (rel >= 0 && rel < span) ? planar[static_cast<size_t> (c)][static_cast<size_t> (rel)] : 0.0f;
+                    };
                     p.mix (
-                        p.source->frames (), channels, first, last, [&] (int64_t i) { return from + static_cast<double> (at + i) / rate; },
-                        [block, channels, &toFile] (int64_t i, int c, float v) { block[i * channels + toFile[static_cast<size_t> (c)]] += v; });
+                        srcTotal, channels, wavLayout, rate, first, last, readAt,
+                        [&] (int64_t i) { return from + static_cast<double> (at + i) / rate; },
+                        [block, channels] (int64_t i, int c, float v) { block[i * channels + c] += v; });
                 }
             },
             [this, trackID, req] (double done) {
