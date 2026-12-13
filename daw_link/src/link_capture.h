@@ -37,16 +37,21 @@ public:
     // Its name in Attacca's Capturer menu: the DAW's channel it is on ("Stereo Out"), if said.
     void setName (const std::string& name);
 
-    // Whether one in this bundle is capturing now.
+    // Whether any Capturer in this bundle, or specifically the one named [id], is capturing now.
     static bool busy () noexcept;
+    static bool busy (const std::string& id) noexcept;
 
 private:
     void onMessage (const Message& message);
     // Curator asks: song time [from] for [length] seconds, for [document], as [name].wav; only
     // song time [played, playedEnd) is to be heard (what the DAW plays there: a recording's
-    // region), the rest of the file silence.
-    void start (const std::string& document, double from, double length, const std::string& name, double played, double playedEnd);
-    // A capture under way ends (its file goes); one done is let go.
+    // region), the rest of the file silence. [req] echoes Curator's request ID; [timeoutSeconds]
+    // overrides the stall timeout when > 0.
+    void start (const std::string& document, double from, double length, const std::string& name, double played, double playedEnd, const std::string& req,
+                double timeoutSeconds);
+    // Signals any capture under way to stop without blocking the caller's thread.
+    void requestStop (const std::string& req = {});
+    // Joins and releases any finished or cancelled capture (called on start() and ~Capturer()).
     void finish ();
     void publishAll ();
 
@@ -56,6 +61,7 @@ private:
     int listener_ { 0 };
 
     std::atomic<double> sampleRate_ { 44100 };
+    std::atomic<bool> capturing_ { false };
 
     std::mutex mutex_;  // starting and finishing, never the audio thread
     std::unique_ptr<Capture> capture_;

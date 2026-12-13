@@ -363,6 +363,26 @@ public:
         return AttaccaEffect::GetProperty (id, scope, element, data);
     }
 
+    // The DAW's channel/bus name ("Stereo Out"): shown in Attacca's Capturer menu.
+    OSStatus SetProperty (AudioUnitPropertyID id, AudioUnitScope scope, AudioUnitElement element, const void* data, UInt32 size) override
+    {
+        if (scope == kAudioUnitScope_Global && id == kAudioUnitProperty_ContextName && data && size >= sizeof (CFStringRef))
+        {
+            const CFStringRef name = *static_cast<const CFStringRef*> (data);
+            if (name && CFGetTypeID (name) == CFStringGetTypeID ())
+            {
+                char buffer[512];
+                if (CFStringGetCString (name, buffer, sizeof buffer, kCFStringEncodingUTF8))
+                    capturer_.setName (buffer);
+            }
+            else if (!name)
+            {
+                capturer_.setName ("");
+            }
+        }
+        return AttaccaEffect::SetProperty (id, scope, element, data, size);
+    }
+
     // Its ID kept in the DAW's project, so the Attacca it was linked to finds it again.
     OSStatus SaveState (CFPropertyListRef* data) override
     {

@@ -14,6 +14,7 @@
 #include <tlhelp32.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <system_error>
 #include <utility>
@@ -99,13 +100,31 @@ struct StatusView {
 
     int px (double points) const { return static_cast<int> (std::lround (points * scale)); }
 
-    // The window is [statusViewHeight] points high, however many pixels the DAW made it: the
-    // fonts and the layout follow, so what it shows always fits.
+    // Cached result of process enumeration when disconnected (avoid CreateToolhelp32Snapshot
+    // every second on the DAW's UI thread).
+    bool cachedOpen { false };
+    std::chrono::steady_clock::time_point lastProcessScan {};
+
+    bool curatorOpenCached ()
+    {
+        const auto now = std::chrono::steady_clock::now ();
+        if (lastProcessScan == std::chrono::steady_clock::time_point {} || now - lastProcessScan >= std::chrono::seconds (4))
+        {
+            cachedOpen = curatorOpen ();
+            lastProcessScan = now;
+        }
+        return cachedOpen;
+    }
+
+    // The window is [statusViewWidth] by [statusViewHeight] points, however many pixels the DAW
+    // made it: fit both width and height so tall narrow panes never clip text off the right edge.
     void layout ()
     {
         RECT client {};
         ::GetClientRect (window, &client);
-        const double now = std::clamp (static_cast<double> (client.bottom) / statusViewHeight, 0.5, 8.0);
+        const double sx = static_cast<double> (client.right) / statusViewWidth;
+        const double sy = static_cast<double> (client.bottom) / statusViewHeight;
+        const double now = std::clamp (std::min (sx, sy), 0.5, 8.0);
         if (now != scale)
         {
             scale = now;
@@ -192,6 +211,9 @@ struct StatusView {
     {
         std::wstring nowStatus, nowDetail;
         COLORREF nowDot = orange;
+        const std::string myId = capturer && capturerId ? capturerId () : std::string ();
+        const bool capturingNow = capturer && Capturer::busy (myId);
+        bool criticalDetail = false;
         if (client->connected ())
         {
             nowStatus = L"Connected to Curator";
@@ -207,10 +229,13 @@ struct StatusView {
                     names.replace (at, 1, ", ");
                 nowDetail = L"Followed by " + wide (names);
             }
-            if (capturer && Capturer::busy ())
+            if (capturingNow)
+            {
                 nowDetail = L"Capturing for Curator…";
+                criticalDetail = true;
+            }
         }
-        else if (!curatorOpen ())
+        else if (!curatorOpenCached ())
         {
             nowStatus = L"Curator isn’t open";
             nowDot = ::GetSysColor (COLOR_GRAYTEXT);
@@ -231,28 +256,30 @@ struct StatusView {
         {
             nowDot = orange;
             nowDetail = L"Insert only: add Attacca to a track as an ARA extension";
+            criticalDetail = true;
         }
         if (capturer && capturerId)
         {
-            const int linked = client->linked (capturerId ());
+            const int linked = client->linked (myId);
             if (linked == 0)
             {
                 nowDot = orange;
                 nowDetail = L"Not linked: choose it in Attacca’s window";
+                criticalDetail = true;
             }
-            else if (linked == 1 && !Capturer::busy ())
+            else if (linked == 1 && !capturingNow)
             {
                 nowDetail = L"Linked to Attacca";
             }
         }
         if (capturers)
             updateCapturers ();
-        // Outdated: Curator bundles a newer Attacca. (Windows lets no program replace one a DAW
-        // has loaded, so a newer one is never on disk under it, as it can be on macOS.)
+        // Outdated: Curator bundles a newer Attacca. Preserve critical live states rather than
+        // masking them.
         if (const int loaded = LINK_VERSION; loaded > 0 && client->bundledVersion () > loaded)
         {
             nowDot = orange;
-            nowDetail = L"Outdated: update it in Curator’s Settings";
+            nowDetail = criticalDetail ? nowDetail + L" (outdated: update in Settings)" : L"Outdated: update it in Curator’s Settings";
         }
         if (nowStatus != status || nowDetail != detail || nowDot != dot)
         {

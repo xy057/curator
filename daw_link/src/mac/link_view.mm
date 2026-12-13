@@ -146,7 +146,7 @@ int installedVersion ()
     _capturer = capturer;
     _client = &attacca::LinkClient::retain ();
     self.wantsLayer = YES;
-    self.layer.backgroundColor = NSColor.windowBackgroundColor.CGColor;
+    [self updateBackground];
 
     NSTextField* title = [NSTextField labelWithString:capturer ? @"Attacca Capturer" : @"Attacca"];
     title.font = [NSFont boldSystemFontOfSize:15];
@@ -203,12 +203,45 @@ int installedVersion ()
     _timer = [NSTimer scheduledTimerWithTimeInterval:1.0 repeats:YES block:^(NSTimer*) { [weakSelf update]; }];
 }
 
+- (BOOL)wantsUpdateLayer
+{
+    return YES;
+}
+
+- (void)updateBackground
+{
+    if (@available (macOS 11.0, *))
+    {
+        [self.effectiveAppearance performAsCurrentDrawingAppearance:^{
+            self.layer.backgroundColor = NSColor.windowBackgroundColor.CGColor;
+        }];
+    }
+    else
+    {
+        self.layer.backgroundColor = NSColor.windowBackgroundColor.CGColor;
+    }
+}
+
+- (void)updateLayer
+{
+    [self updateBackground];
+}
+
+- (void)viewDidChangeEffectiveAppearance
+{
+    [super viewDidChangeEffectiveAppearance];
+    [self updateBackground];
+}
+
 // Where Curator is: connected (and the projects following this DAW), connecting, open but not
 // listening (no discovery file), or not open.
 - (void)update
 {
     NSString *status, *detail = @"";
     NSColor* dot;
+    const std::string myId = _capturer && _capturerId ? _capturerId () : std::string ();
+    const bool capturingNow = _capturer && attacca::Capturer::busy (myId);
+    bool criticalDetail = false;
     if (_client->connected ())
     {
         status = @"Connected to Curator";
@@ -217,9 +250,10 @@ int installedVersion ()
         NSArray<NSString*>* followers = names.length == 0 ? @[] : [names componentsSeparatedByString:@"\n"];
         detail = followers.count == 0 ? @"No project follows this DAW"
                                       : [@"Followed by " stringByAppendingString:[followers componentsJoinedByString:@", "]];
-        if (_capturer && attacca::Capturer::busy ())
+        if (capturingNow)
         {
             detail = @"Capturing for Curator\u2026";
+            criticalDetail = true;
         }
     }
     else if ([NSRunningApplication runningApplicationsWithBundleIdentifier:@LINK_CURATOR_BUNDLE_ID].count == 0)
@@ -245,16 +279,18 @@ int installedVersion ()
     {
         dot = NSColor.systemOrangeColor;
         detail = @"Insert only: add Attacca to a track as an ARA extension";
+        criticalDetail = true;
     }
     if (_capturer && _capturerId)
     {
-        const int linked = _client->linked (_capturerId ());
+        const int linked = _client->linked (myId);
         if (linked == 0)
         {
             dot = NSColor.systemOrangeColor;
             detail = @"Not linked: choose it in Attacca\u2019s window";
+            criticalDetail = true;
         }
-        else if (linked == 1 && !attacca::Capturer::busy ())
+        else if (linked == 1 && !capturingNow)
         {
             detail = @"Linked to Attacca";
         }
@@ -262,17 +298,20 @@ int installedVersion ()
     if (_capturers)
         [self updateCapturers];
     // Outdated: a newer Attacca is installed (the DAW keeps the one it loaded until it opens
-    // again), or Curator bundles a newer one.
+    // again), or Curator bundles a newer one. Preserve critical live states (Insert only, Not
+    // linked, Capturing) instead of masking them.
     const int loaded = LINK_VERSION, installed = installedVersion (), curator = _client->bundledVersion ();
     if (loaded > 0 && installed > loaded)
     {
         dot = NSColor.systemOrangeColor;
-        detail = @"Outdated: reopen the DAW to load the new Attacca";
+        detail = criticalDetail ? [detail stringByAppendingString:@" (outdated: reopen DAW)"]
+                                : @"Outdated: reopen the DAW to load the new Attacca";
     }
     else if (loaded > 0 && curator > loaded)
     {
         dot = NSColor.systemOrangeColor;
-        detail = @"Outdated: update it in Curator\u2019s Settings";
+        detail = criticalDetail ? [detail stringByAppendingString:@" (outdated: update in Settings)"]
+                                : @"Outdated: update it in Curator\u2019s Settings";
     }
     _status.stringValue = status;
     _dot.textColor = dot;
