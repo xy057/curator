@@ -127,6 +127,7 @@ abstract final class PluginApi {
     ApiCommand('findPhrase', 'Find Phrase…', 'Edit'),
     ApiCommand('cura', 'Cura…', 'Edit', ai: true),
     ApiCommand('editMacros', 'Macros…', 'Edit'),
+    ApiCommand('editScore', 'Edit Score…', 'Edit'),
     ApiCommand('projectSettings', 'Project Settings…', 'Edit'),
     ApiCommand('showPreview', 'Hide / Show Preview', 'View'),
     ApiCommand('showTimeline', 'Hide / Show Timeline', 'View'),

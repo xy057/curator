@@ -61,7 +61,14 @@ class Frac implements Comparable<Frac> {
 /// [a] and [b]'s greatest common divisor; 1 for two zeros, so a zero divides by it.
 int _gcd(int a, int b) => switch (a.gcd(b)) { 0 => 1, final g => g };
 
-int _lcm(int a, int b) => a ~/ _gcd(a, b) * b;
+/// Overflow-safe least common multiple, capped at [maxDivisions] when [cap] is true.
+const _maxDivisions = 1 << 24;
+int _lcm(int a, int b, {bool cap = false}) {
+  final g = _gcd(a, b);
+  final q = a ~/ g;
+  if (cap && b > 0 && q > _maxDivisions ~/ b) return a;
+  return q * b;
+}
 
 // MARK: Rhythm and pitch
 
@@ -328,15 +335,29 @@ class TimeSig {
   Frac get length => Frac(count * 4, beatType);
 
   /// Where beams break in a bar: each beat (a dotted one in a compound meter, each group of an
-  /// additive one), a whole bar of 3/8.
+  /// additive one, half-bar groups for eighth-note runs in 4/4 and 2/4), a whole bar of 2/8 or 3/8.
   List<Frac> get beamGroups {
     final unit = Frac(4, beatType);
     if (summands.length > 1) return [for (final s in summands) unit * Frac(s)];
+    if (beatType == 4 && count == 4) return [Frac(2), Frac(2)];
+    if (beatType == 4 && count == 2) return [Frac(2)];
     if (beatType >= 8) {
       if (count % 3 == 0 && count > 3) return List.filled(count ~/ 3, unit * Frac(3));
-      return [length];
+      if (count <= 3) return [length];
+      if (count == 4) return [unit * Frac(2), unit * Frac(2)];
+      if (count == 5) return [unit * Frac(3), unit * Frac(2)];
+      if (count == 7) return [unit * Frac(4), unit * Frac(3)];
+      if (count.isEven) return List.filled(count ~/ 2, unit * Frac(2));
     }
     return List.filled(count, unit);
+  }
+
+  /// Beat-level break groups for 16th-note and shorter runs (breaking 4/4 and 2/4 at beats).
+  List<Frac> get subBeamGroups {
+    final unit = Frac(4, beatType);
+    if (summands.length > 1) return [for (final s in summands) unit * Frac(s)];
+    if (beatType == 4 && (count == 4 || count == 2)) return List.filled(count, unit);
+    return beamGroups;
   }
 
   /// The beat of a compound meter (a dotted quarter in 6/8), else the written beat.
@@ -469,20 +490,22 @@ class EventInfo {
 
 /// What a note to put in is: its [rhythm] and [pitches] (none: a rest). [templates] are notes to
 /// copy (a pasted or lengthened note keeps its articulations, lyrics…); [tieFrom] ties it from the
-/// note before.
+/// note before (all pitches, or only [tiedFromMidis] when given); [graces] precede it.
 class InputItem {
-  const InputItem(this.rhythm, this.pitches, {this.templates, this.tieFrom = false});
+  const InputItem(this.rhythm, this.pitches, {this.templates, this.tieFrom = false, this.tiedFromMidis, this.graces = const []});
   final Rhythm rhythm;
   final List<Pitch> pitches;
   final List<XmlElement>? templates;
   final bool tieFrom;
+  final Set<int>? tiedFromMidis;
+  final List<XmlElement> graces;
   Frac get length => rhythm.length;
 }
 
-/// Notes copied (⌘C): each event's offset from the first, and its notes as written.
+/// Notes copied (⌘C): each event's offset from the first, its notes and grace notes as written.
 class CopiedMusic {
   const CopiedMusic(this.events);
-  final List<({Frac offset, Frac length, Rhythm? rhythm, List<XmlElement> notes})> events;
+  final List<({Frac offset, Frac length, Rhythm? rhythm, List<XmlElement> notes, List<XmlElement> graces})> events;
   bool get isEmpty => events.isEmpty;
   Frac get length => events.isEmpty ? Frac.zero : events.last.offset + events.last.length;
 }
@@ -570,12 +593,18 @@ _Content _read(XmlElement measure, int divisions) {
   for (final child in measure.childElements) {
     switch (child.name.local) {
       case 'note':
+        // Cue notes do not belong to the editable main voices: preserve untouched at cursor.
+        if (child.getElement('cue') != null) {
+          c.others.add(_Other(cursor, child));
+          continue;
+        }
         final key = _voiceOf(child);
         if (child.getElement('grace') != null) {
           graces.putIfAbsent(key, () => []).add(child);
           continue;
         }
-        final length = Frac(durationOf(child), divisions);
+        final dur = durationOf(child);
+        final length = Frac(math.max(0, dur), divisions);
         if (child.getElement('chord') != null && last != null) {
           last.notes.add(child);
           continue;
@@ -586,10 +615,10 @@ _Content _read(XmlElement measure, int divisions) {
         cursor = cursor + length;
         c.length = Frac.max(c.length, cursor);
       case 'backup':
-        cursor = Frac.max(Frac.zero, cursor - Frac(durationOf(child), divisions));
+        cursor = Frac.max(Frac.zero, cursor - Frac(math.max(0, durationOf(child)), divisions));
         last = null;
       case 'forward':
-        cursor = cursor + Frac(durationOf(child), divisions);
+        cursor = cursor + Frac(math.max(0, durationOf(child)), divisions);
         c.length = Frac.max(c.length, cursor);
         last = null;
       default:
@@ -674,7 +703,10 @@ XmlElement _write(XmlElement original, _Content c, int divisions, {required bool
     final pending = assigned[v] ?? {};
     void emitAt(Frac t) => pending.remove(t)?.forEach(add);
     for (final e in c.voices[v]!) {
-      if (e.start > cursor) {
+      if (e.start < cursor) {
+        add(span('backup', cursor - e.start));
+        cursor = e.start;
+      } else if (e.start > cursor) {
         emitAt(cursor);
         add(span('forward', e.start - cursor, v));
         cursor = e.start;
@@ -684,7 +716,12 @@ XmlElement _write(XmlElement original, _Content c, int divisions, {required bool
       for (final (i, note) in e.notes.indexed) {
         _setChord(note, i > 0);
         _setDuration(note, e.length, divisions);
-        _setVoice(note, v, multiStaff);
+        // Preserve explicit cross-staff `<staff>` on secondary chord notes.
+        if (i > 0 && multiStaff && note.getElement('staff') != null) {
+          _setNoteChild(note, 'voice', v.voice);
+        } else {
+          _setVoice(note, v, multiStaff);
+        }
         add(note);
       }
       cursor = e.end;
@@ -806,6 +843,13 @@ Tuplet? _tupletOf(XmlElement note) {
   return Tuplet(actual, normal, unit);
 }
 
+bool _isMicrotonal(XmlElement note) {
+  final text = _childText(note.getElement('pitch') ?? note, 'alter')?.trim();
+  if (text == null || text.isEmpty) return false;
+  final v = double.tryParse(text);
+  return v != null && v != v.roundToDouble();
+}
+
 Pitch? _pitchOf(XmlElement note) {
   if (note.getElement('pitch') case final p?) {
     final step = Pitch.steps.indexOf(_childText(p, 'step')?.trim() ?? '');
@@ -881,7 +925,7 @@ void _setTie(XmlElement note, String type, bool on) {
 /// A MusicXML score (partwise) open in the score editor. Bars are never changed in place: an
 /// edit writes a bar anew in its place, so Undo only puts the bars it had back.
 class EditableScore {
-  EditableScore._(this._document, this.parts);
+  EditableScore._(this._document, this.parts) : _origin = [for (var m = 0; m < parts.first._measures.length; m++) m];
 
   /// Reads [musicXML]; throws a [FormatException] for what it can't edit (a timewise score).
   factory EditableScore.parse(String musicXML) {
@@ -923,14 +967,30 @@ class EditableScore {
 
   final XmlDocument _document;
   final List<EditPart> parts;
+  List<int?> _origin;
   int _nextId = 1;
   final _where = <String, ({int part, int measure})>{};
 
   int get measureCount => parts.first._measures.length;
 
+  /// For each current bar index, which original bar index (from when the score was opened) it
+  /// corresponds to, or null if the bar was newly inserted.
+  List<int?> get barOrigins => List.unmodifiable(_origin);
+
+  /// Original bar index → current bar index for every original bar still present in the score.
+  Map<int, int> get barMap => {
+        for (var m = 0; m < _origin.length; m++) ?_origin[m]: m,
+      };
+
+  /// Copies bar-origin tracking across a text round-trip when the bar count stayed identical.
+  void inheritOrigins(List<int?> origins) {
+    if (origins.length == measureCount) _origin = List.of(origins);
+  }
+
   /// Bars written since [takeChanged] last asked; null: every bar from [_changedFrom] on.
   final _changed = <int>{};
   int? _changedFrom;
+  Set<int>? _editTouched;
 
   /// The bars changed since the last call (their indices now), and from which bar on every one
   /// may have (bars added or deleted), if any.
@@ -1039,13 +1099,16 @@ class EditableScore {
       for (final d in m.findAllElements('divisions')) {
         final v = xmlInt(d);
         if (v != null && v > 0) {
-          all = any ? _lcm(all, v) : v;
+          all = any ? _lcm(all, v, cap: true) : v;
           any = true;
         }
       }
     }
-    // Rescale bar by bar, each from the divisions in force there.
-    final changed = part._measures.any((m) => m.findAllElements('divisions').any((d) => (xmlInt(d) ?? all) != all));
+    // Rescale bar by bar, each from the divisions in force there (also repairing invalid <= 0).
+    final changed = part._measures.any((m) => m.findAllElements('divisions').any((d) {
+          final v = xmlInt(d);
+          return v == null || v <= 0 || v != all;
+        }));
     if (changed) {
       var current = 1;
       for (var i = 0; i < part._measures.length; i++) {
@@ -1054,11 +1117,13 @@ class EditableScore {
         for (final child in copy.childElements) {
           if (child.name.local == 'attributes') {
             final d = child.getElement('divisions');
-            final v = xmlInt(d);
-            if (v != null && v > 0) {
-              current = v;
-              factor = all ~/ v;
-              d!.innerText = '$all';
+            if (d != null) {
+              final v = xmlInt(d);
+              if (v != null && v > 0) {
+                current = v;
+                factor = all ~/ v;
+              }
+              d.innerText = '$all';
             }
           }
           _scaleDurations(child, factor);
@@ -1106,10 +1171,12 @@ class EditableScore {
   void _ensureDivisions(EditPart part, Iterable<Frac> times) {
     var needed = 1;
     for (final t in times) {
-      needed = _lcm(needed, t.d);
+      needed = _lcm(needed, t.d, cap: true);
     }
     if (part.divisions % needed == 0) return;
-    final next = _lcm(part.divisions, needed), factor = next ~/ part.divisions;
+    final next = _lcm(part.divisions, needed, cap: true);
+    if (next == part.divisions) return;
+    final factor = next ~/ part.divisions;
     for (var i = 0; i < part._measures.length; i++) {
       final copy = part._measures[i].copy();
       for (final child in copy.childElements) {
@@ -1190,6 +1257,13 @@ class EditableScore {
       context = _applyAttributes(context, o.element);
     }
     return context;
+  }
+
+  /// The chromatic transposition (written → sounding, in semitones) in force in [part] at [m]:[time].
+  int transpositionChromatic(int part, int m, Frac time) {
+    final t = _contextAt(part, m, time).transpose;
+    if (t == null) return 0;
+    return (xmlInt(t.getElement('chromatic')) ?? 0) + (xmlInt(t.getElement('octave-change')) ?? 0) * 12;
   }
 
   /// The clef of [staff] in bar [m] at [time].
@@ -1288,6 +1362,7 @@ class EditableScore {
   /// is engraved with what is in force at its start.
   void _barReplaced(int m, XmlElement was, XmlElement now) {
     _changed.add(m);
+    _editTouched?.add(m);
     if (_carried(was) != _carried(now)) _markFrom(m + 1);
   }
 
@@ -1303,26 +1378,46 @@ class EditableScore {
   Object? get undoStep => _undo.lastOrNull;
 
   /// Runs [change] as one Undo step (nested calls join the outer one). Nothing changed, no step.
+  /// If [change] throws, any partial bar edits are rolled back so the score stays consistent.
   T edit<T>(T Function() change) {
     if (_editing) return change();
     _editing = true;
     final bars = [for (final p in parts) List.of(p._measures)], divisions = [for (final p in parts) p.divisions];
+    final originBefore = List.of(_origin);
+    final changedBefore = {..._changed}, changedFromBefore = _changedFrom;
+    _editTouched = <int>{};
+    var failed = false;
     try {
       return change();
+    } catch (_) {
+      failed = true;
+      final rollback = _stepBackTo(bars, divisions, touched: null, origin: originBefore);
+      if (rollback != null) _take(rollback);
+      _changed
+        ..clear()
+        ..addAll(changedBefore);
+      _changedFrom = changedFromBefore;
+      rethrow;
     } finally {
+      final touched = _editTouched;
+      _editTouched = null;
       _editing = false;
-      final step = _stepBackTo(bars, divisions);
-      if (step != null) {
-        _undo.add(step);
-        _redo.clear();
-        if (_undo.length > 500) _undo.removeAt(0);
+      if (!failed) {
+        final originChanged = _origin.length != originBefore.length ||
+            [for (var i = 0; i < _origin.length; i++) _origin[i] != originBefore[i]].any((x) => x);
+        final step = _stepBackTo(bars, divisions, touched: touched, origin: originChanged ? originBefore : null);
+        if (step != null) {
+          _undo.add(step);
+          _redo.clear();
+          if (_undo.length > 500) _undo.removeAt(0);
+        }
       }
     }
   }
 
   /// What takes the score back to [bars] (each part's, as they were): the bars that differ, or
   /// all of a part's when it has more or fewer now. Null: nothing differs.
-  _Step? _stepBackTo(List<List<XmlElement>> bars, List<int> divisions) {
+  _Step? _stepBackTo(List<List<XmlElement>> bars, List<int> divisions, {Set<int>? touched, List<int?>? origin}) {
     final whole = <List<XmlElement>?>[], some = <Map<int, XmlElement>>[];
     var any = false;
     for (final (i, p) in parts.indexed) {
@@ -1341,7 +1436,7 @@ class EditableScore {
       some.add(differ);
       any = any || differ.isNotEmpty;
     }
-    return any ? _Step(whole, some, divisions) : null;
+    return any ? _Step(whole, some, divisions, touched: touched, origin: origin) : null;
   }
 
   void undo() {
@@ -1358,7 +1453,8 @@ class EditableScore {
   /// touched: a step of one bar costs one bar, however long the score.
   _Step _take(_Step step) {
     final count = measureCount;
-    final back = _stepBackToNow();
+    final back = _stepBackToNow(touched: step.touched, origin: step.origin == null ? null : List.of(_origin));
+    if (step.origin case final orig?) _origin = List.of(orig);
     var counted = false;
     for (final (i, p) in parts.indexed) {
       final now = p._measures;
@@ -1389,6 +1485,7 @@ class EditableScore {
         counted = true;
       } else {
         final bars = back.bars[i] = <int, XmlElement>{};
+        final scaled = p.divisions != step.divisions[i];
         for (final MapEntry(key: m, value: bar) in step.bars[i].entries) {
           final old = now[m];
           bars[m] = old;
@@ -1396,7 +1493,8 @@ class EditableScore {
           old.replace(bar);
           now[m] = bar;
           _indexMeasure(i, m, bar);
-          _barReplaced(m, old, bar);
+          // Bars that only had `<divisions>`/`<duration>` rescaled identically need not re-engrave.
+          if (!scaled || step.touched == null || step.touched!.contains(m)) _barReplaced(m, old, bar);
         }
       }
       if (all != null || p.divisions != step.divisions[i]) {
@@ -1411,17 +1509,41 @@ class EditableScore {
     return back;
   }
 
-  _Step _stepBackToNow() => _Step([for (final _ in parts) null], [for (final _ in parts) const {}], [for (final p in parts) p.divisions]);
+  _Step _stepBackToNow({Set<int>? touched, List<int?>? origin}) =>
+      _Step([for (final _ in parts) null], [for (final _ in parts) const {}], [for (final p in parts) p.divisions], touched: touched, origin: origin);
 
   void _markFrom(int m) => _changedFrom = _changedFrom == null ? m : math.min(_changedFrom!, m);
 
   // MARK: Writing out
 
+  /// Runs [write] with the editor's temporary `cxe` ids removed and any original ids restored at
+  /// the DOM level (never touching text or comments), then puts the editor ids back.
+  T _withoutEditorIds<T>(T Function() write) {
+    final saved = <(XmlElement, String, String?)>[];
+    for (final p in parts) {
+      for (final m in p._measures) {
+        for (final e in m.descendantElements) {
+          final id = e.getAttribute('id');
+          if (id == null || !id.startsWith('cxe')) continue;
+          final orig = e.getAttribute('cxe-orig');
+          saved.add((e, id, orig));
+          e.setAttribute('cxe-orig', null);
+          e.setAttribute('id', orig);
+        }
+      }
+    }
+    try {
+      return write();
+    } finally {
+      for (final (e, id, orig) in saved) {
+        e.setAttribute('id', id);
+        if (orig != null) e.setAttribute('cxe-orig', orig);
+      }
+    }
+  }
+
   /// The score as MusicXML, without the editor's ids (a file's own given back).
-  String toMusicXML() => _document
-      .toXmlString()
-      .replaceAll(RegExp(r' id="cxe\d+"'), '')
-      .replaceAll(' cxe-orig="', ' id="');
+  String toMusicXML() => _withoutEditorIds(() => _document.toXmlString());
 
   /// The score as MusicXML to be read and edited as text: each element on a line of its own,
   /// indented two spaces a level, an element's text as it was written (and one's whole under
@@ -1501,7 +1623,7 @@ class EditableScore {
 
   /// How many bars past a chunk are engraved with it, at most, for what begins in it and ends
   /// later.
-  static const reach = 12;
+  static const reach = 32;
 
   /// The bars after [to] that bars [from] to [to] are engraved with: where the last slur,
   /// hairpin, octave line, pedal or ending begun in them ends, when that is within [reach];
@@ -1511,15 +1633,27 @@ class EditableScore {
     if (to >= count) return 0;
     var trail = 1;
     for (final part in parts) {
-      final open = <String>{};
+      final open = <String, List<int>>{};
       for (var m = from; m < to; m++) {
         for (final span in _spansOf(part._measures[m])) {
-          span.starts ? open.add(span.key) : open.remove(span.key);
+          if (span.starts) {
+            final list = open.putIfAbsent(span.key, () => []);
+            if (!list.contains(span.staff)) list.add(span.staff);
+          } else if (open[span.key] case final list? when list.isNotEmpty) {
+            if (!list.remove(span.staff)) list.removeLast();
+            if (list.isEmpty) open.remove(span.key);
+          }
         }
       }
       for (var m = to; open.isNotEmpty && m < count && m - to < reach; m++) {
         for (final span in _spansOf(part._measures[m])) {
-          if (!span.starts && open.remove(span.key)) trail = math.max(trail, m - to + 1);
+          if (!span.starts) {
+            if (open[span.key] case final list? when list.isNotEmpty) {
+              if (!list.remove(span.staff)) list.removeLast();
+              if (list.isEmpty) open.remove(span.key);
+              trail = math.max(trail, m - to + 1);
+            }
+          }
         }
       }
     }
@@ -1529,23 +1663,38 @@ class EditableScore {
   /// The slurs, hairpins and lines of [part] with one end only in bars [from] to [to]: by bar,
   /// which of its [_spansOf] they are. Engraved, a slur's end with no start would be taken for
   /// the end of the next slur that starts (Verovio keeps an end for a start written after it,
-  /// as one in another voice is).
+  /// as one in another voice is). Tracks open spans per staff so simultaneous spans on different
+  /// staves of a grand staff with the same number never cancel each other out.
   Map<int, Set<int>> _halvesIn(EditPart part, int from, int to) {
     final halves = <int, Set<int>>{};
-    final open = <String, (int, int)>{};
+    final open = <String, List<({int bar, int index, int staff})>>{};
     void half(int m, int index) => halves.putIfAbsent(m, () => {}).add(index);
     for (var m = from; m < to; m++) {
       for (final span in _spansOf(part._measures[m])) {
         if (span.starts) {
-          if (open[span.key] case (final bar, final index)?) half(bar, index);
-          open[span.key] = (m, span.index);
-        } else if (open.remove(span.key) == null) {
-          half(m, span.index);
+          final list = open.putIfAbsent(span.key, () => []);
+          final same = list.indexWhere((e) => e.staff == span.staff);
+          if (same >= 0) {
+            final old = list.removeAt(same);
+            half(old.bar, old.index);
+          }
+          list.add((bar: m, index: span.index, staff: span.staff));
+        } else {
+          final list = open[span.key];
+          if (list == null || list.isEmpty) {
+            half(m, span.index);
+          } else {
+            final same = list.lastIndexWhere((e) => e.staff == span.staff);
+            same >= 0 ? list.removeAt(same) : list.removeLast();
+            if (list.isEmpty) open.remove(span.key);
+          }
         }
       }
     }
-    for (final (bar, index) in open.values) {
-      half(bar, index);
+    for (final list in open.values) {
+      for (final e in list) {
+        half(e.bar, e.index);
+      }
     }
     return halves;
   }
@@ -1559,9 +1708,10 @@ class EditableScore {
         var cursor = 0, start = 0, index = 0;
         for (final child in measure.childElements) {
           var time = cursor;
+          final staff = int.tryParse(_childText(child, 'staff') ?? '') ?? 1;
           switch (child.name.local) {
             case 'note':
-              if (child.getElement('grace') != null) break;
+              if (child.getElement('grace') != null || child.getElement('cue') != null) break;
               if (child.getElement('chord') != null) {
                 time = start;
                 break;
@@ -1576,12 +1726,29 @@ class EditableScore {
           for (final e in child.descendantElements) {
             final starts = _spanStarts(e);
             if (starts == null) continue;
-            out.add((key: '${e.name.local} ${e.getAttribute('number') ?? '1'}', starts: starts, time: time, index: index++));
+            final s = e.name.local == 'ending' ? 0 : staff;
+            out.add((key: '${e.name.local} ${e.getAttribute('number') ?? '1'}', starts: starts, time: time, index: index++, staff: s));
           }
         }
         if (out.length > 1) _stableSort(out, (a, b) => a.time.compareTo(b.time));
         return out.isEmpty ? const <_Span>[] : out;
       }();
+
+  /// Lowest unused MusicXML `number` (1–6) for a span [kind] across bars [from]..[to] of [part].
+  String _freeSpanNumber(int part, String kind, int from, int to) {
+    final used = <String>{};
+    final p = parts[part];
+    final a = math.max(0, from), b = math.min(p._measures.length - 1, to);
+    for (var m = a; m <= b; m++) {
+      for (final span in _spansOf(p._measures[m])) {
+        if (span.key.startsWith('$kind ')) used.add(span.key.substring(kind.length + 1));
+      }
+    }
+    for (var n = 1; n <= 6; n++) {
+      if (!used.contains('$n')) return '$n';
+    }
+    return '1';
+  }
 
   /// Whether [e] starts something that runs over notes (false: ends it; null: is neither).
   static bool? _spanStarts(XmlElement e) => !_spanning.contains(e.name.local)
@@ -1798,6 +1965,13 @@ class EditableScore {
     return '${barNumber(m)}.${whole + 1}${rest.isZero ? '' : ' +$rest'}';
   }
 
+  /// Whether [b] immediately follows [a] in time in the same part and voice (with no gap).
+  bool _adjacent(EventInfo a, EventInfo b) =>
+      a.position.part == b.position.part &&
+      a.position.voice == b.position.voice &&
+      ((a.position.measure == b.position.measure && a.end == b.position.time) ||
+          (a.position.measure + 1 == b.position.measure && a.end == barLength(a.position.measure) && b.position.time.isZero));
+
   // MARK: Input
 
   /// Puts [items] in one after another from [at], over what was there (a note longer than what
@@ -1808,6 +1982,11 @@ class EditableScore {
         for (final item in items) {
           var remaining = item.length;
           var first = true;
+          // Remember any slur-stops on the first piece's templates so if the item is split into
+          // tied pieces (or across barlines), the slur ends on the final piece instead of the first.
+          final splitStops = <int, List<XmlElement>>{};
+          var piecesWritten = 0;
+          ScorePosition? lastPiecePos;
           while (remaining.isPositive) {
             while (pos.measure >= measureCount) {
               addBars(measureCount, 1);
@@ -1820,6 +1999,7 @@ class EditableScore {
             final piece = Frac.min(remaining, length - pos.time);
             remaining = remaining - piece;
             final rhythms = piece == item.length ? [item.rhythm] : Rhythm.express(piece, tuplet: item.rhythm.tuplet);
+            final willSplit = !first || rhythms.length > 1 || remaining.isPositive;
             // What it writes over leaves nothing tied to nothing: a note after tied from one gone
             // or cut short, a note before tied into one gone (only before the first piece: the
             // ones after follow what this item wrote). What it writes is tied as it says, below.
@@ -1833,23 +2013,63 @@ class EditableScore {
             var t = pos.time;
             for (final (i, r) in rhythms.indexed) {
               final e = _makeEvent(pos.part, pos.voice, t, r, item.pitches, templates: item.templates, keepIds: first && i == 0);
+              if (first && i == 0 && item.graces.isNotEmpty) {
+                for (final g in item.graces) {
+                  final gc = g.copy();
+                  _retag(gc);
+                  _setVoice(gc, pos.voice, parts[pos.part].staves > 1);
+                  e.graces.add(gc);
+                }
+                _beamGraces(e.graces);
+              }
+              if (first && i == 0 && willSplit) {
+                for (final (k, n) in e.notes.indexed) {
+                  final stops = [...?n.getElement('notations')?.findElements('slur').where((s) => s.getAttribute('type') == 'stop')];
+                  if (stops.isNotEmpty) {
+                    splitStops[k] = [for (final s in stops) s.copy()];
+                    for (final s in stops) {
+                      s.remove();
+                    }
+                    _dropEmptyNotations(n);
+                  }
+                }
+              }
               if (item.pitches.isNotEmpty) {
-                final tieFrom = (first && i == 0) ? item.tieFrom : true;
+                final isFirstPiece = first && i == 0;
                 final tieOn = i < rhythms.length - 1 || remaining.isPositive;
                 for (final n in e.notes) {
+                  final midi = _pitchOf(n)?.midi;
+                  final tieFrom = isFirstPiece
+                      ? (item.tiedFromMidis != null ? (midi != null && item.tiedFromMidis!.contains(midi)) : item.tieFrom)
+                      : true;
                   _setTie(n, 'stop', tieFrom);
                   _setTie(n, 'start', tieOn);
                 }
               }
               made.add(e);
+              piecesWritten++;
+              lastPiecePos = pos.at(pos.measure, t);
               t = t + r.length;
+            }
+            if (!remaining.isPositive && piecesWritten > 1 && splitStops.isNotEmpty && made.isNotEmpty) {
+              for (final MapEntry(key: k, value: stops) in splitStops.entries) {
+                if (k < made.last.notes.length) {
+                  for (final s in stops) {
+                    _notations(made.last.notes[k]).children.add(s);
+                  }
+                }
+              }
             }
             _overwrite(content, pos.voice, pos.time, t, made);
             _commit(pos.part, pos.measure, content, voices: [pos.voice]);
-            if (first && item.tieFrom && item.pitches.isNotEmpty) _tieBack(pos);
+            if (first && (item.tieFrom || (item.tiedFromMidis?.isNotEmpty ?? false)) && item.pitches.isNotEmpty) {
+              _tieBack(pos, midis: item.tiedFromMidis);
+            }
             first = false;
             pos = t >= length ? pos.at(pos.measure + 1, Frac.zero) : pos.at(pos.measure, t);
           }
+          // (Avoid unused variable warning when lastPiecePos is only tracked for clarity.)
+          assert(lastPiecePos != null || !item.length.isPositive);
         }
         return pos;
       });
@@ -1873,19 +2093,27 @@ class EditableScore {
       });
     }
 
-    if (from) loosen(previous(e), {for (final n in notes) if (_tiedFrom(n)) ?_pitchOf(n)?.midi}, 'start');
-    if (on) loosen(next(e), {for (final n in notes) if (_tiedOn(n)) ?_pitchOf(n)?.midi}, 'stop');
+    if (from) {
+      final before = previous(e);
+      if (before != null && _adjacent(before, e)) loosen(before, {for (final n in notes) if (_tiedFrom(n)) ?_pitchOf(n)?.midi}, 'start');
+    }
+    if (on) {
+      final after = next(e);
+      if (after != null && _adjacent(e, after)) loosen(after, {for (final n in notes) if (_tiedOn(n)) ?_pitchOf(n)?.midi}, 'stop');
+    }
   }
 
-  /// The note before [at] in its voice tied on to the one at [at] (Dorico's T).
-  void _tieBack(ScorePosition at) {
+  /// The note before [at] in its voice tied on to the one at [at] (Dorico's T), when adjacent.
+  void _tieBack(ScorePosition at, {Set<int>? midis}) {
     final here = eventAt(at.part, at.staff, at.measure, at.time, voice: at.voice.voice);
     if (here == null) return;
     final before = previous(here);
-    if (before == null || before.isRest) return;
+    if (before == null || before.isRest || !_adjacent(before, here)) return;
+    final wanted = midis ?? {for (final p in here.pitches) p.midi};
     _editNotes(before, (notes) {
       for (final n in notes) {
-        if (here.pitches.any((p) => p.midi == _pitchOf(n)?.midi)) _setTie(n, 'start', true);
+        final m = _pitchOf(n)?.midi;
+        if (m != null && wanted.contains(m)) _setTie(n, 'start', true);
       }
     });
   }
@@ -2095,7 +2323,9 @@ class EditableScore {
     _bracketTuplets(out);
   }
 
-  /// Beams for [events]: eighths and shorter beamed within each beat group, broken by rests.
+  /// Beams for [events]: eighths and shorter beamed within each beat group (and 16ths/shorter
+  /// broken at beat boundaries in 4/4 and 2/4), broken by rests. Grace notes never break the
+  /// main note's beam.
   void _rebeam(List<_Event> events, TimeSig? meter, Frac barLength) {
     for (final e in events) {
       for (final n in e.notes) {
@@ -2103,53 +2333,73 @@ class EditableScore {
       }
     }
     final groups = meter?.beamGroups ?? [barLength];
-    int groupOf(Frac t) {
+    final subGroups = meter?.subBeamGroups ?? groups;
+    int groupOf(List<Frac> gs, Frac t) {
       var edge = Frac.zero;
-      for (final (i, g) in groups.indexed) {
+      for (final (i, g) in gs.indexed) {
         edge = edge + g;
         if (t < edge) return i;
       }
-      return groups.length;
+      return gs.length;
     }
 
     int beamsOf(_Event e) => e.isRest ? 0 : (_rhythmOf(e.main)?.type.beams ?? 0);
+    void emit(List<_Event> slice) {
+      if (slice.length < 2) return;
+      final depth = slice.map(beamsOf).reduce(math.max);
+      for (var level = 1; level <= depth; level++) {
+        for (var k = 0; k < slice.length; k++) {
+          if (beamsOf(slice[k]) < level) continue;
+          final before = k > 0 && beamsOf(slice[k - 1]) >= level, after = k < slice.length - 1 && beamsOf(slice[k + 1]) >= level;
+          final value = level == 1
+              ? (k == 0 ? 'begin' : k == slice.length - 1 ? 'end' : 'continue')
+              : before && after
+                  ? 'continue'
+                  : before
+                      ? 'end'
+                      : after
+                          ? 'begin'
+                          : (k == 0 ? 'forward hook' : 'backward hook');
+          _insertNoteChild(slice[k].main, _text('beam', value, {'number': '$level'}));
+        }
+      }
+    }
+
     var run = <_Event>[];
     void flush() {
       if (run.length >= 2) {
-        final depth = run.map(beamsOf).reduce(math.max);
-        for (var level = 1; level <= depth; level++) {
-          for (var k = 0; k < run.length; k++) {
-            if (beamsOf(run[k]) < level) continue;
-            final before = k > 0 && beamsOf(run[k - 1]) >= level, after = k < run.length - 1 && beamsOf(run[k + 1]) >= level;
-            final value = level == 1
-                ? (k == 0 ? 'begin' : k == run.length - 1 ? 'end' : 'continue')
-                : before && after
-                    ? 'continue'
-                    : before
-                        ? 'end'
-                        : after
-                            ? 'begin'
-                            : (k == 0 ? 'forward hook' : 'backward hook');
-            _insertNoteChild(run[k].main, _text('beam', value, {'number': '$level'}));
+        final hasSub = run.any((e) => beamsOf(e) >= 2);
+        if (hasSub && subGroups.length != groups.length) {
+          var sub = <_Event>[];
+          for (final e in run) {
+            if (sub.isNotEmpty && groupOf(subGroups, e.start) != groupOf(subGroups, sub.first.start)) {
+              emit(sub);
+              sub = [];
+            }
+            sub.add(e);
           }
+          emit(sub);
+        } else {
+          emit(run);
         }
       }
       run = [];
     }
 
     for (final e in events) {
-      final beamable = beamsOf(e) > 0 && e.graces.isEmpty;
+      final beamable = beamsOf(e) > 0;
       if (!beamable) {
         flush();
         continue;
       }
-      if (run.isNotEmpty && (groupOf(e.start) != groupOf(run.first.start) || run.last.end != e.start)) flush();
+      if (run.isNotEmpty && (groupOf(groups, e.start) != groupOf(groups, run.first.start) || run.last.end != e.start)) flush();
       run.add(e);
     }
     flush();
   }
 
-  /// Tuplet brackets drawn again over [events]: a run of one ratio, span by span.
+  /// Tuplet brackets drawn again over [events]: a run of one ratio, span by span. A bracket is
+  /// omitted only when the entire tuplet is joined by one unbroken primary beam.
   void _bracketTuplets(List<_Event> events) {
     for (final e in events) {
       for (final n in e.main.findElements('notations')) {
@@ -2159,6 +2409,7 @@ class EditableScore {
       }
       _dropEmptyNotations(e.main);
     }
+    String? beam1(_Event e) => e.main.findElements('beam').where((b) => (b.getAttribute('number') ?? '1') == '1').firstOrNull?.innerText.trim();
     var i = 0;
     while (i < events.length) {
       final t = events[i].tuplet;
@@ -2171,17 +2422,19 @@ class EditableScore {
       while (k + 1 < events.length && events[k + 1].tuplet == t && events[k + 1].start < end && events[k + 1].start == events[k].end) {
         k++;
       }
-      _notations(events[i].main).children.add(_el('tuplet', const [], {'type': 'start', 'bracket': events.sublist(i, k + 1).every((e) => !e.isRest && _beamsOfType(e) > 0) ? 'no' : 'yes'}));
+      var continuousBeam = k > i && !events[i].isRest && !events[k].isRest && beam1(events[i]) == 'begin' && beam1(events[k]) == 'end';
+      for (var j = i + 1; continuousBeam && j < k; j++) {
+        if (events[j].isRest || beam1(events[j]) != 'continue') continuousBeam = false;
+      }
+      _notations(events[i].main).children.add(_el('tuplet', const [], {'type': 'start', 'bracket': continuousBeam ? 'no' : 'yes'}));
       _notations(events[k].main).children.add(_el('tuplet', const [], {'type': 'stop'}));
       i = k + 1;
     }
   }
 
-  static int _beamsOfType(_Event e) => _rhythmOf(e.main)?.type.beams ?? 0;
-
   /// Accidentals on [staff] of bar [m] as its key and the notes before them in the bar ask; a
-  /// cautionary one kept.
-  void _respell(int part, int m, _Content content, int staff) {
+  /// cautionary or microtonal one kept. Returns whether any accidental element changed.
+  bool _respell(int part, int m, _Content content, int staff) {
     final fifths = _contextAt(part, m, Frac.zero).key.fifths;
     final events = [
       for (final entry in content.voices.entries)
@@ -2189,10 +2442,11 @@ class EditableScore {
     ];
     _stableSort(events, (a, b) => a.start.compareTo(b.start));
     final state = <int, int>{};
+    var changed = false;
     for (final e in events) {
       // Grace notes as the notes they are before, and before them.
       for (final note in [...e.graces, if (!e.isRest) ...e.notes]) {
-        if (note.getElement('unpitched') != null) continue;
+        if (note.getElement('unpitched') != null || _isMicrotonal(note)) continue;
         final p = _pitchOf(note);
         if (p == null) continue;
         final current = state[p.diatonic] ?? Pitch.keyAlter(p.step, fifths);
@@ -2208,10 +2462,13 @@ class EditableScore {
         }
         if (want == null && kept) continue;
         if (existing?.innerText.trim() == want && want != null) continue;
+        if (existing == null && want == null) continue;
         _removeChildren(note, 'accidental');
         if (want != null) _insertNoteChild(note, _text('accidental', want));
+        changed = true;
       }
     }
+    return changed;
   }
 
   // MARK: Editing notes
@@ -2374,52 +2631,144 @@ class EditableScore {
 
   /// Notes of [ids] given [type] (and [dots]): each starting where it did, over what follows
   /// (tied on past the barline), or followed by a rest if shorter (Dorico's duration keys).
+  /// Consecutive selected notes in the same voice that are lengthened ripple sequentially so
+  /// an earlier note never overwrites a later selected note. Selected grace notes change type too.
   void setRhythm(Iterable<String> ids, NoteType type, {int? dots}) => edit(() {
-        for (final e in eventsOf(ids).reversed.toList()) {
-          final current = locate(e.ids.first);
-          if (current == null) continue;
-          final rhythm = Rhythm(type, dots: dots ?? (current.rhythm?.type == type ? current.rhythm!.dots : 0), tuplet: current.rhythm?.tuplet);
-          _respace(current, rhythm);
-        }
+        final chosen = {...ids};
+        _respaceMany(eventsOf(ids), (e) => Rhythm(type, dots: dots ?? (e.rhythm?.type == type ? e.rhythm!.dots : 0), tuplet: e.rhythm?.tuplet));
+        _setGraceRhythm(chosen, type);
       });
 
-  /// Each note of [ids] with a dot or without (`.`).
-  void toggleDot(Iterable<String> ids) => edit(() {
-        for (final e in eventsOf(ids).reversed.toList()) {
-          final current = locate(e.ids.first);
-          final r = current?.rhythm;
-          if (current == null || r == null) continue;
-          _respace(current, r.withDots(r.dots == 0 ? 1 : 0));
-        }
+  /// Each note of [ids] with a dot or without (`.`), or cycling up to [maxDots] (1 or 2).
+  void toggleDot(Iterable<String> ids, {int maxDots = 1}) => edit(() {
+        _respaceMany(eventsOf(ids), (e) => e.rhythm?.withDots(e.rhythm!.dots >= maxDots ? 0 : e.rhythm!.dots + 1));
       });
+
+  /// Each note of [ids] given [dots] (0, 1 or 2).
+  void setDots(Iterable<String> ids, int dots) => edit(() {
+        final clamped = dots.clamp(0, 2);
+        _respaceMany(eventsOf(ids), (e) => e.rhythm?.withDots(clamped));
+      });
+
+  void _respaceMany(List<EventInfo> events, Rhythm? Function(EventInfo) nextRhythm) {
+    // Group by (part, voice) so contiguous runs lengthened together pack sequentially rather than
+    // overwriting each other; shortened or non-contiguous events stay at their original positions.
+    final byVoice = <(int, VoiceKey), List<EventInfo>>{};
+    for (final e in events) {
+      byVoice.putIfAbsent((e.position.part, e.position.voice), () => []).add(e);
+    }
+    for (final list in byVoice.values) {
+      // Split into contiguous runs of adjacent selected events.
+      final runs = <List<EventInfo>>[];
+      for (final e in list) {
+        if (runs.isEmpty || !_adjacent(runs.last.last, e)) {
+          runs.add([e]);
+        } else {
+          runs.last.add(e);
+        }
+      }
+      for (final run in runs.reversed) {
+        final lengthening = run.length > 1 && run.any((e) {
+          final r = nextRhythm(e);
+          return r != null && r.length > e.length;
+        });
+        if (lengthening) {
+          final items = <InputItem>[];
+          for (final e in run) {
+            final r = nextRhythm(e) ?? e.rhythm ?? Rhythm.express(e.length).first;
+            final view = _view(e.position.part, e.position.measure).voices[e.position.voice]!.firstWhere((x) => x.start == e.position.time);
+            final tiedFrom = {for (final n in view.notes) if (_tiedFrom(n)) ?_pitchOf(n)?.midi};
+            items.add(InputItem(r, e.pitches,
+                templates: e.isRest ? null : [for (final n in view.notes) n.copy()],
+                tiedFromMidis: tiedFrom.isEmpty ? null : tiedFrom,
+                graces: [for (final g in view.graces) g.copy()]));
+          }
+          input(run.first.position, items);
+        } else {
+          for (final e in run.reversed) {
+            final current = locate(e.ids.first);
+            if (current == null) continue;
+            final r = nextRhythm(current);
+            if (r == null) continue;
+            _respace(current, r);
+          }
+        }
+      }
+    }
+  }
 
   void _respace(EventInfo e, Rhythm rhythm) {
     final view = _view(e.position.part, e.position.measure).voices[e.position.voice]!.firstWhere((x) => x.start == e.position.time);
-    input(e.position, [InputItem(rhythm, e.pitches, templates: e.isRest ? null : view.notes, tieFrom: view.notes.any(_tiedFrom))]);
+    final tiedFrom = {for (final n in view.notes) if (_tiedFrom(n)) ?_pitchOf(n)?.midi};
+    input(e.position, [
+      InputItem(rhythm, e.pitches,
+          templates: e.isRest ? null : view.notes,
+          tiedFromMidis: tiedFrom.isEmpty ? null : tiedFrom),
+    ]);
+  }
+
+  void _setGraceRhythm(Set<String> ids, NoteType type) {
+    final most = NoteType.quarter;
+    final actual = type.index < most.index ? most : type;
+    for (final id in ids) {
+      final g = _graceOf(id);
+      if (g == null) continue;
+      final content = _mutable(g.part, g.measure);
+      final graces = content.voices[g.voice]!.firstWhere((e) => e.start == g.time).graces;
+      final note = graces.firstWhere((n) => n.getAttribute('id') == id);
+      _setNoteChild(note, 'type', actual.type);
+      _beamGraces(graces);
+      _commit(g.part, g.measure, content, voices: [g.voice]);
+    }
   }
 
   /// Notes of [ids] moved [steps] staff positions (within the key: Dorico's ⌥↑ / ⌥↓), or by
-  /// [octaves], keeping their accidentals.
+  /// [octaves], keeping their accidentals. Changed notes are untied and duplicate chord pitches
+  /// removed so no dangling ties or doubled chord notes remain.
   void transpose(Iterable<String> ids, {int steps = 0, int octaves = 0}) => edit(() {
         final chosen = {...ids};
         for (final e in eventsOf(ids)) {
           if (e.isRest) continue;
           final key = keyAt(e.position.part, e.position.measure, e.position.time).fifths;
+          Pitch? targetOf(XmlElement n) {
+            if (!chosen.contains(n.getAttribute('id'))) return null;
+            final p = _pitchOf(n);
+            if (p == null) return null;
+            final moved = octaves != 0 ? Pitch(p.step, p.octave + octaves, p.alter) : Pitch.fromDiatonic(p.diatonic + steps);
+            return octaves != 0 ? moved : moved.withAlter(Pitch.keyAlter(moved.step, key));
+          }
+
+          final p = e.position;
+          final viewNotes = _view(p.part, p.measure).voices[p.voice]?.where((x) => x.start == p.time).firstOrNull?.notes ?? const <XmlElement>[];
+          final changing = {
+            for (final n in viewNotes)
+              if (targetOf(n) case final to? when to != _pitchOf(n)) n.getAttribute('id')!,
+          };
+          if (changing.isEmpty) continue;
+          final heard = <int>{};
+          final doubled = {
+            for (final n in viewNotes)
+              if ((targetOf(n) ?? _pitchOf(n)) case final to? when n.getElement('pitch') != null && !heard.add(to.midi)) n.getAttribute('id')!,
+          };
+          _untie(e, ids: {...changing, ...doubled});
           _editNotes(e, (notes) {
+            notes.removeWhere((n) => doubled.contains(n.getAttribute('id')));
             for (final n in notes) {
-              if (!chosen.contains(n.getAttribute('id'))) continue;
-              final p = _pitchOf(n);
-              if (p == null) continue;
-              final moved = octaves != 0 ? Pitch(p.step, p.octave + octaves, p.alter) : Pitch.fromDiatonic(p.diatonic + steps);
-              _setPitch(n, octaves != 0 ? moved : moved.withAlter(Pitch.keyAlter(moved.step, key)));
+              if (!changing.contains(n.getAttribute('id'))) continue;
+              if (targetOf(n) case final to?) {
+                _setPitch(n, to);
+                _setTie(n, 'start', false);
+                _setTie(n, 'stop', false);
+              }
             }
           });
         }
         _transposeGraces(chosen, steps, octaves);
       });
 
-  /// Notes of [ids] spelled as the note above ([up]: C♯ as D♭) or below (D♭ as C♯) that sounds
-  /// the same, where that takes no more than a double sharp or flat (Dorico's ⌥= and ⌥-).
+  /// Notes (and grace notes) of [ids] spelled as the note above ([up]: C♯ as D♭) or below
+  /// (D♭ as C♯) that sounds the same, where that takes no more than a double sharp or flat
+  /// (Dorico's ⌥= and ⌥-).
   void respell(Iterable<String> ids, {required bool up}) => edit(() {
         final chosen = {...ids};
         Pitch? other(Pitch p) {
@@ -2438,13 +2787,24 @@ class EditableScore {
             }
           });
         }
+        for (final id in chosen) {
+          final g = _graceOf(id);
+          if (g == null) continue;
+          final content = _mutable(g.part, g.measure);
+          final note = content.voices[g.voice]!.firstWhere((e) => e.start == g.time).graces.firstWhere((n) => n.getAttribute('id') == id);
+          if (note.getElement('pitch') == null) continue;
+          if (_pitchOf(note) case final p? when other(p) != null) {
+            _setPitch(note, other(p)!);
+            _commit(g.part, g.measure, content, voices: [g.voice]);
+          }
+        }
       });
 
-  /// Notes of [ids] given the letter [step] (0–6: C–B), each at the octave nearest the pitch it
-  /// had, as the key spells it (A–G outside note input). Each stays the note it was: its id, its
-  /// lyrics, marks and slurs; a note whose pitch changes is untied, both ends. Notes of a chord
-  /// that come to one pitch are one note, the first. A rest of [ids] becomes a note, at the
-  /// octave nearest the pitch before it (these first, so the notes' are as they were).
+  /// Notes (and grace notes) of [ids] given the letter [step] (0–6: C–B), each at the octave
+  /// nearest the pitch it had, as the key spells it (A–G outside note input). Each stays the note
+  /// it was: its id, its lyrics, marks and slurs; a note whose pitch changes is untied, both ends.
+  /// Notes of a chord that come to one pitch are one note, the first. A rest of [ids] becomes a
+  /// note, at the octave nearest the pitch before it (these first, so the notes' are as they were).
   void setStep(Iterable<String> ids, int step) => edit(() {
         for (final e in eventsOf(ids)) {
           if (!e.isRest) continue;
@@ -2485,20 +2845,63 @@ class EditableScore {
             }
           });
         }
+        for (final id in chosen) {
+          final g = _graceOf(id);
+          if (g == null) continue;
+          final content = _mutable(g.part, g.measure);
+          final note = content.voices[g.voice]!.firstWhere((e) => e.start == g.time).graces.firstWhere((n) => n.getAttribute('id') == id);
+          if (note.getElement('pitch') == null) continue;
+          final p = _pitchOf(note);
+          if (p == null) continue;
+          final key = keyAt(g.part, g.measure, g.time).fifths;
+          _setPitch(note, Pitch.nearest(step, p, alter: Pitch.keyAlter(step, key)));
+          _commit(g.part, g.measure, content, voices: [g.voice]);
+        }
       });
 
-  /// Notes of [ids] given [alter] (−1 a flat, 0 a natural, 1 a sharp: Dorico's − 0 =).
+  /// Notes (and grace notes) of [ids] given [alter] (−2..+2: Dorico's − 0 =). Unties changed notes
+  /// and deduplicates colliding chord pitches.
   void setAlter(Iterable<String> ids, int alter) => edit(() {
         final chosen = {...ids};
         for (final e in eventsOf(ids)) {
           if (e.isRest) continue;
+          final p = e.position;
+          final viewNotes = _view(p.part, p.measure).voices[p.voice]?.where((x) => x.start == p.time).firstOrNull?.notes ?? const <XmlElement>[];
+          final changing = {
+            for (final n in viewNotes)
+              if (chosen.contains(n.getAttribute('id')) && n.getElement('pitch') != null && _pitchOf(n)?.alter != alter) n.getAttribute('id')!,
+          };
+          if (changing.isEmpty) continue;
+          final heard = <int>{};
+          final doubled = {
+            for (final n in viewNotes)
+              if (_pitchOf(n) case final pitch? when n.getElement('pitch') != null)
+                if (!heard.add((changing.contains(n.getAttribute('id')) ? pitch.withAlter(alter) : pitch).midi)) n.getAttribute('id')!,
+          };
+          _untie(e, ids: {...changing, ...doubled});
           _editNotes(e, (notes) {
+            notes.removeWhere((n) => doubled.contains(n.getAttribute('id')));
             for (final n in notes) {
-              if (!chosen.contains(n.getAttribute('id'))) continue;
-              final p = _pitchOf(n);
-              if (p != null && n.getElement('pitch') != null) _setPitch(n, p.withAlter(alter));
+              if (!changing.contains(n.getAttribute('id'))) continue;
+              final pitch = _pitchOf(n);
+              if (pitch != null && n.getElement('pitch') != null) {
+                _setPitch(n, pitch.withAlter(alter));
+                _setTie(n, 'start', false);
+                _setTie(n, 'stop', false);
+              }
             }
           });
+        }
+        for (final id in chosen) {
+          final g = _graceOf(id);
+          if (g == null) continue;
+          final content = _mutable(g.part, g.measure);
+          final note = content.voices[g.voice]!.firstWhere((e) => e.start == g.time).graces.firstWhere((n) => n.getAttribute('id') == id);
+          final pitch = _pitchOf(note);
+          if (pitch != null && note.getElement('pitch') != null && pitch.alter != alter) {
+            _setPitch(note, pitch.withAlter(alter));
+            _commit(g.part, g.measure, content, voices: [g.voice]);
+          }
         }
       });
 
@@ -2515,43 +2918,50 @@ class EditableScore {
         _editNotes(e, (notes) {
           final note = notes.first.copy();
           _retag(note);
-          for (final x in ['lyric', 'notations', 'beam', 'accidental']) {
+          for (final x in ['lyric', 'notations', 'beam', 'accidental', 'tie']) {
             _removeChildren(note, x);
           }
           _setPitch(note, pitch);
-          for (final t in notes.first.findElements('tie')) {
-            _setTie(note, t.getAttribute('type') ?? 'start', true);
-          }
           notes.add(note);
         });
       });
 
-  /// Each note of [ids] tied on to the next of its pitch in its voice, or its tie taken off.
+  /// Each note of [ids] tied on to the adjacent next note of its pitch in its voice, or its tie
+  /// taken off (honouring individual selected chord notes).
   void toggleTie(Iterable<String> ids) => edit(() {
+        final chosen = {...ids};
         for (final e in eventsOf(ids).reversed.toList()) {
           if (e.isRest) continue;
           final after = next(e);
-          if (e.tiedOn) {
+          final p = e.position;
+          final viewNotes = _view(p.part, p.measure).voices[p.voice]?.where((x) => x.start == p.time).firstOrNull?.notes ?? const <XmlElement>[];
+          final sel = [for (final n in viewNotes) if (chosen.contains(n.getAttribute('id'))) n];
+          final targetIds = sel.isEmpty ? {for (final n in viewNotes) ?n.getAttribute('id')} : {for (final n in sel) ?n.getAttribute('id')};
+          final active = sel.isEmpty ? viewNotes : sel;
+          final anyTied = active.any(_tiedOn);
+          if (anyTied) {
+            final tiedMidis = {for (final n in active) if (_tiedOn(n)) ?_pitchOf(n)?.midi};
             _editNotes(e, (notes) {
               for (final n in notes) {
-                _setTie(n, 'start', false);
+                if (targetIds.contains(n.getAttribute('id'))) _setTie(n, 'start', false);
               }
             });
-            if (after != null && !after.isRest) {
+            if (after != null && !after.isRest && _adjacent(e, after)) {
               _editNotes(after, (notes) {
                 for (final n in notes) {
-                  _setTie(n, 'stop', false);
+                  if (tiedMidis.contains(_pitchOf(n)?.midi)) _setTie(n, 'stop', false);
                 }
               });
             }
             continue;
           }
-          if (after == null || after.isRest) continue;
-          final shared = {for (final p in e.pitches) p.midi}.intersection({for (final p in after.pitches) p.midi});
+          if (after == null || after.isRest || !_adjacent(e, after)) continue;
+          final selectedMidis = {for (final n in active) ?_pitchOf(n)?.midi};
+          final shared = selectedMidis.intersection({for (final p in after.pitches) p.midi});
           if (shared.isEmpty) continue;
           _editNotes(e, (notes) {
             for (final n in notes) {
-              if (shared.contains(_pitchOf(n)?.midi)) _setTie(n, 'start', true);
+              if (targetIds.contains(n.getAttribute('id')) && shared.contains(_pitchOf(n)?.midi)) _setTie(n, 'start', true);
             }
           });
           _editNotes(after, (notes) {
@@ -2563,8 +2973,39 @@ class EditableScore {
       });
 
   /// A slur from the first of [ids]'s notes to the last (in the first one's voice), or the one
-  /// there taken off.
+  /// there taken off. Supports grace-note to main-note slurs and picks an unused slur number.
   void toggleSlur(Iterable<String> ids) => edit(() {
+        final chosen = {...ids};
+        final graces = [for (final id in chosen) if (_graceOf(id) case final g?) (id: id, g: g)];
+        if (graces.isNotEmpty) {
+          // Slur from the first selected grace note to its host note (or toggle it off).
+          final first = graces.first;
+          final content = _mutable(first.g.part, first.g.measure);
+          final ev = content.voices[first.g.voice]?.where((x) => x.start == first.g.time).firstOrNull;
+          if (ev != null && !ev.isRest) {
+            final gNote = ev.graces.where((n) => n.getAttribute('id') == first.id).firstOrNull;
+            if (gNote != null) {
+              final existing = gNote.findElements('notations').expand((n) => n.findElements('slur')).where((s) => s.getAttribute('type') == 'start').firstOrNull;
+              if (existing != null) {
+                final num = existing.getAttribute('number') ?? '1';
+                existing.remove();
+                _dropEmptyNotations(gNote);
+                for (final n in ev.main.findElements('notations')) {
+                  for (final s in n.findElements('slur').where((s) => s.getAttribute('type') == 'stop' && (s.getAttribute('number') ?? '1') == num).toList()) {
+                    s.remove();
+                  }
+                }
+                _dropEmptyNotations(ev.main);
+              } else {
+                final num = _freeSpanNumber(first.g.part, 'slur', first.g.measure, first.g.measure);
+                _notations(gNote).children.add(_el('slur', const [], {'type': 'start', 'number': num}));
+                _notations(ev.main).children.add(_el('slur', const [], {'type': 'stop', 'number': num}));
+              }
+              _commit(first.g.part, first.g.measure, content, voices: [first.g.voice]);
+              return;
+            }
+          }
+        }
         final events = eventsOf(ids).where((e) => !e.isRest).toList();
         if (events.isEmpty) return;
         final first = events.first;
@@ -2577,16 +3018,19 @@ class EditableScore {
           _deleteMarking(starts.first.getAttribute('id') ?? '');
           return;
         }
-        _editNotes(first, (notes) => _notations(notes.first).children.add(_el('slur', const [], {'type': 'start', 'number': '1'})));
-        _editNotes(last, (notes) => _notations(notes.first).children.add(_el('slur', const [], {'type': 'stop', 'number': '1'})));
+        final number = _freeSpanNumber(first.position.part, 'slur', first.position.measure, last.position.measure);
+        _editNotes(first, (notes) => _notations(notes.first).children.add(_el('slur', const [], {'type': 'start', 'number': number})));
+        _editNotes(last, (notes) => _notations(notes.first).children.add(_el('slur', const [], {'type': 'stop', 'number': number})));
       });
 
   /// [name] (an articulation: `accent`, `staccato`, `tenuto`, `strong-accent`, `staccatissimo`,
   /// `breath-mark`, `caesura`; a `fermata`; an ornament: `trill-mark`, `mordent`,
-  /// `inverted-mordent`, `turn`) put on each note of [ids], or taken off if all have it.
+  /// `inverted-mordent`, `turn`) put on each note (or grace note) of [ids], or taken off if all have it.
   void toggleMark(Iterable<String> ids, String name, {Map<String, String> attributes = const {}}) => edit(() {
+        final chosen = {...ids};
         final events = eventsOf(ids).where((e) => !e.isRest || name == 'fermata').toList();
-        if (events.isEmpty) return;
+        final graceIds = [for (final id in chosen) if (_graceOf(id) != null) id];
+        if (events.isEmpty && graceIds.isEmpty) return;
         final group = switch (name) {
           'fermata' => null,
           'trill-mark' || 'mordent' || 'inverted-mordent' || 'turn' => 'ornaments',
@@ -2594,47 +3038,88 @@ class EditableScore {
         };
         bool hasIt(XmlElement note) => note.findElements('notations').any((n) =>
             group == null ? n.findElements(name).isNotEmpty : n.findElements(group).any((g) => g.findElements(name).isNotEmpty));
-        final all = events.every((e) {
+        void applyTo(XmlElement note, bool remove) {
+          if (remove) {
+            for (final n in note.findElements('notations')) {
+              if (group == null) {
+                _removeChildren(n, name);
+              } else {
+                for (final g in n.findElements(group)) {
+                  _removeChildren(g, name);
+                }
+              }
+            }
+            _dropEmptyNotations(note);
+          } else if (!hasIt(note)) {
+            final n = _notations(note);
+            final mark = _el(name, const [], attributes);
+            if (group == null) {
+              n.children.add(mark);
+            } else {
+              var g = n.getElement(group);
+              if (g == null) n.children.add(g = _el(group));
+              g.children.add(mark);
+            }
+          }
+        }
+
+        final allEvents = events.every((e) {
           final view = _view(e.position.part, e.position.measure).voices[e.position.voice]!.firstWhere((x) => x.start == e.position.time);
           return hasIt(view.main);
         });
+        final allGraces = graceIds.every((id) {
+          final g = _graceOf(id)!;
+          final note = _view(g.part, g.measure).voices[g.voice]!.firstWhere((x) => x.start == g.time).graces.firstWhere((n) => n.getAttribute('id') == id);
+          return hasIt(note);
+        });
+        final all = allEvents && allGraces;
         for (final e in events) {
-          _editNotes(e, (notes) {
-            final note = notes.first;
-            if (all) {
-              for (final n in note.findElements('notations')) {
-                if (group == null) {
-                  _removeChildren(n, name);
-                } else {
-                  for (final g in n.findElements(group)) {
-                    _removeChildren(g, name);
-                  }
-                }
-              }
-              _dropEmptyNotations(note);
-            } else if (!hasIt(note)) {
-              final n = _notations(note);
-              final mark = _el(name, const [], attributes);
-              if (group == null) {
-                n.children.add(mark);
-              } else {
-                var g = n.getElement(group);
-                if (g == null) n.children.add(g = _el(group));
-                g.children.add(mark);
-              }
-            }
-          });
+          _editNotes(e, (notes) => applyTo(notes.first, all));
+        }
+        for (final id in graceIds) {
+          final g = _graceOf(id);
+          if (g == null) continue;
+          final content = _mutable(g.part, g.measure);
+          final note = content.voices[g.voice]!.firstWhere((x) => x.start == g.time).graces.firstWhere((n) => n.getAttribute('id') == id);
+          applyTo(note, all);
+          _commit(g.part, g.measure, content, voices: [g.voice]);
         }
       });
 
+  /// Previous pitched note before [e] in its voice that isn't a tied continuation (where a lyric sits).
+  EventInfo? _prevLyricHost(EventInfo e) {
+    var x = previous(e);
+    while (x != null) {
+      if (!x.isRest) {
+        final view = _view(x.position.part, x.position.measure).voices[x.position.voice]?.where((v) => v.start == x!.position.time).firstOrNull;
+        if (view != null && !view.notes.any(_tiedFrom)) return x;
+      }
+      x = previous(x);
+    }
+    return null;
+  }
+
+  /// Next pitched note after [e] in its voice that isn't a tied continuation.
+  EventInfo? _nextLyricHost(EventInfo e) {
+    var x = next(e);
+    while (x != null) {
+      if (!x.isRest) {
+        final view = _view(x.position.part, x.position.measure).voices[x.position.voice]?.where((v) => v.start == x!.position.time).firstOrNull;
+        if (view != null && !view.notes.any(_tiedFrom)) return x;
+      }
+      x = next(x);
+    }
+    return null;
+  }
+
   /// [text] as the lyric (verse [verse]) of the note [id]; a trailing `-` joins it to the next
-  /// syllable. Empty takes it off.
+  /// syllable. Empty takes it off. Updates the following syllable's `<syllabic>` to stay in step.
   void setLyric(String id, String text, {int verse = 1}) => edit(() {
         final e = locate(id);
         if (e == null || e.isRest) return;
-        final before = previous(e);
+        final before = _prevLyricHost(e);
         var hyphenBefore = false;
-        if (before != null && !before.isRest) {
+        if (before != null) {
           final view = _view(before.position.part, before.position.measure).voices[before.position.voice]!.firstWhere((x) => x.start == before.position.time);
           final lyric = view.main.findElements('lyric').where((l) => (l.getAttribute('number') ?? '1') == '$verse').firstOrNull;
           final syllabic = lyric == null ? null : _childText(lyric, 'syllabic')?.trim();
@@ -2658,6 +3143,32 @@ class EditableScore {
                       : 'single';
           _insertNoteChild(note, _el('lyric', [_text('syllabic', syllabic), _text('text', t)], {'number': '$verse'}));
         });
+        // Keep the next lyric's syllabic tag consistent with whether this syllable ends in a hyphen.
+        final after = _nextLyricHost(e);
+        if (after != null) {
+          final afterView = _view(after.position.part, after.position.measure).voices[after.position.voice]!.firstWhere((x) => x.start == after.position.time);
+          final lyric = afterView.main.findElements('lyric').where((l) => (l.getAttribute('number') ?? '1') == '$verse').firstOrNull;
+          if (lyric != null) {
+            final oldSyllabic = _childText(lyric, 'syllabic')?.trim() ?? 'single';
+            final afterContinues = oldSyllabic == 'begin' || oldSyllabic == 'middle';
+            final join = t.isNotEmpty && hyphenAfter;
+            final want = join && afterContinues
+                ? 'middle'
+                : join
+                    ? 'end'
+                    : afterContinues
+                        ? 'begin'
+                        : 'single';
+            if (want != oldSyllabic) {
+              _editNotes(after, (notes) {
+                final l = notes.first.findElements('lyric').where((l) => (l.getAttribute('number') ?? '1') == '$verse').firstOrNull;
+                if (l == null) return;
+                _removeChildren(l, 'syllabic');
+                l.children.insert(0, _text('syllabic', want));
+              });
+            }
+          }
+        }
       });
 
   /// The lyric (verse [verse]) of the note [id], as typed: a `-` after a syllable joined on.
@@ -2675,6 +3186,7 @@ class EditableScore {
 
   /// A direction at [at] (its staff): [types] are its `<direction-type>`s' contents.
   void addDirection(ScorePosition at, List<XmlElement> types, {String placement = 'above', XmlElement? sound}) => edit(() {
+        if (at.measure < 0 || at.measure >= measureCount || at.part < 0 || at.part >= parts.length) return;
         final content = _mutable(at.part, at.measure);
         final direction = _el('direction', [
           for (final t in types) _el('direction-type', [t]),
@@ -2697,8 +3209,13 @@ class EditableScore {
     content.others.insert(at, _Other(time, element));
   }
 
-  /// A dynamic ([mark]: `p`, `mf`, `sfz`…) at [at], below the staff.
-  void addDynamic(ScorePosition at, String mark) => addDirection(at, [_el('dynamics', [_el(mark)])], placement: 'below');
+  /// A dynamic ([mark]: `p`, `mf`, `sfz`…) at [at], below the staff, optionally paired with
+  /// [words] (such as `"sub."` or `"espr."`) in the same direction so they never overlap.
+  void addDynamic(ScorePosition at, String mark, {String? words, bool wordsFirst = false}) {
+    final dyn = _el('dynamics', [_el(mark)]);
+    final text = words != null && words.isNotEmpty ? _text('words', words, {'font-style': 'italic'}) : null;
+    addDirection(at, [if (wordsFirst && text != null) text, dyn, if (!wordsFirst && text != null) text], placement: 'below');
+  }
 
   /// The dynamics MusicXML has an element for.
   static const dynamics = {
@@ -2707,30 +3224,34 @@ class EditableScore {
   };
 
   /// A hairpin (`crescendo` or `diminuendo`) from [from] to [to] (a time in a later bar may be
-  /// its end), below the staff.
+  /// its end), below the staff. Picks an unused wedge number across its span.
   void addHairpin(ScorePosition from, ScorePosition to, {required bool crescendo}) => edit(() {
+        if (from.measure < 0 || from.measure >= measureCount || to.measure < 0 || to.measure >= measureCount) return;
+        final number = _freeSpanNumber(from.part, 'wedge', from.measure, to.measure);
         final stop = _el('direction', [
-          _el('direction-type', [_el('wedge', const [], {'type': 'stop', 'number': '1'})]),
+          _el('direction-type', [_el('wedge', const [], {'type': 'stop', 'number': number})]),
           if (parts[from.part].staves > 1) _text('staff', '${from.staff}'),
         ], {'placement': 'below'});
         final content = _mutable(to.part, to.measure);
         _insertOther(content, to.time, stop);
         _commit(to.part, to.measure, content);
-        addDirection(from, [_el('wedge', const [], {'type': crescendo ? 'crescendo' : 'diminuendo', 'number': '1'})], placement: 'below');
+        addDirection(from, [_el('wedge', const [], {'type': crescendo ? 'crescendo' : 'diminuendo', 'number': number})], placement: 'below');
       });
 
   /// A tempo at [at] (on the top staff of the first part): [words] and a metronome mark of
   /// [perMinute] [unit]s (dotted: [dotted]); either may be missing.
   void addTempo(ScorePosition at, {String? words, NoteType unit = NoteType.quarter, bool dotted = false, double? perMinute}) {
-    if ((words == null || words.isEmpty) && perMinute == null) return;
+    if (at.measure < 0 || at.measure >= measureCount) return;
+    if ((words == null || words.isEmpty) && (perMinute == null || perMinute <= 0)) return;
+    final bpm = perMinute != null && perMinute > 0 ? perMinute : null;
     final types = <XmlElement>[
       if (words != null && words.isNotEmpty) _text('words', words, {'font-weight': 'bold'}),
-      if (perMinute != null)
-        _el('metronome', [_text('beat-unit', unit.type), if (dotted) _el('beat-unit-dot'), _text('per-minute', _number(perMinute))], {'parentheses': 'no'}),
+      if (bpm != null)
+        _el('metronome', [_text('beat-unit', unit.type), if (dotted) _el('beat-unit-dot'), _text('per-minute', _number(bpm))], {'parentheses': 'no'}),
     ];
     final quarters = Rhythm(unit, dots: dotted ? 1 : 0).plainLength.toDouble();
     addDirection(ScorePosition(0, defaultVoice(0, 1, at.measure), at.measure, at.time), types,
-        sound: perMinute == null ? null : _el('sound', const [], {'tempo': _number(perMinute * quarters)}));
+        sound: bpm == null ? null : _el('sound', const [], {'tempo': _number(bpm * quarters)}));
   }
 
   static String _number(double v) => plainNumber(v, digits: 2);
@@ -2945,7 +3466,7 @@ class EditableScore {
           final found = _directionOf(marking.id)!;
           final from = _placeOf(found), target = to(from);
           if (target == null || target == from) continue;
-          if (target.measure < 0 || target.measure >= measureCount || target.time < Frac.zero || target.time >= barLength(target.measure)) continue;
+          if (target.measure < 0 || target.measure >= measureCount || target.time < Frac.zero || target.time > barLength(target.measure)) continue;
           final ends = <({String id, String name, String number, _Place to})>[];
           for (final end in _endsOf(found.other.element, from)) {
             final at = _timeAfter(target.measure, target.time, timeBetween(from.measure, from.time, end.measure, end.time), end: true);
@@ -3072,6 +3593,7 @@ class EditableScore {
 
   /// [clef] on [at]'s staff from [at] on.
   void setClef(ScorePosition at, Clef clef) => edit(() {
+        if (at.measure < 0 || at.measure >= measureCount || at.part < 0 || at.part >= parts.length) return;
         final p = parts[at.part];
         final content = _mutable(at.part, at.measure);
         final number = p.staves > 1 ? at.staff : null;
@@ -3117,6 +3639,7 @@ class EditableScore {
   /// The key [key] (concert pitch) from bar [m] on, in every part but those on a percussion
   /// clef, each written in its own transposition.
   void setKey(int m, KeySig key) => edit(() {
+        if (m < 0 || m >= measureCount) return;
         final end = _nextChange(m, 'key');
         for (final (i, p) in parts.indexed) {
           final context = _contextAt(i, m, Frac.zero);
@@ -3131,13 +3654,16 @@ class EditableScore {
           _removeChildren(a, 'key');
           _insertAttribute(a, _el('key', [_text('fifths', '$written'), if (key.minor) _text('mode', 'minor')]));
           _commit(i, m, content);
-          // Accidentals follow the new key up to the next one.
+          // Accidentals follow the new key up to the next one (skip bars whose accidentals did not change).
           for (var k = m; k < end; k++) {
+            final view = _view(i, k);
+            if (!view.events.any((e) => !e.isRest || e.graces.isNotEmpty)) continue;
             final c = _mutable(i, k);
+            var any = false;
             for (var s = 1; s <= p.staves; s++) {
-              _respell(i, k, c, s);
+              if (_respell(i, k, c, s)) any = true;
             }
-            _commit(i, k, c);
+            if (any) _commit(i, k, c);
           }
         }
       });
@@ -3162,6 +3688,7 @@ class EditableScore {
   /// The time signature [meter] from bar [m] on, in every part: the bars up to the next time
   /// signature hold as much as it says (what runs past is cut, a bar short is filled with rests).
   void setTime(int m, TimeSig meter) => edit(() {
+        if (m < 0 || m >= measureCount) return;
         final end = _nextChange(m, 'time');
         for (var i = 0; i < parts.length; i++) {
           final content = _mutable(i, m);
@@ -3175,10 +3702,22 @@ class EditableScore {
         }
       });
 
-  /// Bar [m] of every part made [length] long.
+  /// Bar [m] of every part made [length] long. Unties notes cut at the barline, cleans up slurs/
+  /// hairpins whose endpoints were dropped, and clamps bar-end jumps (D.C., Fine…) to [length].
   void _fitBar(int m, Frac length) {
     if (parts.first._measures[m].getAttribute('implicit') == 'yes') return;
     for (var i = 0; i < parts.length; i++) {
+      // Untie any notes in this bar that are about to be dropped or shortened past [length].
+      final view = _view(i, m);
+      for (final MapEntry(key: voice, value: events) in view.voices.entries) {
+        for (final e in events) {
+          if (!e.isRest && !e.isMeasureRest && e.end > length) {
+            _untie(_info(i, m, voice, e), from: e.start >= length, on: true);
+          }
+        }
+      }
+      final droppedSlurStarts = <(String, Frac)>[];
+      final droppedWedgeEnds = <({String id, String name, String number})>[];
       final content = _mutable(i, m);
       for (final voice in content.voices.keys.toList()) {
         final events = content.voices[voice]!;
@@ -3191,12 +3730,55 @@ class EditableScore {
             kept.add(e);
           } else if (e.start < length) {
             kept.addAll(_shortened(e, length - e.start));
+          } else {
+            for (final n in e.notes) {
+              for (final s in n.findElements('notations').expand((x) => x.findElements('slur'))) {
+                if (s.getAttribute('type') == 'start') droppedSlurStarts.add((s.getAttribute('number') ?? '1', e.start));
+              }
+            }
           }
         }
         content.voices[voice] = kept;
       }
-      content.others.removeWhere((o) => o.time > length && o.element.name.local != 'barline');
+      final keptOthers = <_Other>[];
+      for (final o in content.others) {
+        if (o.time <= length || o.element.name.local == 'barline') {
+          keptOthers.add(o);
+          continue;
+        }
+        // Keep bar-end form jumps (D.C., D.S., Fine, To Coda) by clamping them to the new bar end.
+        final sound = o.element.getElement('sound');
+        final isJump = sound != null &&
+            (sound.getAttribute('dacapo') != null ||
+                sound.getAttribute('dalsegno') != null ||
+                sound.getAttribute('fine') != null ||
+                sound.getAttribute('tocoda') != null);
+        if (isJump) {
+          keptOthers.add(_Other(length, o.element));
+          continue;
+        }
+        if (o.element.name.local == 'direction') {
+          final id = o.element.getAttribute('id');
+          if (id != null) {
+            final placed = _directionOf(id);
+            if (placed != null) {
+              for (final end in _endsOf(placed.other.element, _placeOf(placed))) {
+                droppedWedgeEnds.add((id: end.id, name: end.name, number: end.number));
+              }
+            }
+          }
+        }
+      }
+      content.others
+        ..clear()
+        ..addAll(keptOthers);
       _commit(i, m, content, voices: content.voices.keys.toList());
+      for (final (num, after) in droppedSlurStarts) {
+        _removeStop(i, m, (e) => e.name.local == 'slur' && e.getAttribute('type') == 'stop' && (e.getAttribute('number') ?? '1') == num, after: after);
+      }
+      for (final end in droppedWedgeEnds) {
+        _lift(end.id, end: (end.name, end.number));
+      }
     }
   }
 
@@ -3261,6 +3843,7 @@ class EditableScore {
           }
           p._contexts = null;
         }
+        _origin.insertAll(index, List<int?>.filled(count, null));
         _renumber();
         _indexFrom(math.max(0, index - 1));
         _markFrom(math.max(0, index - 1));
@@ -3280,18 +3863,86 @@ class EditableScore {
     count > bars ? addBars(bars, count - bars) : deleteBars(count, bars - count);
   }
 
-  /// Bars [from] to [from] + [count] taken out of every part (never all of them): the clefs,
-  /// key, time and divisions they set carry on to the bar after, unless it sets its own.
+  /// Bars [from] to [from] + [count] taken out of every part (never all of them): all clefs,
+  /// keys, times and divisions they set (including mid-bar changes) carry on to the bar after,
+  /// unless it sets its own. Ties, slurs, hairpins and endings crossing the cut are tidied.
   void deleteBars(int from, int count) => edit(() {
         // (How many bars there are, asked once: the first part's are gone by the second's turn.)
         final bars = measureCount, to = math.min(bars, from + count);
         if (from < 0 || from >= to || to - from >= bars) return;
-        for (final p in parts) {
-          // What the deleted bars set, the last of each (a clef by its staff).
+        // Untie notes tied across the boundaries of the deleted range.
+        for (var i = 0; i < parts.length; i++) {
+          if (from > 0) {
+            for (final MapEntry(key: voice, value: events) in _view(i, from).voices.entries) {
+              for (final e in events) {
+                if (!e.isRest && e.start.isZero) _untie(_info(i, from, voice, e), from: true, on: false);
+              }
+            }
+          }
+          if (to < bars) {
+            for (final MapEntry(key: voice, value: events) in _view(i, to).voices.entries) {
+              for (final e in events) {
+                if (!e.isRest && e.start.isZero && e.notes.any(_tiedFrom)) {
+                  _editNotes(_info(i, to, voice, e), (notes) {
+                    for (final n in notes) {
+                      _setTie(n, 'stop', false);
+                    }
+                  });
+                }
+              }
+            }
+          }
+        }
+        // Remove any endings overlapping the deleted range so no half-ending remains.
+        for (final e in endings.where((e) => e.from < to && e.to >= from).toList()) {
+          _removeEnding(e.from, e.to);
+        }
+        // Clean up slurs and hairpins crossing into or out of the deleted bars.
+        for (var i = 0; i < parts.length; i++) {
+          final endsToDrop = <({String id, String name, String number})>[];
+          final slurStartsDropped = <(String, int, Frac)>[];
+          for (var k = from; k < to; k++) {
+            final v = _view(i, k);
+            for (final o in v.others) {
+              if (o.element.name.local != 'direction') continue;
+              final id = o.element.getAttribute('id');
+              if (id == null) continue;
+              final placed = _directionOf(id);
+              if (placed == null) continue;
+              for (final end in _endsOf(placed.other.element, _placeOf(placed))) {
+                if (end.measure >= to) endsToDrop.add((id: end.id, name: end.name, number: end.number));
+              }
+            }
+            for (final e in v.events) {
+              for (final n in e.notes) {
+                for (final s in n.findElements('notations').expand((x) => x.findElements('slur'))) {
+                  if (s.getAttribute('type') == 'start') slurStartsDropped.add((s.getAttribute('number') ?? '1', k, e.start));
+                }
+              }
+            }
+          }
+          for (final end in endsToDrop) {
+            _lift(end.id, end: (end.name, end.number));
+          }
+          for (final (num, _, _) in slurStartsDropped) {
+            if (to < bars) {
+              _removeStop(i, to, (e) => e.name.local == 'slur' && e.getAttribute('type') == 'stop' && (e.getAttribute('number') ?? '1') == num, after: Frac(-1));
+            }
+          }
+        }
+        for (final (i, p) in parts.indexed) {
+          // What the deleted bars set, including mid-bar <attributes> in time order.
           final carried = <String, XmlElement>{};
           for (var k = from; k < to; k++) {
-            for (final child in _attributesAtStartOrNull(p._measures[k])?.childElements ?? const <XmlElement>[]) {
-              carried['${child.name.local}#${child.getAttribute('number') ?? ''}'] = child;
+            final attrs = [
+              for (final o in _view(i, k).others)
+                if (o.element.name.local == 'attributes') o,
+            ];
+            if (attrs.length > 1) _stableSort(attrs, (a, b) => a.time.compareTo(b.time));
+            for (final a in attrs) {
+              for (final child in a.element.childElements) {
+                carried['${child.name.local}#${child.getAttribute('number') ?? ''}'] = child;
+              }
             }
           }
           if (to < bars && carried.isNotEmpty) {
@@ -3317,23 +3968,26 @@ class EditableScore {
             }
           }
           for (var k = to - 1; k >= from; k--) {
-            _unindexMeasure(parts.indexOf(p), k, p._measures[k]);
+            _unindexMeasure(i, k, p._measures[k]);
             p._measures[k].remove();
             p._measures.removeAt(k);
           }
           p._contexts = null;
         }
+        _origin.removeRange(from, to);
         _renumber();
         _indexFrom(math.max(0, from - 1));
         _markFrom(math.max(0, from - 1));
       });
 
-  /// Bars numbered again from the first, an upbeat (`implicit`) as 0.
+  /// Bars numbered again from the first, an upbeat (`implicit`) as 0, and mid-score split
+  /// measures (`implicit="yes"` after bar 0) kept unnumbered so subsequent bar numbers stay intact.
   void _renumber() {
     for (final p in parts) {
       var n = p._measures.first.getAttribute('implicit') == 'yes' ? 0 : 1;
       for (var m = 0; m < p._measures.length; m++) {
         final measure = p._measures[m];
+        if (m > 0 && measure.getAttribute('implicit') == 'yes') continue;
         if (measure.getAttribute('number') != '$n') {
           final copy = measure.copy()..setAttribute('number', '$n');
           measure.replace(copy);
@@ -3345,20 +3999,37 @@ class EditableScore {
     }
   }
 
+  /// Toggles whether bar [m] is an implicit (pickup/anacrusis) bar in every part.
+  void setImplicit(int m, bool implicit) => edit(() {
+        if (m < 0 || m >= measureCount) return;
+        for (var i = 0; i < parts.length; i++) {
+          final old = parts[i]._measures[m];
+          final was = old.getAttribute('implicit') == 'yes';
+          if (was == implicit) continue;
+          final copy = old.copy()..setAttribute('implicit', implicit ? 'yes' : null);
+          old.replace(copy);
+          parts[i]._measures[m] = copy;
+          _barReplaced(m, old, copy);
+        }
+        _renumber();
+      });
+
   /// The barlines the bars popover takes: `|` plain, `||` double, `|]` final, `!` dashed, `:|`
-  /// an end repeat and `|:` a start repeat (both at the end of the bar), `:|:` both.
+  /// an end repeat and `|:` a start repeat (at the start of bar [m] when [start] is true or
+  /// [m] is the first/last bar, else opening the bar after), `:|:` both.
   static const barlineTypes = ['|', '||', '|]', '!', ':|', '|:', ':|:'];
 
   /// The barline at the end of bar [m] in every part as [type] ([barlineTypes]); a start
-  /// repeat opens the bar after (or bar [m], when it is the first). False if [type] is none.
-  bool setBarline(int m, String type) {
+  /// repeat opens bar [m] when [start] is true (or [m] is first/last), else bar [m + 1].
+  bool setBarline(int m, String type, {bool start = false}) {
     final t = type.replaceAll(' ', '');
-    if (!barlineTypes.contains(t)) return false;
+    if (!barlineTypes.contains(t) || m < 0 || m >= measureCount) return false;
     edit(() {
       final endRepeat = t == ':|' || t == ':|:', startRepeat = t == '|:' || t == ':|:';
-      final opened = m == 0 && t == '|:' ? 0 : m + 1;
+      final leftOnly = t == '|:' && (start || m == 0 || m == measureCount - 1);
+      final opened = leftOnly ? m : m + 1;
       for (var i = 0; i < parts.length; i++) {
-        if (!(m == 0 && t == '|:')) {
+        if (!leftOnly) {
           final content = _mutable(i, m);
           _barline(content, left: false, end: barLength(m), (b) {
             final style = switch (t) { '||' => 'light-light', '|]' => 'light-heavy', '!' => 'dashed', _ when endRepeat => 'light-heavy', _ => null };
@@ -3686,19 +4357,25 @@ class EditableScore {
 
   // MARK: Copy and paste
 
-  /// The notes and rests of [ids] in the first one's voice, from the first to the last.
+  /// The notes, rests and grace notes of [ids] in the first one's voice, from the first to the last.
   CopiedMusic copy(Iterable<String> ids) {
     final events = eventsOf(ids);
     if (events.isEmpty) return const CopiedMusic([]);
     final first = events.first;
     final same = events.where((e) => e.position.part == first.position.part && e.position.voice == first.position.voice).toList();
     final last = same.last;
-    final out = <({Frac offset, Frac length, Rhythm? rhythm, List<XmlElement> notes})>[];
+    final out = <({Frac offset, Frac length, Rhythm? rhythm, List<XmlElement> notes, List<XmlElement> graces})>[];
     var e = first;
     var offset = Frac.zero;
     while (true) {
       final view = _view(e.position.part, e.position.measure).voices[e.position.voice]!.firstWhere((x) => x.start == e.position.time);
-      out.add((offset: offset, length: e.length, rhythm: e.rhythm, notes: e.isRest ? const [] : [for (final n in view.notes) _copied(n)]));
+      out.add((
+        offset: offset,
+        length: e.length,
+        rhythm: e.rhythm,
+        notes: e.isRest ? const [] : [for (final n in view.notes) _copied(n)],
+        graces: [for (final g in view.graces) _copied(g)],
+      ));
       offset = offset + e.length;
       if (identical(e, last) || e.ids.first == last.ids.first) break;
       final after = next(e);
@@ -3723,25 +4400,259 @@ class EditableScore {
   }
 
   /// [music] put in from [at] over what was there; returns where it ends. A note tied from the
-  /// one copied before it stays tied to its copy, and one written in pieces is tied through them.
-  ScorePosition paste(ScorePosition at, CopiedMusic music) => input(at, [
-        for (final (i, e) in music.events.indexed)
-          for (final (k, r) in (e.rhythm != null && e.rhythm!.length == e.length ? [e.rhythm!] : Rhythm.express(e.length)).indexed)
-            InputItem(r, [for (final n in e.notes) ?_pitchOf(n)],
-                templates: e.notes.isEmpty ? null : e.notes,
-                tieFrom: e.notes.isNotEmpty && (k > 0 || (i > 0 && music.events[i - 1].notes.isNotEmpty && e.notes.any(_tiedFrom)))),
-      ]);
+  /// one copied before it stays tied to its copy, grace notes travel with their notes, and any
+  /// unmatched half-slurs are stripped before pasting.
+  ScorePosition paste(ScorePosition at, CopiedMusic music) {
+    // Strip unmatched slur starts/stops on copies so copying part of a slurred phrase never leaves
+    // an orphan half-slur.
+    final cleanedNotes = [for (final e in music.events) [for (final n in e.notes) n.copy()]];
+    final openSlurs = <String, List<XmlElement>>{};
+    final orphanSlurs = <XmlElement>[];
+    for (final notes in cleanedNotes) {
+      for (final n in notes) {
+        for (final s in n.findElements('notations').expand((x) => x.findElements('slur'))) {
+          final num = s.getAttribute('number') ?? '1';
+          if (s.getAttribute('type') == 'start') {
+            openSlurs.putIfAbsent(num, () => []).add(s);
+          } else if (s.getAttribute('type') == 'stop') {
+            final list = openSlurs[num];
+            if (list == null || list.isEmpty) {
+              orphanSlurs.add(s);
+            } else {
+              list.removeLast();
+            }
+          }
+        }
+      }
+    }
+    for (final list in openSlurs.values) {
+      orphanSlurs.addAll(list);
+    }
+    for (final s in orphanSlurs) {
+      final note = s.ancestors.whereType<XmlElement>().where((a) => a.name.local == 'note').firstOrNull;
+      s.remove();
+      if (note != null) _dropEmptyNotations(note);
+    }
+    return input(at, [
+      for (final (i, e) in music.events.indexed)
+        for (final (k, r) in (e.rhythm != null && e.rhythm!.length == e.length ? [e.rhythm!] : Rhythm.express(e.length)).indexed)
+          InputItem(r, [for (final n in cleanedNotes[i]) ?_pitchOf(n)],
+              templates: cleanedNotes[i].isEmpty ? null : cleanedNotes[i],
+              graces: k == 0 ? e.graces : const [],
+              tieFrom: cleanedNotes[i].isNotEmpty && (k > 0 || (i > 0 && cleanedNotes[i - 1].isNotEmpty && cleanedNotes[i].any(_tiedFrom)))),
+    ]);
+  }
+
+  // MARK: Additional notation controls
+
+  /// Whether every note of [ids] has the mark [name] (articulation, ornament or `fermata`).
+  bool hasMark(Iterable<String> ids, String name) {
+    final events = eventsOf(ids).where((e) => !e.isRest || name == 'fermata').toList();
+    if (events.isEmpty) return false;
+    final group = switch (name) {
+      'fermata' => null,
+      'trill-mark' || 'mordent' || 'inverted-mordent' || 'turn' => 'ornaments',
+      _ => 'articulations',
+    };
+    return events.every((e) {
+      final view = _view(e.position.part, e.position.measure).voices[e.position.voice]!.firstWhere((x) => x.start == e.position.time);
+      return view.main.findElements('notations').any((n) =>
+          group == null ? n.findElements(name).isNotEmpty : n.findElements(group).any((g) => g.findElements(name).isNotEmpty));
+    });
+  }
+
+  /// Toggles cautionary (parenthesised) accidentals on the notes of [ids].
+  void toggleCautionary(Iterable<String> ids) => edit(() {
+        final chosen = {...ids};
+        for (final e in eventsOf(ids)) {
+          if (e.isRest) continue;
+          _editNotes(e, (notes) {
+            for (final n in notes) {
+              if (!chosen.contains(n.getAttribute('id')) || n.getElement('pitch') == null || _isMicrotonal(n)) continue;
+              final p = _pitchOf(n);
+              if (p == null) continue;
+              final existing = n.getElement('accidental');
+              final isCaut = existing != null && (existing.getAttribute('cautionary') == 'yes' || existing.getAttribute('parentheses') == 'yes');
+              if (isCaut) {
+                existing.setAttribute('cautionary', null);
+                existing.setAttribute('parentheses', null);
+              } else {
+                final text = switch (p.alter) { -2 => 'flat-flat', -1 => 'flat', 1 => 'sharp', 2 => 'double-sharp', _ => 'natural' };
+                _removeChildren(n, 'accidental');
+                _insertNoteChild(n, _text('accidental', text, {'cautionary': 'yes', 'parentheses': 'yes'}));
+              }
+            }
+          });
+        }
+      });
+
+  /// Flips stems (up ↔ down) on selected notes, slur/tie orientations, and placement (above ↔
+  /// below) on selected markings (`F` in Dorico).
+  void flip(Iterable<String> ids) => edit(() {
+        final chosen = {...ids};
+        for (final e in eventsOf(ids)) {
+          if (e.isRest) continue;
+          final clefMid = clefAt(e.position.part, e.position.staff, e.position.measure, e.position.time).middle.diatonic;
+          _editNotes(e, (notes) {
+            final stem = notes.first.getElement('stem');
+            final current = stem?.innerText.trim() ?? ((_pitchOf(notes.first)?.diatonic ?? clefMid) >= clefMid ? 'down' : 'up');
+            final nextDir = current == 'up' ? 'down' : 'up';
+            for (final n in notes) {
+              _setNoteChild(n, 'stem', nextDir);
+              for (final nots in n.findElements('notations')) {
+                for (final t in nots.findElements('tied')) {
+                  final o = t.getAttribute('orientation');
+                  t.setAttribute('orientation', o == 'over' ? 'under' : 'over');
+                }
+              }
+            }
+          });
+        }
+        // Flip selected slurs (placement above ↔ below).
+        for (final id in chosen) {
+          final where = _where[id];
+          if (where == null) continue;
+          if (_directionOf(id) case final dir?) {
+            final content = _mutable(dir.part, dir.measure);
+            final el = content.others.where((o) => o.element.getAttribute('id') == dir.other.element.getAttribute('id')).firstOrNull?.element;
+            if (el == null) continue;
+            final below = _placeOf(dir).below;
+            el.setAttribute('placement', below ? 'above' : 'below');
+            _commit(dir.part, dir.measure, content);
+            continue;
+          }
+          final content = _mutable(where.part, where.measure);
+          var touched = false;
+          for (final e in content.events) {
+            for (final n in e.notes) {
+              for (final s in n.findElements('notations').expand((x) => x.findElements('slur'))) {
+                if (s.getAttribute('id') == id) {
+                  final p = s.getAttribute('placement');
+                  s.setAttribute('placement', p == 'below' ? 'above' : 'below');
+                  touched = true;
+                }
+              }
+            }
+          }
+          if (touched) _commit(where.part, where.measure, content);
+        }
+      });
+
+  /// Moves the selected events [ids] into [targetVoice] on the same staff (leaving rests behind in
+  /// the original primary voice if needed).
+  void moveVoice(Iterable<String> ids, VoiceKey targetVoice) => edit(() {
+        final events = eventsOf(ids).where((e) => !e.isRest && e.position.staff == targetVoice.staff && e.position.voice != targetVoice).toList();
+        if (events.isEmpty) return;
+        final byBar = <(int, int), List<EventInfo>>{};
+        for (final e in events) {
+          byBar.putIfAbsent((e.position.part, e.position.measure), () => []).add(e);
+        }
+        for (final MapEntry(key: (part, m), value: list) in byBar.entries) {
+          final content = _mutable(part, m);
+          final touchedVoices = <VoiceKey>{targetVoice};
+          for (final e in list) {
+            final src = e.position.voice;
+            touchedVoices.add(src);
+            final srcEvents = content.voices[src];
+            if (srcEvents == null) continue;
+            final idx = srcEvents.indexWhere((x) => x.start == e.position.time);
+            if (idx < 0) continue;
+            final moved = srcEvents.removeAt(idx);
+            _overwrite(content, targetVoice, moved.start, moved.end, [moved]);
+          }
+          _commit(part, m, content, voices: touchedVoices);
+        }
+      });
+
+  /// Describes an editable marking [id] so double-clicking it can reopen its popover pre-filled.
+  /// Returns `(kind: 'text'|'rehearsal'|'dynamics'|'tempo', text: ...)` or null if not editable.
+  ({String kind, String text})? editableMarking(String id) {
+    final found = _directionOf(id);
+    if (found == null) return null;
+    final said = _saidBy(found.other.element).toList();
+    if (said.isEmpty) return null;
+    if (said.where((e) => e.name.local == 'rehearsal').firstOrNull case final r?) {
+      return (kind: 'rehearsal', text: r.innerText.trim());
+    }
+    if (said.any((e) => e.name.local == 'metronome') || found.other.element.getElement('sound')?.getAttribute('tempo') != null) {
+      final parts = <String>[];
+      for (final w in said.where((e) => e.name.local == 'words')) {
+        if (w.innerText.trim().isNotEmpty) parts.add(w.innerText.trim());
+      }
+      if (said.where((e) => e.name.local == 'metronome').firstOrNull case final met?) {
+        final unit = switch (_childText(met, 'beat-unit')?.trim()) {
+          'whole' => 'w',
+          'half' => 'h',
+          'eighth' => 'e',
+          '16th' => 's',
+          _ => 'q',
+        };
+        final dot = met.getElement('beat-unit-dot') != null ? '.' : '';
+        final bpm = _childText(met, 'per-minute')?.trim() ?? '';
+        if (bpm.isNotEmpty) parts.add('$unit$dot=$bpm');
+      }
+      return (kind: 'tempo', text: parts.join(' '));
+    }
+    if (said.any((e) => e.name.local == 'dynamics')) {
+      final tokens = <String>[];
+      for (final e in said) {
+        if (e.name.local == 'dynamics') {
+          for (final c in e.childElements) {
+            tokens.add(c.name.local);
+          }
+        } else if (e.name.local == 'words' && e.innerText.trim().isNotEmpty) {
+          tokens.add(e.innerText.trim());
+        }
+      }
+      return (kind: 'dynamics', text: tokens.join(' '));
+    }
+    if (said.where((e) => e.name.local == 'words').firstOrNull case final w?) {
+      return (kind: 'text', text: w.innerText.trim());
+    }
+    return null;
+  }
+
+  /// Replaces the text content of a plain `<words>` or `<rehearsal>` direction [id] in place.
+  bool updateMarkingText(String id, String text) {
+    final found = _directionOf(id);
+    if (found == null) return false;
+    final t = text.trim();
+    if (t.isEmpty) return false;
+    final dirId = found.other.element.getAttribute('id');
+    if (dirId == null) return false;
+    var ok = false;
+    edit(() {
+      final content = _mutable(found.part, found.measure);
+      final el = content.others.where((o) => o.element.getAttribute('id') == dirId).firstOrNull?.element;
+      if (el == null) return;
+      final r = _saidBy(el).where((e) => e.name.local == 'rehearsal').firstOrNull;
+      if (r != null) {
+        r.innerText = t;
+        ok = true;
+      } else if (_saidBy(el).where((e) => e.name.local == 'words').firstOrNull case final w?) {
+        w.innerText = t;
+        ok = true;
+      }
+      if (ok) _commit(found.part, found.measure, content);
+    });
+    return ok;
+  }
 }
 
-/// An Undo step: for each part the bars to put back, by their place ([bars]), or every bar it
-/// had when their number changed ([whole]), and its divisions.
 /// Where a bar starts (or ends) a slur, a hairpin, a line: [key] its kind and number, [time]
-/// when in the bar (divisions), [index] which of the bar's such elements it is, as written.
-typedef _Span = ({String key, bool starts, int time, int index});
+/// when in the bar (divisions), [index] which of the bar's such elements it is, as written, and
+/// [staff] which staff it belongs to (0 for bar-wide endings).
+typedef _Span = ({String key, bool starts, int time, int index, int staff});
 
+/// An Undo step: for each part the bars to put back, by their place ([bars]), or every bar it
+/// had when their number changed ([whole]), its divisions, which bars changed musically
+/// ([touched], so rescaled-only bars are not re-engraved on Undo/Redo), and the bar-origin list
+/// before the edit when bar count changed ([origin]).
 class _Step {
-  _Step(this.whole, this.bars, this.divisions);
+  _Step(this.whole, this.bars, this.divisions, {this.touched, this.origin});
   final List<List<XmlElement>?> whole;
   final List<Map<int, XmlElement>> bars;
   final List<int> divisions;
+  final Set<int>? touched;
+  final List<int?>? origin;
 }

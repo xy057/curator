@@ -423,5 +423,159 @@ void main() {
       expect((score.barLength(0), score.eventsIn(0, 0, const VoiceKey(1, '1')).single.length), (Frac(4), Frac(4)));
       expect((score.barLength(6), score.eventsIn(0, 6, const VoiceKey(1, '1')).single.length), (Frac(3), Frac(3)));
     }
+
+    // Hardened model invariants: rollback on exception, cross-staff chords, microtones, cue notes,
+    // multi-staff spans, out-of-range guards, ties/chords/rhythm/grace/beaming/bar-edits/lyrics,
+    // barMap, rescaled-only Undo, and DOM-level ID stripping.
+    {
+      // 1. edit() rolls back partial changes if an exception is thrown.
+      final score = EditableScore.parse(_fluteOf(2));
+      const voice = VoiceKey(1, '1');
+      final before = score.toMusicXML();
+      expect(() => score.edit(() {
+            score.input(ScorePosition(0, voice, 0, Frac.zero), [const InputItem(Rhythm(NoteType.quarter), [Pitch(0, 4)])]);
+            throw StateError('boom');
+          }), throwsStateError);
+      expect(score.toMusicXML(), before);
+      expect(score.canUndo, isFalse);
+
+      // 2. Out-of-range bar (caret past last bar) does not throw RangeError on marking/attribute edits.
+      final past = ScorePosition(0, voice, score.measureCount, Frac.zero);
+      score.addDynamic(past, 'f');
+      score.setClef(past, Clef.named('bass')!);
+      score.setKey(score.measureCount, KeySig.parse('G')!);
+      score.setTime(score.measureCount, TimeSig.parse('3/4')!);
+      expect(score.setBarline(score.measureCount, '||'), isFalse);
+
+      // 3. Cross-staff chords, microtonal accidentals, and cue notes survive edits in the same bar.
+      const richXml = '''<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+  <part-list><score-part id="P1"><part-name>Piano</part-name></score-part></part-list>
+  <part id="P1"><measure number="1">
+    <attributes><divisions>2</divisions><key><fifths>0</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time><staves>2</staves>
+      <clef number="1"><sign>G</sign><line>2</line></clef><clef number="2"><sign>F</sign><line>4</line></clef></attributes>
+    <note><pitch><step>C</step><octave>5</octave></pitch><duration>4</duration><voice>1</voice><type>half</type><staff>1</staff></note>
+    <note><chord/><pitch><step>G</step><octave>3</octave></pitch><duration>4</duration><voice>1</voice><type>half</type><staff>2</staff></note>
+    <note><pitch><step>D</step><alter>0.5</alter><octave>5</octave></pitch><duration>4</duration><voice>1</voice><type>half</type><accidental>quarter-sharp</accidental><staff>1</staff></note>
+    <note><cue/><pitch><step>E</step><octave>5</octave></pitch><duration>2</duration><voice>1</voice><type>quarter</type><staff>1</staff></note>
+    <backup><duration>8</duration></backup>
+    <note><rest measure="yes"/><duration>8</duration><voice>5</voice><staff>2</staff></note>
+  </measure></part>
+</score-partwise>''';
+      final rich = EditableScore.parse(richXml);
+      rich.addText(ScorePosition(0, const VoiceKey(1, '1'), 0, Frac.zero), 'id="cxe1" literal');
+      final richOut = rich.toMusicXML();
+      expect(richOut, contains('<chord/><pitch><step>G</step><octave>3</octave></pitch><duration>4</duration><voice>1</voice><type>half</type><staff>2</staff>'));
+      expect(richOut, contains('<accidental>quarter-sharp</accidental>'));
+      expect(richOut, contains('<cue/>'));
+      expect(richOut, contains('id="cxe1" literal'));
+
+      // 4. Multi-staff simultaneous slurs/hairpins are not stripped and pick unused numbers.
+      final piano = EditableScore.parse(flutePianoScore);
+      const rh = VoiceKey(1, '1'), lh = VoiceKey(2, '2');
+      piano.input(ScorePosition(1, rh, 0, Frac.zero), [const InputItem(Rhythm(NoteType.half), [Pitch(0, 5)]), const InputItem(Rhythm(NoteType.half), [Pitch(1, 5)])]);
+      piano.input(ScorePosition(1, lh, 0, Frac.zero), [const InputItem(Rhythm(NoteType.half), [Pitch(0, 3)]), const InputItem(Rhythm(NoteType.half), [Pitch(1, 3)])]);
+      piano.toggleSlur([for (final e in piano.eventsIn(1, 0, rh)) ...e.ids]);
+      piano.toggleSlur([for (final e in piano.eventsIn(1, 0, lh)) ...e.ids]);
+      expect('<slur '.allMatches(piano.chunk(0, 1).xml).length, 4);
+
+      // 5. Transpose/setAlter untie and deduplicate chords; addToChord does not copy ties; toggleTie honours chord note selection.
+      final s2 = EditableScore.parse(_fluteOf(2));
+      s2.input(ScorePosition(0, voice, 0, Frac.zero), [
+        const InputItem(Rhythm(NoteType.half), [Pitch(0, 4), Pitch(2, 4)]),
+        const InputItem(Rhythm(NoteType.half), [Pitch(0, 4), Pitch(2, 4)]),
+      ]);
+      final ev0 = s2.eventsIn(0, 0, voice)[0];
+      s2.toggleTie([ev0.ids.first]); // tie C4 only, not E4
+      expect('<tie type="start"/>'.allMatches(s2.toMusicXML()).length, 1);
+      s2.addToChord(ev0.position, const Pitch(4, 4)); // G4 must NOT inherit C4's tie
+      expect('<tie type="start"/>'.allMatches(s2.toMusicXML()).length, 1);
+      s2.setAlter([ev0.ids.first], 1); // C♯4 unties from C4
+      expect('<tie '.allMatches(s2.toMusicXML()).length, 0);
+      s2.transpose([ev0.ids.first], steps: 2); // moves to E4, deduplicating with existing E4
+      expect(s2.eventsIn(0, 0, voice).first.pitches.length, 2);
+
+      // 6. Contiguous setRhythm lengthening ripples sequentially; beaming in 4/4 and grace notes don't break beams.
+      final s3 = EditableScore.parse(_fluteOf(2));
+      s3.input(ScorePosition(0, voice, 0, Frac.zero), [for (var i = 0; i < 4; i++) InputItem(const Rhythm(NoteType.eighth), [Pitch(i, 4)])]);
+      s3.addGrace(ScorePosition(0, voice, 0, Frac(1, 2)), [const Pitch(5, 4)]);
+      expect('<beam number="1">'.allMatches(s3.toMusicXML()).length, 4, reason: '4 eighths in 4/4 beam together even with grace note');
+      final copiedWithGrace = s3.copy([for (final e in s3.eventsIn(0, 0, voice).take(2)) ...e.ids]);
+      s3.paste(ScorePosition(0, voice, 1, Frac.zero), copiedWithGrace);
+      expect('<grace'.allMatches(s3.toMusicXML()).length, 2, reason: 'grace notes travel with copy/paste');
+      // Lengthening two adjacent eighths to quarters packs both into beats 1 and 2 instead of overwriting the second.
+      final bar0Ids = [for (final e in s3.eventsIn(0, 0, voice).take(2)) ...e.ids];
+      s3.setRhythm(bar0Ids, NoteType.quarter);
+      expect(s3.eventsIn(0, 0, voice).take(2).map((e) => (e.position.time, e.length)).toList(), [(Frac.zero, Frac.one), (Frac.one, Frac.one)]);
+
+      // 7. deleteBars carries mid-bar clefs, tracks barMap, and setBarline(start: true) opens bar 2;
+      // setTime clamps Fine jump; liftMarkings works on bar-end Fine; setLyric updates next syllabic.
+      final s4 = EditableScore.parse(_fluteOf(4));
+      s4.setClef(ScorePosition(0, voice, 1, Frac(2)), Clef.named('bass')!);
+      s4.deleteBars(1, 1);
+      expect(s4.clefAt(0, 1, 1, Frac.zero).sign, 'F', reason: 'mid-bar clef carried to next bar');
+      expect(s4.barMap, {0: 0, 2: 1, 3: 2});
+      s4.undo();
+      expect(s4.barMap, {0: 0, 1: 1, 2: 2, 3: 3});
+      expect(s4.setBarline(1, '|:', start: true), isTrue);
+      expect(s4.toMusicXML(), contains('direction="forward"'));
+      s4.addJump(0, 'fine');
+      s4.setTime(0, TimeSig.parse('3/4')!);
+      expect(s4.toMusicXML(), contains('fine="yes"'), reason: 'Fine jump clamped to new bar end');
+      final fineId = s4.markingsOf(s4.ids).first.id;
+      s4.liftMarkings([fineId], 1);
+      expect(s4.markingsOf([fineId]).single.below, isTrue);
+
+      // 8. Lyric hyphen updates following note's syllabic; rescaled-only Undo only marks edited bar dirty.
+      final s5 = EditableScore.parse(_fluteOf(4));
+      s5.input(ScorePosition(0, voice, 0, Frac.zero), [const InputItem(Rhythm(NoteType.half), [Pitch(0, 4)]), const InputItem(Rhythm(NoteType.half), [Pitch(1, 4)])]);
+      final nIds = [for (final e in s5.eventsIn(0, 0, voice)) e.ids.first];
+      s5.setLyric(nIds[0], 'hel-');
+      s5.setLyric(nIds[1], 'lo');
+      expect(s5.toMusicXML(), contains('<syllabic>end</syllabic>'));
+      s5.setLyric(nIds[0], 'hi');
+      expect(s5.toMusicXML(), isNot(contains('<syllabic>end</syllabic>')));
+      s5.takeChanged();
+      s5.input(ScorePosition(0, voice, 2, Frac.zero), [const InputItem(Rhythm(NoteType.eighth, tuplet: Tuplet(3, 2, NoteType.eighth)), [Pitch(0, 4)])]);
+      s5.takeChanged();
+      s5.undo();
+      expect(s5.takeChanged().bars, {2}, reason: 'rescaled-only bars not re-engraved on Undo');
+
+      // 9. Cautionary accidental, flip, moveVoice, setImplicit, editableMarking/updateMarkingText.
+      s5.toggleCautionary([nIds[0]]);
+      expect(s5.toMusicXML(), contains('cautionary="yes"'));
+      s5.flip([nIds[0]]);
+      expect(s5.toMusicXML(), contains('<stem>'));
+      s5.moveVoice([nIds[1]], const VoiceKey(1, '2'));
+      expect(s5.voicesIn(0, 0), contains(const VoiceKey(1, '2')));
+      s5.setImplicit(0, true);
+      expect(s5.barNumber(0), '0');
+      s5.addText(ScorePosition(0, voice, 0, Frac.zero), 'dolce');
+      final txtId = s5.markingsOf(s5.ids).last.id;
+      expect(s5.editableMarking(txtId), (kind: 'text', text: 'dolce'));
+      expect(s5.updateMarkingText(txtId, 'espressivo'), isTrue);
+      expect(s5.editableMarking(txtId), (kind: 'text', text: 'espressivo'));
+
+      // 10. EditGalley empty-chunks safety, long-span spill hitTest (>2 chunks away), and grand-staff continuous barlines.
+      final emptyGalley = EditGalley(const []);
+      expect(emptyGalley.timeAtX(10), isNull);
+      expect(emptyGalley.timeNearX(10), isNull);
+      expect(emptyGalley.chunkLeft(0), 0.0);
+      final longScore = EditableScore.parse(_fluteOf(8));
+      for (var m = 0; m < 8; m++) {
+        longScore.input(ScorePosition(0, voice, m, Frac.zero), [const InputItem(Rhythm(NoteType.whole), [Pitch(0, 5)])]);
+      }
+      longScore.toggleSlur([longScore.eventsIn(0, 0, voice).first.ids.first, longScore.eventsIn(0, 6, voice).first.ids.first]);
+      final longSlur = RegExp(r'<slur[^>]*type="start"[^>]* id="(cxe\d+)"|<slur[^>]* id="(cxe\d+)"[^>]*type="start"').firstMatch(longScore.chunk(0, 2).xml)!;
+      final longSlurId = longSlur.group(1) ?? longSlur.group(2)!;
+      final longChunks = [for (var from = 0; from < 8; from += 2) await EditChunk.engrave(longScore, from, from + 2)];
+      final longGalley = EditGalley(longChunks, bars: 2);
+      final slurBounds = longGalley.boundsOf(longSlurId)!;
+      // Hit-test near the far right end of the slur (in chunk 3, > 1 chunk past chunk 0).
+      expect(longGalley.hitTest(Offset(slurBounds.right - longGalley.staffSpace * 0.2, slurBounds.top)), longSlurId);
+      for (final c in longChunks) {
+        c.dispose();
+      }
+    }
   });
 }

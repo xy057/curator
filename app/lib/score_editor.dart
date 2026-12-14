@@ -12,6 +12,7 @@ import 'package:score_engine/score_engine.dart';
 
 import 'app_colors.dart';
 import 'app_icons.dart';
+import 'audio_track.dart' show AudioEngine;
 import 'code_view.dart';
 import 'dialog_kit.dart';
 import 'error_text.dart';
@@ -24,12 +25,17 @@ import 'ui_kit.dart';
 /// the score as one endless system in the middle (Verovio engraves it, a few bars at a time), the
 /// notations at the right, and Dorico's keys; or, toggled, its MusicXML as text (the MusicXML
 /// view). Returns the score as edited (null: nothing changed, or the changes were discarded).
-Future<String?> showScoreEditor(BuildContext context, EditableScore score, {required String name}) =>
+Future<String?> showScoreEditor(
+  BuildContext context,
+  EditableScore score, {
+  required String name,
+  Future<bool> Function(String xml, Map<int, int>? barMap)? onDone,
+}) =>
     Navigator.of(context, rootNavigator: true).push<String>(PageRouteBuilder(
       opaque: true,
       transitionDuration: motion(context, 200),
       reverseTransitionDuration: motion(context, 160),
-      pageBuilder: (_, _, _) => ScoreEditor(score: score, name: name),
+      pageBuilder: (_, _, _) => ScoreEditor(score: score, name: name, onDone: onDone),
       transitionsBuilder: (_, animation, _, child) => FadeTransition(opacity: CurvedAnimation(parent: animation, curve: Curves.easeOutCubic), child: child),
     ));
 
@@ -62,9 +68,10 @@ enum _Popover {
 }
 
 class ScoreEditor extends StatefulWidget {
-  const ScoreEditor({super.key, required this.score, required this.name});
+  const ScoreEditor({super.key, required this.score, required this.name, this.onDone});
   final EditableScore score;
   final String name;
+  final Future<bool> Function(String xml, Map<int, int>? barMap)? onDone;
 
   @override
   State<ScoreEditor> createState() => _ScoreEditorState();
@@ -90,8 +97,12 @@ class _ScoreEditorState extends State<ScoreEditor> with DiscardGuard<ScoreEditor
   EditGalley _galley = EditGalley(const []);
   final _wanted = <int, int>{};
   final _queue = <int>{};
+  final _chunkErrors = <int, String>{};
   int _running = 0;
-  String? _engraveError;
+  String? _editError;
+  int? _pendingScrollBar;
+  bool _saving = false;
+  bool _busyXml = false;
 
   // What is selected, and where notes go in (note input is on while there is a caret).
   Set<String> _selected = {};
@@ -107,6 +118,24 @@ class _ScoreEditorState extends State<ScoreEditor> with DiscardGuard<ScoreEditor
   /// Grace notes are what note input puts in (Dorico's / and ⇧/): crossed through (true) or
   /// not; null: notes.
   bool? _grace;
+
+  /// Whether note entry, selection, and pitch edits audition concert pitches through SoLoud.
+  bool _audition = true;
+
+  void _auditionPitches(List<Pitch> pitches, int part, int measure, Frac time) {
+    if (!_audition || pitches.isEmpty) return;
+    final m = measure.clamp(0, score.measureCount - 1);
+    final shift = score.transpositionChromatic(part, m, time);
+    AudioEngine.auditionPitches([for (final p in pitches) p.midi + shift]);
+  }
+
+  void _auditionSelection([Iterable<String>? ids]) {
+    if (!_audition) return;
+    final events = score.eventsOf(ids ?? _selectedNotes);
+    if (events.isEmpty || events.first.isRest) return;
+    final e = events.first;
+    _auditionPitches(e.pitches, e.position.part, e.position.measure, e.position.time);
+  }
 
   /// Notes copied, kept while the app runs (across scores).
   static CopiedMusic? _clipboard;
@@ -128,11 +157,15 @@ class _ScoreEditorState extends State<ScoreEditor> with DiscardGuard<ScoreEditor
 
   // A rectangle being dragged out (galley units): where it began, what was selected then.
   Offset? _dragFrom;
+  Offset? _dragLocal;
+  int? _activePointer;
+  Timer? _autoScroll;
   Set<String> _dragOver = const {};
   final _marquee = ValueNotifier<Rect?>(null);
 
   // In note input, the note a click would put in, under the pointer.
   final _shadow = ValueNotifier<_Shadow?>(null);
+  final _cursor = ValueNotifier<MouseCursor>(SystemMouseCursors.basic);
 
   // A marking the pointer is down on, and where it would go once it is dragged.
   _Held? _held;
@@ -147,7 +180,11 @@ class _ScoreEditorState extends State<ScoreEditor> with DiscardGuard<ScoreEditor
   final _popoverText = TextEditingController();
   final _popoverFocus = FocusNode(debugLabel: 'Popover');
   bool _popoverError = false;
-  bool _edited = false;
+  int _lyricVerse = 1;
+
+  /// Net Undo steps taken on [widget.score] since opening (tracks edits past the 500-step cap).
+  int _initialSteps = 0;
+  bool get _isEdited => !identical(score, widget.score) || _initialSteps != 0 || score.canUndo;
 
   // The MusicXML view: the score as text, kept while the score is as it was made from (its
   // Undo, its caret).
@@ -190,11 +227,12 @@ class _ScoreEditorState extends State<ScoreEditor> with DiscardGuard<ScoreEditor
   @override
   void initState() {
     super.initState();
-    _refresh(all: true);
+    _refresh(all: true, notify: false);
   }
 
   @override
   void dispose() {
+    _autoScroll?.cancel();
     for (final c in _chunks) {
       c?.dispose();
     }
@@ -204,6 +242,7 @@ class _ScoreEditorState extends State<ScoreEditor> with DiscardGuard<ScoreEditor
     _zoomed.dispose();
     _marquee.dispose();
     _shadow.dispose();
+    _cursor.dispose();
     _carried.dispose();
     for (final number in _numbers.values) {
       number.dispose();
@@ -233,7 +272,7 @@ class _ScoreEditorState extends State<ScoreEditor> with DiscardGuard<ScoreEditor
 
   /// The chunks whose bars changed engraved again (all of them, with [all]): a bar's own, and
   /// those engraved with it (the chunk after its last bar, the ones before whose slurs run into it).
-  void _refresh({bool all = false}) {
+  void _refresh({bool all = false, bool notify = true}) {
     final changed = score.takeChanged();
     final count = _chunkCount;
     // The bars chunk k was engraved with after its own (one, until it is known).
@@ -253,6 +292,8 @@ class _ScoreEditorState extends State<ScoreEditor> with DiscardGuard<ScoreEditor
     if (_chunks.length > count) {
       _retire(_chunks.sublist(count));
       _chunks = _chunks.sublist(0, count);
+      _queue.removeWhere((k) => k >= count);
+      _chunkErrors.removeWhere((k, _) => k >= count);
     } else if (_chunks.length < count) {
       _chunks = [..._chunks, for (var k = _chunks.length; k < count; k++) null];
     }
@@ -262,7 +303,7 @@ class _ScoreEditorState extends State<ScoreEditor> with DiscardGuard<ScoreEditor
       _queue.add(k);
     }
     _galley = _galleyOf(_chunks);
-    _pump();
+    _pump(notify: notify);
   }
 
   EditGalley _galleyOf(List<EditChunk?> chunks) {
@@ -271,13 +312,14 @@ class _ScoreEditorState extends State<ScoreEditor> with DiscardGuard<ScoreEditor
   }
 
   /// Engraves the chunks waiting, a few at a time, the ones nearest the view first.
-  void _pump() {
+  void _pump({bool notify = true}) {
     while (_running < _engravers && _queue.isNotEmpty) {
       final near = _visibleChunk();
       final k = _queue.reduce((a, b) => (a - near).abs() <= (b - near).abs() ? a : b);
       _queue.remove(k);
-      final version = _wanted[k];
       final from = k * _bars, to = math.min(score.measureCount, from + _bars);
+      if (k >= _chunks.length || from >= to) continue;
+      final version = _wanted[k];
       _running++;
       EditChunk.engrave(score, from, to).then((chunk) {
         _running--;
@@ -285,22 +327,35 @@ class _ScoreEditorState extends State<ScoreEditor> with DiscardGuard<ScoreEditor
           chunk.dispose();
         } else {
           final old = _chunks[k];
+          final oldGalley = _galley;
+          final oldLeft = oldGalley.chunkLeft(k);
+          final oldWidth = old?.width ?? _bars * oldGalley.staffSpace * 14;
           setState(() {
             _chunks = [..._chunks]..[k] = chunk;
             _galley = _galleyOf(_chunks);
-            _engraveError = null;
+            _chunkErrors.remove(k);
           });
+          // Keep the viewport anchored when chunks to its left change width as they finish engraving.
+          if (_pendingScrollBar case final targetBar?) {
+            if (_galley.barOf(targetBar) case final bar?) {
+              _pendingScrollBar = null;
+              _setScroll(Offset(targetBar == 0 ? 0 : bar.left * _scale - 24, _scroll.dy));
+            }
+          } else if (oldLeft + oldWidth <= _scroll.dx / _scale + 1 && _scroll.dx > 0) {
+            final delta = chunk.width - oldWidth;
+            if (delta.abs() > 0.5) _setScroll(Offset(_scroll.dx + delta * _scale, _scroll.dy));
+          }
           _retire([old]);
         }
         if (mounted) _pump();
       }, onError: (Object e) {
         _running--;
         if (!mounted) return;
-        setState(() => _engraveError = '$e');
+        setState(() => _chunkErrors[k] = describeError(e));
         _pump();
       });
     }
-    if (mounted) setState(() {});
+    if (notify && mounted) setState(() {});
   }
 
   /// Chunks no longer drawn, let go once the frame without them is drawn.
@@ -397,21 +452,25 @@ class _ScoreEditorState extends State<ScoreEditor> with DiscardGuard<ScoreEditor
   /// Runs [change] on the score, then engraves what it changed: one step of Undo, whatever it
   /// does (a letter over every note selected). A change that made an Undo step (not Undo or
   /// Redo themselves: [history]) leaves the scores Undo went back from behind.
-  void _edit(void Function() change, {bool history = false}) {
+  void _edit(void Function() change, {bool history = false, int stepDelta = 1}) {
     final step = score.undoStep;
+    _editError = null;
     try {
       history ? change() : score.edit(change);
     } on Object catch (e) {
-      setState(() => _engraveError = '$e');
+      setState(() => _editError = describeError(e));
+      return;
     }
     _version++;
-    if (!history && !identical(score.undoStep, step)) _later.clear();
-    _edited = _edited || score.canUndo;
+    if (!identical(score.undoStep, step)) {
+      if (!history) _later.clear();
+      if (identical(score, widget.score)) _initialSteps += stepDelta;
+    }
     _selected = {
       for (final id in _selected)
         if (score.has(id)) id,
     };
-    setState(_refresh);
+    setState(() => _refresh(notify: false));
   }
 
   Rhythm get _rhythm => Rhythm(_value, dots: _dots, tuplet: _tuplet);
@@ -429,6 +488,7 @@ class _ScoreEditorState extends State<ScoreEditor> with DiscardGuard<ScoreEditor
   void _putGrace(ScorePosition at, Pitch pitch, {bool chord = false}) {
     var ids = const <String>[];
     _edit(() => ids = score.addGrace(at, [pitch], type: _graceValue, slash: _grace ?? true, chord: chord));
+    _auditionPitches([pitch], at.part, at.measure, at.time);
     setState(() {
       _alter = null;
       if (ids.isNotEmpty) _selected = {...ids};
@@ -509,10 +569,12 @@ class _ScoreEditorState extends State<ScoreEditor> with DiscardGuard<ScoreEditor
         _grace = null;
       });
 
-  /// The note value keys (Dorico's 1–9): the caret's next note, or the selected notes'.
+  /// The note value keys (Dorico's 1–9): the caret's next note, or the selected notes' (and graces').
   void _setValue(NoteType value) {
-    if (_caret == null && _selectedNotes.isNotEmpty) {
-      _edit(() => score.setRhythm(_selectedNotes, value));
+    _closePopover();
+    final ids = [..._selectedNotes, ..._selectedGraces];
+    if (_caret == null && ids.isNotEmpty) {
+      _edit(() => score.setRhythm(ids, value));
       setState(() => _value = value);
       return;
     }
@@ -523,28 +585,37 @@ class _ScoreEditorState extends State<ScoreEditor> with DiscardGuard<ScoreEditor
     });
   }
 
-  void _toggleDot() {
-    if (_caret == null && _selectedNotes.isNotEmpty) return _edit(() => score.toggleDot(_selectedNotes));
-    setState(() => _dots = _dots == 0 ? 1 : 0);
+  void _toggleDot({int maxDots = 1}) {
+    _closePopover();
+    if (_caret == null && _selectedNotes.isNotEmpty) return _edit(() => score.toggleDot(_selectedNotes, maxDots: maxDots));
+    setState(() => _dots = _dots >= maxDots ? 0 : _dots + 1);
   }
 
   void _setAlter(int alter) {
-    if (_caret == null && _selectedNotes.isNotEmpty) return _edit(() => score.setAlter(_selectedNotes, alter));
+    _closePopover();
+    final ids = [..._selectedNotes, ..._selectedGraces];
+    if (_caret == null && ids.isNotEmpty) {
+      _edit(() => score.setAlter(ids, alter));
+      _auditionSelection();
+      return;
+    }
     setState(() => _alter = _alter == alter ? null : alter);
   }
 
   /// A letter (A–G as a step 0–6): a note at the caret, at the octave nearest the one before;
   /// added to the chord with [chord] (or in chord mode); outside note input, the selected
-  /// notes' pitch.
+  /// notes' (and grace notes') pitch.
   void _letter(int step, {bool chord = false}) {
     final caret = _caret;
     if (caret == null) {
-      final notes = _selectedNotes;
+      final notes = [..._selectedNotes, ..._selectedGraces];
       if (notes.isEmpty) return;
-      if (chord) return _addAbove(score.eventsOf(notes), step);
+      if (chord) return _addAbove(score.eventsOf(_selectedNotes), step);
       // A rest becomes a note; a note keeps what it has (lyrics, marks, its id), only its pitch
       // changing.
-      return _edit(() => score.setStep(notes, step));
+      _edit(() => score.setStep(notes, step));
+      _auditionSelection();
+      return;
     }
     if (_grace != null) {
       // Near the grace note before it (above it, onto its chord), else the note before.
@@ -576,6 +647,13 @@ class _ScoreEditorState extends State<ScoreEditor> with DiscardGuard<ScoreEditor
         score.addToChord(e.position, pitch);
       }
     });
+    if (events.isNotEmpty) {
+      final first = events.first;
+      if (score.eventAt(first.position.part, first.position.staff, first.position.measure, first.position.time, voice: first.position.voice.voice)
+          case final updated?) {
+        _auditionPitches(updated.pitches, updated.position.part, updated.position.measure, updated.position.time);
+      }
+    }
     _alter = null;
   }
 
@@ -586,6 +664,9 @@ class _ScoreEditorState extends State<ScoreEditor> with DiscardGuard<ScoreEditor
     _edit(() => after = score.input(caret, items));
     if (after == null) return;
     final entered = score.eventBefore(after!);
+    if (entered != null && !entered.isRest) {
+      _auditionPitches(entered.pitches, entered.position.part, entered.position.measure, entered.position.time);
+    }
     setState(() {
       _alter = null;
       if (_chordMode) {
@@ -613,15 +694,21 @@ class _ScoreEditorState extends State<ScoreEditor> with DiscardGuard<ScoreEditor
     _put([InputItem(_rhythm, last.pitches, tieFrom: true)]);
   }
 
-  /// The caret moved by [by] (bars crossed as needed).
+  /// The caret moved by [by] (bars crossed as needed; stays cleanly at `(measureCount, 0)` past
+  /// the last bar).
   void _moveCaret(Frac by) {
     final caret = _caret;
     if (caret == null) return;
     var m = caret.measure;
     var t = caret.time + by;
+    if (m >= score.measureCount && by.isPositive) {
+      m = score.measureCount;
+      t = Frac.zero;
+    }
     while (t.isPositive && m < score.measureCount && t >= score.barLength(m)) {
       if (m == score.measureCount - 1) {
-        t = score.barLength(m);
+        m = score.measureCount;
+        t = Frac.zero;
         break;
       }
       t = t - score.barLength(m);
@@ -704,7 +791,7 @@ class _ScoreEditorState extends State<ScoreEditor> with DiscardGuard<ScoreEditor
 
   // MARK: Selecting
 
-  void _select(Iterable<String> ids, {bool add = false}) {
+  void _select(Iterable<String> ids, {bool add = false, bool audition = false}) {
     setState(() {
       _selected = add ? {..._selected, ...ids} : {...ids};
       if (ids.isNotEmpty) {
@@ -712,6 +799,7 @@ class _ScoreEditorState extends State<ScoreEditor> with DiscardGuard<ScoreEditor
         if (e != null) _anchor = e.position;
       }
     });
+    if (audition) _auditionSelection(ids);
     _reveal(_selectionRect());
   }
 
@@ -733,11 +821,13 @@ class _ScoreEditorState extends State<ScoreEditor> with DiscardGuard<ScoreEditor
     _showBar(m);
   }
 
-  /// Scrolls across so bar [m] starts at the view's left (a little in).
+  /// Scrolls across so bar [m] starts at the view's left (a little in). If bar [m] is not
+  /// engraved yet, remembers it so [_pump] snaps accurately once its chunk arrives.
   void _showBar(int m) {
     final bar = _galley.barOf(m);
+    _pendingScrollBar = bar == null ? m : null;
     // One not engraved yet: where its chunk is guessed to be.
-    final left = bar?.left ?? _galley.chunkLeft((m ~/ _bars).clamp(0, _chunks.length - 1));
+    final left = bar?.left ?? _galley.chunkLeft((m ~/ _bars).clamp(0, math.max(0, _chunks.length - 1)));
     // (The first bar, from the clefs before it.)
     _setScroll(Offset(m == 0 ? 0 : left * _scale - 24, _scroll.dy));
   }
@@ -757,36 +847,86 @@ class _ScoreEditorState extends State<ScoreEditor> with DiscardGuard<ScoreEditor
     if (bar) {
       final m = (e.position.measure + delta).clamp(0, score.measureCount - 1);
       final first = score.eventsIn(e.position.part, m, e.position.voice).firstOrNull;
-      if (first != null) _select(first.ids, add: extend);
+      if (first != null) _select(first.ids, add: extend, audition: true);
       return;
     }
     final next = delta > 0 ? score.next(e) : score.previous(e);
-    if (next != null) _select(next.ids, add: extend);
+    if (next != null) _select(next.ids, add: extend, audition: true);
   }
 
-  /// ↑/↓ outside note input: what sounds at the same time on the staff above or below.
-  void _stepStaff(int delta) {
+  /// ↑/↓ outside note input: what sounds at the same time on the staff above or below (with
+  /// [extend], adds the matching span on the adjacent staff to the selection).
+  void _stepStaff(int delta, {bool extend = false}) {
     final events = score.eventsOf(_selectedNotes);
     if (events.isEmpty) return;
-    final p = events.first.position;
     final count = score.parts.fold(0, (a, x) => a + x.staves);
-    final n = _staffNumber(p.part, p.staff) + delta;
+    if (!extend) {
+      final p = events.first.position;
+      final n = _staffNumber(p.part, p.staff) + delta;
+      if (n < 1 || n > count) return;
+      final (:part, :staff) = _partStaffOf(n);
+      final e = score.eventAt(part, staff, p.measure, p.time);
+      if (e != null) _select(e.ids, audition: true);
+      return;
+    }
+    final staffNums = [for (final e in events) _staffNumber(e.position.part, e.position.staff)];
+    final edge = delta < 0 ? staffNums.reduce(math.min) : staffNums.reduce(math.max);
+    final n = edge + delta;
     if (n < 1 || n > count) return;
     final (:part, :staff) = _partStaffOf(n);
-    final e = score.eventAt(part, staff, p.measure, p.time);
-    if (e != null) _select(e.ids);
+    final added = <String>{};
+    for (final e in events) {
+      if (_staffNumber(e.position.part, e.position.staff) != edge) continue;
+      if (score.eventAt(part, staff, e.position.measure, e.position.time) case final hit?) added.addAll(hit.ids);
+    }
+    if (added.isNotEmpty) _select(added, add: true);
   }
 
   /// ⌘A: everything in the score.
   void _selectAll() => setState(() => _selected = {...score.ids});
+
+  /// Starts or stops the edge auto-scroll timer while dragging a marquee or marking.
+  void _updateAutoScroll(Offset local) {
+    _dragLocal = local;
+    const edge = 36.0;
+    final nearEdge = local.dx < _gutter + edge ||
+        local.dx > _viewport.width - edge ||
+        local.dy < _ruler + edge ||
+        local.dy > _viewport.height - edge;
+    if (!nearEdge || (_held == null && _dragFrom == null)) {
+      _autoScroll?.cancel();
+      _autoScroll = null;
+      return;
+    }
+    _autoScroll ??= Timer.periodic(const Duration(milliseconds: 16), (_) {
+      final pos = _dragLocal;
+      if (!mounted || pos == null || (_held == null && _dragFrom == null)) {
+        _autoScroll?.cancel();
+        _autoScroll = null;
+        return;
+      }
+      double step(double dist) => (dist.clamp(0, edge) / edge) * 14.0;
+      var dx = 0.0, dy = 0.0;
+      if (pos.dx < _gutter + edge) dx = -step(_gutter + edge - pos.dx);
+      if (pos.dx > _viewport.width - edge) dx = step(pos.dx - (_viewport.width - edge));
+      if (pos.dy < _ruler + edge) dy = -step(_ruler + edge - pos.dy);
+      if (pos.dy > _viewport.height - edge) dy = step(pos.dy - (_viewport.height - edge));
+      if (dx == 0 && dy == 0) return;
+      final before = _scroll;
+      _setScroll(_scroll + Offset(dx, dy));
+      if (_scroll != before) _dragTo(pos);
+    });
+  }
 
   /// A drag from where nothing is: what the rectangle dragged out touches is selected (added
   /// to what was, with ⇧ or ⌘).
   void _dragTo(Offset local) {
     if (_held case final held?) {
       if (_drop == null && (_toGalley(local) - held.from).distance * _scale < 4) return;
+      _cursor.value = SystemMouseCursors.grabbing;
       _drop = _dropAt(held, local);
       _carried.value = _drop!.carry;
+      _updateAutoScroll(local);
       return;
     }
     final from = _dragFrom;
@@ -797,17 +937,25 @@ class _ScoreEditorState extends State<ScoreEditor> with DiscardGuard<ScoreEditor
     _marquee.value = area;
     final ids = {..._dragOver, ..._galley.idsIn(area)};
     if (ids.length != _selected.length || !ids.containsAll(_selected)) setState(() => _selected = ids);
+    _updateAutoScroll(local);
   }
 
   /// The button is up (or, [cancelled], the drag is off): a marking carried goes where it was
   /// dropped, with the others selected.
   void _dragDone({bool cancelled = false}) {
+    _autoScroll?.cancel();
+    _autoScroll = null;
+    _dragLocal = null;
+    _activePointer = null;
+    final wasMarquee = _dragFrom != null && _marquee.value != null;
     _dragFrom = null;
     _marquee.value = null;
+    if (cancelled && wasMarquee) setState(() => _selected = {..._dragOver});
     final held = _held, drop = _drop;
     _held = null;
     _drop = null;
     _carried.value = null;
+    _cursor.value = SystemMouseCursors.basic;
     if (held == null || cancelled) return;
     if (drop != null) {
       _edit(() => score.moveMarkings(held.ids, from: held.marking.id, to: drop.to, below: drop.below));
@@ -876,7 +1024,10 @@ class _ScoreEditorState extends State<ScoreEditor> with DiscardGuard<ScoreEditor
   ({ScorePosition at, Pitch pitch, _Shadow shadow})? _placeAt(Offset local) {
     if (local.dx < _gutter || local.dy < _ruler) return null;
     final p = _toGalley(local);
-    if (_galley.hitTest(p) case final id? when !(score.locate(id)?.isRest ?? false)) return null;
+    // In chord mode, use tight notehead hit bounds so clicking a 2nd or 3rd above/below an
+    // existing notehead places a new chord tone instead of hitting the existing note's halo.
+    final hit = _chordMode ? _galley.hitTest(p, pad: 0.05, reach: 0.05) : _galley.hitTest(p);
+    if (hit != null && !(score.locate(hit)?.isRest ?? false)) return null;
     final near = _galley.timeNearX(p.dx);
     final n = _galley.staffAtY(p.dy);
     final top = _galley.staffTop(n);
@@ -904,8 +1055,31 @@ class _ScoreEditorState extends State<ScoreEditor> with DiscardGuard<ScoreEditor
     );
   }
 
-  /// The pointer moved with no button down: in note input, the note a click would put in follows it.
-  void _hover(Offset local) => _shadow.value = _caret == null || _popover != null ? null : _placeAt(local)?.shadow;
+  /// The pointer moved with no button down: in note input, the note a click would put in follows it,
+  /// and the mouse cursor reflects what is under the pointer.
+  void _hover(Offset local) {
+    final shadow = _caret == null || _popover != null ? null : _placeAt(local)?.shadow;
+    _shadow.value = shadow;
+    if (_held != null) return;
+    if (local.dy < _ruler && local.dx >= _gutter) {
+      _cursor.value = SystemMouseCursors.click;
+      return;
+    }
+    if (local.dx < _gutter) {
+      _cursor.value = local.dy >= _ruler ? SystemMouseCursors.click : SystemMouseCursors.basic;
+      return;
+    }
+    if (shadow != null) {
+      _cursor.value = SystemMouseCursors.precise;
+      return;
+    }
+    final id = _galley.hitTest(_toGalley(local));
+    if (id != null) {
+      _cursor.value = score.markingsOf([id]).isNotEmpty ? SystemMouseCursors.grab : SystemMouseCursors.click;
+    } else {
+      _cursor.value = SystemMouseCursors.basic;
+    }
+  }
 
   /// A click in note input where no note is: the note under the pointer put in (into the chord
   /// there, in chord mode), the caret after it.
@@ -921,6 +1095,7 @@ class _ScoreEditorState extends State<ScoreEditor> with DiscardGuard<ScoreEditor
       _putGrace(place.at, place.pitch);
     } else if (_chordMode && there != null && !there.isRest && there.position.time == place.at.time) {
       _edit(() => score.addToChord(there.position, place.pitch));
+      _auditionPitches([...there.pitches, place.pitch], there.position.part, there.position.measure, there.position.time);
       setState(() => _caret = there.position);
     } else {
       setState(() {
@@ -946,12 +1121,81 @@ class _ScoreEditorState extends State<ScoreEditor> with DiscardGuard<ScoreEditor
     });
   }
 
+  /// Clicking the left instrument-name gutter selects the part's first visible bar (or moves the
+  /// caret onto that part's staff in note input) instead of hitting negative galley coordinates.
+  void _clickGutter(Offset local) {
+    _focus.requestFocus();
+    if (_popover != null) _closePopover();
+    _dragFrom = null;
+    if (local.dy < _ruler) return;
+    final n = _galley.staffAtY(_toGalley(local).dy);
+    final (:part, :staff) = _partStaffOf(n);
+    final m = (_visibleChunk() * _bars).clamp(0, score.measureCount - 1);
+    final at = ScorePosition(part, score.defaultVoice(part, staff, m), m, Frac.zero);
+    setState(() {
+      _anchor = at;
+      if (_caret != null) {
+        _caret = at;
+        _chordAt = null;
+      } else {
+        _selected = {...?score.eventAt(part, staff, m, Frac.zero)?.ids};
+      }
+    });
+  }
+
+  /// Retries engraving a failed chunk when the user clicks its error placeholder.
+  bool _retryChunkAt(Offset p) {
+    if (_chunkErrors.isEmpty) return false;
+    for (final k in _chunkErrors.keys.toList()) {
+      final left = _galley.chunkLeft(k);
+      final right = k + 1 < _chunks.length ? _galley.chunkLeft(k + 1) : _galley.width;
+      if (p.dx >= left && p.dx <= right) {
+        _chunkErrors.remove(k);
+        _wanted[k] = (_wanted[k] ?? 0) + 1;
+        _queue.add(k);
+        _pump();
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /// Bidirectional, multi-voice, multi-staff range selection between [a] and [b].
+  Set<String> _rangeBetween(ScorePosition a, ScorePosition b) {
+    final sA = _staffNumber(a.part, a.staff), sB = _staffNumber(b.part, b.staff);
+    final minStaff = math.min(sA, sB), maxStaff = math.max(sA, sB);
+    final aFirst = a.measure < b.measure || (a.measure == b.measure && a.time <= b.time);
+    final fromM = aFirst ? a.measure : b.measure, fromT = aFirst ? a.time : b.time;
+    final toM = aFirst ? b.measure : a.measure, toT = aFirst ? b.time : a.time;
+    final range = <String>{};
+    for (var s = minStaff; s <= maxStaff; s++) {
+      final (:part, :staff) = _partStaffOf(s);
+      for (var m = fromM; m <= toM && m < score.measureCount; m++) {
+        for (final voice in score.voicesIn(part, m)) {
+          if (voice.staff != staff) continue;
+          for (final e in score.eventsIn(part, m, voice)) {
+            if (m == fromM && e.position.time < fromT) continue;
+            if (m == toM && e.position.time > toT) continue;
+            range.addAll(e.ids);
+            if (range.length > 5000) return range;
+          }
+        }
+      }
+    }
+    return range;
+  }
+
+  /// ID of an existing marking being edited in place by double-clicking it (null: adding a new one).
+  String? _editingMarkingId;
+
   void _click(Offset local, {required bool shift, required bool toggle, Duration now = Duration.zero}) {
+    if (local.dx < _gutter) return _clickGutter(local);
     _focus.requestFocus();
     if (_popover != null) _closePopover();
     final p = _toGalley(local);
+    if (_retryChunkAt(p)) return;
     final id = _galley.hitTest(p);
-    // A second click in the same place, outside note input: note input from there.
+    // A second click in the same place, outside note input: edit a marking in place, or start note input.
     final twice = _caret == null && now - _clickedAt < kDoubleTapTimeout && (local - _clickedWhere).distance < kDoubleTapSlop / 4;
     _clickedAt = now;
     _clickedWhere = local;
@@ -960,6 +1204,21 @@ class _ScoreEditorState extends State<ScoreEditor> with DiscardGuard<ScoreEditor
     if (_caret != null && !shift && !toggle && _clickNote(local)) {
       _dragFrom = null;
       return;
+    }
+    if (twice && !shift && !toggle && id != null) {
+      if (score.editableMarking(id) case (:final kind, :final text)) {
+        _dragFrom = null;
+        _held = null;
+        final pop = switch (kind) {
+          'rehearsal' => _Popover.rehearsal,
+          'tempo' => _Popover.tempo,
+          'dynamics' => _Popover.dynamics,
+          _ => _Popover.text,
+        };
+        setState(() => _selected = {id});
+        _openPopover(pop, text: text, editingId: id);
+        return;
+      }
     }
     // (Not on a marking: pressed again at once, it is being dragged.)
     if (twice && !shift && !toggle && (id == null || score.markingsOf([id]).isEmpty)) {
@@ -989,25 +1248,16 @@ class _ScoreEditorState extends State<ScoreEditor> with DiscardGuard<ScoreEditor
         );
       } else if (toggle && _selected.contains(id)) {
         setState(() => _selected = {..._selected}..remove(id));
-      } else if (shift && e != null && _selectedNotes.isNotEmpty) {
-        // A range in the voice of the first selected.
-        final first = score.eventsOf(_selectedNotes).first;
-        var x = first;
-        final range = <String>{...x.ids};
-        while (x.position.part == e.position.part && x.ids.first != e.ids.first) {
-          final n = score.next(x);
-          if (n == null) break;
-          x = n;
-          range.addAll(x.ids);
-          if (range.length > 2000) break;
-        }
-        setState(() => _selected = range);
+      } else if (shift && e != null && (_anchor != null || _selectedNotes.isNotEmpty)) {
+        final pivot = _anchor ?? score.eventsOf(_selectedNotes).first.position;
+        setState(() => _selected = _rangeBetween(pivot, e.position));
       } else {
         setState(() => _selected = toggle ? {..._selected, ...ids} : {...ids});
       }
       if (e != null) {
-        _anchor = e.position;
+        if (!shift) _anchor = e.position;
         if (_caret != null) setState(() => _caret = e.position);
+        if (!e.isRest && !shift && !toggle) _auditionPitches(e.pitches, e.position.part, e.position.measure, e.position.time);
       }
       return;
     }
@@ -1085,15 +1335,17 @@ class _ScoreEditorState extends State<ScoreEditor> with DiscardGuard<ScoreEditor
         _ => _target != null,
       };
 
-  /// Popover [kind], [text] in it (selected) when given.
-  void _openPopover(_Popover kind, {String? text}) {
-    if (!_canOpenPopover(kind)) return;
-    _popoverText.text = switch (kind) {
-      _Popover.lyrics => score.lyricOf(_selectedNotes.first),
-      // The bar's mark, or the one after the last before it.
-      _Popover.rehearsal => score.rehearsalAt(_target!.measure) ?? score.nextRehearsal(_target!.measure),
-      _ => text ?? '',
-    };
+  /// Popover [kind], [text] in it (selected) when given; with [editingId], updates that marking in place.
+  void _openPopover(_Popover kind, {String? text, String? editingId}) {
+    if (editingId == null && !_canOpenPopover(kind)) return;
+    _editingMarkingId = editingId;
+    _popoverText.text = text ??
+        switch (kind) {
+          _Popover.lyrics => score.lyricOf(_selectedNotes.first, verse: _lyricVerse),
+          // The bar's mark, or the one after the last before it.
+          _Popover.rehearsal => score.rehearsalAt(_target!.measure) ?? score.nextRehearsal(_target!.measure),
+          _ => '',
+        };
     _popoverText.selection = TextSelection(baseOffset: 0, extentOffset: _popoverText.text.length);
     setState(() {
       _popover = kind;
@@ -1103,30 +1355,59 @@ class _ScoreEditorState extends State<ScoreEditor> with DiscardGuard<ScoreEditor
   }
 
   void _closePopover() {
+    if (_popover == null) return;
+    _editingMarkingId = null;
     setState(() => _popover = null);
     _focus.requestFocus();
+  }
+
+  /// Switches the active lyric verse up or down inside the Lyrics popover (↑/↓).
+  void _stepLyricVerse(int delta) {
+    final next = (_lyricVerse + delta).clamp(1, 6);
+    if (next == _lyricVerse) return;
+    final id = _selectedNotes.firstOrNull;
+    setState(() => _lyricVerse = next);
+    if (id != null) {
+      _popoverText.text = score.lyricOf(id, verse: _lyricVerse);
+      _popoverText.selection = TextSelection(baseOffset: 0, extentOffset: _popoverText.text.length);
+    }
   }
 
   /// What was typed in the popover applied; false if it says nothing the popover knows.
   bool _applyPopover(String text, {bool next = false}) {
     final kind = _popover;
-    final at = _target ?? _anchor ?? ScorePosition(0, score.defaultVoice(0, 1, 0), 0, Frac.zero);
+    final rawTarget = _target ?? _anchor ?? ScorePosition(0, score.defaultVoice(0, 1, 0), 0, Frac.zero);
+    // Clamp past-last-bar caret so popovers target the last bar rather than throwing RangeError.
+    final at = rawTarget.measure >= score.measureCount ? rawTarget.at(score.measureCount - 1, Frac.zero) : rawTarget;
     final t = text.trim();
     if (t.isEmpty && kind != _Popover.lyrics) return true;
+    final editId = _editingMarkingId;
     switch (kind) {
       case null:
         return true;
       case _Popover.dynamics:
-        final words = t.split(RegExp(r'\s+'));
-        final hairpin = words.where((w) => w == '<' || w == '>').firstOrNull;
-        final marks = words.where((w) => EditableScore.dynamics.contains(w)).toList();
-        final rest = words.where((w) => w != '<' && w != '>' && !EditableScore.dynamics.contains(w)).join(' ');
-        if (hairpin == null && marks.isEmpty && rest.isEmpty) return false;
+        // Separate glued hairpin tokens (`p<`, `<f`, `p<f`) and handle combined text+dynamic (`sub. p`)
+        // as well as start-to-end hairpin dynamics (`p < f`).
+        final expanded = t.replaceAllMapped(RegExp(r'([<>])'), (m) => ' ${m[1]} ').trim();
+        final words = expanded.split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
+        final hairpinIndex = words.indexWhere((w) => w == '<' || w == '>');
+        final hairpin = hairpinIndex < 0 ? null : words[hairpinIndex];
+        final beforeWords = hairpinIndex < 0 ? words : words.sublist(0, hairpinIndex);
+        final afterWords = hairpinIndex < 0 ? const <String>[] : words.sublist(hairpinIndex + 1);
+        final startDynIndex = beforeWords.indexWhere(EditableScore.dynamics.contains);
+        final startDyn = startDynIndex < 0 ? null : beforeWords[startDynIndex];
+        final startRest = [for (var i = 0; i < beforeWords.length; i++) if (i != startDynIndex) beforeWords[i]].join(' ');
+        final endDynIndex = afterWords.indexWhere(EditableScore.dynamics.contains);
+        final endDyn = endDynIndex < 0 ? null : afterWords[endDynIndex];
+        final endRest = [for (var i = 0; i < afterWords.length; i++) if (i != endDynIndex) afterWords[i]].join(' ');
+        if (hairpin == null && startDyn == null && startRest.isEmpty) return false;
         _edit(() {
-          for (final mark in marks.take(1)) {
-            score.addDynamic(at, mark);
+          if (editId != null && hairpin == null) score.delete([editId]);
+          if (startDyn != null) {
+            score.addDynamic(at, startDyn, words: startRest, wordsFirst: startDynIndex > 0);
+          } else if (startRest.isNotEmpty) {
+            score.addText(at, startRest, below: true, italic: true);
           }
-          if (rest.isNotEmpty) score.addText(at, rest, below: true, italic: true);
           if (hairpin != null) {
             final events = score.eventsOf(_selectedNotes);
             final from = events.isEmpty ? at : events.first.position;
@@ -1134,10 +1415,23 @@ class _ScoreEditorState extends State<ScoreEditor> with DiscardGuard<ScoreEditor
             var end = last == null ? from.at(from.measure, from.time + (_caret != null ? _rhythm.length : Frac.one)) : last.position.at(last.position.measure, last.end);
             if (end.time > score.barLength(end.measure)) end = end.at(end.measure, score.barLength(end.measure));
             score.addHairpin(from, end, crescendo: hairpin == '<');
+            if (endDyn != null || endRest.isNotEmpty) {
+              final endPos = end.time >= score.barLength(end.measure) && end.measure + 1 < score.measureCount
+                  ? end.at(end.measure + 1, Frac.zero)
+                  : end;
+              if (endDyn != null) {
+                score.addDynamic(endPos, endDyn, words: endRest, wordsFirst: endDynIndex > 0);
+              } else {
+                score.addText(endPos, endRest, below: true, italic: true);
+              }
+            }
           }
         });
       case _Popover.tempo:
-        final metronome = RegExp(r'(?:([whqes])(\.)?\s*=\s*)?(\d+(?:\.\d+)?)\s*$').firstMatch(t);
+        // Require explicit `=` (e.g. `q=120`, `♩=120`, `=120`) or a bare number (`120`) so words
+        // ending in digits like `"Tempo 1"` or `"Menuetto 2"` are never misread as BPM.
+        final metronome = RegExp(r'(?:^|\s)(?:([whqes♩])(\.)?\s*=\s*|=\s*)(\d+(?:\.\d+)?)\s*$').firstMatch(t) ??
+            RegExp(r'^()()(\d+(?:\.\d+)?)$').firstMatch(t);
         final words = (metronome == null ? t : t.substring(0, metronome.start)).trim();
         final unit = switch (metronome?.group(1)) {
           'w' => NoteType.whole,
@@ -1147,8 +1441,12 @@ class _ScoreEditorState extends State<ScoreEditor> with DiscardGuard<ScoreEditor
           _ => NoteType.quarter,
         };
         final bpm = metronome == null ? null : double.tryParse(metronome.group(3)!);
+        if (bpm != null && (bpm <= 0 || bpm > 999)) return false;
         if (words.isEmpty && bpm == null) return false;
-        _edit(() => score.addTempo(at, words: words, unit: unit, dotted: metronome?.group(2) != null, perMinute: bpm));
+        _edit(() {
+          if (editId != null) score.delete([editId]);
+          score.addTempo(at, words: words, unit: unit, dotted: metronome?.group(2) != null, perMinute: bpm);
+        });
       case _Popover.time:
         final meter = TimeSig.parse(t);
         if (meter == null) return false;
@@ -1162,11 +1460,19 @@ class _ScoreEditorState extends State<ScoreEditor> with DiscardGuard<ScoreEditor
         if (clef == null) return false;
         _edit(() => score.setClef(at, clef));
       case _Popover.text:
-        _edit(() => score.addText(at, t));
+        if (editId != null) {
+          _edit(() => score.updateMarkingText(editId, t));
+        } else {
+          _edit(() => score.addText(at, t));
+        }
       case _Popover.bars:
+        final lower = t.toLowerCase();
         final count = RegExp(r'^([+-])\s*(\d+)$').firstMatch(t);
-        // =32: the score's length in bars, bars added or taken off at its end.
-        if (RegExp(r'^=\s*(\d+)$').firstMatch(t) case final total?) {
+        if (lower == 'pickup' || lower == 'anacrusis') {
+          final isPickup = score.barNumber(at.measure) == '0';
+          _edit(() => score.setImplicit(at.measure, !isPickup));
+        } else if (RegExp(r'^=\s*(\d+)$').firstMatch(t) case final total?) {
+          // =32: the score's length in bars, bars added or taken off at its end.
           final n = int.tryParse(total.group(1)!);
           if (n == null || n < 1 || n > 9999) return false;
           final shorter = n < score.measureCount;
@@ -1192,7 +1498,7 @@ class _ScoreEditorState extends State<ScoreEditor> with DiscardGuard<ScoreEditor
           }
         } else {
           var ok = false;
-          _edit(() => ok = score.setBarline(at.measure, t));
+          _edit(() => ok = score.setBarline(at.measure, t, start: at.time.isZero));
           if (!ok) return false;
         }
       case _Popover.repeats:
@@ -1205,7 +1511,11 @@ class _ScoreEditorState extends State<ScoreEditor> with DiscardGuard<ScoreEditor
           return false;
         }
       case _Popover.rehearsal:
-        _edit(() => score.setRehearsal(at.measure, t));
+        if (editId != null) {
+          _edit(() => score.updateMarkingText(editId, t));
+        } else {
+          _edit(() => score.setRehearsal(at.measure, t));
+        }
       case _Popover.holds:
         final name = switch (t.toLowerCase()) {
           'fermata' || 'pause' || 'u' => 'fermata',
@@ -1213,8 +1523,8 @@ class _ScoreEditorState extends State<ScoreEditor> with DiscardGuard<ScoreEditor
           'caesura' || '//' => 'caesura',
           _ => null,
         };
-        if (name == null || _selectedNotes.isEmpty) return false;
-        _edit(() => score.toggleMark(_selectedNotes, name));
+        if (name == null || (_selectedNotes.isEmpty && _selectedGraces.isEmpty)) return false;
+        _edit(() => score.toggleMark([..._selectedNotes, ..._selectedGraces], name));
       case _Popover.ornaments:
         final name = switch (t.toLowerCase()) {
           'tr' || 'trill' => 'trill-mark',
@@ -1223,24 +1533,29 @@ class _ScoreEditorState extends State<ScoreEditor> with DiscardGuard<ScoreEditor
           'turn' => 'turn',
           _ => null,
         };
-        if (name == null || _selectedNotes.isEmpty) return false;
-        _edit(() => score.toggleMark(_selectedNotes, name));
+        if (name == null || (_selectedNotes.isEmpty && _selectedGraces.isEmpty)) return false;
+        _edit(() => score.toggleMark([..._selectedNotes, ..._selectedGraces], name));
       case _Popover.lyrics:
         final id = _selectedNotes.firstOrNull;
-        if (id == null) return true;
-        _edit(() => score.setLyric(id, t));
+        if (id == null) {
+          _closePopover();
+          return true;
+        }
+        _edit(() => score.setLyric(id, t, verse: _lyricVerse));
         if (next) {
-          // On to the next note (rests skipped), the popover kept open.
+          // On to the next note (rests skipped), the popover kept open; close cleanly at the end.
           var e = score.locate(id);
           do {
             e = e == null ? null : score.next(e);
           } while (e != null && e.isRest);
           if (e != null) {
             _select(e.ids);
-            _popoverText.text = score.lyricOf(e.ids.first);
+            _popoverText.text = score.lyricOf(e.ids.first, verse: _lyricVerse);
             _popoverText.selection = TextSelection.collapsed(offset: _popoverText.text.length);
             return true;
           }
+          _closePopover();
+          return true;
         }
       case _Popover.tuplet:
         final tuplet = Tuplet.parse(t, _value);
@@ -1264,10 +1579,63 @@ class _ScoreEditorState extends State<ScoreEditor> with DiscardGuard<ScoreEditor
 
   // MARK: Keys
 
+  /// Logical-key fallback for digits 1–9 so non-US layouts (e.g. AZERTY) still switch note values.
+  static int? _digitOf(LogicalKeyboardKey key, String? char) {
+    if (char != null && char.length == 1 && '123456789'.contains(char)) return int.parse(char);
+    if (key == LogicalKeyboardKey.digit1 || key == LogicalKeyboardKey.numpad1) return 1;
+    if (key == LogicalKeyboardKey.digit2 || key == LogicalKeyboardKey.numpad2) return 2;
+    if (key == LogicalKeyboardKey.digit3 || key == LogicalKeyboardKey.numpad3) return 3;
+    if (key == LogicalKeyboardKey.digit4 || key == LogicalKeyboardKey.numpad4) return 4;
+    if (key == LogicalKeyboardKey.digit5 || key == LogicalKeyboardKey.numpad5) return 5;
+    if (key == LogicalKeyboardKey.digit6 || key == LogicalKeyboardKey.numpad6) return 6;
+    if (key == LogicalKeyboardKey.digit7 || key == LogicalKeyboardKey.numpad7) return 7;
+    if (key == LogicalKeyboardKey.digit8 || key == LogicalKeyboardKey.numpad8) return 8;
+    if (key == LogicalKeyboardKey.digit9 || key == LogicalKeyboardKey.numpad9) return 9;
+    return null;
+  }
+
+  /// Moves selected notes to the next voice on their staff (⇧V outside note input).
+  void _moveSelectionVoice() {
+    final events = score.eventsOf(_selectedNotes);
+    if (events.isEmpty) return;
+    final first = events.first.position;
+    final voices = {
+      for (var m = math.max(0, first.measure - 2); m < math.min(score.measureCount, first.measure + 3); m++)
+        for (final v in score.voicesIn(first.part, m))
+          if (v.staff == first.staff) v,
+    }.toList()
+      ..sort();
+    final i = voices.indexOf(first.voice);
+    final VoiceKey target;
+    if (i >= 0 && i < voices.length - 1) {
+      target = voices[i + 1];
+    } else if (voices.length >= 4) {
+      target = voices.first;
+    } else {
+      final numbers = voices.map((v) => int.tryParse(v.voice) ?? 0);
+      target = VoiceKey(first.staff, '${(numbers.isEmpty ? (first.staff - 1) * 4 : numbers.reduce(math.max)) + 1}');
+    }
+    _edit(() => score.moveVoice(_selectedNotes, target));
+  }
+
   KeyEventResult _key(FocusNode _, KeyEvent event) {
     if (event is! KeyDownEvent && event is! KeyRepeatEvent) return KeyEventResult.ignored;
-    // The MusicXML view's keys are its code's: a key taken here never reaches it.
-    if (_xmlShown) return KeyEventResult.ignored;
+    final repeat = event is KeyRepeatEvent;
+    // The MusicXML view's keys are its code's: a key taken here never reaches it, except ⌘Enter
+    // (Done) and ⌥⌘M (toggle MusicXML view).
+    if (_xmlShown) {
+      final keys = HardwareKeyboard.instance;
+      final cmd = keys.isMetaPressed || keys.isControlPressed;
+      if (!repeat && cmd && event.logicalKey == LogicalKeyboardKey.enter) {
+        _done();
+        return KeyEventResult.handled;
+      }
+      if (!repeat && cmd && keys.isAltPressed && event.logicalKey == LogicalKeyboardKey.keyM) {
+        _toggleXml();
+        return KeyEventResult.handled;
+      }
+      return KeyEventResult.ignored;
+    }
     // A popover's field keeps what is typed in it: this is asked before the field is, and a key
     // taken here never reaches it (an F typed for forte would be the note's new pitch).
     if (textFieldFocused) {
@@ -1288,46 +1656,60 @@ class _ScoreEditorState extends State<ScoreEditor> with DiscardGuard<ScoreEditor
         LogicalKeyboardKey.keyZ when shift => _redo,
         LogicalKeyboardKey.keyZ => _undo,
         LogicalKeyboardKey.keyY => _redo,
-        LogicalKeyboardKey.keyC => _copy,
-        LogicalKeyboardKey.keyX => () => _copy(cut: true),
-        LogicalKeyboardKey.keyV => _paste,
-        LogicalKeyboardKey.keyA => _selectAll,
-        LogicalKeyboardKey.keyG => () => _openPopover(_Popover.goTo),
+        LogicalKeyboardKey.keyC when !repeat => _copy,
+        LogicalKeyboardKey.keyX when !repeat => () => _copy(cut: true),
+        LogicalKeyboardKey.keyV when !repeat => _paste,
+        LogicalKeyboardKey.keyA when !repeat => _selectAll,
+        LogicalKeyboardKey.keyG when !repeat => () => _openPopover(_Popover.goTo),
+        LogicalKeyboardKey.keyM when alt && !repeat => _toggleXml,
         LogicalKeyboardKey.home => () => _goToBar(0),
         LogicalKeyboardKey.end => () => _goToBar(score.measureCount - 1),
         LogicalKeyboardKey.equal || LogicalKeyboardKey.add || LogicalKeyboardKey.numpadAdd => () => _zoomBy(1.2),
         LogicalKeyboardKey.minus || LogicalKeyboardKey.numpadSubtract => () => _zoomBy(1 / 1.2),
         LogicalKeyboardKey.digit0 || LogicalKeyboardKey.numpad0 => () => _zoomTo(_defaultZoom),
-        LogicalKeyboardKey.arrowUp when alt => () => _edit(() => score.transpose([..._selectedNotes, ..._selectedGraces], octaves: 1)),
-        LogicalKeyboardKey.arrowDown when alt => () => _edit(() => score.transpose([..._selectedNotes, ..._selectedGraces], octaves: -1)),
+        LogicalKeyboardKey.arrowUp when alt => () {
+              _edit(() => score.transpose([..._selectedNotes, ..._selectedGraces], octaves: 1));
+              _auditionSelection();
+            },
+        LogicalKeyboardKey.arrowDown when alt => () {
+              _edit(() => score.transpose([..._selectedNotes, ..._selectedGraces], octaves: -1));
+              _auditionSelection();
+            },
         LogicalKeyboardKey.arrowLeft when alt => () => _nudgeMarkings(-1, fine: shift),
         LogicalKeyboardKey.arrowRight when alt => () => _nudgeMarkings(1, fine: shift),
         LogicalKeyboardKey.arrowLeft => () => input ? _caretToBar(-1) : _step(-1, bar: true, extend: shift),
         LogicalKeyboardKey.arrowRight => () => input ? _caretToBar(1) : _step(1, bar: true, extend: shift),
-        LogicalKeyboardKey.enter => _done,
+        LogicalKeyboardKey.enter when !repeat => _done,
         _ => null,
       };
     } else if (alt && (key == LogicalKeyboardKey.arrowUp || key == LogicalKeyboardKey.arrowDown)) {
       final steps = key == LogicalKeyboardKey.arrowUp ? 1 : -1;
       action = () {
         final ids = [..._selectedNotes, ..._selectedGraces];
-        if (ids.isNotEmpty) return _edit(() => score.transpose(ids, steps: steps));
+        if (ids.isNotEmpty) {
+          _edit(() => score.transpose(ids, steps: steps));
+          _auditionSelection();
+          return;
+        }
         _moveMarkings(across: -steps);
       };
     } else if (alt && (key == LogicalKeyboardKey.arrowLeft || key == LogicalKeyboardKey.arrowRight)) {
       action = () => _moveMarkings(along: key == LogicalKeyboardKey.arrowRight ? 1 : -1, ends: shift);
     } else if (alt && !shift && (key == LogicalKeyboardKey.equal || key == LogicalKeyboardKey.minus)) {
-      // ⌥= and ⌥-: the same sound spelled as the note above or below.
+      // ⌥= and ⌥-: the same sound spelled as the note above or below (including grace notes).
       action = () {
-        final ids = _selectedNotes;
+        final ids = [..._selectedNotes, ..._selectedGraces];
         if (ids.isNotEmpty) _edit(() => score.respell(ids, up: key == LogicalKeyboardKey.equal));
       };
-    } else if (alt && shift && letter != null && 'abcdefg'.contains(letter)) {
+    } else if (alt && !shift && !repeat && key == LogicalKeyboardKey.period) {
+      // ⌥.: cycle double-dot (0 → 1 → 2 → 0).
+      action = () => _toggleDot(maxDots: 2);
+    } else if (alt && shift && !repeat && letter != null && 'abcdefg'.contains(letter)) {
       action = () => _letter('cdefgab'.indexOf(letter), chord: true);
-    } else {
+    } else if (!alt) {
       action = switch (key) {
-        LogicalKeyboardKey.escape => () {
-            if (_held != null) {
+        LogicalKeyboardKey.escape when !repeat => () {
+            if (_held != null || _dragFrom != null) {
               _dragDone(cancelled: true);
             } else if (input) {
               _stopInput();
@@ -1335,17 +1717,17 @@ class _ScoreEditorState extends State<ScoreEditor> with DiscardGuard<ScoreEditor
               setState(() => _selected = {});
             }
           },
-        LogicalKeyboardKey.enter || LogicalKeyboardKey.numpadEnter => () => input ? _stopInput() : _startInput(),
+        LogicalKeyboardKey.enter || LogicalKeyboardKey.numpadEnter when !repeat && !shift => () => input ? _stopInput() : _startInput(),
         LogicalKeyboardKey.backspace => _backspace,
         LogicalKeyboardKey.delete => _delete,
         LogicalKeyboardKey.arrowLeft => () => input ? _moveCaret(-_rhythm.length) : _step(-1, extend: shift),
         LogicalKeyboardKey.arrowRight => () => input ? _moveCaret(_rhythm.length) : _step(1, extend: shift),
-        LogicalKeyboardKey.arrowUp => () => input ? _caretToStaff(-1) : _stepStaff(-1),
-        LogicalKeyboardKey.arrowDown => () => input ? _caretToStaff(1) : _stepStaff(1),
+        LogicalKeyboardKey.arrowUp => () => input ? _caretToStaff(-1) : _stepStaff(-1, extend: shift),
+        LogicalKeyboardKey.arrowDown => () => input ? _caretToStaff(1) : _stepStaff(1, extend: shift),
         LogicalKeyboardKey.space => () => input ? _moveCaret(_rhythm.length) : null,
         LogicalKeyboardKey.home => () => _showBar(0),
         LogicalKeyboardKey.end => () => _showBar(score.measureCount - 1),
-        _ when shift && letter != null => switch (letter) {
+        _ when shift && !repeat && letter != null => switch (letter) {
             'n' => () => input ? _stopInput() : _startInput(),
             'd' => () => _openPopover(_Popover.dynamics),
             't' => () => _openPopover(_Popover.tempo),
@@ -1359,19 +1741,22 @@ class _ScoreEditorState extends State<ScoreEditor> with DiscardGuard<ScoreEditor
             'h' => () => _openPopover(_Popover.holds),
             'o' => () => _openPopover(_Popover.ornaments),
             'l' => () => _openPopover(_Popover.lyrics),
+            'v' when !input => _moveSelectionVoice,
+            'f' => () => _selected.isNotEmpty ? _edit(() => score.flip(_selected)) : null,
+            'p' => () => _selectedNotes.isNotEmpty ? _edit(() => score.toggleCautionary(_selectedNotes)) : null,
             _ => null,
           },
-        _ when letter != null && 'abcdefg'.contains(letter) => () => _letter('cdefgab'.indexOf(letter)),
-        _ when letter == 'q' => () => setState(() {
+        _ when !shift && !repeat && letter != null && 'abcdefg'.contains(letter) => () => _letter('cdefgab'.indexOf(letter)),
+        _ when !shift && !repeat && letter == 'q' => () => setState(() {
               _chordMode = !_chordMode;
               _chordAt = null;
             }),
-        _ when letter == 't' => _tie,
-        _ when letter == 's' => () => _edit(() => score.toggleSlur(_selectedNotes)),
-        _ when letter == 'r' => _repeat,
-        _ when letter == 'v' => _nextVoice,
-        _ => switch (char) {
-            final c? when c.length == 1 && '123456789'.contains(c) => () => _setValue(NoteType.ofDigit(int.parse(c))!),
+        _ when !shift && !repeat && letter == 't' => _tie,
+        _ when !shift && !repeat && letter == 's' => () => _edit(() => score.toggleSlur([..._selectedNotes, ..._selectedGraces])),
+        _ when !shift && !repeat && letter == 'r' => _repeat,
+        _ when !shift && !repeat && letter == 'v' => _nextVoice,
+        _ when !repeat && _digitOf(key, char) != null => () => _setValue(NoteType.ofDigit(_digitOf(key, char)!)!),
+        _ when !repeat => switch (char) {
             '.' => _toggleDot,
             '-' => () => _setAlter(-1),
             '=' => () => _setAlter(1),
@@ -1386,8 +1771,21 @@ class _ScoreEditorState extends State<ScoreEditor> with DiscardGuard<ScoreEditor
             '{' => () => _mark('strong-accent', {'type': 'up'}),
             '}' => () => _mark('tenuto'),
             "'" => () => _mark('staccatissimo'),
-            _ => null,
+            _ => switch (key) {
+                LogicalKeyboardKey.period => _toggleDot,
+                LogicalKeyboardKey.minus => () => _setAlter(shift ? -2 : -1),
+                LogicalKeyboardKey.equal => () => _setAlter(shift ? 2 : 1),
+                LogicalKeyboardKey.digit0 || LogicalKeyboardKey.numpad0 => () => _setAlter(0),
+                LogicalKeyboardKey.comma => _rest,
+                LogicalKeyboardKey.slash => () => _toggleGrace(slash: !shift),
+                LogicalKeyboardKey.semicolon => () => shift ? setState(() => _tuplet = null) : _openPopover(_Popover.tuplet),
+                LogicalKeyboardKey.bracketLeft => () => shift ? _mark('strong-accent', {'type': 'up'}) : _mark('accent'),
+                LogicalKeyboardKey.bracketRight => () => shift ? _mark('tenuto') : _mark('staccato'),
+                LogicalKeyboardKey.quoteSingle => () => _mark('staccatissimo'),
+                _ => null,
+              },
           },
+        _ => null,
       };
     }
     if (action == null) return KeyEventResult.ignored;
@@ -1401,7 +1799,8 @@ class _ScoreEditorState extends State<ScoreEditor> with DiscardGuard<ScoreEditor
   }
 
   void _mark(String name, [Map<String, String> attributes = const {}]) {
-    final ids = _selectedNotes;
+    _closePopover();
+    final ids = [..._selectedNotes, ..._selectedGraces];
     if (ids.isNotEmpty) _edit(() => score.toggleMark(ids, name, attributes: attributes));
   }
 
@@ -1409,14 +1808,16 @@ class _ScoreEditorState extends State<ScoreEditor> with DiscardGuard<ScoreEditor
   bool get _canRedo => score.canRedo || _later.isNotEmpty;
 
   void _undo() {
-    if (score.canUndo) return _edit(score.undo, history: true);
+    _closePopover();
+    if (score.canUndo) return _edit(score.undo, history: true, stepDelta: -1);
     if (_earlier.isEmpty) return;
     _later.add(score);
     _swapTo(_earlier.removeLast());
   }
 
   void _redo() {
-    if (score.canRedo) return _edit(score.redo, history: true);
+    _closePopover();
+    if (score.canRedo) return _edit(score.redo, history: true, stepDelta: 1);
     if (_later.isEmpty) return;
     _earlier.add(score);
     _swapTo(_later.removeLast());
@@ -1424,23 +1825,24 @@ class _ScoreEditorState extends State<ScoreEditor> with DiscardGuard<ScoreEditor
 
   /// [next] edited in place of the score: nothing selected, every bar engraved again.
   void _swapTo(EditableScore next) {
-    if (_held != null) _dragDone(cancelled: true);
+    if (_held != null || _dragFrom != null) _dragDone(cancelled: true);
     _retire(_chunks);
     setState(() {
       score = next;
       _version++;
-      _edited = true;
       _bars = _barsOf(next);
       _chunks = [];
       _queue.clear();
-      _engraveError = null;
+      _chunkErrors.clear();
+      _editError = null;
       _selected = {};
       _caret = _anchor = _chordAt = null;
       _tuplet = null;
       _popover = null;
+      _editingMarkingId = null;
       _shadow.value = null;
       _marquee.value = null;
-      _refresh(all: true);
+      _refresh(all: true, notify: false);
     });
   }
 
@@ -1462,12 +1864,19 @@ class _ScoreEditorState extends State<ScoreEditor> with DiscardGuard<ScoreEditor
   /// Whether the MusicXML view's text differs from the score's.
   bool get _xmlEdited => _xml != null && _xml!.text != _xmlOpened;
 
-  void _toggleXml() => _xmlShown ? _closeXml() : _openXml();
+  Future<void> _toggleXml() async {
+    if (_busyXml || _saving) return;
+    if (_xmlShown) {
+      await _closeXml();
+    } else {
+      _openXml();
+    }
+  }
 
   /// The score shown as MusicXML text: what is selected (or the caret's bar) at the caret. The
   /// text is made again when the score changed since it was made; else it is as it was left.
   void _openXml() {
-    if (_held != null) _dragDone(cancelled: true);
+    if (_held != null || _dragFrom != null) _dragDone(cancelled: true);
     final target = _target;
     int? line;
     final fresh = _xml == null || !identical(_xmlOf, score) || _xmlVersion != _version;
@@ -1498,6 +1907,7 @@ class _ScoreEditorState extends State<ScoreEditor> with DiscardGuard<ScoreEditor
     setState(() {
       _xmlShown = true;
       _popover = null;
+      _editingMarkingId = null;
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !_xmlShown) return;
@@ -1506,13 +1916,14 @@ class _ScoreEditorState extends State<ScoreEditor> with DiscardGuard<ScoreEditor
     });
   }
 
-  /// Back to the score, the MusicXML as edited read into it (where it can't be, the view stays,
-  /// saying why: false). Where the caret was moved to, its bar is gone to.
-  bool _closeXml() {
+  /// Back to the score, the MusicXML as edited read into it on a background isolate (where it
+  /// can't be, the view stays, saying why: false). Where the caret was moved to, its bar is gone to.
+  Future<bool> _closeXml() async {
     final code = _xml!;
     final text = code.text;
     final edited = text != _xmlOpened;
-    if (edited && !_applyXml(text)) return false;
+    if (edited && !await _applyXml(text)) return false;
+    if (!mounted) return false;
     final line = code.selection.extentIndex;
     final moved = edited || line != _xmlPlaced;
     final at = moved ? MusicXmlLines.barAt((i) => code.codeLines[i].text, line) : null;
@@ -1528,19 +1939,21 @@ class _ScoreEditorState extends State<ScoreEditor> with DiscardGuard<ScoreEditor
         _selected = {};
         _caret = null;
         _goToBar(at.measure);
-        _reveal(_selectionRect());
       });
     }
     return true;
   }
 
-  /// [text] read as the score, in place of the one before it (which Undo goes back to); false,
-  /// and what is wrong with it shown, if it can't be.
-  bool _applyXml(String text) {
+  /// [text] read as the score on a background isolate, in place of the one before it (which Undo
+  /// goes back to); false, and what is wrong with it shown, if it can't be.
+  Future<bool> _applyXml(String text) async {
+    setState(() => _busyXml = true);
     final EditableScore next;
     try {
-      next = EditableScore.parse(text);
+      next = await EditableScore.parseApart(text);
     } on FormatException catch (e) {
+      if (!mounted) return false;
+      setState(() => _busyXml = false);
       // Where it is, when it says so of the text (not of a number in it, as int.parse would).
       final offset = e.offset;
       var line = -1, column = 0;
@@ -1552,12 +1965,20 @@ class _ScoreEditorState extends State<ScoreEditor> with DiscardGuard<ScoreEditor
       _showXmlProblem(e.message, line, column);
       return false;
     } on Object catch (e) {
+      if (!mounted) return false;
+      setState(() => _busyXml = false);
       _showXmlProblem(describeError(e), -1, 0);
       return false;
     }
+    if (!mounted) return false;
+    next
+      ..barNumberShift = score.barNumberShift
+      ..inheritOrigins(score.barOrigins);
     score.forgetRedo(); // the score goes on as the text says
     _earlier.add(score);
+    if (_earlier.length > 20) _earlier.removeAt(0);
     _later.clear();
+    _busyXml = false;
     _swapTo(next);
     _xmlOpened = text;
     _xmlOf = next;
@@ -1588,15 +2009,36 @@ class _ScoreEditorState extends State<ScoreEditor> with DiscardGuard<ScoreEditor
   // MARK: Leaving
 
   @override
-  bool get losesWork => _edited || _xmlEdited;
+  bool get losesWork => _isEdited || _xmlEdited;
 
   @override
   String get discardContent => 'The score stays as it was.'.tr;
 
-  void _done() {
-    if (left) return;
-    if (_xmlShown && !_closeXml()) return; // what is wrong with it shown
-    leave(_edited ? score.toMusicXML() : null);
+  Future<void> _done() async {
+    if (left || _saving || _busyXml) return;
+    _closePopover();
+    if (_xmlShown && !await _closeXml()) return; // what is wrong with it shown
+    if (!mounted || left) return;
+    if (!_isEdited) return leave();
+    final xml = score.toMusicXML();
+    final barMap = score.barMap;
+    final onDone = widget.onDone;
+    if (onDone == null) return leave(xml);
+    final asked = questionsAsked;
+    setState(() {
+      _saving = true;
+      _editError = null;
+    });
+    var ok = false;
+    try {
+      ok = await onDone(xml, barMap);
+    } on Object catch (e) {
+      if (mounted) setState(() => _editError = describeError(e));
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+    if (!undisturbed(asked)) return;
+    if (ok) leave(xml);
   }
 
   Future<void> _cancel() async {
@@ -1646,56 +2088,70 @@ class _ScoreEditorState extends State<ScoreEditor> with DiscardGuard<ScoreEditor
 
   Widget _toolbar(BuildContext context) {
     final colors = context.colors, style = AppStyle.of(context);
-    return Container(
-      height: style.toolbar + 8,
-      color: colors.chrome,
-      padding: const EdgeInsets.symmetric(horizontal: 12),
-      child: Row(children: [
-        Text('Edit Score'.tr, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: colors.text)),
-        const SizedBox(width: 10),
-        Expanded(
-          child: Row(children: [
-            Flexible(child: Text(widget.name, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: colors.textMuted))),
-            const SizedBox(width: 12),
-            if (_running > 0 || _queue.isNotEmpty) PulsingDot(color: colors.accent, size: 8),
-          ]),
-        ),
-        if (_xml case final code? when _xmlShown)
-          // The text's own Undo, and Find.
-          ListenableBuilder(
-            listenable: _xmlTicks,
-            builder: (context, _) => Row(mainAxisSize: MainAxisSize.min, children: [
-              ...undoRedoButtons(context, undo: code.canUndo ? code.undo : null, redo: code.canRedo ? code.redo : null),
-              ToolbarButton(icon: AppIcon.search.of(context), tooltip: 'Find ({key})'.fill({'key': shortcut('⌘F')}), onPressed: _findInXml),
+    return ExcludeFocus(
+      child: Container(
+        height: style.toolbar + 8,
+        color: colors.chrome,
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        child: Row(children: [
+          Text('Edit Score'.tr, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: colors.text)),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Row(children: [
+              Flexible(child: Text(widget.name, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: colors.textMuted))),
+              const SizedBox(width: 12),
+              if (_running > 0 || _queue.isNotEmpty || _saving || _busyXml) PulsingDot(color: colors.accent, size: 8),
             ]),
-          )
-        else ...[
-          ...undoRedoButtons(context, undo: _canUndo ? _undo : null, redo: _canRedo ? _redo : null),
-          const ToolbarDivider(),
-          ToolbarButton(icon: AppIcon.zoomOut.of(context), tooltip: 'Zoom Out'.tr, onPressed: () => _zoomBy(1 / 1.2)),
-          ToolbarButton(icon: AppIcon.zoomIn.of(context), tooltip: 'Zoom In'.tr, onPressed: () => _zoomBy(1.2)),
-          const ToolbarDivider(),
-          // The score's length: a click asks for another (the Bars popover's =).
-          Tip(
-            message: 'Bars and Barlines'.tr,
-            child: TextButton(
-              onPressed: () => _openPopover(_Popover.bars, text: '=${score.measureCount}'),
-              child: Text('Bars: {count}'.fill({'count': score.measureCount})),
-            ),
           ),
-        ],
-        ToolbarButton(icon: AppIcon.code.of(context), tooltip: 'MusicXML'.tr, onPressed: _toggleXml, selected: _xmlShown),
-        const ToolbarDivider(),
-        OutlinedButton(onPressed: _cancel, child: Text('Cancel'.tr)),
-        const SizedBox(width: 8),
-        FilledButton(onPressed: _done, child: Text('Done'.tr)),
-      ]),
+          if (_xml case final code? when _xmlShown)
+            // The text's own Undo, and Find.
+            ListenableBuilder(
+              listenable: _xmlTicks,
+              builder: (context, _) => Row(mainAxisSize: MainAxisSize.min, children: [
+                ...undoRedoButtons(context, undo: code.canUndo ? code.undo : null, redo: code.canRedo ? code.redo : null),
+                ToolbarButton(icon: AppIcon.search.of(context), tooltip: 'Find ({key})'.fill({'key': shortcut('⌘F')}), onPressed: _findInXml),
+              ]),
+            )
+          else ...[
+            ...undoRedoButtons(context, undo: _canUndo ? _undo : null, redo: _canRedo ? _redo : null),
+            const ToolbarDivider(),
+            ToolbarButton(icon: AppIcon.zoomOut.of(context), tooltip: 'Zoom Out'.tr, onPressed: () => _zoomBy(1 / 1.2)),
+            ToolbarButton(icon: AppIcon.zoomIn.of(context), tooltip: 'Zoom In'.tr, onPressed: () => _zoomBy(1.2)),
+            ToolbarButton(
+              icon: (_audition ? AppIcon.music : AppIcon.mute).of(context),
+              tooltip: 'Audition Notes'.tr,
+              selected: _audition,
+              onPressed: () => setState(() => _audition = !_audition),
+            ),
+            const ToolbarDivider(),
+            // The score's length: a click asks for another (the Bars popover's =).
+            Tip(
+              message: 'Bars and Barlines'.tr,
+              child: TextButton(
+                onPressed: () => _openPopover(_Popover.bars, text: '=${score.measureCount}'),
+                child: Text('Bars: {count}'.fill({'count': score.measureCount})),
+              ),
+            ),
+          ],
+          ToolbarButton(icon: AppIcon.code.of(context), tooltip: 'MusicXML'.tr, onPressed: _busyXml || _saving ? null : _toggleXml, selected: _xmlShown),
+          const ToolbarDivider(),
+          OutlinedButton(onPressed: _saving ? null : _cancel, child: Text('Cancel'.tr)),
+          const SizedBox(width: 8),
+          FilledButton(onPressed: _saving || _busyXml ? null : _done, child: Text('Done'.tr)),
+        ]),
+      ),
     );
   }
 
   Widget _notesPanel(BuildContext context) {
     final colors = context.colors;
     final input = _caret != null;
+    final hasNotes = _selectedNotes.isNotEmpty || _selectedGraces.isNotEmpty;
+    final canTie = input || _selectedNotes.isNotEmpty;
+    final selIds = [..._selectedNotes, ..._selectedGraces];
+    final firstNote = _selectedNotes.isNotEmpty ? score.eventsOf(_selectedNotes).firstOrNull : null;
+    final selDots = !input && firstNote?.rhythm != null ? firstNote!.rhythm!.dots : _dots;
+    final selAlter = !input && firstNote != null && firstNote.pitches.isNotEmpty ? firstNote.pitches.first.alter : _alter;
     Widget glyph(String tip, List<(int, double)> codes, VoidCallback? onPressed, {bool selected = false}) =>
         ToolbarButton(glyph: _Glyph(codes), tooltip: tip, onPressed: onPressed, selected: selected);
     final values = [
@@ -1705,47 +2161,71 @@ class _ScoreEditorState extends State<ScoreEditor> with DiscardGuard<ScoreEditor
     ];
     final tools = <Widget>[
       ToolbarButton(icon: AppIcon.draw.of(context), tooltip: shortcut('Note Input (⇧N)'.tr), onPressed: () => input ? _stopInput() : _startInput(), selected: input),
-      glyph('Chord (Q)'.tr, [(0xE0A4, -0.5), (0xE0A4, 0.5)], () => setState(() => _chordMode = !_chordMode), selected: _chordMode),
+      glyph('Chord (Q)'.tr, [(0xE0A4, -0.5), (0xE0A4, 0.5)], () {
+        _closePopover();
+        setState(() {
+          _chordMode = !_chordMode;
+          _chordAt = null;
+        });
+      }, selected: _chordMode),
       ...values,
-      glyph('Dot (.)'.tr, [(0xE1E7, 0)], _toggleDot, selected: _dots > 0),
+      glyph('Dot (.)'.tr, [(0xE1E7, 0)], _toggleDot, selected: selDots > 0),
       glyph('Rest (,)'.tr, [(0xE4E5, 0)], input && _grace == null ? _rest : null),
       glyph('Grace Note (/)'.tr, [(_grace == false ? 0xE562 : 0xE560, 0)], _toggleGrace, selected: _grace != null),
-      glyph('Flat (-)'.tr, [(0xE260, 0)], () => _setAlter(-1), selected: _alter == -1),
-      glyph('Natural (0)'.tr, [(0xE261, 0)], () => _setAlter(0), selected: _alter == 0),
-      glyph('Sharp (=)'.tr, [(0xE262, 0)], () => _setAlter(1), selected: _alter == 1),
-      glyph('Tie (T)'.tr, [(0xE1FD, 0)], _tie),
-      ToolbarButton(glyph: const _Slur(), tooltip: 'Slur (S)'.tr, onPressed: () => _edit(() => score.toggleSlur(_selectedNotes))),
-      glyph('Tuplet (;)'.tr, [(0xE883, 0)], () => _tuplet != null ? setState(() => _tuplet = null) : _openPopover(_Popover.tuplet), selected: _tuplet != null),
-      glyph('Accent ([)'.tr, [(0xE4A0, 0)], () => _mark('accent')),
-      glyph('Staccato (])'.tr, [(0xE4A2, 0)], () => _mark('staccato')),
-      glyph(shortcut('Tenuto (⇧])'.tr), [(0xE4A4, 0)], () => _mark('tenuto')),
-      glyph(shortcut('Marcato (⇧[)'.tr), [(0xE4AC, 0)], () => _mark('strong-accent', {'type': 'up'})),
-      glyph('Staccatissimo (\')'.tr, [(0xE4A6, 0)], () => _mark('staccatissimo')),
+      glyph('Flat (-)'.tr, [(0xE260, 0)], () => _setAlter(-1), selected: selAlter == -1),
+      glyph('Natural (0)'.tr, [(0xE261, 0)], () => _setAlter(0), selected: selAlter == 0),
+      glyph('Sharp (=)'.tr, [(0xE262, 0)], () => _setAlter(1), selected: selAlter == 1),
+      glyph('Double Flat'.tr, [(0xE264, 0)], () => _setAlter(-2), selected: selAlter == -2),
+      glyph('Double Sharp'.tr, [(0xE263, 0)], () => _setAlter(2), selected: selAlter == 2),
+      glyph(shortcut('Cautionary Accidental (⇧P)'.tr), [(0xE26A, 0), (0xE261, 0), (0xE26B, 0)],
+          !input && _selectedNotes.isNotEmpty ? () => _edit(() => score.toggleCautionary(_selectedNotes)) : null),
+      glyph('Tie (T)'.tr, [(0xE1FD, 0)], canTie ? _tie : null, selected: !input && (firstNote?.tiedOn ?? false)),
+      ToolbarButton(glyph: const _Slur(), tooltip: 'Slur (S)'.tr, onPressed: hasNotes ? () => _edit(() => score.toggleSlur(selIds)) : null),
+      glyph('Tuplet (;)'.tr, [(0xE883, 0)], input ? () => _tuplet != null ? setState(() => _tuplet = null) : _openPopover(_Popover.tuplet) : null, selected: _tuplet != null),
+      ToolbarButton(
+        icon: AppIcon.select.of(context),
+        tooltip: shortcut('Flip (⇧F)'.tr),
+        onPressed: _selected.isNotEmpty ? () => _edit(() => score.flip(_selected)) : null,
+      ),
+      ToolbarButton(
+        icon: AppIcon.forward.of(context),
+        tooltip: shortcut('Next Voice (⇧V)'.tr),
+        onPressed: !input && _selectedNotes.isNotEmpty ? _moveSelectionVoice : null,
+      ),
+      glyph('Accent ([)'.tr, [(0xE4A0, 0)], hasNotes ? () => _mark('accent') : null, selected: !input && score.hasMark(selIds, 'accent')),
+      glyph('Staccato (])'.tr, [(0xE4A2, 0)], hasNotes ? () => _mark('staccato') : null, selected: !input && score.hasMark(selIds, 'staccato')),
+      glyph(shortcut('Tenuto (⇧])'.tr), [(0xE4A4, 0)], hasNotes ? () => _mark('tenuto') : null, selected: !input && score.hasMark(selIds, 'tenuto')),
+      glyph(shortcut('Marcato (⇧[)'.tr), [(0xE4AC, 0)], hasNotes ? () => _mark('strong-accent', {'type': 'up'}) : null, selected: !input && score.hasMark(selIds, 'strong-accent')),
+      glyph('Staccatissimo (\')'.tr, [(0xE4A6, 0)], hasNotes ? () => _mark('staccatissimo') : null, selected: !input && score.hasMark(selIds, 'staccatissimo')),
     ];
-    return Container(
-      width: 76,
-      color: colors.chrome,
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 6),
-        child: Wrap(spacing: 4, runSpacing: 4, alignment: WrapAlignment.center, children: tools),
+    return ExcludeFocus(
+      child: Container(
+        width: 76,
+        color: colors.chrome,
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 6),
+          child: Wrap(spacing: 4, runSpacing: 4, alignment: WrapAlignment.center, children: tools),
+        ),
       ),
     );
   }
 
   Widget _notationsPanel(BuildContext context) {
     final colors = context.colors;
-    return Container(
-      width: 184,
-      color: colors.chrome,
-      child: ListView(padding: const EdgeInsets.symmetric(vertical: 8), children: [
-        for (final p in _Popover.values)
-          _PanelRow(
-            label: p.title.tr,
-            shortcut: p.keys,
-            selected: _popover == p,
-            onPressed: _canOpenPopover(p) ? () => _openPopover(p) : null,
-          ),
-      ]),
+    return ExcludeFocus(
+      child: Container(
+        width: 184,
+        color: colors.chrome,
+        child: ListView(padding: const EdgeInsets.symmetric(vertical: 8), children: [
+          for (final p in _Popover.values)
+            _PanelRow(
+              label: p.title.tr,
+              shortcut: p.keys,
+              selected: _popover == p,
+              onPressed: _canOpenPopover(p) ? () => _openPopover(p) : null,
+            ),
+        ]),
+      ),
     );
   }
 
@@ -1769,18 +2249,27 @@ class _ScoreEditorState extends State<ScoreEditor> with DiscardGuard<ScoreEditor
       );
     }
     String where(ScorePosition p) => '${score.parts[p.part].name}${score.parts[p.part].staves > 1 ? ' ${p.staff}' : ''} · ${score.describe(p.measure, p.time)}';
+    String dottedValue(NoteType type, int dots) {
+      final base = _valueName(type);
+      if (dots == 1) return 'Dotted {value}'.fill({'value': base});
+      if (dots >= 2) return '${'Dotted {value}'.fill({'value': base})} (··)';
+      return base;
+    }
+    final hasError = _editError != null || _chunkErrors.isNotEmpty;
     final String text;
-    if (_engraveError case final error?) {
-      text = 'Couldn’t engrave. {error}'.fill({'error': error});
+    if (_editError case final error?) {
+      text = error;
+    } else if (_chunkErrors.isNotEmpty) {
+      text = 'Couldn’t engrave. {error}'.fill({'error': _chunkErrors.values.first});
     } else if (_caret case final caret?) {
-      final value = '${_dots > 0 ? 'Dotted {value}'.fill({'value': _valueName(_value)}) : _valueName(_value)}${_tuplet != null ? ' · $_tuplet' : ''}';
+      final value = '${dottedValue(_value, _dots)}${_tuplet != null ? ' · $_tuplet' : ''}';
       text = [
         'Note input'.tr,
         where(caret),
         'Voice {n}'.fill({'n': caret.voice.voice}),
         value,
         if (_grace != null) 'Grace notes'.tr,
-        if (_alter != null) switch (_alter) { -1 => '♭', 1 => '♯', _ => '♮' },
+        if (_alter != null) switch (_alter) { -2 => '𝄫', -1 => '♭', 1 => '♯', 2 => '𝄪', _ => '♮' },
         if (_chordMode) 'Chord'.tr,
       ].join(' · ');
     } else {
@@ -1790,13 +2279,13 @@ class _ScoreEditorState extends State<ScoreEditor> with DiscardGuard<ScoreEditor
         text = [
           where(e.position),
           if (e.isRest) 'Rest'.tr else e.pitches.map((p) => p.name).join(' '),
-          if (e.rhythm case final r?) r.dots > 0 ? 'Dotted {value}'.fill({'value': _valueName(r.type)}) : _valueName(r.type),
+          if (e.rhythm case final r?) '${dottedValue(r.type, r.dots)}${r.tuplet != null ? ' · ${r.tuplet}' : ''}',
           if (_selected.length > e.ids.length) '{count} selected'.fill({'count': _selected.length}),
         ].join(' · ');
       } else if (_selectedMarkings.firstOrNull case final marking?) {
         text = [
           where(marking.at),
-          if (_selectedMarkings.length > 1) '{count} selected'.fill({'count': _selectedMarkings.length}),
+          if (_selected.length > 1) '{count} selected'.fill({'count': _selected.length}),
         ].join(' · ');
       } else if (_selected.isNotEmpty) {
         text = '{count} selected'.fill({'count': _selected.length});
@@ -1809,7 +2298,7 @@ class _ScoreEditorState extends State<ScoreEditor> with DiscardGuard<ScoreEditor
       color: colors.chrome,
       padding: const EdgeInsets.symmetric(horizontal: 12),
       alignment: Alignment.centerLeft,
-      child: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis, style: muted.copyWith(color: _engraveError != null ? colors.erase : null)),
+      child: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis, style: muted.copyWith(color: hasError ? colors.erase : null)),
     );
   }
 
@@ -1837,77 +2326,128 @@ class _ScoreEditorState extends State<ScoreEditor> with DiscardGuard<ScoreEditor
       return ClipRect(
         child: Stack(children: [
           Positioned.fill(
-            child: Listener(
-              onPointerSignal: (event) {
-                final keys = HardwareKeyboard.instance;
-                if (event is PointerScaleEvent) {
-                  _zoomBy(event.scale, about: event.localPosition);
-                } else if (event is PointerScrollEvent && (keys.isMetaPressed || keys.isControlPressed)) {
-                  // ⌘ and the wheel zoom about the pointer.
-                  _zoomBy(math.exp(-event.scrollDelta.dy / 240), about: event.localPosition);
-                } else if (event is PointerScrollEvent) {
-                  final d = keys.isShiftPressed ? Offset(event.scrollDelta.dy, event.scrollDelta.dx) : event.scrollDelta;
-                  _setScroll(_scroll + d);
-                }
-              },
-              // Two fingers on a trackpad: moved, they scroll; pinched, they zoom about themselves.
-              onPointerPanZoomStart: (_) => _zoomAtPinch = _zoom,
-              onPointerPanZoomUpdate: (event) {
-                if (event.scale != 1) _zoomTo(_zoomAtPinch * event.scale, about: event.localPosition);
-                _setScroll(_scroll - event.panDelta);
-              },
-              onPointerDown: (event) {
-                if (event.buttons != kPrimaryButton) return;
-                final keys = HardwareKeyboard.instance;
-                final add = keys.isShiftPressed || keys.isMetaPressed || keys.isControlPressed;
-                if (event.localPosition.dy < _ruler) return _clickBar(event.localPosition, add: add);
-                _click(event.localPosition, shift: keys.isShiftPressed, toggle: keys.isMetaPressed || keys.isControlPressed, now: event.timeStamp);
-              },
-              onPointerMove: (event) {
-                if (event.buttons == kPrimaryButton) _dragTo(event.localPosition);
-              },
-              onPointerHover: (event) => _hover(event.localPosition),
-              onPointerUp: (_) => _dragDone(),
-              onPointerCancel: (_) => _dragDone(cancelled: true),
-              child: RepaintBoundary(
-                child: CustomPaint(
-                  painter: _GalleyPainter(
-                    galley: _galley,
-                    zoom: _zoomed,
-                    scroll: _scrolled,
-                    marquee: _marquee,
-                    shadow: _shadow,
-                    carried: _carried,
-                    gutter: _gutter,
-                    ruler: _ruler,
-                    bars: score.measureCount,
-                    barNumber: score.barNumber,
-                    numbers: _numbers,
-                    paper: colors.scorePaper,
-                    ink: colors.scoreInk,
-                    accent: colors.accent,
-                    chrome: colors.chrome,
-                    line: colors.line,
-                    text: colors.text,
-                    font: colors.font,
-                    selected: _selected,
-                    caret: caret == null
-                        ? null
-                        : (
-                            x: _caretX(caret),
-                            staff: _staffNumber(caret.part, caret.staff),
-                          ),
-                    names: [
-                      for (final (i, p) in score.parts.indexed) (name: p.name, first: _staffNumber(i, 1), last: _staffNumber(i, p.staves)),
-                    ],
+            child: ValueListenableBuilder<MouseCursor>(
+              valueListenable: _cursor,
+              builder: (context, cursor, child) => MouseRegion(
+                cursor: cursor,
+                onExit: (_) => _shadow.value = null,
+                child: child,
+              ),
+              child: Listener(
+                onPointerSignal: (event) {
+                  final keys = HardwareKeyboard.instance;
+                  if (event is PointerScaleEvent) {
+                    _zoomBy(event.scale, about: event.localPosition);
+                  } else if (event is PointerScrollEvent && (keys.isMetaPressed || keys.isControlPressed)) {
+                    // ⌘ and the wheel zoom about the pointer.
+                    _zoomBy(math.exp(-event.scrollDelta.dy / 240), about: event.localPosition);
+                  } else if (event is PointerScrollEvent) {
+                    _pendingScrollBar = null;
+                    final d = keys.isShiftPressed ? Offset(event.scrollDelta.dy, event.scrollDelta.dx) : event.scrollDelta;
+                    _setScroll(_scroll + d);
+                  }
+                },
+                // Two fingers on a trackpad: moved, they scroll; pinched, they zoom about themselves.
+                onPointerPanZoomStart: (_) => _zoomAtPinch = _zoom,
+                onPointerPanZoomUpdate: (event) {
+                  _pendingScrollBar = null;
+                  if (event.scale != 1) _zoomTo(_zoomAtPinch * event.scale, about: event.localPosition);
+                  _setScroll(_scroll - event.panDelta);
+                },
+                onPointerDown: (event) {
+                  if (event.buttons != kPrimaryButton) return;
+                  _activePointer = event.pointer;
+                  final keys = HardwareKeyboard.instance;
+                  final add = keys.isShiftPressed || keys.isMetaPressed || keys.isControlPressed;
+                  if (event.localPosition.dy < _ruler) return _clickBar(event.localPosition, add: add);
+                  _click(event.localPosition, shift: keys.isShiftPressed, toggle: keys.isMetaPressed || keys.isControlPressed, now: event.timeStamp);
+                },
+                onPointerMove: (event) {
+                  if (event.pointer == _activePointer && event.buttons == kPrimaryButton) _dragTo(event.localPosition);
+                },
+                onPointerHover: (event) => _hover(event.localPosition),
+                onPointerUp: (event) {
+                  if (event.pointer == _activePointer) _dragDone();
+                },
+                onPointerCancel: (event) {
+                  if (event.pointer == _activePointer) _dragDone(cancelled: true);
+                },
+                child: RepaintBoundary(
+                  child: CustomPaint(
+                    painter: _GalleyPainter(
+                      galley: _galley,
+                      zoom: _zoomed,
+                      scroll: _scrolled,
+                      marquee: _marquee,
+                      shadow: _shadow,
+                      carried: _carried,
+                      gutter: _gutter,
+                      ruler: _ruler,
+                      bars: score.measureCount,
+                      barNumber: score.barNumber,
+                      numbers: _numbers,
+                      paper: colors.scorePaper,
+                      ink: colors.scoreInk,
+                      accent: colors.accent,
+                      chrome: colors.chrome,
+                      line: colors.line,
+                      text: colors.text,
+                      erase: colors.erase,
+                      font: colors.font,
+                      selected: _selected,
+                      failedChunks: _chunkErrors.keys.toSet(),
+                      caret: caret == null
+                          ? null
+                          : (
+                              x: _caretX(caret),
+                              staff: _staffNumber(caret.part, caret.staff),
+                              voice: caret.voice.voice,
+                            ),
+                      names: [
+                        for (final (i, p) in score.parts.indexed) (name: p.name, first: _staffNumber(i, 1), last: _staffNumber(i, p.staves)),
+                      ],
+                    ),
                   ),
                 ),
               ),
             ),
           ),
+          // Horizontal and vertical galley scrollbars (rebuilding only on scroll/zoom).
+          Positioned(
+            left: _gutter,
+            right: 12,
+            bottom: 2,
+            height: 10,
+            child: _GalleyScrollbar(
+              axis: Axis.horizontal,
+              scroll: _scrolled,
+              zoom: _zoomed,
+              contentExtent: () => _galley.width * _scale,
+              viewportExtent: math.max(1, size.width - _gutter),
+              onScroll: (v) {
+                _pendingScrollBar = null;
+                _setScroll(Offset(v, _scroll.dy));
+              },
+            ),
+          ),
+          Positioned(
+            top: _ruler,
+            bottom: 12,
+            right: 2,
+            width: 10,
+            child: _GalleyScrollbar(
+              axis: Axis.vertical,
+              scroll: _scrolled,
+              zoom: _zoomed,
+              contentExtent: () => _galley.height * _scale,
+              viewportExtent: math.max(1, size.height - _ruler),
+              onScroll: (v) => _setScroll(Offset(_scroll.dx, v)),
+            ),
+          ),
           if (popover != null)
             _PopoverField(
               kind: popover,
+              subtitle: popover == _Popover.lyrics && _lyricVerse > 1 ? ' · $_lyricVerse' : '',
               anchor: anchorRect ?? Rect.fromLTWH(_gutter + 24, 24, 0, 0),
               area: size,
               controller: _popoverText,
@@ -1917,6 +2457,7 @@ class _ScoreEditorState extends State<ScoreEditor> with DiscardGuard<ScoreEditor
                 if (!_applyPopover(text)) setState(() => _popoverError = true);
               },
               onNext: popover == _Popover.lyrics ? (text) => _applyPopover(text, next: true) : null,
+              onStepVerse: popover == _Popover.lyrics ? _stepLyricVerse : null,
               onCancel: _closePopover,
               onChanged: () {
                 if (_popoverError) setState(() => _popoverError = false);
@@ -1937,6 +2478,7 @@ class _ScoreEditorState extends State<ScoreEditor> with DiscardGuard<ScoreEditor
           findController: _xmlFind!,
           focusNode: _xmlFocus,
           folds: const MusicXmlFolds(),
+          comments: musicXmlComments,
           prompts: _xmlPrompts,
           kindOf: _xmlKind,
         ),
@@ -2031,6 +2573,7 @@ class _PanelRow extends StatelessWidget {
 class _PopoverField extends StatelessWidget {
   const _PopoverField({
     required this.kind,
+    this.subtitle = '',
     required this.anchor,
     required this.area,
     required this.controller,
@@ -2040,8 +2583,10 @@ class _PopoverField extends StatelessWidget {
     required this.onCancel,
     required this.onChanged,
     this.onNext,
+    this.onStepVerse,
   });
   final _Popover kind;
+  final String subtitle;
   final Rect anchor;
   final Size area;
   final TextEditingController controller;
@@ -2049,12 +2594,13 @@ class _PopoverField extends StatelessWidget {
   final bool error;
   final ValueChanged<String> onSubmit;
   final ValueChanged<String>? onNext;
+  final ValueChanged<int>? onStepVerse;
   final VoidCallback onCancel, onChanged;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    const width = 220.0, height = 64.0;
+    const width = 228.0, height = 66.0;
     final below = kind == _Popover.dynamics || kind == _Popover.lyrics || kind == _Popover.holds;
     var top = below ? anchor.bottom + 6 : anchor.top - height - 6;
     if (top < 4) top = anchor.bottom + 6;
@@ -2073,7 +2619,7 @@ class _PopoverField extends StatelessWidget {
         child: Padding(
           padding: const EdgeInsets.fromLTRB(10, 6, 10, 8),
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Text(kind.title.tr, style: TextStyle(fontSize: 11, color: colors.textMuted)),
+            Text('${kind.title.tr}$subtitle', style: TextStyle(fontSize: 11, color: colors.textMuted)),
             const SizedBox(height: 4),
             Focus(
               onKeyEvent: (_, event) {
@@ -2082,8 +2628,17 @@ class _PopoverField extends StatelessWidget {
                   onCancel();
                   return KeyEventResult.handled;
                 }
+                if (onStepVerse != null && (event.logicalKey == LogicalKeyboardKey.arrowUp || event.logicalKey == LogicalKeyboardKey.arrowDown)) {
+                  onStepVerse!(event.logicalKey == LogicalKeyboardKey.arrowDown ? 1 : -1);
+                  return KeyEventResult.handled;
+                }
                 if (onNext != null && (event.logicalKey == LogicalKeyboardKey.space || event.character == '-')) {
-                  final text = event.character == '-' ? '${controller.text}-' : controller.text;
+                  final sel = controller.selection;
+                  // Allow inserting spaces mid-word while editing; only advance when caret is at the end (or all selected).
+                  final atEnd = !sel.isValid || sel.extentOffset >= controller.text.length || (sel.start == 0 && sel.end == controller.text.length);
+                  if (event.logicalKey == LogicalKeyboardKey.space && !atEnd) return KeyEventResult.ignored;
+                  final base = controller.text;
+                  final text = event.character == '-' ? (base.endsWith('-') ? base : '$base-') : base;
                   onNext!(text);
                   return KeyEventResult.handled;
                 }
@@ -2112,6 +2667,89 @@ class _PopoverField extends StatelessWidget {
           ]),
         ),
       ),
+    );
+  }
+}
+
+/// Lightweight draggable scrollbar overlay for the galley canvas.
+class _GalleyScrollbar extends StatefulWidget {
+  const _GalleyScrollbar({
+    required this.axis,
+    required this.scroll,
+    required this.zoom,
+    required this.contentExtent,
+    required this.viewportExtent,
+    required this.onScroll,
+  });
+  final Axis axis;
+  final ValueListenable<Offset> scroll;
+  final ValueListenable<double> zoom;
+  final double Function() contentExtent;
+  final double viewportExtent;
+  final ValueChanged<double> onScroll;
+
+  @override
+  State<_GalleyScrollbar> createState() => _GalleyScrollbarState();
+}
+
+class _GalleyScrollbarState extends State<_GalleyScrollbar> {
+  bool _hovered = false;
+  double? _dragStartThumb;
+  double? _dragStartPos;
+
+  @override
+  Widget build(BuildContext context) {
+    final horizontal = widget.axis == Axis.horizontal;
+    return ListenableBuilder(
+      listenable: Listenable.merge([widget.scroll, widget.zoom]),
+      builder: (context, _) {
+        final content = widget.contentExtent(), view = widget.viewportExtent;
+        final maxScroll = math.max(0.0, content - view);
+        if (maxScroll <= 1) return const SizedBox.shrink();
+        final offset = horizontal ? widget.scroll.value.dx : widget.scroll.value.dy;
+        final track = horizontal ? math.max(1.0, view - 12) : math.max(1.0, view - 12);
+        final thumbLen = (track * (view / content)).clamp(28.0, track);
+        final thumbTravel = math.max(1.0, track - thumbLen);
+        final thumbPos = (offset / maxScroll).clamp(0.0, 1.0) * thumbTravel;
+        final color = context.colors.textMuted.withValues(alpha: _hovered || _dragStartPos != null ? 0.55 : 0.3);
+        return MouseRegion(
+          cursor: SystemMouseCursors.click,
+          onEnter: (_) => setState(() => _hovered = true),
+          onExit: (_) => setState(() => _hovered = false),
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTapDown: (d) {
+              final p = horizontal ? d.localPosition.dx : d.localPosition.dy;
+              final nextThumb = (p - thumbLen / 2).clamp(0.0, thumbTravel);
+              widget.onScroll((nextThumb / thumbTravel) * maxScroll);
+            },
+            onPanStart: (d) {
+              _dragStartThumb = thumbPos;
+              _dragStartPos = horizontal ? d.localPosition.dx : d.localPosition.dy;
+              setState(() {});
+            },
+            onPanUpdate: (d) {
+              if (_dragStartThumb == null || _dragStartPos == null) return;
+              final cur = horizontal ? d.localPosition.dx : d.localPosition.dy;
+              final nextThumb = (_dragStartThumb! + cur - _dragStartPos!).clamp(0.0, thumbTravel);
+              widget.onScroll((nextThumb / thumbTravel) * maxScroll);
+            },
+            onPanEnd: (_) => setState(() => _dragStartThumb = _dragStartPos = null),
+            onPanCancel: () => setState(() => _dragStartThumb = _dragStartPos = null),
+            child: Stack(children: [
+              Positioned(
+                left: horizontal ? thumbPos : 2,
+                top: horizontal ? 2 : thumbPos,
+                width: horizontal ? thumbLen : 6,
+                height: horizontal ? 6 : thumbLen,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(3)),
+                ),
+              ),
+            ]),
+          ),
+        );
+      },
     );
   }
 }
@@ -2196,8 +2834,10 @@ class _GalleyPainter extends CustomPainter {
     required this.chrome,
     required this.line,
     required this.text,
+    required this.erase,
     required this.font,
     required this.selected,
+    required this.failedChunks,
     required this.caret,
     required this.names,
     required this.marquee,
@@ -2229,16 +2869,34 @@ class _GalleyPainter extends CustomPainter {
 
   /// The markings being dragged.
   final ValueListenable<_Carry?> carried;
-  final Color paper, ink, accent, chrome, line, text;
+  final Color paper, ink, accent, chrome, line, text, erase;
 
   /// The style's typeface for the ruler's numbers and the names ([AppColors.font]).
   final String? font;
   final Set<String> selected;
-  final ({double? x, int staff})? caret;
+  final Set<int> failedChunks;
+  final ({double? x, int staff, String voice})? caret;
   final List<({String name, int first, int last})> names;
+
+  /// Distinct accent colour per secondary voice on the input caret (voice 1 keeps the theme accent).
+  Color _caretColor(String voice) {
+    final n = int.tryParse(voice) ?? 1;
+    return switch ((n - 1) % 4) {
+      0 => accent,
+      1 => const Color(0xFF2E8B57),
+      2 => const Color(0xFFD06A1E),
+      _ => const Color(0xFF8A4FFF),
+    };
+  }
 
   @override
   void paint(Canvas canvas, Size size) {
+    if (numbers.length > 400) {
+      for (final p in numbers.values) {
+        p.dispose();
+      }
+      numbers.clear();
+    }
     final scroll = this.scroll.value, scale = zoom.value / galley.staffSpace;
     canvas.drawRect(Offset.zero & size, Paint()..color = paper);
     canvas.save();
@@ -2246,13 +2904,21 @@ class _GalleyPainter extends CustomPainter {
     canvas.translate(gutter - scroll.dx, ruler - scroll.dy);
     canvas.scale(scale);
     final visible = Rect.fromLTWH(scroll.dx / scale, scroll.dy / scale, (size.width - gutter) / scale, (size.height - ruler) / scale);
+    // Faint error placeholder for any chunk that failed to engrave (click retries).
+    for (final k in failedChunks) {
+      final left = galley.chunkLeft(k);
+      final right = k + 1 < galley.chunks.length ? galley.chunkLeft(k + 1) : galley.width;
+      if (right >= visible.left && left <= visible.right) {
+        canvas.drawRect(Rect.fromLTRB(left, visible.top, right, visible.bottom), Paint()..color = erase.withValues(alpha: 0.08));
+      }
+    }
     galley.paint(canvas, visible, ink: ink, selected: selected, accent: accent);
-    if (caret case (:final x?, :final staff)) {
+    if (caret case (:final x?, :final staff, :final voice)) {
       final top = galley.staffTop(staff);
       if (top != null) {
         final space = galley.staffSpace;
         final paint = Paint()
-          ..color = accent
+          ..color = _caretColor(voice)
           ..strokeWidth = 2 / scale;
         canvas.drawLine(Offset(x - space * 0.6, top - space * 1.5), Offset(x - space * 0.6, top + galley.staffHeight(staff) + space * 1.5), paint);
         canvas.drawRect(Rect.fromLTWH(x - space * 0.6, top - space * 1.5, space * 0.9, 2 / scale), paint);
@@ -2332,17 +2998,20 @@ class _GalleyPainter extends CustomPainter {
       canvas.restore();
     }
 
-    // The names, over a column of their own.
+    // The names, over a column of their own (clipped below the top ruler so tall names never overlap it).
     canvas.drawRect(Rect.fromLTWH(0, 0, gutter, size.height), Paint()..color = chrome);
     canvas.drawRect(Rect.fromLTWH(gutter - 1, 0, 1, size.height), Paint()..color = line);
+    canvas.save();
+    canvas.clipRect(Rect.fromLTRB(0, ruler, gutter - 1, size.height));
     for (final (:name, :first, :last) in names) {
       final top = galley.staffTop(first), bottom = galley.staffTop(last);
       if (top == null || bottom == null) continue;
       final middle = ((top + bottom + galley.staffHeight(last)) / 2) * scale - scroll.dy + ruler;
-      if (middle < ruler + 4 || middle > size.height + 20) continue;
+      if (middle < ruler - 20 || middle > size.height + 20) continue;
       final painter = _names.text(name, AppColors.inFont(TextStyle(fontSize: 12, color: text), font), maxWidth: gutter - 16);
       painter.paint(canvas, Offset(gutter - 10 - painter.width, middle - painter.height / 2));
     }
+    canvas.restore();
   }
 
   @override
@@ -2355,5 +3024,12 @@ class _GalleyPainter extends CustomPainter {
       old.paper != paper ||
       old.ink != ink ||
       old.accent != accent ||
-      old.font != font;
+      old.chrome != chrome ||
+      old.line != line ||
+      old.text != text ||
+      old.erase != erase ||
+      old.bars != bars ||
+      old.font != font ||
+      !setEquals(old.failedChunks, failedChunks) ||
+      !listEquals(old.names, names);
 }

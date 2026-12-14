@@ -805,6 +805,24 @@ void main() {
       final carried = ScoreSwap(before: none, after: none, textsBefore: const [], textsAfter: const [])
           .carry(const ProjectState(kind: ProjectKind.pdf), condensable: const [], measuresBefore: const [0, 4], measuresAfter: const [0, 4]);
       expect(carried.state.kind, ProjectKind.pdf);
+      // With barMap (bars inserted/deleted in the score editor), regions, anchors, and gaps follow
+      // their original music instead of shifting onto the wrong bar index.
+      const p1 = ScoreMetadata(title: '', parts: [ScorePart(id: 'P1', name: 'Flute', abbreviation: 'Fl.', sound: 'wind.flutes.flute', staffNumbers: [1])], tempo: null, activeMeasures: {});
+      final inserted = ScoreSwap(before: p1, after: p1, textsBefore: const [], textsAfter: const [], barMap: const {0: 0, 1: 3, 2: 4}).carry(
+        ProjectState(
+          edits: EditState(
+            lanes: const {'P1': [Region(4, 12)]},
+            anchors: const [SyncAnchor(4, 2.0), SyncAnchor(8, 4.0)],
+            gaps: const [HorizontalSpacer(bar: 1, offset: 0, length: 2, width: 4)],
+          ),
+        ),
+        condensable: const [],
+        measuresBefore: const [0, 4, 8, 12],
+        measuresAfter: const [0, 4, 8, 12, 16, 20],
+      );
+      expect(inserted.state.edits.lanes!['P1']!.single, const Region(12, 20));
+      expect(inserted.state.edits.anchors.map((a) => a.quarter).toList(), [12.0, 16.0]);
+      expect(inserted.state.edits.gaps.single.bar, 3);
 
       for (final kind in [null, 'tablature']) { // older than kinds; a newer Curator's kind
         recura(path, {...fields..remove('kind'), 'kind': ?kind}, modules);

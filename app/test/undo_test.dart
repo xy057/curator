@@ -29,6 +29,7 @@ import 'package:curated_score/lilypond_dialog.dart' show followLilyPondScore;
 import 'package:curated_score/lilypond_language.dart' show lilyPondComments;
 import 'package:curated_score/lua_language.dart' show luaCode;
 import 'package:curated_score/macros.dart' show macroRanText;
+import 'package:curated_score/musicxml_language.dart' show MusicXmlFolds, MusicXmlLines, MusicXmlPrompts, musicXmlComments, musicXmlScan;
 import 'package:curated_score/media_converter.dart';
 import 'package:curated_score/plugins/plugins.dart' show Plugins;
 import 'package:curated_score/project_file.dart';
@@ -1929,6 +1930,36 @@ convert-ly.py: warning: There was 1 error.
       shown(music),
       shown(foldedBlock),
     ]);
+    // MusicXML view: multi-line comments/DOCTYPE/CDATA scanning, comment-aware folds/prompts/lines,
+    // single-quoted attribute value prompts, and XML ⌘/ comment toggling.
+    {
+      final s1 = musicXmlScan('<!-- start');
+      final s2 = musicXmlScan('  <note/>', state: s1.state);
+      final s3 = musicXmlScan('end --> <measure>', state: s2.state);
+      expect(s1.runs, [('comment', '<!-- start')]);
+      expect(s2.runs, [('comment', '  <note/>')]);
+      expect(s3.runs.first, ('comment', 'end -->'));
+      expect(s3.runs.any((r) => r.$1 == 'keyword' && r.$2 == 'measure'), isTrue);
+
+      final xmlLines = CodeLines.fromText('<part id="P1">\n  <!--\n  <measure number="99">\n  -->\n  <measure number="1">\n    <note/>\n  </measure>\n</part>');
+      final folds = const MusicXmlFolds().run(xmlLines);
+      expect(folds.map((f) => (f.index, f.end)).toList(), [(0, 7), (4, 6)]);
+      expect(MusicXmlLines.lineOfBar((i) => xmlLines[i].text, xmlLines.length, 0, 0), 4);
+      expect(MusicXmlLines.barAt((i) => xmlLines[i].text, 5)?.number, '1');
+
+      final prompts = MusicXmlPrompts((i) => xmlLines[i].text);
+      expect(prompts.promptsFor("  <tie type='st"), isNotNull);
+      expect(prompts.promptsFor('  <note', above: const ['  <!--']), isNull);
+
+      final xVal = CodeLineEditingValue(codeLines: CodeLines.fromText('  <note/>'), selection: const CodeLineSelection.collapsed(index: 0, offset: 4));
+      final commented = musicXmlComments.format(xVal, '  ', true);
+      expect(shown(commented), '  <!-- <note/> -->');
+      expect(shown(musicXmlComments.format(commented, '  ', true)), '  <note/>');
+
+      final wav = AudioEngine.toneWav(440);
+      expect(ascii.decode(wav.sublist(0, 4)), 'RIFF');
+      expect(wav.length, greaterThan(44));
+    }
   });
 }
 
