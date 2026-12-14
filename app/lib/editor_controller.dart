@@ -602,7 +602,7 @@ class EditorController extends ChangeNotifier {
   /// replacement not used is let go by [discardReplacement]. [pages] stay the caller's if this
   /// fails.
   Future<ScoreReplacement> prepareReplacementWith(String name, Uint8List bytes,
-      {PdfScoreLayout? pdf, PdfPages? pages, LilyPondProject? lilypond, bool midi = false}) async {
+      {PdfScoreLayout? pdf, PdfPages? pages, LilyPondProject? lilypond, bool midi = false, Map<int, int>? barMap}) async {
     final before = _score!, opened = _opened;
     final source = pdf == null ? null : pages ?? _pdfPages!;
     final art = pdf == null ? null : PdfScoreArt(pdf, PdfPagesSource(source!));
@@ -612,7 +612,7 @@ class EditorController extends ChangeNotifier {
     final (:xml, :metadata, :texts, :drawn, :drawnCache, :rows) = await _startLoading(
         () => _readApart(pdf, bytes, lilypond == null ? null : (lilypond.svg, lilypond.data, lilypond.cache), midi ? name : null),
         failed: () => art?.dispose());
-    final swap = ScoreSwap(before: before.metadata, after: metadata, textsBefore: before.texts, textsAfter: texts);
+    final swap = ScoreSwap(before: before.metadata, after: metadata, textsBefore: before.texts, textsAfter: texts, barMap: barMap);
     final LoadedScore score;
     try {
       score = await _engrave(
@@ -646,7 +646,7 @@ class EditorController extends ChangeNotifier {
     // not by bar and quarters, so a barline added, taken away or moved, or a time signature
     // changed, leaves each anchor, region and extension's mark where it was on the page.
     final printed = pdf != null && pages == null ? projectState.pdf : null;
-    double? at(double q) => printed != null ? pdf!.quarterLike(printed, q) : ScoreSwap.quarterAt(q, measures.before, measures.after);
+    double? at(double q) => printed != null ? pdf!.quarterLike(printed, q) : ScoreSwap.quarterAt(q, measures.before, measures.after, barMap: barMap);
     final (state: placed, lost: gone) =
         swap.carry(state,
             condensable: condensable,

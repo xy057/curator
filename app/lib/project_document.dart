@@ -386,8 +386,8 @@ class ProjectDocument extends ChangeNotifier {
   /// this project's edits carried over ([EditorController.prepareReplacementWith]); nothing
   /// changes yet.
   Future<ScoreReplacement> prepareReplacementWith(String name, Uint8List bytes,
-          {PdfScoreLayout? pdf, PdfPages? pages, LilyPondProject? lilypond, bool midi = false}) =>
-      _oneAtATime(() => controller.prepareReplacementWith(name, bytes, pdf: pdf, pages: pages, lilypond: lilypond, midi: midi));
+          {PdfScoreLayout? pdf, PdfPages? pages, LilyPondProject? lilypond, bool midi = false, Map<int, int>? barMap}) =>
+      _oneAtATime(() => controller.prepareReplacementWith(name, bytes, pdf: pdf, pages: pages, lilypond: lilypond, midi: midi, barMap: barMap));
 
   /// Puts [replacement] in place of the score: the project, its path and recording stay,
   /// with unsaved changes. True once it is in, false let go ([EditorController.replaceScore]:

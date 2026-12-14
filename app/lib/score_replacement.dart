@@ -15,10 +15,14 @@ import 'l10n/l10n.dart';
 /// so a bar that changed length keeps what starts in it. What has no place in the new file is
 /// left out and counted ([differences]).
 class ScoreSwap {
-  ScoreSwap({required this.before, required this.after, required this.textsBefore, required this.textsAfter})
+  ScoreSwap({required this.before, required this.after, required this.textsBefore, required this.textsAfter, this.barMap})
     : parts = _matchParts([for (final p in before.parts) if (!Spacers.isSpacer(p.id)) p], after.parts);
 
   final ScoreMetadata before, after;
+
+  /// Optional old bar index → new bar index map (from the score editor when bars were inserted
+  /// or deleted), so edits after an inserted/deleted bar shift cleanly with their music.
+  final Map<int, int>? barMap;
 
   /// Every editable text of each file, as written.
   final List<ScoreText> textsBefore, textsAfter;
@@ -92,9 +96,10 @@ class ScoreSwap {
       if (old == null) continue;
       bool same(ScoreText t) =>
           !taken.contains(t.id) && t.partId == parts[old.partId] && t.text == old.text && t.kind == old.kind;
+      final targetBar = barMap == null ? old.measure : barMap![old.measure];
       final match =
           textsAfter.where((t) => same(t) && t.id == id).firstOrNull ??
-          textsAfter.where((t) => same(t) && t.measure == old.measure).firstOrNull;
+          (targetBar == null ? null : textsAfter.where((t) => same(t) && t.measure == targetBar).firstOrNull);
       if (match == null) continue;
       out[match.id] = edit;
       taken.add(match.id);
@@ -110,15 +115,30 @@ class ScoreSwap {
 
   // MARK: Positions
 
-  /// Where score quarter [q] of the old file falls in the new: the same bar, as far into it
-  /// (no further than its end); null past the new file's last bar. A barline is the same
-  /// barline, the old file's end included.
-  static double? quarterAt(double q, List<double> before, List<double> after) {
+  /// Where score quarter [q] of the old file falls in the new: the same bar (mapped through
+  /// [barMap] when given), as far into it (no further than its end); null past the new file's
+  /// last bar or inside a deleted bar. A barline is the same barline, the old file's end included.
+  static double? quarterAt(double q, List<double> before, List<double> after, {Map<int, int>? barMap}) {
     var m = 0;
     while (m + 1 < before.length && before[m + 1] <= q) {
       m++;
     }
-    if (m + 1 == before.length) return m < after.length ? after[m] : null; // the end
+    if (m + 1 == before.length) {
+      if (barMap != null) return after.isEmpty ? null : after.last;
+      return m < after.length ? after[m] : null; // the end
+    }
+    if (barMap != null) {
+      final to = barMap[m];
+      if (to == null) {
+        if ((q - before[m]).abs() < 1e-9 && m > 0) {
+          final prev = barMap[m - 1];
+          if (prev != null && prev + 1 < after.length) return after[prev + 1];
+        }
+        return null;
+      }
+      if (to + 1 >= after.length) return null;
+      return after[to] + math.min(q - before[m], after[to + 1] - after[to]);
+    }
     if (m + 1 >= after.length) return null;
     return after[m] + math.min(q - before[m], after[m + 1] - after[m]);
   }
@@ -138,11 +158,36 @@ class ScoreSwap {
     bool curate = true,
   }) {
     final edits = state.edits;
-    double? at(double q) => place != null ? place(q) : quarterAt(q, measuresBefore, measuresAfter);
+    double? at(double q) => place != null ? place(q) : quarterAt(q, measuresBefore, measuresAfter, barMap: barMap);
 
-    /// A stretch's new bounds: cut at the new end; null when nothing of it is left.
+    /// A stretch's new bounds: cut at the new end (and trimmed across deleted bars when [barMap]
+    /// is present); null when nothing of it is left.
     (double, double)? span(double start, double end) {
-      final s = at(start), e = at(end) ?? measuresAfter.last;
+      var s = at(start), e = at(end);
+      if (barMap != null && (s == null || e == null)) {
+        final bars = measuresBefore.length - 1;
+        if (s == null) {
+          for (var m = 0; m < bars; m++) {
+            if (measuresBefore[m + 1] <= start) continue;
+            if (measuresBefore[m] >= end) break;
+            if (barMap![m] case final to? when to < measuresAfter.length - 1) {
+              s = measuresAfter[to];
+              break;
+            }
+          }
+        }
+        if (e == null) {
+          for (var m = bars - 1; m >= 0; m--) {
+            if (measuresBefore[m] >= end) continue;
+            if (measuresBefore[m + 1] <= start) break;
+            if (barMap![m] case final to? when to + 1 < measuresAfter.length) {
+              e = measuresAfter[to + 1];
+              break;
+            }
+          }
+        }
+      }
+      e ??= measuresAfter.last;
       return s == null || e <= s ? null : (s, e);
     }
 
@@ -257,7 +302,14 @@ class ScoreSwap {
           split: {for (final id in edits.split) ?_to(id)},
           nameGroupOf: {for (final MapEntry(key: id, value: group) in edits.nameGroupOf.entries) ?_to(id): group},
           // A blank keeps its bar and beat while they are there, and never runs into the next.
-          gaps: Spacers.fitted(edits.gaps, measuresAfter),
+          gaps: Spacers.fitted(
+              barMap == null
+                  ? edits.gaps
+                  : [
+                      for (final g in edits.gaps)
+                        if (barMap![g.bar] case final to?) g.copyWith(bar: to),
+                    ],
+              measuresAfter),
           // Each player plays the same instrument in the new file, or nothing.
           playerMap: edits.playerMap?.withLinks((link) {
             final part = link == null ? null : after.parts.where((p) => p.id == _to(link.part)).firstOrNull;

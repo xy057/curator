@@ -2574,11 +2574,49 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
     if (!mounted || controller.score?.musicXML != loaded.musicXML) return;
     // Its bars numbered as the project shows them.
     if (controller.firstBar case final first?) score.barNumberShift = first - loaded.metadata.firstBarNumber;
-    final xml = await showScoreEditor(context, score, name: name);
-    if (xml == null || !mounted) return;
-    await _guard(
-        () => _onItsWay((way) async => _putInPlace(await document.prepareReplacementWith(name, utf8.encode(xml)), way: way)),
-        title: 'Couldn’t Edit Score'.tr);
+    // Prepare and confirm the replacement before leaving the editor so a Verovio error or a
+    // cancelled differences dialog keeps all edits intact inside the score editor.
+    ScoreReplacement? replacement;
+    final kept = await showScoreEditor(
+      context,
+      score,
+      name: name,
+      onDone: (xml, barMap) async {
+        if (!mounted) return false;
+        if (controller.score?.musicXML != loaded.musicXML) throw StateError('Another score was opened meanwhile.');
+        final made = await document.prepareReplacementWith(name, utf8.encode(xml), barMap: barMap);
+        if (!mounted) {
+          controller.discardReplacement(made);
+          return false;
+        }
+        if (made.differences.isNotEmpty && !await confirmReplaceScore(context, made.name, made.differences)) {
+          controller.discardReplacement(made);
+          return false;
+        }
+        replacement = made;
+        return true;
+      },
+    );
+    if (replacement case final made?) {
+      if (kept == null) return controller.discardReplacement(made);
+      // Differences were already confirmed in onDone; install directly.
+      await _guard(
+          () => _onItsWay((way) => _putInPlace(
+                ScoreReplacement(
+                  name: made.name,
+                  bytes: made.bytes,
+                  score: made.score,
+                  state: made.state,
+                  differences: const [],
+                  replacing: made.replacing,
+                  opened: made.opened,
+                  revision: made.revision,
+                  pages: made.pages,
+                ),
+                way: way,
+              )),
+          title: 'Couldn’t Edit Score'.tr);
+    }
   }
 
   /// Project Info ▸ Score ▸ Edit… for a PDF score: its import again, which makes the replacement
