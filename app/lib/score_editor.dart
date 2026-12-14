@@ -1266,8 +1266,21 @@ class _ScoreEditorState extends State<ScoreEditor> with DiscardGuard<ScoreEditor
 
   KeyEventResult _key(FocusNode _, KeyEvent event) {
     if (event is! KeyDownEvent && event is! KeyRepeatEvent) return KeyEventResult.ignored;
-    // The MusicXML view's keys are its code's: a key taken here never reaches it.
-    if (_xmlShown) return KeyEventResult.ignored;
+    // The MusicXML view's keys are its code's: a key taken here never reaches it, except ⌘Enter
+    // (Done) and ⌥⌘M (toggle MusicXML view).
+    if (_xmlShown) {
+      final keys = HardwareKeyboard.instance;
+      final cmd = keys.isMetaPressed || keys.isControlPressed;
+      if (event is KeyDownEvent && cmd && event.logicalKey == LogicalKeyboardKey.enter) {
+        _done();
+        return KeyEventResult.handled;
+      }
+      if (event is KeyDownEvent && cmd && keys.isAltPressed && event.logicalKey == LogicalKeyboardKey.keyM) {
+        _toggleXml();
+        return KeyEventResult.handled;
+      }
+      return KeyEventResult.ignored;
+    }
     // A popover's field keeps what is typed in it: this is asked before the field is, and a key
     // taken here never reaches it (an F typed for forte would be the note's new pitch).
     if (textFieldFocused) {
@@ -1557,6 +1570,7 @@ class _ScoreEditorState extends State<ScoreEditor> with DiscardGuard<ScoreEditor
     }
     score.forgetRedo(); // the score goes on as the text says
     _earlier.add(score);
+    if (_earlier.length > 20) _earlier.removeAt(0);
     _later.clear();
     _swapTo(next);
     _xmlOpened = text;
@@ -1937,6 +1951,7 @@ class _ScoreEditorState extends State<ScoreEditor> with DiscardGuard<ScoreEditor
           findController: _xmlFind!,
           focusNode: _xmlFocus,
           folds: const MusicXmlFolds(),
+          comments: musicXmlComments,
           prompts: _xmlPrompts,
           kindOf: _xmlKind,
         ),
