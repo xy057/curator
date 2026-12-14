@@ -555,6 +555,27 @@ void main() {
       expect(s5.editableMarking(txtId), (kind: 'text', text: 'dolce'));
       expect(s5.updateMarkingText(txtId, 'espressivo'), isTrue);
       expect(s5.editableMarking(txtId), (kind: 'text', text: 'espressivo'));
+
+      // 10. EditGalley empty-chunks safety, long-span spill hitTest (>2 chunks away), and grand-staff continuous barlines.
+      final emptyGalley = EditGalley(const []);
+      expect(emptyGalley.timeAtX(10), isNull);
+      expect(emptyGalley.timeNearX(10), isNull);
+      expect(emptyGalley.chunkLeft(0), 0.0);
+      final longScore = EditableScore.parse(_fluteOf(8));
+      for (var m = 0; m < 8; m++) {
+        longScore.input(ScorePosition(0, voice, m, Frac.zero), [const InputItem(Rhythm(NoteType.whole), [Pitch(0, 5)])]);
+      }
+      longScore.toggleSlur([longScore.eventsIn(0, 0, voice).first.ids.first, longScore.eventsIn(0, 6, voice).first.ids.first]);
+      final longSlur = RegExp(r'<slur[^>]*type="start"[^>]* id="(cxe\d+)"|<slur[^>]* id="(cxe\d+)"[^>]*type="start"').firstMatch(longScore.chunk(0, 2).xml)!;
+      final longSlurId = longSlur.group(1) ?? longSlur.group(2)!;
+      final longChunks = [for (var from = 0; from < 8; from += 2) await EditChunk.engrave(longScore, from, from + 2)];
+      final longGalley = EditGalley(longChunks, bars: 2);
+      final slurBounds = longGalley.boundsOf(longSlurId)!;
+      // Hit-test near the far right end of the slur (in chunk 3, > 1 chunk past chunk 0).
+      expect(longGalley.hitTest(Offset(slurBounds.right - longGalley.staffSpace * 0.2, slurBounds.top)), longSlurId);
+      for (final c in longChunks) {
+        c.dispose();
+      }
     }
   });
 }

@@ -91,7 +91,7 @@ class EditChunk {
   /// How far before a bar's left barline what is drawn there is still the bar's, staff spaces.
   static const _seam = 0.5;
 
-  /// How far right of [right] its own ink runs (a slur into the bars after).
+  /// How far right of [right] its own ink runs (a slur or hairpin into the bars after).
   late final double spill = () {
     var reach = 0.0;
     for (final layer in [...list.staves, list.barlines]) {
@@ -100,6 +100,25 @@ class EditChunk {
       }
     }
     return reach;
+  }();
+
+  /// How far left of [left] its own ink runs (accidentals, grace notes, or centred markings).
+  late final double leftSpill = () {
+    var reach = 0.0;
+    for (final layer in [...list.staves, list.barlines]) {
+      for (final item in layer.itemsIn(-1e12, left + data.staffSpace * 40)) {
+        if (owns(item)) reach = math.max(reach, left - item.bounds.left);
+      }
+    }
+    return reach;
+  }();
+
+  /// Cached ink overhang above the top staff and below the bottom staff, so rebuilding
+  /// [EditGalley] as chunks finish engraving stays O(N) instead of rescanning every display list.
+  late final double inkAboveFirst = list.staves.where((l) => l.info.n == 1).firstOrNull?.maxInk(left, right).above ?? 0.0;
+  late final double inkBelowLast = () {
+    final last = data.staves.length;
+    return last == 0 ? 0.0 : (list.staves.where((l) => l.info.n == last).firstOrNull?.maxInk(left, right).below ?? 0.0);
   }();
 
   /// Each tagged element's outline per staff, in the chunk's units: of what it draws.
@@ -150,8 +169,7 @@ class EditGalley {
         if (above != null) gap = math.max(gap, here.top - above.top);
         if (n == 1) {
           // Room above the top staff: as much ink as rises over it anywhere.
-          final layer = c.list.staves.where((l) => l.info.n == 1).firstOrNull;
-          if (layer != null) spaceAbove = math.max(spaceAbove ?? 0, layer.maxInk(c.left, c.right).above);
+          spaceAbove = math.max(spaceAbove ?? 0, c.inkAboveFirst);
         }
       }
       if (n == 1) y += spaceAbove ?? 0;
@@ -163,8 +181,7 @@ class EditGalley {
     // Room below the last staff.
     var below = 0.0;
     for (final c in chunks) {
-      final layer = c?.list.staves.where((l) => l.info.n == count).firstOrNull;
-      if (c != null && layer != null) below = math.max(below, layer.maxInk(c.left, c.right).below);
+      if (c != null && c.data.staves.length == count) below = math.max(below, c.inkBelowLast);
     }
     height = (tops[count] ?? margin) + (_heights[count] ?? 0) + below + margin;
     // Chunks: one after another; one not engraved yet is as wide as its bars at a guess.
@@ -191,18 +208,15 @@ class EditGalley {
   double staffHeight(int n) => _heights[n] ?? staffSpace * 4;
 
   /// Chunk [k]'s left edge in the galley.
-  double chunkLeft(int k) => _lefts[k];
+  double chunkLeft(int k) => k >= 0 && k < _lefts.length ? _lefts[k] : 0.0;
 
-  int _chunkAtX(double x) => math.max(0, lastAtOrBefore(_lefts.length, x, (k) => _lefts[k])); // they go left to right
+  int _chunkAtX(double x) => _lefts.isEmpty ? 0 : math.max(0, lastAtOrBefore(_lefts.length, x, (k) => _lefts[k])); // they go left to right
 
   /// How far chunk [k]'s staff [n] moves to its place.
   ui.Offset _shift(int k, int n) {
     final c = chunks[k]!;
     return ui.Offset(_lefts[k] - c.left, (_tops[n] ?? 0) - (c.staffTops[n] ?? 0));
   }
-
-  /// The chunk bar [m] is in, if it is engraved.
-  EditChunk? _chunkOf(int m) => switch (_chunkIndexOf(m)) { final k? => chunks[k], null => null };
 
   /// Which of [chunks] bar [m] is in, if it is engraved.
   int? _chunkIndexOf(int m) {
@@ -220,10 +234,10 @@ class EditGalley {
   }
 
   /// Whether chunk [k] has anything to draw between [left] and [right] (galley units): its own
-  /// bars, or what runs on from them.
+  /// bars, or what runs on from them either side.
   bool _inView(int k, double left, double right) {
     final c = chunks[k];
-    return c != null && _lefts[k] <= right && _lefts[k] + c.width + c.spill >= left;
+    return c != null && _lefts[k] - c.leftSpill <= right && _lefts[k] + c.width + c.spill >= left;
   }
 
   /// Draws what of it lies in [visible] (galley units), in [ink], and [selected] in [accent].
@@ -233,10 +247,13 @@ class EditGalley {
     for (var k = 0; k < chunks.length; k++) {
       if (!_inView(k, visible.left, visible.right)) continue;
       final c = chunks[k]!;
-      for (final layer in c.list.staves) {
+      final staffLayers = c.list.staves;
+      for (var s = 0; s < staffLayers.length; s++) {
+        final layer = staffLayers[s];
         final shift = _shift(k, layer.info.n);
         final top = layer.info.top + shift.dy;
-        if (top - staffSpace * 12 > visible.bottom || top + layer.info.height + staffSpace * 12 < visible.top) continue;
+        final bottom = top + layer.info.height;
+        if (top - staffSpace * 20 > visible.bottom || bottom + staffSpace * 20 < visible.top) continue;
         canvas
           ..save()
           ..translate(shift.dx, shift.dy);
@@ -258,6 +275,35 @@ class EditGalley {
           if (c.owns(item)) item.paint(canvas);
         }
         canvas.restore();
+        // Continuous connecting barlines between staves of a grand staff or bracketed group,
+        // stretched to match the galley's unified inter-staff gap.
+        if (s + 1 < staffLayers.length) {
+          final next = staffLayers[s + 1];
+          final chunkBottom = layer.info.top + layer.info.height;
+          final chunkGap = next.info.top - chunkBottom;
+          final nextGalleyTop = _tops[next.info.n];
+          if (chunkGap > 0.5 && nextGalleyTop != null) {
+            final galleyGap = nextGalleyTop - bottom;
+            if (galleyGap > 0.5 && bottom <= visible.bottom && nextGalleyTop >= visible.top) {
+              final bridging = [
+                for (final item in c.list.barlines.itemsIn(left, right))
+                  if (c.owns(item) && item.bounds.top < chunkBottom + 1 && item.bounds.bottom > next.info.top - 1) item,
+              ];
+              if (bridging.isNotEmpty) {
+                canvas
+                  ..save()
+                  ..clipRect(ui.Rect.fromLTRB(visible.left, bottom - 0.5, visible.right, nextGalleyTop + 0.5))
+                  ..translate(shift.dx, bottom)
+                  ..scale(1.0, galleyGap / chunkGap)
+                  ..translate(0, -chunkBottom);
+                for (final item in bridging) {
+                  item.paint(canvas);
+                }
+                canvas.restore();
+              }
+            }
+          }
+        }
       }
     }
     canvas.restore();
@@ -271,12 +317,15 @@ class EditGalley {
     canvas.saveLayer(visible, ui.Paint()..colorFilter = ui.ColorFilter.mode(color, ui.BlendMode.srcIn));
     canvas.translate(by.dx, by.dy);
     final left = visible.left - by.dx, right = visible.right - by.dx;
+    final topCull = visible.top - by.dy - staffSpace * 20, bottomCull = visible.bottom - by.dy + staffSpace * 20;
     for (var k = 0; k < chunks.length; k++) {
       if (!_inView(k, left, right)) continue;
       final c = chunks[k]!;
       void paint(Iterable<({int staff, DisplayItem item})> drawn) {
         for (final (:staff, :item) in drawn) {
           if (!c.owns(item)) continue;
+          final sTop = _tops[staff];
+          if (sTop != null && (sTop > bottomCull || sTop + staffHeight(staff) < topCull)) continue;
           final shift = _shift(k, staff);
           canvas
             ..save()
@@ -302,19 +351,28 @@ class EditGalley {
   }
 
   /// The tagged element at [p] (galley units): the smallest outline around it, else the nearest
-  /// within a staff space.
-  String? hitTest(ui.Offset p) {
+  /// within [pad] + [reach] staff spaces. Searches every chunk whose own ink (including spill)
+  /// reaches [p], and scores outside hits by distance to the rect's nearest edge rather than its
+  /// centre.
+  String? hitTest(ui.Offset p, {double pad = 0.25, double reach = 0.75}) {
     String? best;
     double bestScore = double.infinity;
-    final k = _chunkAtX(p.dx);
-    for (final j in {k, k - 1, k + 1}) {
-      if (j < 0 || j >= chunks.length || chunks[j] == null) continue;
+    final margin = staffSpace * (pad + reach);
+    for (var j = 0; j < chunks.length; j++) {
+      if (!_inView(j, p.dx - margin, p.dx + margin)) continue;
       for (final MapEntry(key: id, value: outlines) in chunks[j]!.outlines.entries) {
         for (final (:staff, :rect) in outlines) {
-          final r = rect.shift(_shift(j, staff)).inflate(staffSpace * 0.25);
-          if (!r.inflate(staffSpace * 0.75).contains(p)) continue;
+          final r = rect.shift(_shift(j, staff)).inflate(staffSpace * pad);
+          if (!r.inflate(staffSpace * reach).contains(p)) continue;
           final inside = r.contains(p);
-          final distance = inside ? 0.0 : (r.center - p).distance;
+          final double distance;
+          if (inside) {
+            distance = 0.0;
+          } else {
+            final dx = p.dx < r.left ? r.left - p.dx : p.dx > r.right ? p.dx - r.right : 0.0;
+            final dy = p.dy < r.top ? r.top - p.dy : p.dy > r.bottom ? p.dy - r.bottom : 0.0;
+            distance = math.sqrt(dx * dx + dy * dy);
+          }
           final score = inside ? r.width * r.height : 1e12 + distance;
           if (score < bestScore) {
             bestScore = score;
@@ -399,6 +457,7 @@ class EditGalley {
 
   /// The bar at [x], its layout and where [x] is in it (in its chunk's drawing); null: none.
   ({int bar, MeasureLayout m, double local})? _barAtX(double x) {
+    if (chunks.isEmpty) return null;
     final k = _chunkAtX(x);
     final c = chunks[k];
     if (c == null) return null;
@@ -430,7 +489,7 @@ class EditGalley {
 
   /// Where in bar [m] time [t] is drawn: at a note starting then, else between its neighbours.
   double? xOf(int m, Frac t) {
-    final c = _chunkOf(m), layout = c?.measure(m);
+    final k = _chunkIndexOf(m), c = k == null ? null : chunks[k], layout = c?.measure(m);
     if (c == null || layout == null) return null;
     final time = t.toDouble();
     final points = _points(layout);
@@ -446,7 +505,7 @@ class EditGalley {
         break;
       }
     }
-    return x - c.left + _lefts[chunks.indexOf(c)];
+    return x - c.left + _lefts[k!];
   }
 
   /// A bar's left and right barlines, galley units.
