@@ -589,6 +589,75 @@ class AudioEngine {
     }
     return data.buffer.asUint8List();
   }
+
+  // MARK: Pitch audition
+
+  static Future<AudioSource>? _auditionTone;
+  static bool _auditionFailed = false;
+
+  /// Plays one or more MIDI pitches (up to 8 simultaneously) using a lightweight synthesized tone
+  /// so score editing gives immediate concert-pitch feedback. Fails silently without an audio device.
+  static void auditionPitches(Iterable<int> midis) {
+    final pitches = midis.where((m) => m >= 21 && m <= 108).take(8).toList();
+    if (pitches.isEmpty) return;
+    if (_auditionFailed && SoLoud.instance.isInitialized) {
+      _auditionTone = null;
+      _auditionFailed = false;
+    }
+    _auditionTone ??= () async {
+      try {
+        await _ensureInitialized();
+        return await SoLoud.instance.loadMem('audition-a4.wav', toneWav(440));
+      } catch (_) {
+        _auditionFailed = true;
+        rethrow;
+      }
+    }();
+    final volume = 0.36 / math.sqrt(pitches.length);
+    unawaited(_auditionTone!.then((source) {
+      for (final midi in pitches) {
+        final handle = SoLoud.instance.play(source, volume: volume, paused: true);
+        SoLoud.instance.setRelativePlaySpeed(handle, math.pow(2.0, (midi - 69) / 12.0).toDouble());
+        SoLoud.instance.setPause(handle, false);
+      }
+    }, onError: (_) {}));
+  }
+
+  /// A 16-bit mono WAV: warm fundamental + soft 2nd/3rd harmonics at [hertz], decaying over 300 ms.
+  @visibleForTesting
+  static Uint8List toneWav(double hertz) {
+    const rate = 44100, length = rate * 300 ~/ 1000;
+    final data = ByteData(44 + length * 2);
+    void text(int at, String s) {
+      for (var i = 0; i < s.length; i++) {
+        data.setUint8(at + i, s.codeUnitAt(i));
+      }
+    }
+
+    text(0, 'RIFF');
+    data.setUint32(4, 36 + length * 2, Endian.little);
+    text(8, 'WAVE');
+    text(12, 'fmt ');
+    data
+      ..setUint32(16, 16, Endian.little)
+      ..setUint16(20, 1, Endian.little)
+      ..setUint16(22, 1, Endian.little)
+      ..setUint32(24, rate, Endian.little)
+      ..setUint32(28, rate * 2, Endian.little)
+      ..setUint16(32, 2, Endian.little)
+      ..setUint16(34, 16, Endian.little);
+    text(36, 'data');
+    data.setUint32(40, length * 2, Endian.little);
+    for (var i = 0; i < length; i++) {
+      final t = i / rate;
+      final attack = math.min(1.0, t / 0.004);
+      final env = attack * math.exp(-t / 0.095);
+      final w = 2 * math.pi * hertz * t;
+      final v = (math.sin(w) + 0.35 * math.sin(2 * w) + 0.12 * math.sin(3 * w)) / 1.47 * env;
+      data.setInt16(44 + i * 2, (v * 32767).round().clamp(-32768, 32767), Endian.little);
+    }
+    return data.buffer.asUint8List();
+  }
 }
 
 /// [use] given [count] samples of the recording at [path] from [from] to [to] seconds (-1:

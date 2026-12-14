@@ -7215,3 +7215,31 @@ msgstr ""
 #: lib/main.dart
 msgid "Couldn’t listen for Attacca: {problem}"
 msgstr ""
+
+#: lib/app_menus.dart
+msgid "Edit Score…"
+msgstr ""
+
+#: lib/score_editor.dart
+msgid "Audition Notes"
+msgstr ""
+
+#: lib/score_editor.dart
+msgid "Double Flat"
+msgstr ""
+
+#: lib/score_editor.dart
+msgid "Double Sharp"
+msgstr ""
+
+#: lib/score_editor.dart
+msgid "Cautionary Accidental (⇧P)"
+msgstr ""
+
+#: lib/score_editor.dart
+msgid "Flip (⇧F)"
+msgstr ""
+
+#: lib/score_editor.dart
+msgid "Next Voice (⇧V)"
+msgstr ""

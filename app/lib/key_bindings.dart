@@ -195,6 +195,7 @@ enum KeyCommand {
   // A key of its own, as Delete's: greyed out while a field has the keyboard, so `\` types there.
   cura('Cura…', 'Edit', KeyPlace.menus, [_K(_L.backslash)], editable: true),
   editMacros('Macros…', 'Edit', KeyPlace.menus, [], editable: true),
+  editScore('Edit Score…', 'Edit', KeyPlace.menus, [], editable: true),
   projectSettings('Project Settings…', 'Edit', KeyPlace.menus, [_K(_L.comma, command: true, shift: true)], editable: true),
   settings('Settings…', 'Edit', KeyPlace.menus, [_K(_L.comma, command: true)]),
   showPreview('Hide / Show Preview', 'View', KeyPlace.menus, [], editable: true),

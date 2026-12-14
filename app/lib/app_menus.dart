@@ -211,6 +211,7 @@ class AppMenus extends StatelessWidget {
           ]),
           PlatformMenuItemGroup(members: [
             ?_own('editMacros', 'Macros…'.tr, shortcut: _keyOf(KeyCommand.editMacros)),
+            ?_own('editScore', 'Edit Score…'.tr, shortcut: _keyOf(KeyCommand.editScore)),
           ]),
           // The open project's settings, then the app's; on macOS the Curator menu has the
           // app's too, with the shortcut.

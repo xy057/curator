@@ -12,6 +12,7 @@ import 'package:score_engine/score_engine.dart';
 
 import 'app_colors.dart';
 import 'app_icons.dart';
+import 'audio_track.dart' show AudioEngine;
 import 'code_view.dart';
 import 'dialog_kit.dart';
 import 'error_text.dart';
@@ -117,6 +118,24 @@ class _ScoreEditorState extends State<ScoreEditor> with DiscardGuard<ScoreEditor
   /// Grace notes are what note input puts in (Dorico's / and ⇧/): crossed through (true) or
   /// not; null: notes.
   bool? _grace;
+
+  /// Whether note entry, selection, and pitch edits audition concert pitches through SoLoud.
+  bool _audition = true;
+
+  void _auditionPitches(List<Pitch> pitches, int part, int measure, Frac time) {
+    if (!_audition || pitches.isEmpty) return;
+    final m = measure.clamp(0, score.measureCount - 1);
+    final shift = score.transpositionChromatic(part, m, time);
+    AudioEngine.auditionPitches([for (final p in pitches) p.midi + shift]);
+  }
+
+  void _auditionSelection([Iterable<String>? ids]) {
+    if (!_audition) return;
+    final events = score.eventsOf(ids ?? _selectedNotes);
+    if (events.isEmpty || events.first.isRest) return;
+    final e = events.first;
+    _auditionPitches(e.pitches, e.position.part, e.position.measure, e.position.time);
+  }
 
   /// Notes copied, kept while the app runs (across scores).
   static CopiedMusic? _clipboard;
@@ -469,6 +488,7 @@ class _ScoreEditorState extends State<ScoreEditor> with DiscardGuard<ScoreEditor
   void _putGrace(ScorePosition at, Pitch pitch, {bool chord = false}) {
     var ids = const <String>[];
     _edit(() => ids = score.addGrace(at, [pitch], type: _graceValue, slash: _grace ?? true, chord: chord));
+    _auditionPitches([pitch], at.part, at.measure, at.time);
     setState(() {
       _alter = null;
       if (ids.isNotEmpty) _selected = {...ids};
@@ -574,7 +594,11 @@ class _ScoreEditorState extends State<ScoreEditor> with DiscardGuard<ScoreEditor
   void _setAlter(int alter) {
     _closePopover();
     final ids = [..._selectedNotes, ..._selectedGraces];
-    if (_caret == null && ids.isNotEmpty) return _edit(() => score.setAlter(ids, alter));
+    if (_caret == null && ids.isNotEmpty) {
+      _edit(() => score.setAlter(ids, alter));
+      _auditionSelection();
+      return;
+    }
     setState(() => _alter = _alter == alter ? null : alter);
   }
 
@@ -589,7 +613,9 @@ class _ScoreEditorState extends State<ScoreEditor> with DiscardGuard<ScoreEditor
       if (chord) return _addAbove(score.eventsOf(_selectedNotes), step);
       // A rest becomes a note; a note keeps what it has (lyrics, marks, its id), only its pitch
       // changing.
-      return _edit(() => score.setStep(notes, step));
+      _edit(() => score.setStep(notes, step));
+      _auditionSelection();
+      return;
     }
     if (_grace != null) {
       // Near the grace note before it (above it, onto its chord), else the note before.
@@ -621,6 +647,13 @@ class _ScoreEditorState extends State<ScoreEditor> with DiscardGuard<ScoreEditor
         score.addToChord(e.position, pitch);
       }
     });
+    if (events.isNotEmpty) {
+      final first = events.first;
+      if (score.eventAt(first.position.part, first.position.staff, first.position.measure, first.position.time, voice: first.position.voice.voice)
+          case final updated?) {
+        _auditionPitches(updated.pitches, updated.position.part, updated.position.measure, updated.position.time);
+      }
+    }
     _alter = null;
   }
 
@@ -631,6 +664,9 @@ class _ScoreEditorState extends State<ScoreEditor> with DiscardGuard<ScoreEditor
     _edit(() => after = score.input(caret, items));
     if (after == null) return;
     final entered = score.eventBefore(after!);
+    if (entered != null && !entered.isRest) {
+      _auditionPitches(entered.pitches, entered.position.part, entered.position.measure, entered.position.time);
+    }
     setState(() {
       _alter = null;
       if (_chordMode) {
@@ -755,7 +791,7 @@ class _ScoreEditorState extends State<ScoreEditor> with DiscardGuard<ScoreEditor
 
   // MARK: Selecting
 
-  void _select(Iterable<String> ids, {bool add = false}) {
+  void _select(Iterable<String> ids, {bool add = false, bool audition = false}) {
     setState(() {
       _selected = add ? {..._selected, ...ids} : {...ids};
       if (ids.isNotEmpty) {
@@ -763,6 +799,7 @@ class _ScoreEditorState extends State<ScoreEditor> with DiscardGuard<ScoreEditor
         if (e != null) _anchor = e.position;
       }
     });
+    if (audition) _auditionSelection(ids);
     _reveal(_selectionRect());
   }
 
@@ -810,11 +847,11 @@ class _ScoreEditorState extends State<ScoreEditor> with DiscardGuard<ScoreEditor
     if (bar) {
       final m = (e.position.measure + delta).clamp(0, score.measureCount - 1);
       final first = score.eventsIn(e.position.part, m, e.position.voice).firstOrNull;
-      if (first != null) _select(first.ids, add: extend);
+      if (first != null) _select(first.ids, add: extend, audition: true);
       return;
     }
     final next = delta > 0 ? score.next(e) : score.previous(e);
-    if (next != null) _select(next.ids, add: extend);
+    if (next != null) _select(next.ids, add: extend, audition: true);
   }
 
   /// ↑/↓ outside note input: what sounds at the same time on the staff above or below (with
@@ -829,7 +866,7 @@ class _ScoreEditorState extends State<ScoreEditor> with DiscardGuard<ScoreEditor
       if (n < 1 || n > count) return;
       final (:part, :staff) = _partStaffOf(n);
       final e = score.eventAt(part, staff, p.measure, p.time);
-      if (e != null) _select(e.ids);
+      if (e != null) _select(e.ids, audition: true);
       return;
     }
     final staffNums = [for (final e in events) _staffNumber(e.position.part, e.position.staff)];
@@ -1058,6 +1095,7 @@ class _ScoreEditorState extends State<ScoreEditor> with DiscardGuard<ScoreEditor
       _putGrace(place.at, place.pitch);
     } else if (_chordMode && there != null && !there.isRest && there.position.time == place.at.time) {
       _edit(() => score.addToChord(there.position, place.pitch));
+      _auditionPitches([...there.pitches, place.pitch], there.position.part, there.position.measure, there.position.time);
       setState(() => _caret = there.position);
     } else {
       setState(() {
@@ -1219,6 +1257,7 @@ class _ScoreEditorState extends State<ScoreEditor> with DiscardGuard<ScoreEditor
       if (e != null) {
         if (!shift) _anchor = e.position;
         if (_caret != null) setState(() => _caret = e.position);
+        if (!e.isRest && !shift && !toggle) _auditionPitches(e.pitches, e.position.part, e.position.measure, e.position.time);
       }
       return;
     }
@@ -1628,8 +1667,14 @@ class _ScoreEditorState extends State<ScoreEditor> with DiscardGuard<ScoreEditor
         LogicalKeyboardKey.equal || LogicalKeyboardKey.add || LogicalKeyboardKey.numpadAdd => () => _zoomBy(1.2),
         LogicalKeyboardKey.minus || LogicalKeyboardKey.numpadSubtract => () => _zoomBy(1 / 1.2),
         LogicalKeyboardKey.digit0 || LogicalKeyboardKey.numpad0 => () => _zoomTo(_defaultZoom),
-        LogicalKeyboardKey.arrowUp when alt => () => _edit(() => score.transpose([..._selectedNotes, ..._selectedGraces], octaves: 1)),
-        LogicalKeyboardKey.arrowDown when alt => () => _edit(() => score.transpose([..._selectedNotes, ..._selectedGraces], octaves: -1)),
+        LogicalKeyboardKey.arrowUp when alt => () {
+              _edit(() => score.transpose([..._selectedNotes, ..._selectedGraces], octaves: 1));
+              _auditionSelection();
+            },
+        LogicalKeyboardKey.arrowDown when alt => () {
+              _edit(() => score.transpose([..._selectedNotes, ..._selectedGraces], octaves: -1));
+              _auditionSelection();
+            },
         LogicalKeyboardKey.arrowLeft when alt => () => _nudgeMarkings(-1, fine: shift),
         LogicalKeyboardKey.arrowRight when alt => () => _nudgeMarkings(1, fine: shift),
         LogicalKeyboardKey.arrowLeft => () => input ? _caretToBar(-1) : _step(-1, bar: true, extend: shift),
@@ -1641,7 +1686,11 @@ class _ScoreEditorState extends State<ScoreEditor> with DiscardGuard<ScoreEditor
       final steps = key == LogicalKeyboardKey.arrowUp ? 1 : -1;
       action = () {
         final ids = [..._selectedNotes, ..._selectedGraces];
-        if (ids.isNotEmpty) return _edit(() => score.transpose(ids, steps: steps));
+        if (ids.isNotEmpty) {
+          _edit(() => score.transpose(ids, steps: steps));
+          _auditionSelection();
+          return;
+        }
         _moveMarkings(across: -steps);
       };
     } else if (alt && (key == LogicalKeyboardKey.arrowLeft || key == LogicalKeyboardKey.arrowRight)) {
@@ -2068,6 +2117,12 @@ class _ScoreEditorState extends State<ScoreEditor> with DiscardGuard<ScoreEditor
             const ToolbarDivider(),
             ToolbarButton(icon: AppIcon.zoomOut.of(context), tooltip: 'Zoom Out'.tr, onPressed: () => _zoomBy(1 / 1.2)),
             ToolbarButton(icon: AppIcon.zoomIn.of(context), tooltip: 'Zoom In'.tr, onPressed: () => _zoomBy(1.2)),
+            ToolbarButton(
+              icon: (_audition ? AppIcon.music : AppIcon.mute).of(context),
+              tooltip: 'Audition Notes'.tr,
+              selected: _audition,
+              onPressed: () => setState(() => _audition = !_audition),
+            ),
             const ToolbarDivider(),
             // The score's length: a click asks for another (the Bars popover's =).
             Tip(
@@ -2120,9 +2175,23 @@ class _ScoreEditorState extends State<ScoreEditor> with DiscardGuard<ScoreEditor
       glyph('Flat (-)'.tr, [(0xE260, 0)], () => _setAlter(-1), selected: selAlter == -1),
       glyph('Natural (0)'.tr, [(0xE261, 0)], () => _setAlter(0), selected: selAlter == 0),
       glyph('Sharp (=)'.tr, [(0xE262, 0)], () => _setAlter(1), selected: selAlter == 1),
+      glyph('Double Flat'.tr, [(0xE264, 0)], () => _setAlter(-2), selected: selAlter == -2),
+      glyph('Double Sharp'.tr, [(0xE263, 0)], () => _setAlter(2), selected: selAlter == 2),
+      glyph(shortcut('Cautionary Accidental (⇧P)'.tr), [(0xE26A, 0), (0xE261, 0), (0xE26B, 0)],
+          !input && _selectedNotes.isNotEmpty ? () => _edit(() => score.toggleCautionary(_selectedNotes)) : null),
       glyph('Tie (T)'.tr, [(0xE1FD, 0)], canTie ? _tie : null, selected: !input && (firstNote?.tiedOn ?? false)),
       ToolbarButton(glyph: const _Slur(), tooltip: 'Slur (S)'.tr, onPressed: hasNotes ? () => _edit(() => score.toggleSlur(selIds)) : null),
       glyph('Tuplet (;)'.tr, [(0xE883, 0)], input ? () => _tuplet != null ? setState(() => _tuplet = null) : _openPopover(_Popover.tuplet) : null, selected: _tuplet != null),
+      ToolbarButton(
+        icon: AppIcon.select.of(context),
+        tooltip: shortcut('Flip (⇧F)'.tr),
+        onPressed: _selected.isNotEmpty ? () => _edit(() => score.flip(_selected)) : null,
+      ),
+      ToolbarButton(
+        icon: AppIcon.forward.of(context),
+        tooltip: shortcut('Next Voice (⇧V)'.tr),
+        onPressed: !input && _selectedNotes.isNotEmpty ? _moveSelectionVoice : null,
+      ),
       glyph('Accent ([)'.tr, [(0xE4A0, 0)], hasNotes ? () => _mark('accent') : null, selected: !input && score.hasMark(selIds, 'accent')),
       glyph('Staccato (])'.tr, [(0xE4A2, 0)], hasNotes ? () => _mark('staccato') : null, selected: !input && score.hasMark(selIds, 'staccato')),
       glyph(shortcut('Tenuto (⇧])'.tr), [(0xE4A4, 0)], hasNotes ? () => _mark('tenuto') : null, selected: !input && score.hasMark(selIds, 'tenuto')),

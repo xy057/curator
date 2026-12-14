@@ -1955,6 +1955,10 @@ convert-ly.py: warning: There was 1 error.
       final commented = musicXmlComments.format(xVal, '  ', true);
       expect(shown(commented), '  <!-- <note/> -->');
       expect(shown(musicXmlComments.format(commented, '  ', true)), '  <note/>');
+
+      final wav = AudioEngine.toneWav(440);
+      expect(ascii.decode(wav.sublist(0, 4)), 'RIFF');
+      expect(wav.length, greaterThan(44));
     }
   });
 }

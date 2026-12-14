@@ -1109,6 +1109,7 @@ class _AppWindowState extends State<AppWindow> implements PluginWindow {
           // Its key has no ⌘: not while a field has the keyboard, which types it (Cura's own too).
           'cura': open && !_typing.value && free && !customizing ? page._cura : null,
           'editMacros': open && free && !customizing ? page._editMacros : null,
+          'editScore': open && free && !customizing && !page.controller.isMidi ? page._editScore : null,
           'projectSettings': open && free && !customizing ? page._projectSettings : null,
           'showPreview': open && free && !customizing ? () => page._showPreview(!page._previewShown) : null,
           'showTimeline': open && free && !customizing ? () => page._showTimeline(!page._timelineShown) : null,
