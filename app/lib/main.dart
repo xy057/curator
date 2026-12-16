@@ -3225,11 +3225,14 @@ class _ResizeHandleState extends State<_ResizeHandle> {
   Widget build(BuildContext context) {
     final colors = context.colors;
     final active = _hover || _dragging;
+    final canInc = widget.height < widget.max, canDec = widget.height > widget.min;
     return Semantics(
       slider: true,
       value: '${widget.height.round()}',
-      onIncrease: widget.height < widget.max ? () => widget.onStep(24) : null,
-      onDecrease: widget.height > widget.min ? () => widget.onStep(-24) : null,
+      increasedValue: canInc ? '${math.min(widget.max, widget.height + 24).round()}' : null,
+      decreasedValue: canDec ? '${math.max(widget.min, widget.height - 24).round()}' : null,
+      onIncrease: canInc ? () => widget.onStep(24) : null,
+      onDecrease: canDec ? () => widget.onStep(-24) : null,
       child: MouseRegion(
         cursor: SystemMouseCursors.resizeUpDown,
         onEnter: (_) => setState(() => _hover = true),
