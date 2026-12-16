@@ -47,8 +47,10 @@ public:
     // miss), and [notePlaybackFrame] steers the shared background loader to prefetch ahead of it.
     const Page* pageFor (int64_t index) const noexcept
     {
+        if (index < 0 || !pages_)
+            return nullptr;
         const int64_t p = index / pageFrames;
-        return (pages_ && p >= 0 && p < pageCount_) ? pages_[static_cast<size_t> (p)].load (std::memory_order_acquire) : nullptr;
+        return p < pageCount_ ? pages_[static_cast<size_t> (p)].load (std::memory_order_acquire) : nullptr;
     }
     void notePlaybackFrame (int64_t index) noexcept;
 
@@ -67,6 +69,8 @@ public:
 
     int channels () const noexcept { return channels_; }
     int64_t frames () const noexcept { return frames_; }
+    // Cached speaker layout (computed on the model thread in openAccess so render() stays RT-safe).
+    const SpeakerLayout& layout () const noexcept { return layout_; }
     // Why the samples can't be had (out of memory), or empty.
     const std::string& problem () const noexcept { return problem_; }
 
@@ -75,6 +79,7 @@ private:
     int channels_ { 0 };
     int64_t frames_ { 0 };
     int64_t pageCount_ { 0 };
+    SpeakerLayout layout_ {};
     std::unique_ptr<std::atomic<Page*>[]> pages_;
     // Owns installed pages (loader thread + closeAccess only, never touched on the audio thread).
     std::vector<std::unique_ptr<Page>> ownedPages_;
@@ -233,6 +238,7 @@ private:
     std::vector<LinkAudioSource*> activeSources_;
     LinkAudioSource* loadingSource_ { nullptr };
     size_t totalCachedBytes_ { 0 };
+    bool prefetchDone_ { false };
     uint64_t lruTick_ { 1 };
     std::vector<std::unique_ptr<LinkAudioSource::Page>> retiredPages_;
     std::atomic<bool> loaderRequested_ { false };

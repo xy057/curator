@@ -456,8 +456,8 @@ public:
         {
             auto& in = data.inputs[0];
             if (const auto* context = data.processContext)
-                capturer_.process (in.channelBuffers32, in.numChannels, data.numSamples, (context->state & Vst::ProcessContext::kPlaying) != 0,
-                                   context->projectTimeSamples);
+                capturer_.process (in.channelBuffers32, in.channelBuffers32 ? in.numChannels : 0, data.numSamples,
+                                   (context->state & Vst::ProcessContext::kPlaying) != 0, context->projectTimeSamples);
         }
         passThrough (data);
         return kResultTrue;
