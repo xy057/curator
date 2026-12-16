@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:score_engine/score_engine.dart' show ChapterCue;
@@ -449,7 +450,7 @@ class _ScrubberPainter extends CustomPainter {
       old.knobFill != knobFill ||
       old.knobOutline != knobOutline ||
       old.notchColor != notchColor ||
-      old.notches.length != notches.length;
+      !listEquals(old.notches, notches);
 }
 
 /// Mute button with an expandable mini volume slider on desktop widths.
@@ -478,6 +479,26 @@ class _VolumeControlState extends State<VolumeControl> {
   bool _hovered = false, _dragging = false;
 
   void _updateActive() => widget.onActiveChanged(_dragging || (_hovered && widget.showSlider));
+
+  @override
+  void didUpdateWidget(VolumeControl old) {
+    super.didUpdateWidget(old);
+    if (old.showSlider && !widget.showSlider && (_hovered || _dragging)) {
+      _hovered = _dragging = false;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) widget.onActiveChanged(false);
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    if (_hovered || _dragging) {
+      _hovered = _dragging = false;
+      widget.onActiveChanged(false);
+    }
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {

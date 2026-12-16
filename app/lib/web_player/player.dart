@@ -186,10 +186,23 @@ class _PagePlayerState extends State<PagePlayer> with SingleTickerProviderStateM
               padding: EdgeInsets.fromLTRB(left, top, right, bottom),
               child: LayoutBuilder(builder: (context, constraints) {
                 final width = constraints.maxWidth;
-                final wide = width >= 620 + _api.buttons.length * 36;
-                final showVolumeSlider = width >= 560;
+                final pluginW = _api.buttons.fold<double>(0, (s, b) => s + (b.text != null ? 96 : 36));
+                final viewSegments = _viewSegments().length;
+                // Reserve room for scrubber + play/clock + expanded volume slider + view switch + plugins.
+                final wide = width >= 460 + (viewSegments > 1 ? viewSegments * 76 : 0) + pluginW;
+                final showVolumeSlider = width >= 560 + pluginW;
                 final showDuration = width >= 460;
                 final choices = _choices(context, showView: !wide);
+                // If choices emptied while the drawer was open, Scaffold drops endDrawer without
+                // firing onEndDrawerChanged(false): reset drawer state so plugins and auto-hide recover.
+                if (_drawerOpen && choices.isEmpty) {
+                  WidgetsBinding.instance.addPostFrameCallback((_) {
+                    if (!mounted || !_drawerOpen) return;
+                    _drawerOpen = false;
+                    _syncPinned();
+                    _c.listener?.call('options', {'open': false});
+                  });
+                }
                 return Scaffold(
                   key: _scaffold,
                   backgroundColor: paper,
@@ -502,7 +515,7 @@ class _PagePlayerState extends State<PagePlayer> with SingleTickerProviderStateM
       surfaceTintColor: Colors.transparent,
       shape: const RoundedRectangleBorder(),
       child: DecoratedBox(
-        decoration: BoxDecoration(border: Border(left: BorderSide(color: colors.line))),
+        decoration: BoxDecoration(border: BorderDirectional(start: BorderSide(color: colors.line))),
         child: SafeArea(
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Container(

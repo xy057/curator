@@ -22,6 +22,8 @@ void main() {
   // follows `#` as a screen to show (none has that name, and it stops) and writes its own there,
   // where a link may say where the page starts ("#t=83", a plugin's to read).
   ui_web.urlStrategy = null;
+  // Remove the CSS boot spinner so its infinite animation stops running once Flutter mounts.
+  web.document.getElementById('curator-boot')?.remove();
   runApp(const _PageApp());
 }
 

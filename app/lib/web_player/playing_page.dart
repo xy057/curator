@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' show Rect;
 
@@ -205,7 +206,7 @@ class PlayingPage extends ChangeNotifier {
     _audio.dispose();
     final next = loaded.timeline(page.recordings[index]);
     _hear(index, at: next.secondsAtQuarter(quarter, pass: math.min(pass, next.passes.length - 1)));
-    if (playing) _audio.play();
+    if (playing) unawaited(_audio.play().catchError((_) {}));
     notifyListeners();
     _tell('recording', {'index': index});
   }
@@ -223,7 +224,9 @@ class PlayingPage extends ChangeNotifier {
     value = value.clamp(0.0, 1.0);
     if (value == _volume) return;
     _audio.volume = _volume = value;
-    if (value > 0) _lastVolume = value;
+    // Ignore near-zero drag steps when remembering the unmute restore level so dragging to 0
+    // doesn't make Unmute restore ~1% silence.
+    if (value >= 0.08) _lastVolume = value;
     notifyListeners();
   }
 
