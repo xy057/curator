@@ -233,6 +233,10 @@ class DawLink extends ChangeNotifier {
       ({double start, double end})? played,
       void Function(double done)? progress}) async {
     final key = (document, 'capturer', capturer.id);
+    if (capturer.session._recordings[key] case final existing?) {
+      if (progress != null) existing.progress.add(progress);
+      return existing.completer.future;
+    }
     final req = '${++capturer.session._nextReq}';
     final ready = Completer<void>();
     capturer.session._ready[key] = (req: req, completer: ready);
@@ -588,8 +592,19 @@ class DawSession extends ChangeNotifier {
     _greeting?.cancel();
     _link._ungreeted.remove(this);
     _socket.destroy();
+    final ownedDocs = _documents.keys.toList();
     _fail((_) => true, 'disconnected');
     _documents.clear();
+    // Cancel any capture still running on a sibling Capturer connection for documents this session owned.
+    for (final id in ownedDocs) {
+      for (final s in _link._sameDaw(this)) {
+        if (identical(s, this)) continue;
+        for (final (_, kind, capturer) in [for (final key in s._recordings.keys) if (key.$1 == id) key]) {
+          if (kind == 'capturer') s._send({'t': 'cancel', 'document': id, 'capturer': capturer});
+        }
+        s._fail((key) => key.$1 == id, 'disconnected');
+      }
+    }
     if (_link._sessions.remove(this)) {
       _link._tellLinked();
       _link.notifyListeners();
@@ -1025,7 +1040,8 @@ abstract final class AttaccaPlugIns {
           try {
             if (to.existsSync()) await to.delete(recursive: true);
             if (old.existsSync()) await _move(old, to.path);
-          } on FileSystemException {
+          } on Object catch (e) {
+            if (e is! FileSystemException && e is! AttaccaInUse) rethrow;
             kept = kept || old.existsSync();
           }
         }
