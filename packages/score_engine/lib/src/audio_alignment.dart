@@ -193,19 +193,18 @@ abstract final class AudioAlignment {
     final scoreUnit = _unit(score.sounding, heard);
     final scoreOnsets = _onsets(_compressed(score.onsets, heard), heard);
 
-    // Detect global pitch shift / tuning offset (e.g. Baroque A=415 Hz = -1 st) in [-6, +6].
-    final shift = _detectShift(sounding, starting, heard, scoreUnit, scoreOnsets, score.sounding);
-    if (shift != 0) {
-      sounding = _shiftKeys(sounding, heard, -shift);
-      starting = _shiftKeys(starting, heard, -shift);
-    }
+    // Detect global pitch shift / tuning offset (e.g. Baroque A=415 Hz = -1 st) in [-6, +6],
+    // reusing the computed audio feature vectors so large recordings aren't processed twice.
+    final aligned = _alignPitch(sounding, starting, heard, scoreUnit, scoreOnsets, score.sounding);
+    sounding = aligned.sounding;
+    starting = aligned.starting;
 
     final path = _Warping.path(
       scoreUnit,
-      _unit(sounding, heard),
+      aligned.audioUnit,
       heard,
       heard,
-      onsets: (scoreOnsets, _onsets(starting, heard)),
+      onsets: (scoreOnsets, aligned.audioOnsets),
       minSkip: (0.8 * frameRate).round(),
     );
 
@@ -257,7 +256,8 @@ abstract final class AudioAlignment {
       return times[lo] + (i - lo) * (times[hi] - times[lo]);
     }
 
-    // Build per-barline points and map non-tied note attack keys for refinement.
+    // Build per-barline points and map non-tied note attack keys (already in score-key space,
+    // since [sounding] and [starting] have been shifted by -shift above).
     final attackMap = _barlineAttacks(notes);
     final points = <_Point>[];
     var offset = 0.0;
@@ -265,13 +265,13 @@ abstract final class AudioAlignment {
       for (final start in measureStarts) {
         if (start < pass.start - 1e-9 || start >= pass.end - 1e-9 || (k > 0 && start <= pass.start + 1e-9)) continue;
         final p = offset + start - pass.start;
-        final attackKeys = _shiftedAttackKeys(attackMap, start, shift);
+        final attackKeys = _attackKeys(attackMap, start);
         points.add(_Point(p, SyncAnchor(start, secondsAt(p)), hasAttack: attackKeys.isNotEmpty, attackKeys: attackKeys));
       }
       offset += pass.end - pass.start;
       final next = k + 1 < passes.length ? passes[k + 1].start : null;
       final seconds = secondsAt(offset);
-      final attackKeys = next != null ? _shiftedAttackKeys(attackMap, next, shift) : const <int>[];
+      final attackKeys = next != null ? _attackKeys(attackMap, next) : const <int>[];
       points.add(_Point(offset, SyncAnchor(pass.end, seconds, jumpTo: next), keep: true, hasAttack: attackKeys.isNotEmpty, attackKeys: attackKeys));
     }
     points.first.keep = true;
@@ -407,8 +407,9 @@ abstract final class AudioAlignment {
   }
 
   /// Detects a global semitone shift in `[-6, +6]` (e.g. Baroque A=415 = -1 st) by key
-  /// histogram correlation confirmed by coarse DTW cost reduction.
-  static int _detectShift(
+  /// histogram correlation confirmed by coarse DTW cost reduction, returning the audio features
+  /// aligned into score-key space along with their unit/onset representations.
+  static ({Float32List sounding, Float32List starting, Float32List audioUnit, Float32List audioOnsets}) _alignPitch(
     Float32List audioSounding,
     Float32List audioStarting,
     int frames,
@@ -438,7 +439,11 @@ abstract final class AudioAlignment {
       return s;
     }
 
-    if (norm(aHist) == 0 || norm(sHist) == 0) return 0;
+    final audioUnit = _unit(audioSounding, frames);
+    final audioOnsets = _onsets(audioStarting, frames);
+    if (norm(aHist) == 0 || norm(sHist) == 0) {
+      return (sounding: audioSounding, starting: audioStarting, audioUnit: audioUnit, audioOnsets: audioOnsets);
+    }
 
     double simAt(int s) {
       var dot = 0.0;
@@ -459,15 +464,20 @@ abstract final class AudioAlignment {
         bestS = s;
       }
     }
-    if (bestS == 0 || bestSim <= sim0 * 1.15 || bestSim <= 0.35) return 0;
+    if (bestS == 0 || bestSim <= sim0 * 1.15 || bestSim <= 0.35) {
+      return (sounding: audioSounding, starting: audioStarting, audioUnit: audioUnit, audioOnsets: audioOnsets);
+    }
 
-    final c0 = _Warping.coarseCost(scoreUnit, _unit(audioSounding, frames), frames, frames,
-        onsets: (scoreOnsets, _onsets(audioStarting, frames)));
+    final c0 = _Warping.coarseCost(scoreUnit, audioUnit, frames, frames, onsets: (scoreOnsets, audioOnsets));
     final shiftedSounding = _shiftKeys(audioSounding, frames, -bestS);
     final shiftedStarting = _shiftKeys(audioStarting, frames, -bestS);
-    final cS = _Warping.coarseCost(scoreUnit, _unit(shiftedSounding, frames), frames, frames,
-        onsets: (scoreOnsets, _onsets(shiftedStarting, frames)));
-    return cS < c0 * 0.90 ? bestS : 0;
+    final shiftedUnit = _unit(shiftedSounding, frames);
+    final shiftedOnsets = _onsets(shiftedStarting, frames);
+    final cS = _Warping.coarseCost(scoreUnit, shiftedUnit, frames, frames, onsets: (scoreOnsets, shiftedOnsets));
+    if (cS < c0 * 0.90) {
+      return (sounding: shiftedSounding, starting: shiftedStarting, audioUnit: shiftedUnit, audioOnsets: shiftedOnsets);
+    }
+    return (sounding: audioSounding, starting: audioStarting, audioUnit: audioUnit, audioOnsets: audioOnsets);
   }
 
   /// Shifts every frame's 88 keys by [delta] semitones (key `k` gets key `k - delta`).
@@ -497,10 +507,10 @@ abstract final class AudioAlignment {
     return map;
   }
 
-  static List<int> _shiftedAttackKeys(Map<int, Set<int>> map, double quarter, int shift) {
+  static List<int> _attackKeys(Map<int, Set<int>> map, double quarter) {
     final raw = map[(quarter * 1e4).round()];
     if (raw == null || raw.isEmpty) return const [];
-    return [for (final k in raw) if (k + shift >= 0 && k + shift < BasicPitch.keys) k + shift];
+    return raw.toList(growable: false);
   }
 
   /// Refines each non-final note-attack barline within ±45 ms using matched Basic Pitch
@@ -608,8 +618,9 @@ abstract final class AudioAlignment {
 
       split(start, end);
       final sorted = indices.toList()..sort();
+      final fixStart = start > 0;
       final fixEnd = end == points.length - 1;
-      _refitPass(points, sorted, fixEnd: fixEnd);
+      _refitPass(points, sorted, fixStart: fixStart, fixEnd: fixEnd);
       for (var k = 1; k < sorted.length; k++) {
         kept.add(points[sorted[k]]);
       }
@@ -619,40 +630,49 @@ abstract final class AudioAlignment {
   }
 
   /// Solves the tridiagonal weighted least-squares normal equations for the piecewise-linear
-  /// anchor times at [idx] within one pass. Falls back if monotonicity would be broken.
-  static void _refitPass(List<_Point> points, List<int> idx, {required bool fixEnd}) {
+  /// anchor times at [idx] within one pass. Fixed endpoints ([fixStart]/[fixEnd]) stay anchored
+  /// so shared repeat boundaries aren't overwritten by later passes. Falls back if monotonicity
+  /// would be broken.
+  static void _refitPass(List<_Point> points, List<int> idx, {required bool fixStart, required bool fixEnd}) {
     final n = idx.length;
     if (n < 2) return;
-    final m = fixEnd ? n - 1 : n;
+    final k0 = fixStart ? 1 : 0;
+    final k1 = fixEnd ? n - 2 : n - 1;
+    final m = k1 - k0 + 1;
     if (m <= 0) return;
 
     final d = Float64List(m), u = Float64List(math.max(0, m - 1)), l = Float64List(math.max(0, m - 1)), b = Float64List(m);
-    for (var k = 0; k < m; k++) {
-      d[k] = 1e-6;
-      b[k] = 1e-6 * points[idx[k]].anchor.seconds;
+    for (var j = 0; j < m; j++) {
+      d[j] = 1e-6;
+      b[j] = 1e-6 * points[idx[k0 + j]].anchor.seconds;
     }
 
+    final tStart = points[idx.first].anchor.seconds;
     final tEnd = points[idx.last].anchor.seconds;
     for (var seg = 0; seg < n - 1; seg++) {
       final a = idx[seg], z = idx[seg + 1];
       final pa = points[a].performed, span = points[z].performed - pa;
       if (span <= 1e-9) continue;
+      final u0 = seg - k0, u1 = seg + 1 - k0;
       for (var r = a; r <= z; r++) {
         if (r == z && seg < n - 2) continue; // avoid double-counting interior knots
         final w = points[r].hasAttack ? 1.0 : 0.25;
         final frac = ((points[r].performed - pa) / span).clamp(0.0, 1.0);
         final c0 = 1.0 - frac, c1 = frac;
-        final tr = points[r].anchor.seconds;
-        d[seg] += w * c0 * c0;
-        b[seg] += w * c0 * tr;
-        if (seg + 1 < m) {
-          d[seg + 1] += w * c1 * c1;
-          b[seg + 1] += w * c1 * tr;
-          u[seg] += w * c0 * c1;
-          l[seg] += w * c0 * c1;
-        } else {
-          // seg + 1 == n - 1 and fixEnd == true: t_{n-1} is fixed at tEnd.
-          b[seg] -= w * c0 * c1 * tEnd;
+        var rhs = points[r].anchor.seconds;
+        if (u0 < 0) rhs -= c0 * tStart;
+        if (u1 >= m) rhs -= c1 * tEnd;
+        if (u0 >= 0 && u0 < m) {
+          d[u0] += w * c0 * c0;
+          b[u0] += w * c0 * rhs;
+        }
+        if (u1 >= 0 && u1 < m) {
+          d[u1] += w * c1 * c1;
+          b[u1] += w * c1 * rhs;
+        }
+        if (u0 >= 0 && u1 < m) {
+          u[u0] += w * c0 * c1;
+          l[u0] += w * c0 * c1;
         }
       }
     }
@@ -669,14 +689,16 @@ abstract final class AudioAlignment {
       solved[k] = (b[k] - u[k] * solved[k + 1]) / d[k];
     }
 
-    // Verify bounds and strict monotonicity before applying.
-    if (solved[0] < 0) solved[0] = 0;
+    // Verify finiteness, bounds, and strict monotonicity before applying.
+    if (!solved[0].isFinite) return;
+    if (!fixStart && solved[0] < 0) solved[0] = 0;
+    if (fixStart && solved[0] <= tStart + 0.015) return;
     for (var k = 1; k < m; k++) {
       if (!solved[k].isFinite || solved[k] <= solved[k - 1] + 0.015) return;
     }
     if (fixEnd && tEnd <= solved[m - 1] + 0.015) return;
     for (var k = 0; k < m; k++) {
-      points[idx[k]].anchor = points[idx[k]].anchor.at(solved[k]);
+      points[idx[k0 + k]].anchor = points[idx[k0 + k]].anchor.at(solved[k]);
     }
   }
 
@@ -728,7 +750,12 @@ abstract final class AudioAlignment {
       }
     }
     final loud = math.max(1e-12, _percentile(totals, 0.95));
-    return Float32List.fromList([for (final e in values) math.log(1 + 100 * e / loud)]);
+    final out = Float32List(values.length);
+    final scale = 100.0 / loud;
+    for (var i = 0; i < values.length; i++) {
+      out[i] = math.log(1 + scale * values[i]);
+    }
+    return out;
   }
 
   /// [values]' frames as unit vectors; a silent frame is every key alike.
@@ -1021,7 +1048,8 @@ abstract final class _Warping {
 
     final out = <int>[];
     var i = n - 1, j = jEnd;
-    while (true) {
+    backtrack:
+    while (i >= 0 && j >= lo[i] && j <= hi[i]) {
       out
         ..add(j)
         ..add(i);
@@ -1048,7 +1076,7 @@ abstract final class _Warping {
         case 4:
           j--;
         default:
-          break;
+          break backtrack;
       }
     }
     return (path: Int32List.fromList(out.reversed.toList()), cost: totalCost);

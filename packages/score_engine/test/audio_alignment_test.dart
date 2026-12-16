@@ -94,14 +94,44 @@ void main() {
       }
     }
 
-    // Global transposition (-1 semitone / Baroque A=415 Hz).
+    // Global transposition (-1 semitone / Baroque A=415 Hz) with tight sub-frame barline refinement.
     {
       double tAt(double q) => 1.0 + q * 0.6;
       final got = AudioAlignment.anchors(audio: heardFrames(renderShort(shortNotes, tAt, shift: -1), rate.toDouble()), notes: shortNotes, measureStarts: shortStarts, passes: const [ScorePass(0, 30)]);
       final m = SyncMap(measureStarts: shortStarts, defaultTempo: 100)..load(got);
       for (final q in shortStarts) {
-        expect(m.secondsAtQuarter(q), closeTo(tAt(q), 0.12), reason: 'shift -1 q=$q');
+        expect(m.secondsAtQuarter(q), closeTo(tAt(q), 0.08), reason: 'shift -1 q=$q');
       }
+    }
+
+    // Repeat with sharp tempo jump right across the repeat boundary keeps anchors monotonic and accurate.
+    {
+      const repPasses = [ScorePass(0, 15), ScorePass(0, 30)];
+      double tAt(double p) => p <= 15 ? 0.8 + p * 0.8 : 0.8 + 15 * 0.8 + (p - 15) * 0.4;
+      final total = tAt(45.0) + 0.6;
+      final out = Float32List((total * rate).ceil());
+      var off = 0.0;
+      for (final pass in repPasses) {
+        final held = <(String, int), double>{};
+        for (final n in shortNotes.where((n) => n.start >= pass.start && n.start < pass.end)) {
+          final origin = n.tied ? held[(n.partId, n.midi)] ?? n.start : n.start;
+          held[(n.partId, n.midi)] = origin;
+          final hz = 440 * math.pow(2, (n.midi - 69) / 12), from = tAt(off + origin), end = tAt(off + n.end);
+          for (var i = (tAt(off + n.start) * rate).round(); i < math.min(out.length, (end + 0.08) * rate); i++) {
+            final t = i / rate;
+            final level = (0.4 + 0.6 * math.exp(-2 * (t - from))) * (t > end ? math.exp(-30 * (t - end)) : 1);
+            out[i] += 0.02 * level * (math.sin(2 * math.pi * hz * t) + math.sin(4 * math.pi * hz * t) / 2);
+          }
+        }
+        off += pass.end - pass.start;
+      }
+      final got = AudioAlignment.anchors(audio: heardFrames(out, rate.toDouble()), notes: shortNotes, measureStarts: shortStarts, passes: repPasses);
+      for (var k = 1; k < got.length; k++) {
+        expect(got[k].seconds, greaterThan(got[k - 1].seconds), reason: 'repeat anchor $k monotonic');
+      }
+      final m = SyncMap(measureStarts: shortStarts, defaultTempo: 100)..load(got);
+      expect(m.secondsAtQuarter(15, pass: 0), closeTo(tAt(15), 0.12));
+      expect(m.secondsAtQuarter(15, pass: 1), closeTo(tAt(30), 0.12));
     }
 
     // Extreme 3x tempo contrast (50 -> 150 BPM) and a leading rest bar.
