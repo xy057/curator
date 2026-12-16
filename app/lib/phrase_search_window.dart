@@ -89,7 +89,11 @@ class PhraseSearchWindow extends StatefulWidget {
     shown.value = false;
     if (restoreFocus && hadFocus) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (before != null && before.context != null && before.canRequestFocus) {
+        if (before != null &&
+            before.context != null &&
+            before.canRequestFocus &&
+            before is! FocusScopeNode &&
+            (ModalRoute.of(before.context!)?.isCurrent ?? true)) {
           before.requestFocus();
         } else {
           fallback?.call();
@@ -575,21 +579,22 @@ class _PhraseSearchWindowState extends State<PhraseSearchWindow> {
           onChanged: (v) => _setOptions((e) => e.similar = v),
         ),
         const SizedBox(width: 20),
-        Flexible(
-          child: IntrinsicWidth(
-            child: AppCheckRow(value: _entry.anyKey, label: 'Any key', onChanged: (v) => _setOptions((e) => e.anyKey = v ?? false)),
-          ),
+        IntrinsicWidth(
+          child: AppCheckRow(value: _entry.anyKey, label: 'Any key', onChanged: (v) => _setOptions((e) => e.anyKey = v ?? false)),
         ),
         const SizedBox(width: 16),
-        Flexible(
-          child: IntrinsicWidth(
-            child: AppCheckRow(value: _entry.rhythm, label: 'Rhythm', onChanged: (v) => _setOptions((e) => e.rhythm = v ?? false)),
-          ),
+        IntrinsicWidth(
+          child: AppCheckRow(value: _entry.rhythm, label: 'Rhythm', onChanged: (v) => _setOptions((e) => e.rhythm = v ?? false)),
         ),
-        const Spacer(),
-        Text(
-          _count,
-          style: TextStyle(fontSize: 13, color: context.colors.textMuted),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Text(
+            _count,
+            textAlign: TextAlign.end,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: 13, color: context.colors.textMuted),
+          ),
         ),
       ]);
 

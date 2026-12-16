@@ -1141,12 +1141,12 @@ class _AppWindowState extends State<AppWindow> implements PluginWindow {
         return AppMenus(
           keys: KeyMap.of(context),
           plugins: plugins,
-          free: free,
+          free: free && !customizing,
           typing: _typing.value,
           does: does,
           recentFiles: _recent.value,
           onOpenRecent: free ? _openPath : null,
-          onClearRecent: settings.clearRecent,
+          onClearRecent: free ? settings.clearRecent : null,
           previewShown: page?._previewShown ?? true,
           timelineShown: page?._timelineShown ?? true,
           playerMapShown: settings.playerMap,
@@ -1579,8 +1579,7 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
 
   @override
   void dispose() {
-    _lilyWatcher?.dispose();
-    _lilyWatchCancel?.cancel();
+    _stopLilyWatcher();
     controller.text.unapplied.removeListener(_unappliedChanged);
     if (_unapplied case final way?) QuitGuards.remove(way.ask);
     _resumed.dispose();
@@ -2458,6 +2457,7 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
     final installed = await document.replaceScore(replacement, gone: gone); // asked again as it goes in
     way?.arrived(); // the project's own question asks from here
     if (!installed) return; // let go as it went in: nothing to say of it
+    _stopLilyWatcher();
     final warnings = replacement.score.warnings;
     if (warnings.isEmpty) return;
     // Its tab closed as it went in (closing's save question answered Save, the replacement
@@ -2594,6 +2594,7 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
           controller.discardReplacement(made);
           return false;
         }
+        if (replacement case final previous?) controller.discardReplacement(previous);
         replacement = made;
         return true;
       },
@@ -2702,6 +2703,13 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
   LilySourceWatcher? _lilyWatcher;
   DownloadCancel? _lilyWatchCancel;
 
+  void _stopLilyWatcher() {
+    _lilyWatcher?.dispose();
+    _lilyWatcher = null;
+    _lilyWatchCancel?.cancel();
+    _lilyWatchCancel = null;
+  }
+
   /// Project Info ▸ Score ▸ Export Source…: writes the LilyPond main file and included files into
   /// a chosen folder on disk.
   Future<void> _exportLilyPondSource() async {
@@ -2723,10 +2731,7 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
   /// saving it in Frescobaldi, VS Code, or Neovim automatically re-engraves and reloads here.
   Future<void> _watchLilyPondSource() async {
     if (_lilyWatcher != null) {
-      _lilyWatcher?.dispose();
-      _lilyWatcher = null;
-      _lilyWatchCancel?.cancel();
-      _lilyWatchCancel = null;
+      _stopLilyWatcher();
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Stopped watching LilyPond file.'.tr)));
       }
@@ -2734,16 +2739,21 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
     }
     final file = await openFile(acceptedTypeGroups: [_AppWindowState._lilyPondTypes]);
     if (file == null || !mounted || !controller.isLilyPond) return;
-    if (!await ensureLilyPond(context, downloadHub: widget.onDownloadHub) || !mounted) return;
-    final initial = await LilySource.readApart(file.path);
-    if (!mounted) return;
-    final watcher = LilySourceWatcher(filePath: file.path, onChanged: _reloadWatchedLilyPond);
-    await watcher.start(initial: initial);
-    _lilyWatcher = watcher;
-    if (mounted) {
+    if (!await ensureLilyPond(context, downloadHub: widget.onDownloadHub) || !mounted || !controller.isLilyPond) return;
+    await _guard(() async {
+      final initial = await LilySource.readApart(file.path);
+      if (!mounted || !controller.isLilyPond) return;
+      _stopLilyWatcher();
+      final watcher = LilySourceWatcher(filePath: file.path, onChanged: _reloadWatchedLilyPond);
+      await watcher.start(initial: initial);
+      if (!mounted || !controller.isLilyPond) {
+        watcher.dispose();
+        return;
+      }
+      _lilyWatcher = watcher;
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text('Watching “{name}” for changes.'.fill({'name': fileNameOf(file.path)}))));
-    }
+    }, title: 'Couldn’t Open Score'.tr);
   }
 
   Future<void> _reloadWatchedLilyPond(LilySource fresh) async {
@@ -2766,9 +2776,11 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
       }
       final kept = run.keep(fresh, score: picked);
       final replacement = await document.prepareReplacementWith(fresh.name, utf8.encode(fresh.text), lilypond: kept);
-      if (!mounted || cancel.cancelled) return controller.discardReplacement(replacement);
-      await controller.replaceScore(replacement);
-      if (mounted) {
+      if (!mounted || cancel.cancelled || !identical(controller.lilypond, lilypond)) {
+        return controller.discardReplacement(replacement);
+      }
+      final installed = await document.replaceScore(replacement, gone: () async => !mounted || cancel.cancelled);
+      if (installed && mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Reloaded “{name}”.'.fill({'name': fresh.name}))));
       }
     } on DownloadException {
@@ -3225,11 +3237,14 @@ class _ResizeHandleState extends State<_ResizeHandle> {
   Widget build(BuildContext context) {
     final colors = context.colors;
     final active = _hover || _dragging;
+    final canInc = widget.height < widget.max, canDec = widget.height > widget.min;
     return Semantics(
       slider: true,
       value: '${widget.height.round()}',
-      onIncrease: widget.height < widget.max ? () => widget.onStep(24) : null,
-      onDecrease: widget.height > widget.min ? () => widget.onStep(-24) : null,
+      increasedValue: canInc ? '${math.min(widget.max, widget.height + 24).round()}' : null,
+      decreasedValue: canDec ? '${math.max(widget.min, widget.height - 24).round()}' : null,
+      onIncrease: canInc ? () => widget.onStep(24) : null,
+      onDecrease: canDec ? () => widget.onStep(-24) : null,
       child: MouseRegion(
         cursor: SystemMouseCursors.resizeUpDown,
         onEnter: (_) => setState(() => _hover = true),

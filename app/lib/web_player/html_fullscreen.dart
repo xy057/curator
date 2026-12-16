@@ -14,10 +14,22 @@ class HtmlFullscreen extends ChangeNotifier implements PageFullscreen {
   late final JSFunction _onChange = ((web.Event _) => notifyListeners()).toJS;
 
   @override
-  bool get supported => web.document.fullscreenEnabled && web.document.documentElement != null;
+  bool get supported {
+    try {
+      return web.document.fullscreenEnabled && web.document.documentElement != null;
+    } catch (_) {
+      return false;
+    }
+  }
 
   @override
-  bool get active => web.document.fullscreenElement != null;
+  bool get active {
+    try {
+      return web.document.fullscreenElement != null;
+    } catch (_) {
+      return false;
+    }
+  }
 
   @override
   Future<void> toggle() async {

@@ -160,7 +160,9 @@ class _ExtensionLaneState extends State<ExtensionLane> with SingleTickerProvider
     final p = e.localPosition;
     if (drag.index != null) drag.moved |= (p - drag.downAt).distance >= dragStart;
     _moveAt(p);
-    _autoScroll.update(p, Size(_width, ExtensionLane.height));
+    if (drag.index == null || drag.moved) {
+      _autoScroll.update(p, Size(_width, ExtensionLane.height));
+    }
   }
 
   void _moveAt(Offset p) {

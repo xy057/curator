@@ -566,9 +566,22 @@
 %% Whether a score has a layout output-def (or none, which uses $defaultlayout), as opposed to a
 %% \midi-only score block which produces no SVG page and needs neither percent-marking nor unfolding.
 #(define (curator:layout-score? score)
-   (let ((defs (ly:score-output-defs score)))
-     (or (null? defs)
-         (any (lambda (od) (eq? (ly:output-def-lookup od 'output-def-kind #f) 'layout)) defs))))
+   (and (ly:score? score)
+        (let ((defs (ly:score-output-defs score)))
+          (or (null? defs)
+              (any (lambda (od) (eq? (ly:output-def-lookup od 'output-def-kind #f) 'layout)) defs)))))
+
+#(define (curator:merge-headers outer inner)
+   (cond ((not inner) outer)
+         ((not outer) inner)
+         (else
+          (let ((out inner))
+            (curator:safely
+             (let ((merged (make-module)))
+               (for-each (lambda (p) (module-define! merged (car p) (cdr p))) (ly:module->alist outer))
+               (for-each (lambda (p) (module-define! merged (car p) (cdr p))) (ly:module->alist inner))
+               (set! out merged)))
+            out))))
 
 #(define (curator:prepare score)
    (if (curator:layout-score? score)
@@ -601,7 +614,7 @@
               (lambda (part)
                 (check-scores (ly:book-scores part)
                               (or (ly:book-paper part) (ly:book-paper book))
-                              (or (ly:book-header part) (ly:book-header book))))
+                              (curator:merge-headers (ly:book-header book) (ly:book-header part))))
               (reverse (ly:book-book-parts book)))
              (if found
                  (let ((single (ly:make-book (or found-paper (ly:parser-lookup '$defaultpaper))

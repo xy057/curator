@@ -238,16 +238,25 @@ class _LilyPondEditorState extends State<LilyPondEditor> with DiscardGuard<LilyP
         },
       );
 
+  Map<String, String>? _lastAutoTexts;
+
+  void _scheduleAutoEngrave() {
+    if (!_autoEngrave || !LilyPond.installed || _updating || !_stale) return;
+    _autoTimer?.cancel();
+    _autoTimer = Timer(const Duration(milliseconds: 900), () {
+      if (mounted && _autoEngrave && _stale && _engraving == null && !_updating) unawaited(_engrave());
+    });
+  }
+
   /// A file's text or caret moved: the page shows it (Undo, Redo, the file's edited dot, the
   /// caret's notes marked). The editor tells this when it takes a file's controller too, as it is
   /// built: then after that frame.
   void _codeChanged() {
     _olderKnown = null;
-    if (_autoEngrave && LilyPond.installed && !_updating && _stale) {
-      _autoTimer?.cancel();
-      _autoTimer = Timer(const Duration(milliseconds: 900), () {
-        if (mounted && _autoEngrave && _stale && _engraving == null && !_updating) unawaited(_engrave());
-      });
+    final nowTexts = _texts();
+    if (!mapEquals(nowTexts, _lastAutoTexts)) {
+      _lastAutoTexts = nowTexts;
+      _scheduleAutoEngrave();
     }
     if (SchedulerBinding.instance.schedulerPhase != SchedulerPhase.persistentCallbacks) return _showChange();
     if (_changePending) return;
@@ -311,6 +320,8 @@ class _LilyPondEditorState extends State<LilyPondEditor> with DiscardGuard<LilyP
       }
     });
     if (run.engraved) await _read(run);
+    // If edits arrived while this engraving was running, schedule a follow-up auto-engrave.
+    if (mounted && _autoEngrave && _stale && _engraving == null && !_updating) _scheduleAutoEngrave();
   }
 
   /// [source] engraved by LilyPond here, Cancel stopping it ([_engraving]): what LilyPond said where
@@ -493,11 +504,13 @@ class _LilyPondEditorState extends State<LilyPondEditor> with DiscardGuard<LilyP
 
   @override
   void discard() {
+    _autoTimer?.cancel();
     _engraving?.cancel();
     super.discard();
   }
 
   Future<void> _cancel() async {
+    _autoTimer?.cancel();
     if (left || !await _curaMayClose()) return;
     if (!losesWork) return discard();
     if (await askToDiscard() && mounted) {
@@ -536,9 +549,10 @@ class _LilyPondEditorState extends State<LilyPondEditor> with DiscardGuard<LilyP
     final existing = _code[path];
     if (text == null) return '$path stays: removing score files is the user’s';
     if (existing == null) {
-      if (!LilyPondProject.isPath(path) || (!path.endsWith('.ily') && !path.endsWith('.ly'))) {
+      if (!LilyPondProject.isPath(path) || (!path.endsWith('.ily') && !path.endsWith('.ly')) || _pathReserved(path)) {
         return '$path is not a valid LilyPond file path (.ily or .ly)';
       }
+      if (_pathCollision(path) != null) return '$path collides with an existing file or folder in this score';
       if (_paths.length >= LilyPondProject.maxFiles) return 'the score already has the maximum number of files';
       final others = _texts();
       if (curaLilyPondGuard('', text, path: path, files: {..._paths, path}, others: others) case final refused?) return refused;
@@ -564,11 +578,13 @@ class _LilyPondEditorState extends State<LilyPondEditor> with DiscardGuard<LilyP
     if (!_curaCanEngrave) return 'LilyPond engraves only as the user chooses Engrave (or turns on Cura Verify for safe scores)';
     if (!LilyPond.installed) return 'LilyPond is not installed';
     if (_updating) return 'Update Syntax is currently running';
+    if (_engraving != null) return 'an engraving is already running';
     if (!curaLilyPondIsSafe(_texts())) {
       if (mounted) setState(() => _curaCanEngrave = false);
       return 'the score now contains custom Scheme or external file commands outside the safe subset, so engraving is the user’s';
     }
     await _engrave();
+    if (_stale) return 'engraving was cancelled or did not finish for the current text';
     return null;
   }
 
@@ -605,8 +621,31 @@ class _LilyPondEditorState extends State<LilyPondEditor> with DiscardGuard<LilyP
     _olderKnown = null;
   }
 
-  void _deleteFile(String path) {
+  bool _pathReserved(String path) => path.split('/').any((s) => s.startsWith('.curator-'));
+
+  String? _pathCollision(String path, {String? excluding}) {
+    final low = path.toLowerCase();
+    for (final existing in _code.keys) {
+      if (existing == excluding) continue;
+      final eLow = existing.toLowerCase();
+      if (low == eLow || low.startsWith('$eLow/') || eLow.startsWith('$low/')) return existing;
+    }
+    return null;
+  }
+
+  Future<void> _deleteFile(String path) async {
     if (path == _source.path) return;
+    final confirmed = await showAppDialog<bool>(
+      context: context,
+      builder: (context) => AppDialog(
+        title: Text('Delete “{name}”?'.fill({'name': path})),
+        actions: [
+          OutlinedButton(onPressed: () => Navigator.pop(context, false), child: Text('Cancel'.tr)),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: Text('Delete'.tr)),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted || !_code.containsKey(path)) return;
     setState(() {
       _paths.remove(path);
       _code.remove(path)
@@ -628,11 +667,11 @@ class _LilyPondEditorState extends State<LilyPondEditor> with DiscardGuard<LilyP
         builder: (context, setLocal) {
           void submit() {
             final clean = field.text.trim().replaceAll(r'\', '/');
-            if (!LilyPondProject.isPath(clean)) {
+            if (!LilyPondProject.isPath(clean) || _pathReserved(clean)) {
               setLocal(() => error = 'Enter a relative file path (e.g. parts/flute.ily).'.tr);
               return;
             }
-            if (clean != excluding && _code.containsKey(clean)) {
+            if (_pathCollision(clean, excluding: excluding) != null) {
               setLocal(() => error = 'A file with that name already exists.'.tr);
               return;
             }
@@ -1179,17 +1218,20 @@ class _PreviewPainter extends CustomPainter {
       if (r.overlaps(visible)) canvas.drawRRect(RRect.fromRectAndRadius(r.inflate(pad), const Radius.circular(pad)), paint);
     }
     drawing.paint(canvas, visible.inflate(2 * LilyPondScore.unit), ink);
-    // Bar number ruler above the top staff for visible measures.
+    // Bar number ruler in the reserved margin above drawing.bounds.top for visible measures.
     final measures = drawing.score.engraving.measures;
-    final topY = (drawing.score.engraving.staves.firstOrNull?.top ?? extent.top) - 2.2 * LilyPondScore.unit;
+    final topY = extent.top + 1.5 * LilyPondScore.unit;
     if (measures.isNotEmpty && topY + 2 * LilyPondScore.unit >= visible.top && topY <= visible.bottom) {
+      final firstMeasure = RegExp(r'<measure\b[^>]*>').firstMatch(drawing.score.musicXML)?.group(0) ?? '';
+      final pickup = firstMeasure.contains('implicit="yes"') || firstMeasure.contains('number="0"');
       final fontSize = 10.5 / scale;
       for (var i = 0; i < measures.length; i++) {
         final m = measures[i];
         if (m.right < visible.left) continue;
         if (m.left > visible.right) break;
+        final label = pickup ? '$i' : '${i + 1}';
         final tp = TextPainter(
-          text: TextSpan(text: '${i + 1}', style: TextStyle(fontSize: fontSize, color: ruler, fontFeatures: const [FontFeature.tabularFigures()])),
+          text: TextSpan(text: label, style: TextStyle(fontSize: fontSize, color: ruler, fontFeatures: const [FontFeature.tabularFigures()])),
           textDirection: TextDirection.ltr,
         )..layout();
         tp.paint(canvas, Offset(m.left + 0.25 * LilyPondScore.unit, topY - tp.height / 2));

@@ -615,11 +615,13 @@ class AudioEngine {
     }();
     final volume = 0.36 / math.sqrt(pitches.length);
     unawaited(_auditionTone!.then((source) {
-      for (final midi in pitches) {
-        final handle = SoLoud.instance.play(source, volume: volume, paused: true);
-        SoLoud.instance.setRelativePlaySpeed(handle, math.pow(2.0, (midi - 69) / 12.0).toDouble());
-        SoLoud.instance.setPause(handle, false);
-      }
+      try {
+        for (final midi in pitches) {
+          final handle = SoLoud.instance.play(source, volume: volume, paused: true);
+          SoLoud.instance.setRelativePlaySpeed(handle, math.pow(2.0, (midi - 69) / 12.0).toDouble());
+          SoLoud.instance.setPause(handle, false);
+        }
+      } catch (_) {}
     }, onError: (_) {}));
   }
 

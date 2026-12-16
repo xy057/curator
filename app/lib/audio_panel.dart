@@ -187,7 +187,9 @@ class _AudioLanesState extends State<AudioLanes> with SingleTickerProviderStateM
     if (!mounted) return;
     _moved |= (e.localPosition - _downAt).distance >= dragStart;
     _moveAt(e.localPosition);
-    _autoScroll.update(e.localPosition, _lanesSize);
+    if ((_dragFrom != null && _moved) || _marquee.value != null || _scrubbing) {
+      _autoScroll.update(e.localPosition, _lanesSize);
+    }
   }
 
   void _moveAt(Offset p) {
@@ -387,6 +389,7 @@ class _MidiTempoLaneState extends State<_MidiTempoLane> with SingleTickerProvide
   int _index = 0;
   bool _byDot = false, _sideways = false;
   Offset _down = Offset.zero;
+  double _downSeconds = 0;
   double _downBpm = 0;
 
   // Drawing over [_drawFrom]: the beats drawn (beats a minute by beat start), and the last point.
@@ -411,6 +414,8 @@ class _MidiTempoLaneState extends State<_MidiTempoLane> with SingleTickerProvide
   /// Ends the gesture under way (one Undo step).
   void _endEdit() {
     if (!_editing) return;
+    _autoScroll.stop();
+    _dragEscape.stop();
     c.endEdit();
     _from = _drawFrom = null;
     if (mounted) _scale.value = null;
@@ -515,6 +520,7 @@ class _MidiTempoLaneState extends State<_MidiTempoLane> with SingleTickerProvide
       _sideways = false;
       _moved = false;
       _down = e.localPosition;
+      _downSeconds = c.viewport.seconds(e.localPosition.dx);
       final t = midi.tempos[hit.index];
       _downBpm = t.quartersPerMinute / _placed.beatLength(t.quarter);
       _dragEscape.start();
@@ -530,7 +536,9 @@ class _MidiTempoLaneState extends State<_MidiTempoLane> with SingleTickerProvide
     if (!mounted) return;
     _moved |= (e.localPosition - _down).distance >= dragStart;
     _moveAt(e.localPosition);
-    _autoScroll.update(e.localPosition, _size);
+    if ((_from != null && _moved) || (_drawFrom != null && !_inserting) || _scrubbing) {
+      _autoScroll.update(e.localPosition, _size);
+    }
   }
 
   void _moveAt(Offset p) {
@@ -553,7 +561,7 @@ class _MidiTempoLaneState extends State<_MidiTempoLane> with SingleTickerProvide
       if (_sideways) {
         // Where the change is taken, as a quarter at the tempo before it (which holds up to it).
         final previous = from.tempos[_index - 1];
-        final seconds = from.secondsAt(t.quarter) + c.viewport.seconds(p.dx) - c.viewport.seconds(_down.dx);
+        final seconds = from.secondsAt(t.quarter) + c.viewport.seconds(p.dx) - _downSeconds;
         quarter = previous.quarter + (seconds - from.secondsAt(previous.quarter)) * previous.quartersPerMinute / 60;
         if (!isCommandPressed) quarter = _placed.snap(quarter);
         // Past a neighbour it stops at the beat this side of it, rather than going back.

@@ -415,9 +415,9 @@ class _Gaps {
 /// and no `\include` outside [texts]. When true, LilyPond can be safely invoked to verify edits.
 bool curaLilyPondIsSafe(Map<String, String> texts) {
   final files = texts.keys.toSet();
+  // Each file is checked individually; passing `others` would re-check every other file N times (O(N^2)).
   for (final MapEntry(key: path, value: text) in texts.entries) {
-    final others = {for (final e in texts.entries) if (e.key != path) e.key: e.value};
-    if (curaLilyPondGuard('', text, path: path, files: files, others: others) != null) return false;
+    if (curaLilyPondGuard('', text, path: path, files: files) != null) return false;
   }
   return true;
 }

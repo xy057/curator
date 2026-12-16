@@ -1014,11 +1014,14 @@ class _Reader {
   Map<int, ({int semitones, int steps})> _transpositions(int line, int Function(Frac) barOf) {
     final out = <int, ({int semitones, int steps})>{};
     ({int semitones, int steps}) current = (semitones: 0, steps: 0);
+    var seenNote = false;
     for (final r in records) {
       if ((r['t'] != 'NoteHead' && r['t'] != 'TabNoteHead') || _int(r['l']) != line || r['cn'] == 'CueVoice') continue;
       final parsed = _parseTransposition(r['tr']) ?? (semitones: 0, steps: 0);
+      final firstNote = !seenNote;
+      seenNote = true;
       if (parsed.semitones == current.semitones && parsed.steps == current.steps) continue;
-      final bar = out.isEmpty && current.semitones == 0 ? 0 : barOf(_moment(r));
+      final bar = firstNote ? 0 : barOf(_moment(r));
       out[bar] = parsed;
       current = parsed;
     }
@@ -1910,9 +1913,9 @@ class _MusicXmlWriter {
         out.write('<direction placement="above" id="ly-mark-$c"><direction-type><rehearsal>${xmlEscaped(text)}</rehearsal>'
             '</direction-type>$at</direction>\n');
       case 'tempo':
-        final wpm = _whole(d['wpm']);
-        if (wpm == null || wpm <= Frac.zero) return;
-        out.write('<direction>$at<sound tempo="${_number(wpm.toDouble() * 4)}"/></direction>\n');
+        final wpm = _whole(d['wpm'])?.toDouble() ?? (d['wpm'] is num ? (d['wpm'] as num).toDouble() : double.tryParse('${d['wpm'] ?? ''}'.trim()));
+        if (wpm == null || !wpm.isFinite || wpm <= 0) return;
+        out.write('<direction>$at<sound tempo="${_number(wpm * 4)}"/></direction>\n');
       case 'TextScript' || 'TextMark' || 'SectionLabel':
         if (text.isEmpty) return;
         out.write('<direction placement="above" id="ly-text-$c"><direction-type><words>${xmlEscaped(text)}</words></direction-type>'
@@ -2061,7 +2064,7 @@ typedef LilyPondEntry = ({int index, String title, String piece, List<String> pa
 /// keeps one of them ([pick]), as the file's first score, which is what [LilyPondScore.read] reads
 /// (a Curator before reads it so too), with which it was beside it.
 class LilyPondBook {
-  LilyPondBook._(this.scores, this._pages, this._lines, this._titles, this._picked);
+  LilyPondBook._(this.scores, this._pages, this._lines, this._titles, this._picked, this._pickedTop);
 
   /// The scores, in the file's order.
   final List<LilyPondEntry> scores;
@@ -2070,6 +2073,7 @@ class LilyPondBook {
   final List<(int?, String)> _lines; // each line of the data file but titles, with the score it is of (null: none)
   final Map<int, String> _titles; // a score (its lines' number) → its titles' line
   final int? _picked; // the place of a kept score's (its lines' 0)
+  final int? _pickedTop; // its 0-based layout-score position, preserved across selective re-engravings
 
   /// The data file's line saying which score a kept one was in its file (and optionally its 0-based
   /// layout-score position for selective re-engraving).
@@ -2083,11 +2087,12 @@ class LilyPondBook {
   /// settings wrote beside them; a score with no page of its own isn't one of [scores].
   factory LilyPondBook.read(List<String> pages, String data) {
     final lines = <(int?, String)>[], titleLines = <(int, String)>[];
-    int? picked;
+    int? picked, pickedTop;
     final grobs = <int, int>{}; // a grob's number → its score
     for (final line in const LineSplitter().convert(data)) {
       if (_pickedLine.firstMatch(line) case final m?) {
         picked = int.parse(m[1]!);
+        if (m[2] != null) pickedTop = int.parse(m[2]!);
         continue;
       }
       final m = _scoreOf.firstMatch(line);
@@ -2144,7 +2149,7 @@ class LilyPondBook {
       // (A bar is said to start where the piece ends, too.)
       entries.add((index: place(score), title: title, piece: piece, parts: parts, bars: bars.length - (bars.contains(end) ? 1 : 0)));
     }
-    return LilyPondBook._(entries, byPlace, lines, titles, picked);
+    return LilyPondBook._(entries, byPlace, lines, titles, picked, pickedTop);
   }
 
   static Map<Object?, Object?>? _decoded(String line) {
@@ -2181,11 +2186,12 @@ class LilyPondBook {
     if (scores.isEmpty) return null;
     final pos = scores.indexWhere((e) => e.index == index);
     final chosen = pos >= 0 ? scores[pos].index : scores.first.index;
-    final top = pos >= 0 ? pos : 0;
+    final top = _picked != null && chosen == _picked && _pickedTop != null ? _pickedTop : (pos >= 0 ? pos : 0);
     final own = _picked != null && chosen == _picked ? 0 : chosen; // its lines' score
     final out = StringBuffer();
     if (chosen != 0) {
-      out.writeln(top != chosen && scores.length > 1 ? '{"t":"picked","s":-1,"index":$chosen,"top":$top}' : '{"t":"picked","s":-1,"index":$chosen}');
+      final keepTop = top != chosen && (scores.length > 1 || _pickedTop != null);
+      out.writeln(keepTop ? '{"t":"picked","s":-1,"index":$chosen,"top":$top}' : '{"t":"picked","s":-1,"index":$chosen}');
     }
     if (_titles[own] case final line?) out.writeln(line.replaceFirst(_scoreOf, '{"t":"titles","s":0'));
     for (final (score, line) in _lines) {

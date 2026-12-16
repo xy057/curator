@@ -225,15 +225,20 @@ List<LilyGroup> readLilyPondSvg(String svg, {required double unit}) {
   final invisibleStack = <bool>[false];
   LilyGroup? group;
   // The text being read (its attributes, matrix, current pen position, and spans), until `</text>`.
-  ({Map<String, String> attributes, _Matrix matrix, double x, double y, StringBuffer text, bool positioned})? reading;
+  ({Map<String, String> attributes, _Matrix matrix, StringBuffer text})? reading;
+  var readX = 0.0, readY = 0.0;
   Map<String, String>? spanAttrs;
-  void flushText(Map<String, String> attrs) {
+  void flushText(Map<String, String> attrs, {bool advance = false}) {
     final cur = reading;
     if (cur == null) return;
     final text = cur.text.toString().replaceAll('\n', ' ');
     cur.text.clear();
     if (text.trim().isNotEmpty) {
-      group?.shapes.add(_text(text, attrs, cur.matrix, x: cur.x, y: cur.y));
+      group?.shapes.add(_text(text, attrs, cur.matrix, x: readX, y: readY));
+      if (advance) {
+        final localSize = double.tryParse(attrs['font-size'] ?? '') ?? 2.2;
+        readX += text.length * localSize * 0.55;
+      }
     }
   }
 
@@ -251,29 +256,18 @@ List<LilyGroup> readLilyPondSvg(String svg, {required double unit}) {
         }
         if (localName == 'a' && group != null && group.sourceLine == null) _link(group, a['href'] ?? '');
         if (group != null && !isInvisible) {
-          if (_shape(localName, a, matrix, inheritedWhite: isWhite) case final shape?) group.shapes.add(shape);
+          _addShapes(group.shapes, localName, a, matrix, inheritedWhite: isWhite);
           if (localName == 'text' && !_isWhite(a['fill']) && !isWhite) {
-            reading = (
-              attributes: a,
-              matrix: matrix,
-              x: double.tryParse(a['x'] ?? '') ?? 0,
-              y: double.tryParse(a['y'] ?? '') ?? 0,
-              text: StringBuffer(),
-              positioned: false,
-            );
+            readX = double.tryParse(a['x'] ?? '') ?? 0;
+            readY = double.tryParse(a['y'] ?? '') ?? 0;
+            reading = (attributes: a, matrix: matrix, text: StringBuffer());
           } else if (localName == 'tspan' && reading != null) {
             final hasPos = a.containsKey('x') || a.containsKey('y') || a.containsKey('dx') || a.containsKey('dy');
             final hasStyle = a.containsKey('font-family') || a.containsKey('font-size') || a.containsKey('font-style') || a.containsKey('font-weight');
-            if ((hasPos || hasStyle) && reading.text.isNotEmpty) flushText(spanAttrs ?? reading.attributes);
+            if ((hasPos || hasStyle) && reading.text.isNotEmpty) flushText(spanAttrs ?? reading.attributes, advance: !hasPos);
             if (hasPos) {
-              reading = (
-                attributes: reading.attributes,
-                matrix: reading.matrix,
-                x: (double.tryParse(a['x'] ?? '') ?? reading.x) + (double.tryParse(a['dx'] ?? '') ?? 0),
-                y: (double.tryParse(a['y'] ?? '') ?? reading.y) + (double.tryParse(a['dy'] ?? '') ?? 0),
-                text: reading.text,
-                positioned: true,
-              );
+              readX = (double.tryParse(a['x'] ?? '') ?? readX) + (double.tryParse(a['dx'] ?? '') ?? 0);
+              readY = (double.tryParse(a['y'] ?? '') ?? readY) + (double.tryParse(a['dy'] ?? '') ?? 0);
             }
             spanAttrs = hasStyle ? {...reading.attributes, ...a} : null;
           }
@@ -295,7 +289,7 @@ List<LilyGroup> readLilyPondSvg(String svg, {required double unit}) {
         reading.text.write(value);
       case XmlEndElementEvent(:final localName):
         if (localName == 'tspan' && reading != null && spanAttrs != null) {
-          flushText(spanAttrs);
+          flushText(spanAttrs, advance: true);
           spanAttrs = null;
         } else if (localName == 'text' && reading != null) {
           flushText(spanAttrs ?? reading.attributes);
@@ -338,9 +332,10 @@ LilyText _text(String text, Map<String, String> a, _Matrix m, {double x = 0, dou
       rotation: m.rotation,
     );
 
-/// The drawing element [name] with attributes [a] under [m], as a path; null for anything that
-/// draws nothing.
-LilyPath? _shape(String name, Map<String, String> a, _Matrix m, {bool inheritedWhite = false}) {
+/// Appends the drawing element [name] with attributes [a] under [m] as one or two [LilyPath]s
+/// (split when white fill and ink stroke appear on the same shape so whiteout doesn't erase the
+/// border); adds nothing for empty/invisible elements.
+void _addShapes(List<LilyShape> out, String name, Map<String, String> a, _Matrix m, {bool inheritedWhite = false}) {
   double n(String key, [double or = 0]) => double.tryParse(a[key] ?? '') ?? or;
   final path = _PathBuilder(m);
   switch (name) {
@@ -348,7 +343,7 @@ LilyPath? _shape(String name, Map<String, String> a, _Matrix m, {bool inheritedW
       path.data(a['d'] ?? '');
     case 'rect':
       final x = n('x'), y = n('y'), w = n('width'), h = n('height');
-      if (w <= 0 || h <= 0) return null;
+      if (w <= 0 || h <= 0) return;
       final r = math.min(math.min(n('ry', n('rx')), n('rx', n('ry'))), math.min(w, h) / 2);
       path.roundedRect(x, y, w, h, r);
     case 'line':
@@ -366,32 +361,43 @@ LilyPath? _shape(String name, Map<String, String> a, _Matrix m, {bool inheritedW
     case 'ellipse':
       path.ellipse(n('cx'), n('cy'), n('rx'), n('ry'));
     default:
-      return null;
+      return;
   }
-  if (path.ops.isEmpty) return null;
+  if (path.ops.isEmpty) return;
   bool paints(String? value) => value != null && !_isInvisible(value);
   // SVG fills what has no fill named, but a line, which has no inside.
   final fill = name != 'line' && (a['fill'] == null || paints(a['fill']));
   final stroke = paints(a['stroke']) || (name == 'line' && a['stroke'] == null);
-  if (!fill && !stroke) return null;
+  if (!fill && !stroke) return;
   bool paintsWhite(String? attr) => attr == 'currentColor' || attr == null ? inheritedWhite : _isWhite(attr);
-  final paper = (fill && paintsWhite(a['fill'])) || (!fill && stroke && paintsWhite(a['stroke']));
+  final fillWhite = fill && paintsWhite(a['fill']);
+  final strokeWhite = stroke && paintsWhite(a['stroke']);
   final da = a['stroke-dasharray'];
   final dashes = da != null ? _numbers(da) : const <double>[];
   final scale = m.scale;
-  return LilyPath(
+  final width = stroke ? n('stroke-width', 1) * scale : 0.0;
+  final flags = switch (a['stroke-linecap']) { 'round' => VBFlag.roundCap, 'square' => VBFlag.squareCap, _ => 0 } |
+      switch (a['stroke-linejoin']) { 'round' => VBFlag.roundJoin, 'bevel' => VBFlag.bevelJoin, _ => 0 };
+  final dash = dashes.isNotEmpty && dashes.first > 0 ? dashes.first * scale : 0.0;
+  final gap = dashes.length > 1 ? dashes[1] * scale : (dashes.isNotEmpty ? dashes.first * scale : 0.0);
+  if (fill && stroke && fillWhite != strokeWhite) {
+    out.add(LilyPath(path.ops, path.points, fill: true, stroke: false, rect: name == 'rect', paper: fillWhite));
+    out.add(LilyPath(path.ops, path.points,
+        fill: false, stroke: true, width: width, flags: flags, dash: dash, gap: gap, rect: name == 'rect', paper: strokeWhite));
+    return;
+  }
+  out.add(LilyPath(
     path.ops,
     path.points,
     fill: fill,
     stroke: stroke,
-    width: stroke ? n('stroke-width', 1) * scale : 0,
-    flags: switch (a['stroke-linecap']) { 'round' => VBFlag.roundCap, 'square' => VBFlag.squareCap, _ => 0 } |
-        switch (a['stroke-linejoin']) { 'round' => VBFlag.roundJoin, 'bevel' => VBFlag.bevelJoin, _ => 0 },
-    dash: dashes.isNotEmpty && dashes.first > 0 ? dashes.first * scale : 0,
-    gap: dashes.length > 1 ? dashes[1] * scale : (dashes.isNotEmpty ? dashes.first * scale : 0),
+    width: width,
+    flags: flags,
+    dash: dash,
+    gap: gap,
     rect: name == 'rect',
-    paper: paper,
-  );
+    paper: fill ? fillWhite : strokeWhite,
+  ));
 }
 
 /// Builds a path in absolute device units from SVG's commands under a matrix.

@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:score_engine/score_engine.dart' show DawDocument, DawSource;
@@ -62,17 +64,21 @@ Future<void> recordFromDaw(BuildContext context, EditorController c) async {
                 ? 'Put Attacca Capturer on the DAW’s output.'.tr
                 : 'Choose the Capturer in Attacca’s window in the DAW.'.tr);
   }
-  // Capture over all regions of the followed recording (union span when split across regions).
-  final span = document.spanOf(follow.source) ?? (start: region.start, end: region.start + region.length);
+  // Capture over all regions of the followed recording (union span when split across regions),
+  // anchored to the earliest region's songAt(0) and extended to cover moved later regions.
+  final firstRegion = document.regionsOf(follow.source).firstOrNull ?? region;
+  final span = document.spanOf(follow.source) ?? (start: firstRegion.start, end: firstRegion.start + firstRegion.length);
+  final from = math.min(firstRegion.songAt(0), span.start);
+  final length = math.max(source.seconds, span.end - from);
   await _take(
     context,
     c,
     session,
     source,
     (progress) => link.capture(session, document.id, capturer,
-        from: region.songAt(0),
-        length: source.seconds,
-        // The whole recording's length, lined up with it; every played region must be heard.
+        from: from,
+        length: length,
+        // The whole recording's length (or union span if split/moved), lined up with it.
         played: span,
         name: source.name.isEmpty ? 'Recording'.tr : source.name,
         progress: progress),

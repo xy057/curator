@@ -309,22 +309,27 @@ class FrozenZone {
       ..translate(targetLeft - native.bounds.left * scale, staffTopPx - native.staffTop * scale)
       ..scale(scale);
     for (final s in native.shapes) {
-      final color = s.paper ? style.paper : style.ink;
-      if (s.fill) canvas.drawPath(s.path, ui.Paint()..color = color);
-      if (s.stroke) {
-        canvas.drawPath(
-            s.path,
-            ui.Paint()
-              ..color = color
-              ..style = ui.PaintingStyle.stroke
-              ..strokeWidth = s.strokeWidth
-              ..strokeCap = s.flags & VBFlag.roundCap != 0
-                  ? ui.StrokeCap.round
-                  : (s.flags & VBFlag.squareCap != 0 ? ui.StrokeCap.square : ui.StrokeCap.butt)
-              ..strokeJoin = s.flags & VBFlag.roundJoin != 0
-                  ? ui.StrokeJoin.round
-                  : (s.flags & VBFlag.bevelJoin != 0 ? ui.StrokeJoin.bevel : ui.StrokeJoin.miter));
+      // FrozenZone always paints inside ScoreRenderer's BlendMode.srcIn ink layer, so whiteout
+      // shapes clear alpha (knocking out underlying staff lines) rather than painting opaque paper.
+      ui.Paint paintOf({bool isStroke = false}) {
+        final p = ui.Paint()..color = s.paper ? const ui.Color(0x00000000) : style.ink;
+        if (s.paper) p.blendMode = ui.BlendMode.clear;
+        if (isStroke) {
+          p
+            ..style = ui.PaintingStyle.stroke
+            ..strokeWidth = s.strokeWidth
+            ..strokeCap = s.flags & VBFlag.roundCap != 0
+                ? ui.StrokeCap.round
+                : (s.flags & VBFlag.squareCap != 0 ? ui.StrokeCap.square : ui.StrokeCap.butt)
+            ..strokeJoin = s.flags & VBFlag.roundJoin != 0
+                ? ui.StrokeJoin.round
+                : (s.flags & VBFlag.bevelJoin != 0 ? ui.StrokeJoin.bevel : ui.StrokeJoin.miter);
+        }
+        return p;
       }
+
+      if (s.fill) canvas.drawPath(s.path, paintOf());
+      if (s.stroke) canvas.drawPath(s.path, paintOf(isStroke: true));
     }
     canvas.restore();
   }

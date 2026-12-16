@@ -40,7 +40,7 @@ class EditChunk {
   static Future<EditChunk> engrave(EditableScore score, int from, int to, {String? resourceDirectory}) async {
     final (:xml, :lead, :trail) = score.chunk(from, to);
     final data = await Engraver.engrave(xml, resourceDirectory: resourceDirectory ?? engineResourceDirectory());
-    final list = ScoreDisplayList.build(data, const RenderStyle(), indexSources: true);
+    final list = ScoreDisplayList.build(data, const RenderStyle(paper: ui.Color(0x00000000)), indexSources: true);
     final bars = data.measures;
     double left;
     if (lead > 0 && lead < bars.length) {

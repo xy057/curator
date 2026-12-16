@@ -135,6 +135,8 @@ class _StripState extends State<_Strip> {
       return Semantics(
         label: widget.label,
         value: '${(widget.value * 100).round()}%',
+        increasedValue: '${((widget.value + 0.02).clamp(0.0, 1.0) * 100).round()}%',
+        decreasedValue: '${((widget.value - 0.02).clamp(0.0, 1.0) * 100).round()}%',
         slider: true,
         onIncrease: () => _step(0.02),
         onDecrease: () => _step(-0.02),

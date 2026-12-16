@@ -266,7 +266,7 @@ struct RegionPlay
     static RegionPlay of (const ARA::PlugIn::PlaybackRegion* region) noexcept
     {
         auto* src = region->getAudioModification ()->getAudioSource<LinkAudioSource> ();
-        return { src, layoutOf (*src, src->channels ()), region->getStartInPlaybackTime (), region->getEndInPlaybackTime (),
+        return { src, src->layout (), region->getStartInPlaybackTime (), region->getEndInPlaybackTime (),
                  region->getStartInAudioModificationTime () - region->getStartInPlaybackTime (),
                  std::max (0.0, region->getStartInAudioModificationTime ()), region->getEndInAudioModificationTime () };
     }
@@ -388,8 +388,21 @@ void LinkAudioSource::openAccess (LinkDocumentController* controller)
         std::lock_guard<std::mutex> rlock (readerMutex_);
         hostReader_ = std::move (reader);
     }
-    ownedPages_.clear ();
-    ownedPages_.resize (static_cast<size_t> (pageCount));
+    try
+    {
+        ownedPages_.clear ();
+        ownedPages_.resize (static_cast<size_t> (pageCount));
+    }
+    catch (const std::exception&)
+    {
+        {
+            std::lock_guard<std::mutex> rlock (readerMutex_);
+            hostReader_.reset ();
+        }
+        problem_ = "out of memory";
+        return;
+    }
+    const SpeakerLayout layout = layoutOf (*this, channels);
     wantedPage_.store (0, std::memory_order_relaxed);
 
     // Swap pointer directory under lockout (microseconds: no sample allocation or I/O here).
@@ -397,6 +410,7 @@ void LinkAudioSource::openAccess (LinkDocumentController* controller)
     channels_ = channels;
     frames_ = frames;
     pageCount_ = pageCount;
+    layout_ = layout;
     pages_ = std::move (dir);
     controller->letRenderersIn ();
 
@@ -444,6 +458,8 @@ void LinkAudioSource::notePlaybackFrame (int64_t index) noexcept
 {
     if (pageCount_ <= 0)
         return;
+    if (index < 0)
+        index = 0;
     const int64_t p = std::clamp<int64_t> (index / pageFrames, 0, pageCount_ - 1);
     const int64_t prev = wantedPage_.exchange (p, std::memory_order_relaxed);
     if (controller_ && (prev != p || !pageFor (index) || (p + 1 < pageCount_ && !pages_[static_cast<size_t> (p + 1)].load (std::memory_order_acquire))))
@@ -470,7 +486,7 @@ std::unique_ptr<LinkAudioSource::Page> LinkAudioSource::loadPage (int64_t page, 
     std::vector<void*> buffers (static_cast<size_t> (channels_));
     for (int c = 0; c < channels_; ++c)
     {
-        std::unique_ptr<float[]> buf (new (std::nothrow) float[static_cast<size_t> (count)]);
+        std::unique_ptr<float[]> buf (new (std::nothrow) float[static_cast<size_t> (count)] ());
         if (!buf)
             return nullptr;
         buffers[static_cast<size_t> (c)] = buf.get ();
@@ -479,7 +495,11 @@ std::unique_ptr<LinkAudioSource::Page> LinkAudioSource::loadPage (int64_t page, 
     std::lock_guard<std::mutex> rlock (readerMutex_);
     if (!hostReader_)
         return nullptr;
-    hostReader_->readAudioSamples (start, count, buffers.data ());
+    if (!hostReader_->readAudioSamples (start, count, buffers.data ()))
+    {
+        for (int c = 0; c < channels_; ++c)
+            std::memset (data->channels[static_cast<size_t> (c)].get (), 0, sizeof (float) * static_cast<size_t> (count));
+    }
     return data;
 }
 
@@ -552,7 +572,8 @@ bool LinkAudioSource::readFrames (int64_t at, int64_t count, float* const* out) 
             return false;
         for (int c = 0; c < channels_; ++c)
             ptrs[static_cast<size_t> (c)] = out[c] + done;
-        hostReader_->readAudioSamples (pos, n, ptrs.data ());
+        if (!hostReader_->readAudioSamples (pos, n, ptrs.data ()))
+            return false;
         done += n;
     }
     return true;
@@ -671,6 +692,12 @@ LinkDocumentController::LinkDocumentController (const ARA::PlugIn::PlugInEntry* 
 
 LinkDocumentController::~LinkDocumentController ()
 {
+    if (listener_ != 0)
+    {
+        client_.unlisten (listener_);
+        listener_ = 0;
+    }
+    stopExport (nullptr);
     stopLoader ();
     // (Closed already: willDestroyDocument comes first, from the host's destroyDocumentController.)
     LinkClient::release ();
@@ -681,7 +708,11 @@ void LinkDocumentController::willDestroyDocument (ARA::PlugIn::Document*) noexce
     // The host is done with the document (its interfaces are good only until now), though an
     // instance may keep this controller a while: Curator is told now and asks nothing more of
     // it, and what it asked that the DAW wasn't asked yet never is.
-    client_.unlisten (listener_);
+    if (listener_ != 0)
+    {
+        client_.unlisten (listener_);
+        listener_ = 0;
+    }
     {
         std::lock_guard<std::mutex> lock (transportMutex_);
         transport_.clear ();
@@ -800,6 +831,7 @@ void LinkDocumentController::addActiveSource (LinkAudioSource* source)
     std::lock_guard<std::mutex> lock (loaderMutex_);
     if (std::find (activeSources_.begin (), activeSources_.end (), source) == activeSources_.end ())
         activeSources_.push_back (source);
+    prefetchDone_ = false;
     if (!loader_.joinable () && !loaderStop_)
     {
         try
@@ -818,6 +850,7 @@ void LinkDocumentController::removeActiveSource (LinkAudioSource* source)
 {
     std::unique_lock<std::mutex> lock (loaderMutex_);
     activeSources_.erase (std::remove (activeSources_.begin (), activeSources_.end (), source), activeSources_.end ());
+    prefetchDone_ = false;
     // Wait until the shared loader finishes any single-page read of [source] before destroying it.
     loaderIdle_.wait (lock, [&] { return loadingSource_ != source; });
 }
@@ -826,6 +859,7 @@ void LinkDocumentController::noteFreedCacheBytes (size_t bytes)
 {
     std::lock_guard<std::mutex> lock (loaderMutex_);
     totalCachedBytes_ = totalCachedBytes_ >= bytes ? totalCachedBytes_ - bytes : 0;
+    prefetchDone_ = false;
 }
 
 void LinkDocumentController::reclaimRetired ()
@@ -863,6 +897,7 @@ void LinkDocumentController::runLoader ()
         reclaimRetired ();
         LinkAudioSource* target = nullptr;
         int64_t targetPage = -1;
+        bool isPrefetch = false;
         uint64_t tick = 0;
 
         {
@@ -888,55 +923,75 @@ void LinkDocumentController::runLoader ()
                     break;
             }
 
-            // Pass 2: if under the global memory cap, opportunistically prefetch remaining pages.
-            if (!target && totalCachedBytes_ < maxCachedBytes)
+            // Pass 2: if strictly under the global memory cap, opportunistically prefetch a page
+            // that fits in the remaining budget without ever evicting existing pages.
+            if (!target && !prefetchDone_ && totalCachedBytes_ < maxCachedBytes)
             {
                 for (LinkAudioSource* s : activeSources_)
                 {
+                    const int64_t totalFrames = s->frames ();
+                    const size_t ch = static_cast<size_t> (std::max (1, s->channels ()));
                     for (int64_t p = 0; p < s->pageCount (); ++p)
                     {
                         if (!s->isPageLoaded (p))
                         {
-                            target = s;
-                            targetPage = p;
-                            break;
+                            const int64_t pageLen = std::min (LinkAudioSource::pageFrames, totalFrames - p * LinkAudioSource::pageFrames);
+                            const size_t pageBytes = static_cast<size_t> (std::max<int64_t> (0, pageLen)) * ch * sizeof (float);
+                            if (totalCachedBytes_ + pageBytes <= maxCachedBytes)
+                            {
+                                target = s;
+                                targetPage = p;
+                                isPrefetch = true;
+                                break;
+                            }
                         }
                     }
                     if (target)
                         break;
                 }
+                if (!target)
+                    prefetchDone_ = true;
             }
 
             if (!target)
             {
                 loaderRequested_.store (false, std::memory_order_relaxed);
-                const auto wait = activeSources_.empty () ? std::chrono::milliseconds (50) : std::chrono::milliseconds (5);
+                const auto wait = activeSources_.empty () || (prefetchDone_ && retiredPages_.empty ())
+                    ? std::chrono::milliseconds (25)
+                    : std::chrono::milliseconds (5);
                 loaderWake_.wait_for (lock, wait, [&] { return loaderStop_ || loaderRequested_.load (std::memory_order_acquire); });
                 continue;
             }
 
-            // Enforce the global memory budget before reading a new page.
-            const size_t needBytes = static_cast<size_t> (LinkAudioSource::pageFrames) * static_cast<size_t> (std::max (1, target->channels ())) * sizeof (float);
-            while (totalCachedBytes_ + needBytes > maxCachedBytes)
+            // Enforce the global memory budget before reading a demand page (Pass 1 only).
+            if (!isPrefetch)
             {
-                LinkAudioSource* victim = nullptr;
-                int64_t victimPage = -1;
-                uint64_t oldest = UINT64_MAX;
-                for (LinkAudioSource* s : activeSources_)
+                const int64_t pageLen = std::min (LinkAudioSource::pageFrames, target->frames () - targetPage * LinkAudioSource::pageFrames);
+                const size_t needBytes = static_cast<size_t> (std::max<int64_t> (0, pageLen)) * static_cast<size_t> (std::max (1, target->channels ())) * sizeof (float);
+                while (totalCachedBytes_ + needBytes > maxCachedBytes)
                 {
-                    int64_t p = -1;
-                    uint64_t t = oldest;
-                    if (s->findOldestEvictable (p, t, prefetchAhead) && t < oldest)
+                    LinkAudioSource* victim = nullptr;
+                    int64_t victimPage = -1;
+                    uint64_t oldest = UINT64_MAX;
+                    for (LinkAudioSource* s : activeSources_)
                     {
-                        oldest = t;
-                        victim = s;
-                        victimPage = p;
+                        int64_t p = -1;
+                        uint64_t t = oldest;
+                        if (s->findOldestEvictable (p, t, prefetchAhead) && t < oldest)
+                        {
+                            oldest = t;
+                            victim = s;
+                            victimPage = p;
+                        }
+                    }
+                    if (!victim)
+                        break;
+                    if (auto evicted = victim->evictPage (victimPage, totalCachedBytes_))
+                    {
+                        retiredPages_.push_back (std::move (evicted));
+                        prefetchDone_ = false;
                     }
                 }
-                if (!victim)
-                    break;
-                if (auto evicted = victim->evictPage (victimPage, totalCachedBytes_))
-                    retiredPages_.push_back (std::move (evicted));
             }
 
             loadingSource_ = target;
@@ -1344,6 +1399,9 @@ void LinkDocumentController::startPendingExport ()
             return;
         job = pending_.front ();
         pending_.erase (pending_.begin ());
+        cancelExport_.store (false);
+        exporting_ = std::string (job.stem ? "track:" : "source:") + job.id;
+        exportingReq_ = job.req;
     }
     if (job.stem)
         startStem (job);
@@ -1385,37 +1443,57 @@ void LinkDocumentController::startRecording (const ExportJob& job)
     const double rate = found->getSampleRate ();
     const int64_t frames = found->frames ();
     auto write = [this, found, path, reply, sourceID, req, layout, channels, rate, frames] {
-        // Stream directly chunk-by-chunk through HostAudioReader (constant ~1 MB RAM at any length).
-        std::vector<std::vector<float>> planar (static_cast<size_t> (channels), std::vector<float> (static_cast<size_t> (chunkFrames)));
-        std::vector<float*> ptrs (static_cast<size_t> (channels));
-        for (int c = 0; c < channels; ++c)
-            ptrs[static_cast<size_t> (c)] = planar[static_cast<size_t> (c)].data ();
-        const std::string written = writeFloatWav (
-            path, channels, rate, frames, layout.mask, cancelExport_,
-            [found, channels, &layout, &planar, &ptrs] (float* block, int64_t at, int64_t n) {
-                if (!found->readFrames (at, n, ptrs.data ()))
-                {
-                    std::fill (block, block + static_cast<size_t> (n * channels), 0.0f);
-                    return;
-                }
-                for (int64_t i = 0; i < n; ++i)
-                    for (int c = 0; c < channels; ++c)
-                        block[static_cast<size_t> (i * channels + c)] = planar[static_cast<size_t> (layout.hostChannel (c))][static_cast<size_t> (i)];
-            },
-            [this, sourceID, req] (double done) {
-                client_.progress (id_, "source", sourceID, done, req);
-            });
-        if (!written.empty ())
-            reply ("path", written);
-        else
-            reply ("error", cancelExport_.load () ? "cancelled" : "unwritable");
+        try
+        {
+            // Stream directly chunk-by-chunk through HostAudioReader (constant ~1 MB RAM at any length).
+            std::vector<std::vector<float>> planar (static_cast<size_t> (channels), std::vector<float> (static_cast<size_t> (chunkFrames)));
+            std::vector<float*> ptrs (static_cast<size_t> (channels));
+            for (int c = 0; c < channels; ++c)
+                ptrs[static_cast<size_t> (c)] = planar[static_cast<size_t> (c)].data ();
+            bool readFailed = false;
+            const std::string written = writeFloatWav (
+                path, channels, rate, frames, layout.mask, cancelExport_,
+                [found, channels, &layout, &planar, &ptrs, &readFailed] (float* block, int64_t at, int64_t n) {
+                    if (readFailed || !found->readFrames (at, n, ptrs.data ()))
+                    {
+                        readFailed = true;
+                        std::fill (block, block + static_cast<size_t> (n * channels), 0.0f);
+                        return;
+                    }
+                    for (int64_t i = 0; i < n; ++i)
+                        for (int c = 0; c < channels; ++c)
+                            block[static_cast<size_t> (i * channels + c)] = planar[static_cast<size_t> (layout.hostChannel (c))][static_cast<size_t> (i)];
+                },
+                [this, sourceID, req] (double done) {
+                    client_.progress (id_, "source", sourceID, done, req);
+                });
+            if (readFailed)
+            {
+                if (!written.empty ())
+                    removeFile (written);
+                reply ("error", "unreadable");
+            }
+            else if (!written.empty ())
+                reply ("path", written);
+            else
+                reply ("error", cancelExport_.load () ? "cancelled" : "unwritable");
+        }
+        catch (const std::bad_alloc&)
+        {
+            reply ("error", "out of memory");
+        }
+        catch (const std::exception&)
+        {
+            reply ("error", "unwritable");
+        }
         busy_.store (false);
     };
     std::lock_guard<std::mutex> lock (exportMutex_);
     // (Asked by a Curator gone since it was taken up: no one waits for it.)
     if (job.asked != connection_)
         return;
-    cancelExport_.store (false);
+    if (cancelExport_.load ())
+        return reply ("error", "cancelled");
     exporting_ = "source:" + sourceID;
     exportingReq_ = req;
     busy_.store (true);
@@ -1501,57 +1579,81 @@ void LinkDocumentController::startStem (const ExportJob& job)
     const double from = job.from;
 
     auto write = [this, pieces, sources, path, reply, trackID, req, rate, channels, frames, from, wavLayout] {
-        // Stream each region chunk-by-chunk from HostAudioReader, resampled with windowed sinc
-        // and mapped from each source's own speaker layout into WAV channel order.
-        const std::string written = writeFloatWav (
-            path, channels, rate, frames, wavLayout.mask, cancelExport_,
-            [&pieces, &wavLayout, rate, channels, from] (float* block, int64_t at, int64_t n) {
-                std::fill (block, block + n * channels, 0.0f);
-                for (const auto& p : pieces)
-                {
-                    const auto [first, last] = framesWithin (p.from (), p.to (), rate, from * rate + static_cast<double> (at), n);
-                    if (first >= last)
-                        continue;
-                    const double srcRate = p.source->getSampleRate ();
-                    const int64_t srcTotal = p.source->frames ();
-                    const int srcCh = p.source->channels ();
-                    if (srcRate <= 0 || srcTotal <= 0 || srcCh <= 0)
-                        continue;
-                    const double t0 = from + static_cast<double> (at + first) / rate + p.offset;
-                    const double t1 = from + static_cast<double> (at + last - 1) / rate + p.offset;
-                    const int64_t minIdx = std::clamp<int64_t> (static_cast<int64_t> (std::floor (t0 * srcRate)) - 4, 0, srcTotal - 1);
-                    const int64_t maxIdx = std::clamp<int64_t> (static_cast<int64_t> (std::ceil (t1 * srcRate)) + 4, minIdx, srcTotal - 1);
-                    const int64_t span = maxIdx - minIdx + 1;
-                    std::vector<std::vector<float>> planar (static_cast<size_t> (srcCh), std::vector<float> (static_cast<size_t> (span)));
-                    std::vector<float*> ptrs (static_cast<size_t> (srcCh));
-                    for (int c = 0; c < srcCh; ++c)
-                        ptrs[static_cast<size_t> (c)] = planar[static_cast<size_t> (c)].data ();
-                    if (!p.source->readFrames (minIdx, span, ptrs.data ()))
-                        continue;
-                    auto readAt = [&planar, minIdx, span] (int c, int64_t idx) noexcept -> float {
-                        const int64_t rel = idx - minIdx;
-                        return (rel >= 0 && rel < span) ? planar[static_cast<size_t> (c)][static_cast<size_t> (rel)] : 0.0f;
-                    };
-                    p.mix (
-                        srcTotal, channels, wavLayout, rate, first, last, readAt,
-                        [&] (int64_t i) { return from + static_cast<double> (at + i) / rate; },
-                        [block, channels] (int64_t i, int c, float v) { block[i * channels + c] += v; });
-                }
-            },
-            [this, trackID, req] (double done) {
-                client_.progress (id_, "track", trackID, done, req);
-            });
-        if (!written.empty ())
-            reply ("path", written);
-        else
-            reply ("error", cancelExport_.load () ? "cancelled" : "unwritable");
+        try
+        {
+            // Stream each region chunk-by-chunk from HostAudioReader, resampled with windowed sinc
+            // and mapped from each source's own speaker layout into WAV channel order.
+            bool readFailed = false;
+            const std::string written = writeFloatWav (
+                path, channels, rate, frames, wavLayout.mask, cancelExport_,
+                [&pieces, &wavLayout, rate, channels, from, &readFailed] (float* block, int64_t at, int64_t n) {
+                    std::fill (block, block + n * channels, 0.0f);
+                    if (readFailed)
+                        return;
+                    for (const auto& p : pieces)
+                    {
+                        const auto [first, last] = framesWithin (p.from (), p.to (), rate, from * rate + static_cast<double> (at), n);
+                        if (first >= last)
+                            continue;
+                        const double srcRate = p.source->getSampleRate ();
+                        const int64_t srcTotal = p.source->frames ();
+                        const int srcCh = p.source->channels ();
+                        if (srcRate <= 0 || srcTotal <= 0 || srcCh <= 0)
+                            continue;
+                        const double t0 = from + static_cast<double> (at + first) / rate + p.offset;
+                        const double t1 = from + static_cast<double> (at + last - 1) / rate + p.offset;
+                        const int64_t minIdx = std::clamp<int64_t> (static_cast<int64_t> (std::floor (t0 * srcRate)) - 4, 0, srcTotal - 1);
+                        const int64_t maxIdx = std::clamp<int64_t> (static_cast<int64_t> (std::ceil (t1 * srcRate)) + 4, minIdx, srcTotal - 1);
+                        const int64_t span = maxIdx - minIdx + 1;
+                        std::vector<std::vector<float>> planar (static_cast<size_t> (srcCh), std::vector<float> (static_cast<size_t> (span)));
+                        std::vector<float*> ptrs (static_cast<size_t> (srcCh));
+                        for (int c = 0; c < srcCh; ++c)
+                            ptrs[static_cast<size_t> (c)] = planar[static_cast<size_t> (c)].data ();
+                        if (!p.source->readFrames (minIdx, span, ptrs.data ()))
+                        {
+                            readFailed = true;
+                            return;
+                        }
+                        auto readAt = [&planar, minIdx, span] (int c, int64_t idx) noexcept -> float {
+                            const int64_t rel = idx - minIdx;
+                            return (rel >= 0 && rel < span) ? planar[static_cast<size_t> (c)][static_cast<size_t> (rel)] : 0.0f;
+                        };
+                        p.mix (
+                            srcTotal, channels, wavLayout, rate, first, last, readAt,
+                            [&] (int64_t i) { return from + static_cast<double> (at + i) / rate; },
+                            [block, channels] (int64_t i, int c, float v) { block[i * channels + c] += v; });
+                    }
+                },
+                [this, trackID, req] (double done) {
+                    client_.progress (id_, "track", trackID, done, req);
+                });
+            if (readFailed)
+            {
+                if (!written.empty ())
+                    removeFile (written);
+                reply ("error", "unreadable");
+            }
+            else if (!written.empty ())
+                reply ("path", written);
+            else
+                reply ("error", cancelExport_.load () ? "cancelled" : "unwritable");
+        }
+        catch (const std::bad_alloc&)
+        {
+            reply ("error", "out of memory");
+        }
+        catch (const std::exception&)
+        {
+            reply ("error", "unwritable");
+        }
         busy_.store (false);
     };
     std::lock_guard<std::mutex> lock (exportMutex_);
     // (Asked by a Curator gone since it was taken up: no one waits for it.)
     if (job.asked != connection_)
         return;
-    cancelExport_.store (false);
+    if (cancelExport_.load ())
+        return reply ("error", "cancelled");
     exporting_ = "track:" + trackID;
     exportingReq_ = req;
     busy_.store (true);

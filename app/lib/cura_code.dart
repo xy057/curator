@@ -262,9 +262,10 @@ abstract final class CuraCodeKinds {
     language: 'LilyPond: a score Curator engraves',
     about: 'The score is its LilyPond: the main file and those it includes. Curator engraves it to show and play it. Its Scheme runs '
         'as LilyPond engraves, so only plain values and the functions docs/scheme lists are yours to add, and \\include only of its '
-        'own files. The docs say what Curator reads of a score, its settings (curator.ly), the Scheme you may write, and LilyPond\'s '
+        'own files. Run engraves the score to verify edits when the user has enabled Cura Verify on a safe score; otherwise the user '
+        'engraves it. The docs say what Curator reads of a score, its settings (curator.ly), the Scheme you may write, and LilyPond\'s '
         'words.',
-    runs: false,
+    runs: true,
   );
   static const project = (
     name: 'project',

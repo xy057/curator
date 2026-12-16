@@ -159,17 +159,17 @@ private:
     int nextHandler_ { 1 };
     int calling_ { 0 };
 
-    // Transport snapshot written wait-free from audio thread(s) and read tear-free via seqlock.
+    // Transport snapshot written wait-free from audio thread(s) and read tear-free via atomic seqlock.
     struct TransportSnapshot {
-        bool playing { false };
-        double seconds { 0 };
-        double quarters { 0 };
-        double tempo { 0 };
-        char document[24] {};
+        std::atomic<bool> playing { false };
+        std::atomic<double> seconds { 0 };
+        std::atomic<double> quarters { 0 };
+        std::atomic<double> tempo { 0 };
+        std::atomic<uint64_t> doc0 { 0 }, doc1 { 0 }, doc2 { 0 };
     };
     std::atomic_flag transportWriteLock_ = ATOMIC_FLAG_INIT;
     std::atomic<uint64_t> transportSeq_ { 0 };
-    TransportSnapshot transport_ {};
+    TransportSnapshot transport_;
     std::atomic<bool> transportPlaying_ { false };
     std::atomic<uint32_t> transportStamp_ { 0 };
     uint32_t sentStamp_ { 0 };

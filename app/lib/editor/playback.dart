@@ -215,7 +215,7 @@ class Playback {
 
   /// The drag of [scrub] is over: playing, the music goes on from where it was let go.
   void endScrub() {
-    if (!_scrubbing) return;
+    if (!_scrubbing || _editor.isDisposed) return;
     _scrubbing = false;
     _editor.daw._drive('seek', seconds: time.value); // the DAW's too, once let go
     _ranFrom(time.value);
@@ -328,6 +328,9 @@ class Playback {
   }
 
   void _dispose() {
+    _scrubbing = false;
+    _playing = false;
+    _daw = false;
     _ticker.dispose();
     time.dispose();
     repaint.dispose();

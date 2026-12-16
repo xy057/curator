@@ -86,7 +86,11 @@ class ScoreViewState extends State<ScoreView> with _SpacerHandles, _AttachImage,
       return;
     }
     if (_spacerDrag case final sdrag?) {
-      _spacerDrag = null;
+      if (mounted) {
+        setState(() => _spacerDrag = null);
+      } else {
+        _spacerDrag = null;
+      }
       _spacerTick.value++;
       if (sdrag.vertical != null && sdrag.grip != _Grip.body) c.cancelEdit();
     }

@@ -256,7 +256,9 @@ class _SpanLaneState extends State<SpanLane> with SingleTickerProviderStateMixin
     final p = e.localPosition;
     drag.moved |= (p - drag.downAt).distance >= dragStart;
     _moveAt(p);
-    _autoScroll.update(p, Size(_width, SpanLane.height));
+    if (drag.moved || drag.kind == _Kind.scrub || drag.kind == _Kind.draw) {
+      _autoScroll.update(p, Size(_width, SpanLane.height));
+    }
   }
 
   void _moveAt(Offset p) {

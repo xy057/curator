@@ -1557,7 +1557,9 @@ class EditorController extends ChangeNotifier {
   Future<LoadedScore> engraveAgain(LoadedScore score) async {
     final request = _wanted;
     if (score.lilypond != null && _lilypond != null) {
-      final made = _lilyPondEngravings[request.fonts.text] ?? (LilyPond.installed ? await _lilyPondIn(request.fonts) : null);
+      final cached = _lilyPondEngravings[request.fonts.text];
+      if (cached != null) _lilyPondCancel?.cancel();
+      final made = cached ?? (LilyPond.installed ? await _lilyPondIn(request.fonts) : null);
       if (made != null && !identical(made.score, score.lilypond)) {
         return LoadedScore.engrave(score.musicXML, request, tempo: score.metadata.tempo, lilypond: made.score);
       }
@@ -2979,6 +2981,8 @@ class EditorController extends ChangeNotifier {
     _disposed = true;
     _loadStage.dispose();
     _engravings.cancel(); // an engraving still running finds nothing to update
+    _lilyPondCancel?.cancel();
+    _lilyPondCancel = null;
     playback._dispose();
     _dropRows();
     _scene?.dispose();

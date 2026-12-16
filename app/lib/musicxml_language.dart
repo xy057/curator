@@ -304,19 +304,41 @@ class _MusicXmlComments implements CodeCommentFormatter {
   static final _commented = RegExp(r'^(\s*)<!-- ?(.*?) ?-->$');
   static final _block = DefaultCodeCommentFormatter(multiLinePrefix: '<!-- ', multiLineSuffix: ' -->');
 
+  /// Matches only a single whole-line comment (rejecting `<!-- a --> <note/> <!-- b -->`).
+  static RegExpMatch? _wholeComment(String text) {
+    final m = _commented.firstMatch(text);
+    if (m == null) return null;
+    return m[2]!.contains('-->') ? null : m;
+  }
+
   @override
   CodeLineEditingValue format(CodeLineEditingValue value, String indent, bool single) {
-    if (!single) return _block.format(value, indent, false);
+    if (!single) {
+      // Avoid creating invalid XML (`--` inside a comment) on block toggle.
+      final s = value.selection, lines = value.codeLines;
+      if (s.endIndex < lines.length) {
+        final buf = StringBuffer();
+        for (var i = s.startIndex; i <= s.endIndex; i++) {
+          final t = lines[i].text;
+          final a = i == s.startIndex ? s.startOffset.clamp(0, t.length) : 0;
+          final b = i == s.endIndex ? s.endOffset.clamp(0, t.length) : t.length;
+          if (i > s.startIndex) buf.write('\n');
+          buf.write(t.substring(a, b));
+        }
+        final sel = buf.toString();
+        if (sel.contains('--') && !(sel.trimLeft().startsWith('<!--') && sel.trimRight().endsWith('-->'))) return value;
+      }
+      return _block.format(value, indent, false);
+    }
     final s = value.selection, lines = value.codeLines;
     if (s.endIndex >= lines.length) return value;
     final chosen = [for (var i = s.startIndex; i <= s.endIndex; i++) lines[i]];
     final nonEmpty = [for (final l in chosen) if (l.text.trim().isNotEmpty) l.text];
     if (nonEmpty.isEmpty) return value;
     final out = CodeLines.from(lines);
-    if (nonEmpty.every(_commented.hasMatch)) {
+    if (nonEmpty.every((t) => _wholeComment(t) != null)) {
       for (var i = s.startIndex; i <= s.endIndex; i++) {
-        final t = lines[i].text;
-        final m = _commented.firstMatch(t);
+        final m = _wholeComment(lines[i].text);
         if (m != null) out[i] = lines[i].copyWith(text: '${m[1]}${m[2]}');
       }
       int clamp(int index, int offset) => offset.clamp(0, out[index].length);
@@ -325,17 +347,21 @@ class _MusicXmlComments implements CodeCommentFormatter {
         selection: s.copyWith(baseOffset: clamp(s.baseIndex, s.baseOffset), extentOffset: clamp(s.extentIndex, s.extentOffset)),
       );
     }
+    var baseShift = 0, extentShift = 0;
     for (var i = s.startIndex; i <= s.endIndex; i++) {
       final t = lines[i].text;
-      if (t.trim().isEmpty) continue;
+      // Skip blank lines, already-commented lines, or lines containing `--` (illegal inside XML comments).
+      if (t.trim().isEmpty || _wholeComment(t) != null || t.contains('--')) continue;
       final lead = t.length - t.trimLeft().length;
       out[i] = lines[i].copyWith(text: '${t.substring(0, lead)}<!-- ${t.substring(lead)} -->');
+      if (i == s.baseIndex) baseShift = 5;
+      if (i == s.extentIndex) extentShift = 5;
     }
     return value.copyWith(
       codeLines: out,
       selection: s.copyWith(
-        baseOffset: (s.baseOffset + (lines[s.baseIndex].text.trim().isEmpty ? 0 : 5)).clamp(0, out[s.baseIndex].length),
-        extentOffset: (s.extentOffset + (lines[s.extentIndex].text.trim().isEmpty ? 0 : 5)).clamp(0, out[s.extentIndex].length),
+        baseOffset: (s.baseOffset + baseShift).clamp(0, out[s.baseIndex].length),
+        extentOffset: (s.extentOffset + extentShift).clamp(0, out[s.extentIndex].length),
       ),
     );
   }
@@ -471,13 +497,14 @@ class MusicXmlPrompts implements CodeAutocompletePromptsBuilder {
 
   /// Whether the caret is inside a single-line or multi-line XML comment or CDATA section.
   static bool _inComment(String before, [Iterable<String> above = const []]) {
-    for (final text in [before].followedBy(above)) {
-      final cOpen = text.lastIndexOf('<!--'), cClose = text.lastIndexOf('-->');
-      final dOpen = text.lastIndexOf('<![CDATA['), dClose = text.lastIndexOf(']]>');
-      final open = math.max(cOpen, dOpen), close = math.max(cClose, dClose);
-      if (open >= 0 || close >= 0) return open > close;
+    // Walk forward from the earliest available line using musicXmlScan so comments containing
+    // `]]>` or CDATA containing `-->` are tracked accurately.
+    final lines = above.toList().reversed.followedBy([before]);
+    var state = 0;
+    for (final text in lines) {
+      state = musicXmlScan(text, state: state).state;
     }
-    return false;
+    return state == 1 || state == 3;
   }
 
   /// The element the end of [before] is in, read back through it and [above] (the lines above,
@@ -635,9 +662,13 @@ abstract final class MusicXmlLines {
   /// the bar's number are read, which is quicker.
   static ({int part, String id, int measure, String number})? barAt(String Function(int i) line, int index, {bool count = true}) {
     final inComment = [false], inCdata = [false];
-    // If [index] itself is inside an unclosed comment started earlier, walk back out of it first.
-    final atLine = line(index);
-    if (atLine.lastIndexOf('<!--') > atLine.lastIndexOf('-->')) inComment[0] = false;
+    // Determine whether [index] begins inside an unclosed multi-line comment/CDATA started above.
+    var scanState = 0;
+    for (var i = math.max(0, index - 200); i < index; i++) {
+      scanState = musicXmlScan(line(i), state: scanState).state;
+    }
+    if (scanState == 1) inComment[0] = true;
+    if (scanState == 3) inCdata[0] = true;
     int? start;
     String startText = '';
     for (var i = index; i >= 0; i--) {
@@ -652,6 +683,16 @@ abstract final class MusicXmlLines {
     if (start == null) return null;
     final number = _number.firstMatch(startText)?[1] ?? '';
     var measures = _measure.allMatches(startText).length;
+    // Check whether <part> is on the same line as <measure> first (e.g. `<part id="P2"><measure>`).
+    if (_part.hasMatch(startText)) {
+      final id = _id.firstMatch(startText)?[1] ?? '';
+      if (!count) return (part: -1, id: id, measure: -1, number: number);
+      var parts = 0;
+      for (var j = start - 1; j >= 0; j--) {
+        parts += _part.allMatches(_cleanBack(line(j), inComment, inCdata)).length;
+      }
+      return (part: parts, id: id, measure: measures - 1, number: number);
+    }
     for (var i = start - 1; i >= 0; i--) {
       final text = _cleanBack(line(i), inComment, inCdata);
       if (_part.hasMatch(text)) {
@@ -665,16 +706,6 @@ abstract final class MusicXmlLines {
         return (part: parts, id: id, measure: measures - 1, number: number);
       }
       if (count) measures += _measure.allMatches(text).length;
-    }
-    // Check whether <part> was on the same line as <measure>.
-    if (_part.hasMatch(startText)) {
-      final id = _id.firstMatch(startText)?[1] ?? '';
-      if (!count) return (part: -1, id: id, measure: -1, number: number);
-      var parts = 0;
-      for (var j = start - 1; j >= 0; j--) {
-        parts += _part.allMatches(_cleanBack(line(j), inComment, inCdata)).length;
-      }
-      return (part: parts, id: id, measure: measures - 1, number: number);
     }
     return null;
   }

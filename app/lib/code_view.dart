@@ -280,8 +280,12 @@ class CodeFindBar extends StatelessWidget implements PreferredSizeWidget {
             bindings: back == null
                 ? const {}
                 : {
-                    const SingleActivator(LogicalKeyboardKey.enter, shift: true): back,
-                    const SingleActivator(LogicalKeyboardKey.numpadEnter, shift: true): back,
+                    const SingleActivator(LogicalKeyboardKey.enter, shift: true): () {
+                      if (!isComposing(text)) back();
+                    },
+                    const SingleActivator(LogicalKeyboardKey.numpadEnter, shift: true): () {
+                      if (!isComposing(text)) back();
+                    },
                   },
             child: TextField(
               controller: text,

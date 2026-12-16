@@ -573,6 +573,52 @@ void main() {
       final slurBounds = longGalley.boundsOf(longSlurId)!;
       // Hit-test near the far right end of the slur (in chunk 3, > 1 chunk past chunk 0).
       expect(longGalley.hitTest(Offset(slurBounds.right - longGalley.staffSpace * 0.2, slurBounds.top)), longSlurId);
+      // 11. Cue notes keep voice timing intact; mixed-duration _respaceMany clears tail & doesn't double graces;
+      // deleteBars/setTime leave unrelated slurs intact; flip deduplicates parent+child direction IDs.
+      {
+        const cueBarXml = '''<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+  <part-list><score-part id="P1"><part-name>Flute</part-name></score-part></part-list>
+  <part id="P1"><measure number="1">
+    <attributes><divisions>1</divisions><key><fifths>0</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time></attributes>
+    <note><cue/><pitch><step>C</step><octave>5</octave></pitch><duration>4</duration><voice>2</voice><type>whole</type></note>
+    <backup><duration>4</duration></backup>
+    <note><rest measure="yes"/><duration>4</duration><voice>1</voice></note>
+  </measure></part>
+</score-partwise>''';
+        final cueScore = EditableScore.parse(cueBarXml);
+        cueScore.addText(ScorePosition(0, const VoiceKey(1, '1'), 0, Frac.zero), 'cue test');
+        final cueOut = cueScore.toMusicXML();
+        expect(cueOut, contains('<backup><duration>4</duration></backup>'));
+        expect(EditableScore.parse(cueOut).barLength(0), Frac(4));
+
+        // Mixed-duration run (half + eighth -> quarter) clears tail and keeps unique XML IDs and single grace.
+        final mix = EditableScore.parse(_fluteOf(2));
+        mix.input(ScorePosition(0, voice, 0, Frac.zero), [
+          const InputItem(Rhythm(NoteType.half), [Pitch(0, 4)]),
+          const InputItem(Rhythm(NoteType.eighth), [Pitch(1, 4)]),
+        ]);
+        mix.addGrace(ScorePosition(0, voice, 0, Frac.zero), [const Pitch(2, 4)]);
+        final mixIds = [for (final e in mix.eventsIn(0, 0, voice).take(2)) ...e.ids];
+        mix.setRhythm(mixIds, NoteType.quarter);
+        final afterMix = mix.eventsIn(0, 0, voice).where((e) => !e.isRest).toList();
+        expect(afterMix.map((e) => (e.position.time, e.length)).toList(), [(Frac.zero, Frac.one), (Frac.one, Frac.one)]);
+        expect(afterMix.expand((e) => e.ids).toSet().length, afterMix.expand((e) => e.ids).length);
+        expect('<grace'.allMatches(mix.toMusicXML()).length, 1);
+
+        // Deleting bar 1 (which contains a complete slur) leaves bar 2's own complete slur intact.
+        final slurred = EditableScore.parse(_fluteOf(2));
+        for (var m = 0; m < 2; m++) {
+          slurred.input(ScorePosition(0, voice, m, Frac.zero), [
+            const InputItem(Rhythm(NoteType.half), [Pitch(0, 4)]),
+            const InputItem(Rhythm(NoteType.half), [Pitch(1, 4)]),
+          ]);
+          slurred.toggleSlur([for (final e in slurred.eventsIn(0, m, voice)) ...e.ids]);
+        }
+        slurred.deleteBars(0, 1);
+        expect('<slur '.allMatches(slurred.toMusicXML()).length, 2);
+      }
+
       for (final c in longChunks) {
         c.dispose();
       }

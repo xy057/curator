@@ -86,7 +86,7 @@ struct Capture {
     {
         calls.fetch_add (1, std::memory_order_relaxed);
         float peak = 0;
-        for (int c = 0; !playing && c < inChannels; ++c)
+        for (int c = 0; !playing && in && c < inChannels; ++c)
         {
             for (int64_t i = 0; in[c] && i < count; ++i)
             {
@@ -103,8 +103,9 @@ struct Capture {
     // The audio thread's side: the part of [frames] at song sample [song] inside the span.
     void push (const float* const* in, int inChannels, int64_t count, int64_t song) noexcept
     {
-        sawPlaying.store (true, std::memory_order_relaxed);
         const int64_t first = std::max (song, start), last = std::min (song + count, start + frames);
+        if (first < last)
+            sawPlaying.store (true, std::memory_order_relaxed);
         for (int64_t s = first; s < last;)
         {
             const int64_t n = std::min (blockFrames, last - s);
@@ -123,7 +124,7 @@ struct Capture {
                 for (int c = 0; c < channels; ++c)
                 {
                     // A channel the insert hasn't: its last one again (mono into stereo).
-                    const int source = inChannels > 0 ? std::min<int> (layout.from[static_cast<size_t> (c)], inChannels - 1) : -1;
+                    const int source = in && inChannels > 0 ? std::min<int> (layout.from[static_cast<size_t> (c)], inChannels - 1) : -1;
                     out[i * channels + c] = source < 0 || !in[source] ? 0.0f : in[source][from + i];
                 }
             }
@@ -480,6 +481,7 @@ void Capturer::start (const std::string& document, double from, double length, c
         live_.store (nullptr);
         while (processing_.load () != 0)
             std::this_thread::sleep_for (std::chrono::milliseconds (1));
+        std::vector<float> ().swap (c->samples);
         c->file.close ();
         ok = !c->file.fail () && ok;
         const bool whole = ok && c->heardCount >= c->frames;

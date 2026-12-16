@@ -194,21 +194,35 @@ void LinkClient::setTransport (bool playing, double seconds, double quarters, do
     // rather than spinning on a real-time audio thread.
     if (transportWriteLock_.test_and_set (std::memory_order_acquire))
         return;
-    char doc[sizeof (transport_.document)] {};
+    char doc[24] {};
     if (document)
         std::strncpy (doc, document, sizeof (doc) - 1);
-    const bool same = transport_.playing == playing && transport_.seconds == seconds && transport_.quarters == quarters && transport_.tempo == tempo &&
-                      std::memcmp (transport_.document, doc, sizeof (doc)) == 0;
+    uint64_t d0 = 0, d1 = 0, d2 = 0;
+    std::memcpy (&d0, doc, 8);
+    std::memcpy (&d1, doc + 8, 8);
+    std::memcpy (&d2, doc + 16, 8);
+    auto sameDouble = [] (double a, double b) noexcept {
+        return a == b || (std::isnan (a) && std::isnan (b));
+    };
+    const bool same = transport_.playing.load (std::memory_order_relaxed) == playing &&
+                      sameDouble (transport_.seconds.load (std::memory_order_relaxed), seconds) &&
+                      sameDouble (transport_.quarters.load (std::memory_order_relaxed), quarters) &&
+                      sameDouble (transport_.tempo.load (std::memory_order_relaxed), tempo) &&
+                      transport_.doc0.load (std::memory_order_relaxed) == d0 &&
+                      transport_.doc1.load (std::memory_order_relaxed) == d1 &&
+                      transport_.doc2.load (std::memory_order_relaxed) == d2;
     if (!same)
     {
         const uint64_t seq = transportSeq_.load (std::memory_order_relaxed);
         transportSeq_.store (seq + 1, std::memory_order_release);
         std::atomic_thread_fence (std::memory_order_release);
-        transport_.playing = playing;
-        transport_.seconds = seconds;
-        transport_.quarters = quarters;
-        transport_.tempo = tempo;
-        std::memcpy (transport_.document, doc, sizeof (doc));
+        transport_.playing.store (playing, std::memory_order_relaxed);
+        transport_.seconds.store (seconds, std::memory_order_relaxed);
+        transport_.quarters.store (quarters, std::memory_order_relaxed);
+        transport_.tempo.store (tempo, std::memory_order_relaxed);
+        transport_.doc0.store (d0, std::memory_order_relaxed);
+        transport_.doc1.store (d1, std::memory_order_relaxed);
+        transport_.doc2.store (d2, std::memory_order_relaxed);
         transportSeq_.store (seq + 2, std::memory_order_release);
         transportPlaying_.store (playing, std::memory_order_relaxed);
         transportStamp_.fetch_add (1, std::memory_order_release);
@@ -314,7 +328,10 @@ void LinkClient::unlisten (int id)
 
 std::string LinkClient::transportMessage ()
 {
-    TransportSnapshot snap {};
+    bool playing = false;
+    double seconds = 0, quarters = 0, tempo = 0;
+    uint64_t d0 = 0, d1 = 0, d2 = 0;
+    bool consistent = false;
     for (int tries = 0; tries < 64; ++tries)
     {
         const uint64_t s1 = transportSeq_.load (std::memory_order_acquire);
@@ -323,20 +340,36 @@ std::string LinkClient::transportMessage ()
             std::this_thread::yield ();
             continue;
         }
-        snap = transport_;
+        playing = transport_.playing.load (std::memory_order_relaxed);
+        seconds = transport_.seconds.load (std::memory_order_relaxed);
+        quarters = transport_.quarters.load (std::memory_order_relaxed);
+        tempo = transport_.tempo.load (std::memory_order_relaxed);
+        d0 = transport_.doc0.load (std::memory_order_relaxed);
+        d1 = transport_.doc1.load (std::memory_order_relaxed);
+        d2 = transport_.doc2.load (std::memory_order_relaxed);
         std::atomic_thread_fence (std::memory_order_acquire);
         if (transportSeq_.load (std::memory_order_acquire) == s1)
+        {
+            consistent = true;
             break;
+        }
     }
+    if (!consistent)
+        return {};
+    char document[24] {};
+    std::memcpy (document, &d0, 8);
+    std::memcpy (document + 8, &d1, 8);
+    std::memcpy (document + 16, &d2, 8);
+    document[sizeof (document) - 1] = '\0';
     JsonWriter w;
     w.object ()
         .field ("t", "transport")
-        .field ("playing", snap.playing)
-        .field ("seconds", snap.seconds)
-        .field ("quarters", snap.quarters)
-        .field ("tempo", snap.tempo);
-    if (snap.document[0] != '\0')
-        w.field ("document", snap.document);
+        .field ("playing", playing)
+        .field ("seconds", seconds)
+        .field ("quarters", quarters)
+        .field ("tempo", tempo);
+    if (document[0] != '\0')
+        w.field ("document", document);
     w.endObject ();
     return w.text ();
 }
@@ -554,9 +587,13 @@ void LinkClient::run ()
         const auto sinceTransport = std::chrono::duration_cast<std::chrono::milliseconds> (now - lastTransport);
         if (ok && stamp != sentStamp_ && sinceTransport >= std::chrono::milliseconds (33))
         {
-            ok = sendLine (transportMessage ());
-            sentStamp_ = stamp;
-            lastTransport = now;
+            const std::string msg = transportMessage ();
+            if (!msg.empty ())
+            {
+                ok = sendLine (msg);
+                sentStamp_ = stamp;
+                lastTransport = now;
+            }
         }
         if (!ok)
         {

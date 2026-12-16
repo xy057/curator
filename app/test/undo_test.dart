@@ -1955,6 +1955,14 @@ convert-ly.py: warning: There was 1 error.
       final commented = musicXmlComments.format(xVal, '  ', true);
       expect(shown(commented), '  <!-- <note/> -->');
       expect(shown(musicXmlComments.format(commented, '  ', true)), '  <note/>');
+      // Multi-comment line and lines containing `--` never produce invalid nested XML comments;
+      // inline `<part id="P2"><measure>` resolves to P2, not P1.
+      final multiComment = CodeLineEditingValue(
+          codeLines: CodeLines.fromText('  <!-- a --> <note/> <!-- b -->'), selection: const CodeLineSelection.collapsed(index: 0, offset: 4));
+      expect(shown(musicXmlComments.format(multiComment, '  ', true)), '  <!-- a --> <note/> <!-- b -->');
+      final twoParts = CodeLines.fromText('<part id="P1"><measure number="1"/></part>\n<part id="P2"><measure number="1"><note/></measure></part>');
+      expect(MusicXmlLines.barAt((i) => twoParts[i].text, 1)?.id, 'P2');
+      expect(prompts.promptsFor('  <!-- text ]]> <no'), isNull);
 
       final wav = AudioEngine.toneWav(440);
       expect(ascii.decode(wav.sublist(0, 4)), 'RIFF');

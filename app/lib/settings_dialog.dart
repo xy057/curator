@@ -1821,9 +1821,12 @@ class _EngravingWindow extends StatefulWidget {
   final VoidCallback onClose;
 
   static OverlayEntry? _shown;
+  static FocusNode? _before;
 
   static void show(OverlayState overlay, _Category page, _Context ctx) {
-    close();
+    final prior = _before ?? FocusManager.instance.primaryFocus;
+    close(restoreFocus: false);
+    _before = prior;
     late final OverlayEntry entry;
     entry = OverlayEntry(
       builder: (_) => _EngravingWindow(
@@ -1831,17 +1834,28 @@ class _EngravingWindow extends StatefulWidget {
         ctx: ctx,
         onClose: () {
           if (_shown != entry) return;
-          _shown = null;
-          entry.remove();
+          close();
         },
       ),
     );
     overlay.insert(_shown = entry);
   }
 
-  static void close() {
+  static void close({bool restoreFocus = true}) {
+    final before = _before;
+    _before = null;
     _shown?.remove();
     _shown = null;
+    if (restoreFocus && before != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (before.context != null &&
+            before.canRequestFocus &&
+            before is! FocusScopeNode &&
+            (ModalRoute.of(before.context!)?.isCurrent ?? true)) {
+          before.requestFocus();
+        }
+      });
+    }
   }
 
   @override
@@ -3508,18 +3522,26 @@ class _LilyPondControl extends StatelessWidget {
   }
 }
 
-class _LilyPondPathControl extends StatelessWidget {
+class _LilyPondPathControl extends StatefulWidget {
   const _LilyPondPathControl({required this.settings});
   final AppSettings settings;
 
+  @override
+  State<_LilyPondPathControl> createState() => _LilyPondPathControlState();
+}
+
+class _LilyPondPathControlState extends State<_LilyPondPathControl> {
+  late final String? _detected = LilyPond.detectSystemLilyPond();
+
   Future<void> _browse() async {
     final file = await openFile();
-    if (file != null) settings.lilyPondPath = file.path;
+    if (file != null) widget.settings.lilyPondPath = file.path;
   }
 
   @override
   Widget build(BuildContext context) {
-    final detected = settings.lilyPondPath.isEmpty ? LilyPond.detectSystemLilyPond() : null;
+    final settings = widget.settings;
+    final detected = settings.lilyPondPath.isEmpty ? _detected : null;
     return Row(mainAxisSize: MainAxisSize.min, spacing: 8, children: [
       if (detected != null)
         OutlinedButton(onPressed: () => settings.lilyPondPath = detected, child: Text('Use System'.tr)),

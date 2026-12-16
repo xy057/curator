@@ -436,6 +436,20 @@ class _PlayerMapEditorState extends State<PlayerMapEditor> with DiscardGuard<Pla
     if (event is! KeyDownEvent && event is! KeyRepeatEvent) return KeyEventResult.ignored;
     final mac = defaultTargetPlatform == TargetPlatform.macOS;
     final cmd = isCommandPressed, shift = HardwareKeyboard.instance.isShiftPressed, key = event.logicalKey;
+    if (key == LogicalKeyboardKey.escape) {
+      if (_nameFocus.hasFocus) {
+        if (isComposing(_name)) return KeyEventResult.ignored;
+        _focus.requestFocus();
+        return KeyEventResult.handled;
+      }
+      if (_drag != null) {
+        _cancelDrag();
+      } else {
+        _select(null);
+      }
+      return KeyEventResult.handled;
+    }
+    if (textFieldFocused) return KeyEventResult.ignored;
     if (cmd && key == LogicalKeyboardKey.keyZ) {
       if (event is KeyRepeatEvent) return KeyEventResult.ignored;
       shift ? _stepOn() : _stepBack();
@@ -451,20 +465,6 @@ class _PlayerMapEditorState extends State<PlayerMapEditor> with DiscardGuard<Pla
       _duplicate();
       return KeyEventResult.handled;
     }
-    if (key == LogicalKeyboardKey.escape) {
-      if (_nameFocus.hasFocus) {
-        if (isComposing(_name)) return KeyEventResult.ignored;
-        _focus.requestFocus();
-        return KeyEventResult.handled;
-      }
-      if (_drag != null) {
-        _cancelDrag();
-      } else {
-        _select(null);
-      }
-      return KeyEventResult.handled;
-    }
-    if (textFieldFocused) return KeyEventResult.ignored;
     if (key == LogicalKeyboardKey.space) {
       if (event is KeyRepeatEvent) return KeyEventResult.ignored;
       c.playback.togglePlay();

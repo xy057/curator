@@ -167,7 +167,11 @@ class _CuraBarPortalState extends State<CuraBarPortal> {
       if (restore && hadFocus) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (!mounted) return;
-          if (before != null && before.context != null && before.canRequestFocus) {
+          if (before != null &&
+              before.context != null &&
+              before.canRequestFocus &&
+              before is! FocusScopeNode &&
+              (ModalRoute.of(before.context!)?.isCurrent ?? true)) {
             before.requestFocus();
           } else {
             widget.onClosed?.call();

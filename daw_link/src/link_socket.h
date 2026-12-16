@@ -194,6 +194,9 @@ public:
             close (writer);
             return;
         }
+        const int one = 1;
+        ::setsockopt (static_cast<SOCKET> (reader), IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<const char*> (&one), sizeof (one));
+        ::setsockopt (static_cast<SOCKET> (writer), IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<const char*> (&one), sizeof (one));
         u_long nonBlocking = 1;
         ::ioctlsocket (static_cast<SOCKET> (reader), FIONBIO, &nonBlocking);
         ::ioctlsocket (static_cast<SOCKET> (writer), FIONBIO, &nonBlocking);

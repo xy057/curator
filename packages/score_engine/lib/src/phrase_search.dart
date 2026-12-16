@@ -447,7 +447,7 @@ class PhrasePicture {
 
   static Future<PhrasePicture> engrave(Phrase phrase, {String? resourceDirectory}) async {
     final data = await Engraver.engrave(phrase.musicXML(), resourceDirectory: resourceDirectory ?? engineResourceDirectory());
-    final list = ScoreDisplayList.build(data, const RenderStyle());
+    final list = ScoreDisplayList.build(data, const RenderStyle(paper: ui.Color(0x00000000)));
     final measure = data.measures.firstOrNull;
     double xOf(double start) {
       if (measure == null) return 0;
