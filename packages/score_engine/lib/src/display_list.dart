@@ -202,8 +202,8 @@ class RenderStyle {
           .build()
         ..layout(ui.ParagraphConstraints(width: width));
 
-  RenderStyle copyWith({double? staffSpace, String? musicFontFamily, String? textFontFamily}) => RenderStyle(
-        paper: paper,
+  RenderStyle copyWith({ui.Color? paper, double? staffSpace, String? musicFontFamily, String? textFontFamily}) => RenderStyle(
+        paper: paper ?? this.paper,
         ink: ink,
         pointer: pointer,
         staffSpace: staffSpace ?? this.staffSpace,

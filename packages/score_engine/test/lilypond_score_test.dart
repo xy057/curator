@@ -573,6 +573,23 @@ void main() {
         expect(custom.engraving.signatures.whereType<KeySignature>().single.fifths, 0);
         expect(cz.maxKeyColumn, greaterThan(2.5));
         cz.dispose();
+
+        // White fill + black stroke splits into a paper mask fill and an ink stroke; inline
+        // styled <tspan> advances x instead of overlapping at x=0.
+        final parsed = readLilyPondSvg(
+          '<svg><g data-c="1" data-g="TextScript" data-l="2">'
+          '<rect x="0" y="0" width="4" height="2" fill="white" stroke="black" stroke-width="0.2"/>'
+          '<text font-size="2"><tspan>Hello </tspan><tspan font-weight="bold">World</tspan></text>'
+          '</g></svg>',
+          unit: 20,
+        );
+        final paths = parsed.single.shapes.whereType<LilyPath>().toList();
+        expect(paths, hasLength(2));
+        expect((paths[0].fill, paths[0].stroke, paths[0].paper), (true, false, true));
+        expect((paths[1].fill, paths[1].stroke, paths[1].paper), (false, true, false));
+        final texts = parsed.single.shapes.whereType<LilyText>().toList();
+        expect(texts, hasLength(2));
+        expect(texts[1].x, greaterThan(texts[0].x));
       }
 
       // Binary CCLP cache round-trips LilyPondScore (engraving, musicXML, links, and spacer data).

@@ -703,7 +703,10 @@ class CuratedScene {
         })
       : ScoreDisplayList.build(
         score.engraving,
-        _style,
+        // Tiles are rasterised on a transparent canvas and tinted with BlendMode.srcIn in
+        // ScoreRenderer, so whiteout paths (VBFlag.paper) must clear alpha rather than paint
+        // opaque paper pixels that srcIn would turn into solid ink.
+        _style.copyWith(paper: const ui.Color(0x00000000)),
         withoutKeySignatures: {
           for (final part in score.metadata.parts)
             if (part.isUnpitchedPercussion) ...part.staffNumbers,
