@@ -2594,6 +2594,7 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
           controller.discardReplacement(made);
           return false;
         }
+        if (replacement case final previous?) controller.discardReplacement(previous);
         replacement = made;
         return true;
       },

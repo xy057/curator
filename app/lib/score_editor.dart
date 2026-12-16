@@ -122,9 +122,10 @@ class _ScoreEditorState extends State<ScoreEditor> with DiscardGuard<ScoreEditor
   /// Whether note entry, selection, and pitch edits audition concert pitches through SoLoud.
   bool _audition = true;
 
-  void _auditionPitches(List<Pitch> pitches, int part, int measure, Frac time) {
+  void _auditionPitches(List<Pitch> pitches, int part, int measure, Frac time, {int staff = 1}) {
     if (!_audition || pitches.isEmpty) return;
     final m = measure.clamp(0, score.measureCount - 1);
+    if (score.clefAt(part, staff, m, time).sign == 'percussion') return;
     final shift = score.transpositionChromatic(part, m, time);
     AudioEngine.auditionPitches([for (final p in pitches) p.midi + shift]);
   }
@@ -134,7 +135,7 @@ class _ScoreEditorState extends State<ScoreEditor> with DiscardGuard<ScoreEditor
     final events = score.eventsOf(ids ?? _selectedNotes);
     if (events.isEmpty || events.first.isRest) return;
     final e = events.first;
-    _auditionPitches(e.pitches, e.position.part, e.position.measure, e.position.time);
+    _auditionPitches(e.pitches, e.position.part, e.position.measure, e.position.time, staff: e.position.staff);
   }
 
   /// Notes copied, kept while the app runs (across scores).
@@ -351,7 +352,9 @@ class _ScoreEditorState extends State<ScoreEditor> with DiscardGuard<ScoreEditor
       }, onError: (Object e) {
         _running--;
         if (!mounted) return;
-        setState(() => _chunkErrors[k] = describeError(e));
+        if (k < _chunks.length && _wanted[k] == version) {
+          setState(() => _chunkErrors[k] = describeError(e));
+        }
         _pump();
       });
     }
@@ -470,6 +473,20 @@ class _ScoreEditorState extends State<ScoreEditor> with DiscardGuard<ScoreEditor
       for (final id in _selected)
         if (score.has(id)) id,
     };
+    if (_caret case final c?) {
+      if (c.measure >= score.measureCount) {
+        _caret = null;
+      } else if (c.time > score.barLength(c.measure)) {
+        _caret = c.at(c.measure, Frac.zero);
+      }
+    }
+    if (_anchor case final a?) {
+      if (a.measure >= score.measureCount) {
+        _anchor = null;
+      } else if (a.time > score.barLength(a.measure)) {
+        _anchor = a.at(a.measure, Frac.zero);
+      }
+    }
     setState(() => _refresh(notify: false));
   }
 
@@ -488,7 +505,7 @@ class _ScoreEditorState extends State<ScoreEditor> with DiscardGuard<ScoreEditor
   void _putGrace(ScorePosition at, Pitch pitch, {bool chord = false}) {
     var ids = const <String>[];
     _edit(() => ids = score.addGrace(at, [pitch], type: _graceValue, slash: _grace ?? true, chord: chord));
-    _auditionPitches([pitch], at.part, at.measure, at.time);
+    _auditionPitches([pitch], at.part, at.measure, at.time, staff: at.staff);
     setState(() {
       _alter = null;
       if (ids.isNotEmpty) _selected = {...ids};
@@ -651,7 +668,7 @@ class _ScoreEditorState extends State<ScoreEditor> with DiscardGuard<ScoreEditor
       final first = events.first;
       if (score.eventAt(first.position.part, first.position.staff, first.position.measure, first.position.time, voice: first.position.voice.voice)
           case final updated?) {
-        _auditionPitches(updated.pitches, updated.position.part, updated.position.measure, updated.position.time);
+        _auditionPitches(updated.pitches, updated.position.part, updated.position.measure, updated.position.time, staff: updated.position.staff);
       }
     }
     _alter = null;
@@ -665,7 +682,7 @@ class _ScoreEditorState extends State<ScoreEditor> with DiscardGuard<ScoreEditor
     if (after == null) return;
     final entered = score.eventBefore(after!);
     if (entered != null && !entered.isRest) {
-      _auditionPitches(entered.pitches, entered.position.part, entered.position.measure, entered.position.time);
+      _auditionPitches(entered.pitches, entered.position.part, entered.position.measure, entered.position.time, staff: entered.position.staff);
     }
     setState(() {
       _alter = null;
@@ -1095,7 +1112,7 @@ class _ScoreEditorState extends State<ScoreEditor> with DiscardGuard<ScoreEditor
       _putGrace(place.at, place.pitch);
     } else if (_chordMode && there != null && !there.isRest && there.position.time == place.at.time) {
       _edit(() => score.addToChord(there.position, place.pitch));
-      _auditionPitches([...there.pitches, place.pitch], there.position.part, there.position.measure, there.position.time);
+      _auditionPitches([...there.pitches, place.pitch], there.position.part, there.position.measure, there.position.time, staff: there.position.staff);
       setState(() => _caret = there.position);
     } else {
       setState(() {
@@ -1257,7 +1274,7 @@ class _ScoreEditorState extends State<ScoreEditor> with DiscardGuard<ScoreEditor
       if (e != null) {
         if (!shift) _anchor = e.position;
         if (_caret != null) setState(() => _caret = e.position);
-        if (!e.isRest && !shift && !toggle) _auditionPitches(e.pitches, e.position.part, e.position.measure, e.position.time);
+        if (!e.isRest && !shift && !toggle) _auditionPitches(e.pitches, e.position.part, e.position.measure, e.position.time, staff: e.position.staff);
       }
       return;
     }
@@ -1377,8 +1394,10 @@ class _ScoreEditorState extends State<ScoreEditor> with DiscardGuard<ScoreEditor
   bool _applyPopover(String text, {bool next = false}) {
     final kind = _popover;
     final rawTarget = _target ?? _anchor ?? ScorePosition(0, score.defaultVoice(0, 1, 0), 0, Frac.zero);
-    // Clamp past-last-bar caret so popovers target the last bar rather than throwing RangeError.
-    final at = rawTarget.measure >= score.measureCount ? rawTarget.at(score.measureCount - 1, Frac.zero) : rawTarget;
+    // Clamp past-last-bar or past-bar-end carets so popovers target valid coordinates.
+    final clampedM = rawTarget.measure.clamp(0, score.measureCount - 1);
+    final barLen = score.barLength(clampedM);
+    final at = rawTarget.measure >= score.measureCount || rawTarget.time > barLen ? rawTarget.at(clampedM, Frac.zero) : rawTarget;
     final t = text.trim();
     if (t.isEmpty && kind != _Popover.lyrics) return true;
     final editId = _editingMarkingId;
@@ -1402,7 +1421,7 @@ class _ScoreEditorState extends State<ScoreEditor> with DiscardGuard<ScoreEditor
         final endRest = [for (var i = 0; i < afterWords.length; i++) if (i != endDynIndex) afterWords[i]].join(' ');
         if (hairpin == null && startDyn == null && startRest.isEmpty) return false;
         _edit(() {
-          if (editId != null && hairpin == null) score.delete([editId]);
+          if (editId != null && (hairpin == null || startDyn != null || startRest.isNotEmpty)) score.delete([editId]);
           if (startDyn != null) {
             score.addDynamic(at, startDyn, words: startRest, wordsFirst: startDynIndex > 0);
           } else if (startRest.isNotEmpty) {
@@ -1469,7 +1488,7 @@ class _ScoreEditorState extends State<ScoreEditor> with DiscardGuard<ScoreEditor
         final lower = t.toLowerCase();
         final count = RegExp(r'^([+-])\s*(\d+)$').firstMatch(t);
         if (lower == 'pickup' || lower == 'anacrusis') {
-          final isPickup = score.barNumber(at.measure) == '0';
+          final isPickup = score.isImplicit(at.measure);
           _edit(() => score.setImplicit(at.measure, !isPickup));
         } else if (RegExp(r'^=\s*(\d+)$').firstMatch(t) case final total?) {
           // =32: the score's length in bars, bars added or taken off at its end.
@@ -1480,6 +1499,7 @@ class _ScoreEditorState extends State<ScoreEditor> with DiscardGuard<ScoreEditor
           if (shorter) {
             setState(() {
               _caret = null;
+              _anchor = null;
               _selected = {};
             });
           }
@@ -1493,6 +1513,7 @@ class _ScoreEditorState extends State<ScoreEditor> with DiscardGuard<ScoreEditor
             _edit(() => score.deleteBars(at.measure, n));
             setState(() {
               _caret = null;
+              _anchor = null;
               _selected = {};
             });
           }
@@ -1957,7 +1978,7 @@ class _ScoreEditorState extends State<ScoreEditor> with DiscardGuard<ScoreEditor
       // Where it is, when it says so of the text (not of a number in it, as int.parse would).
       final offset = e.offset;
       var line = -1, column = 0;
-      if (identical(e.source, text) && offset != null && offset <= text.length) {
+      if (e.source == text && offset != null && offset <= text.length) {
         final before = text.substring(0, offset);
         line = '\n'.allMatches(before).length;
         column = offset - (before.lastIndexOf('\n') + 1);
@@ -2720,6 +2741,7 @@ class _GalleyScrollbarState extends State<_GalleyScrollbar> {
             behavior: HitTestBehavior.opaque,
             onTapDown: (d) {
               final p = horizontal ? d.localPosition.dx : d.localPosition.dy;
+              if (p >= thumbPos && p <= thumbPos + thumbLen) return;
               final nextThumb = (p - thumbLen / 2).clamp(0.0, thumbTravel);
               widget.onScroll((nextThumb / thumbTravel) * maxScroll);
             },
