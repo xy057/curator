@@ -155,6 +155,12 @@ class _ProjectTabsState extends State<ProjectTabs> with SingleTickerProviderStat
   @override
   void didUpdateWidget(ProjectTabs old) {
     super.didUpdateWidget(old);
+    if (_held != null && !widget.labels.any((l) => identical(l, _held))) {
+      _dragGlobal = null;
+      _edgeTicker.stop();
+      _held = null;
+      _sliding = false;
+    }
     if (widget.shown == old.shown && widget.labels.length == old.labels.length) return;
     WidgetsBinding.instance.addPostFrameCallback((_) => _reveal());
   }
@@ -245,20 +251,20 @@ class _ProjectTabsState extends State<ProjectTabs> with SingleTickerProviderStat
                           bottom: 0,
                           child: ValueListenableBuilder(
                             valueListenable: label,
-                            builder: (context, label, _) => SizedBox(
+                            builder: (context, info, _) => SizedBox(
                               width: width,
                               child: _Tab(
                                 selected: shown == i,
                                 fill: colors.chrome,
-                                tip: label.path ?? label.name,
+                                tip: info.path ?? info.name,
                                 onShow: () => onShow(i),
                                 onClose: () => onClose(i),
                                 onDragStart: widget.onMove == null || labels.length < 2 ? null : (d) => _dragStart(i, d),
                                 onDragUpdate: _dragUpdate,
                                 onDragEnd: _dragEnd,
                                 dragging: identical(label, _held),
-                                edited: label.edited,
-                                child: Text(label.name, maxLines: 1, overflow: TextOverflow.ellipsis, softWrap: false),
+                                edited: info.edited,
+                                child: Text(info.name, maxLines: 1, overflow: TextOverflow.ellipsis, softWrap: false),
                               ),
                             ),
                           ),

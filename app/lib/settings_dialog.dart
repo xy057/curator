@@ -1821,9 +1821,12 @@ class _EngravingWindow extends StatefulWidget {
   final VoidCallback onClose;
 
   static OverlayEntry? _shown;
+  static FocusNode? _before;
 
   static void show(OverlayState overlay, _Category page, _Context ctx) {
-    close();
+    final prior = _before ?? FocusManager.instance.primaryFocus;
+    close(restoreFocus: false);
+    _before = prior;
     late final OverlayEntry entry;
     entry = OverlayEntry(
       builder: (_) => _EngravingWindow(
@@ -1831,17 +1834,28 @@ class _EngravingWindow extends StatefulWidget {
         ctx: ctx,
         onClose: () {
           if (_shown != entry) return;
-          _shown = null;
-          entry.remove();
+          close();
         },
       ),
     );
     overlay.insert(_shown = entry);
   }
 
-  static void close() {
+  static void close({bool restoreFocus = true}) {
+    final before = _before;
+    _before = null;
     _shown?.remove();
     _shown = null;
+    if (restoreFocus && before != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (before.context != null &&
+            before.canRequestFocus &&
+            before is! FocusScopeNode &&
+            (ModalRoute.of(before.context!)?.isCurrent ?? true)) {
+          before.requestFocus();
+        }
+      });
+    }
   }
 
   @override

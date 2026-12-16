@@ -293,7 +293,7 @@ class _AppDropdownState<T> extends State<AppDropdown<T>> {
     // Sky sets the chosen item medium as well as checking it.
     final chosenRow = k == null ? null : ButtonStyle(textStyle: WidgetStatePropertyAll(
         theme.textTheme.bodyMedium!.copyWith(fontSize: inDialog ? 14 : 13, fontWeight: FontWeight.w500, letterSpacing: 0)));
-    final firstEnabled = w.items.indexWhere((item) => item.enabled && item.value != w.value);
+    final firstEnabled = w.items.indexWhere((item) => item.enabled);
     final borderRadius = inDialog ? BorderRadius.circular(k != null ? 0 : 8) : app.radius(5);
     final menu = MenuAnchor(
       controller: _menu,
@@ -339,7 +339,7 @@ class _AppDropdownState<T> extends State<AppDropdown<T>> {
                   child: item.value == w.value ? Icon(AppIcon.check.of(context), size: 16, color: k?.textPrimary ?? colors.text) : null,
                 ),
                 child: KeyedSubtree(
-                  key: item.value == w.value ? _chosen : i == firstEnabled ? _firstItem : null,
+                  key: item.value == w.value && item.enabled ? _chosen : i == firstEnabled ? _firstItem : null,
                   child: item.child,
                 ),
               ),

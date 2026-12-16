@@ -195,7 +195,9 @@ mixin _RegionDrags on _LaneGeometry, LaneCursor<InstrumentLanes>, TickerProvider
     final p = e.localPosition;
     drag.moved |= (p - drag.downAt).distance >= dragStart;
     _moveAt(p);
-    _autoScroll.update(p, Size(_laneWidth, parts.length * _laneHeight));
+    if (drag.moved || drag.kind == _DragKind.scrub || drag.kind == _DragKind.paint || drag.kind == _DragKind.marquee) {
+      _autoScroll.update(p, Size(_laneWidth, parts.length * _laneHeight));
+    }
   }
 
   void _moveAt(Offset p) {

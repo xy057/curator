@@ -547,7 +547,11 @@ class TimeReadoutState extends State<TimeReadout> {
 
   void _leave() {
     final before = _before;
-    if (before != null && before.context != null && before.canRequestFocus) {
+    if (before != null &&
+        before.context != null &&
+        before.canRequestFocus &&
+        before is! FocusScopeNode &&
+        (ModalRoute.of(before.context!)?.isCurrent ?? true)) {
       before.requestFocus();
     } else if (widget.onClosed case final onClosed?) {
       _focus.unfocus();
@@ -605,7 +609,11 @@ class TimeReadoutState extends State<TimeReadout> {
     final borders = fieldBorders(context, bad: _wrong, radius: 6);
     final fill = fieldFill(context);
     return CallbackShortcuts(
-      bindings: {const SingleActivator(LogicalKeyboardKey.escape): _leave},
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.escape): () {
+          if (!isComposing(_field)) _leave();
+        },
+      },
       child: SizedBox(
         width: 160,
         height: 26,

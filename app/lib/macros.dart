@@ -758,6 +758,7 @@ class _GraphState extends State<_Graph> {
                       number: i + 1,
                       step: step,
                       selected: i == _selected,
+                      moving: _moving?.$1 == i,
                       onChanged: (changed) => widget.onChanged(macro.withStepAt(i, changed)),
                       onRemove: () {
                         setState(() => _selected = null);
@@ -775,11 +776,14 @@ class _GraphState extends State<_Graph> {
                       onMoved: () {
                         _cancelledMove = false;
                         final at = _moving?.$2;
+                        final nextPlaces = [
+                          for (final (k, p) in _places.indexed) k == i && at != null ? at : p,
+                        ];
+                        if (at != null) widget.onChanged(macro.withStepAt(i, step.copyWith(at: (at.dx, at.dy))));
                         setState(() {
                           _moving = _from = null;
-                          _pan = _held(_pan, _places);
+                          _pan = _held(_pan, nextPlaces);
                         });
-                        if (at != null) widget.onChanged(macro.withStepAt(i, step.copyWith(at: (at.dx, at.dy))));
                       },
                       onMoveCancel: () {
                         _cancelledMove = false;
@@ -964,6 +968,7 @@ class _Node extends StatefulWidget {
     required this.number,
     required this.step,
     required this.selected,
+    required this.moving,
     required this.onChanged,
     required this.onRemove,
     required this.onSelect,
@@ -974,7 +979,7 @@ class _Node extends StatefulWidget {
   });
   final int number;
   final MacroStep step;
-  final bool selected;
+  final bool selected, moving;
   final ValueChanged<MacroStep> onChanged;
   final VoidCallback? onMoveStart;
   final VoidCallback onRemove, onSelect, onMoved, onMoveCancel;
@@ -1066,7 +1071,7 @@ class _NodeState extends State<_Node> {
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
         // The head: taken anywhere but its ×, it moves the node; a click chooses it.
         MouseRegion(
-          cursor: _dragging ? SystemMouseCursors.grabbing : SystemMouseCursors.grab,
+          cursor: _dragging && widget.moving ? SystemMouseCursors.grabbing : SystemMouseCursors.grab,
           child: GestureDetector(
             key: ValueKey('macro node ${widget.number}'),
             behavior: HitTestBehavior.opaque,

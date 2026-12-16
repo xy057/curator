@@ -484,7 +484,8 @@ class _MaterialMenuBarState extends State<_MaterialMenuBar> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || _openMenus > 0) return;
       if (!(ModalRoute.of(context)?.isCurrent ?? true)) return;
-      if (_focus.hasFocus || FocusManager.instance.primaryFocus == null) widget.onClosed?.call();
+      final primary = FocusManager.instance.primaryFocus;
+      if (_focus.hasFocus || primary == null || primary is FocusScopeNode || primary.context == null) widget.onClosed?.call();
     });
   }
 
