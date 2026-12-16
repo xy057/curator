@@ -512,9 +512,30 @@ void main() {
         // Mid-bar KeyCancellation (x=35*20=700) positions the C-major key change accurately.
         final cMaj = sem.engraving.signatures.whereType<KeySignature>().last;
         expect((cMaj.fifths, cMaj.x), (0, 700.0));
-        // LilyPondBook layoutPositionIn reads explicit "top" field when present.
+        // LilyPondBook layoutPositionIn reads explicit "top" field and preserves it across selective re-engravings.
         expect(LilyPondBook.layoutPositionIn('{"t":"picked","s":-1,"index":12,"top":10}\n'), 10);
         expect(LilyPondBook.layoutPositionIn('{"t":"picked","s":-1,"index":2}\n'), 2);
+        final selectiveData = '{"t":"picked","s":-1,"index":2,"top":1}\n$semData';
+        final selectiveBook = LilyPondBook.read([semSvg], selectiveData);
+        final selectiveKept = selectiveBook.pick(2)!;
+        expect(LilyPondBook.pickedIn(selectiveKept.data), 2);
+        expect(LilyPondBook.layoutPositionIn(selectiveKept.data), 1);
+
+        // Mid-score transposition starting in C (bar 1) then switching to B♭ (bar 2) leaves bar 1 in C,
+        // and decimal tempoWholesPerMinute is read as a tempo.
+        const cToBbData = '{"t":"ctx","s":0,"k":0,"n":"Score","id":"","p":-1}\n'
+            '{"t":"ctx","s":0,"k":2,"n":"Staff","id":"","p":0}\n'
+            '{"t":"ctx","s":0,"k":3,"n":"Voice","id":"","p":2}\n'
+            '{"t":"StaffSymbol","s":0,"c":2,"l":2,"k":2,"m":"0","g":"0","lines":"(4 2 0 -2 -4)","sp":1.0}\n'
+            '{"t":"tempo","s":0,"m":"0","wpm":"25.5"}\n'
+            '{"t":"measure","s":0,"m":"0","pos":"0","len":"1","bar":1,"sig":"(4 . 4)","timing":true}\n'
+            '{"t":"NoteHead","s":0,"c":4,"l":2,"k":3,"m":"0","g":"0","cn":"Voice","st":2,"p":[0,0,"0"],"d":"1","drum":"","sp":-6,"dl":0,"dd":0,"ds":"1"}\n'
+            '{"t":"measure","s":0,"m":"1","pos":"0","len":"1","bar":2,"sig":"(4 . 4)","timing":true}\n'
+            '{"t":"NoteHead","s":0,"c":10,"l":2,"k":3,"m":"1","g":"0","cn":"Voice","st":2,"p":[0,0,"0"],"d":"1","tr":[-1,6,"-1/2"],"drum":"","sp":-6,"dl":0,"dd":0,"ds":"1"}\n'
+            '{"t":"end","s":0,"m":"2"}\n';
+        final cToBb = LilyPondScore.read(semSvg, cToBbData);
+        expect(ScoreMetadata.read(cToBb.musicXML).tempo, closeTo(102.0, 0.01));
+        expect([for (final n in soundingNotes(cToBb.musicXML, [0, 4, 8])) (n.midi, n.start)], [(60, 0.0), (58, 4.0)]);
       }
 
       // FrozenZone renders LilyPond's native vector signatures (including mixed-accidental custom
