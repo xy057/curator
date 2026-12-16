@@ -217,8 +217,7 @@ jobs:
         # miniature (daw_link/test/link_host.cpp: it stands in for Curator and for a DAW), then
         # made the app's asset: Settings ▸ General ▸ DAW installs them from it.
         run: |
-          mkdir attacca/out
-          unzip -q attacca/Attacca.zip -d attacca/out
+          pwsh -NoProfile -Command "Expand-Archive -Path attacca/Attacca.zip -DestinationPath attacca/out -Force"
           attacca/link_host.exe "$(cygpath -w "$PWD/attacca/out/Attacca.vst3")" "$(cygpath -w "$PWD/attacca/out/Attacca Capturer.vst3")"
           cp attacca/Attacca.zip app/assets/daw_link/Attacca.zip
 
