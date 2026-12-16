@@ -3508,18 +3508,26 @@ class _LilyPondControl extends StatelessWidget {
   }
 }
 
-class _LilyPondPathControl extends StatelessWidget {
+class _LilyPondPathControl extends StatefulWidget {
   const _LilyPondPathControl({required this.settings});
   final AppSettings settings;
 
+  @override
+  State<_LilyPondPathControl> createState() => _LilyPondPathControlState();
+}
+
+class _LilyPondPathControlState extends State<_LilyPondPathControl> {
+  late final String? _detected = LilyPond.detectSystemLilyPond();
+
   Future<void> _browse() async {
     final file = await openFile();
-    if (file != null) settings.lilyPondPath = file.path;
+    if (file != null) widget.settings.lilyPondPath = file.path;
   }
 
   @override
   Widget build(BuildContext context) {
-    final detected = settings.lilyPondPath.isEmpty ? LilyPond.detectSystemLilyPond() : null;
+    final settings = widget.settings;
+    final detected = settings.lilyPondPath.isEmpty ? _detected : null;
     return Row(mainAxisSize: MainAxisSize.min, spacing: 8, children: [
       if (detected != null)
         OutlinedButton(onPressed: () => settings.lilyPondPath = detected, child: Text('Use System'.tr)),

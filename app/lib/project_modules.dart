@@ -1069,7 +1069,13 @@ final class _LilyPond extends ProjectModule {
     }
 
     final settings = r.number('settings')?.toInt() ?? 1;
-    final cache = files(_cache, limit: LilyPondProject.maxEngraving);
+    Uint8List? cache;
+    try {
+      cache = files(_cache, limit: LilyPondProject.maxEngraving);
+    } on FormatException {
+      // Corrupt or oversized pre-parsed cache falls back cleanly to score.svg + score.jsonl.
+      cache = null;
+    }
     return state.copyWith(
       lilypond: () => LilyPondProject(
         version: r.string('version', required: true)!,
