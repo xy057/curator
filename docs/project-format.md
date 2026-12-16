@@ -149,7 +149,7 @@ score-wide ones. (`app/test/in_step_test.dart` checks this table is `ProjectModu
 | Module | Version | Optional | Settings | Holds | Files |
 | --- | --- | --- | --- | --- | --- |
 | `pdf` | 2 | no | no | A PDF score's layout: its pages' systems, staves and barlines, masks, instruments, meter and key | |
-| `lilypond` | 2 | no | no | A LilyPond score's: the files it includes, which LilyPond engraved it, the main file's folder; which of the file's scores it is (2: another than the first; the first's written 1) | `lilypond/files/<path>`, `lilypond/score.svg`, `lilypond/score.jsonl` |
+| `lilypond` | 2 | no | no | A LilyPond score's: the files it includes, which LilyPond engraved it, the main file's folder; which of the file's scores it is (2: another than the first; the first's written 1) | `lilypond/files/<path>`, `lilypond/score.svg`, `lilypond/score.jsonl`, optional `lilypond/score.cclp` |
 | `midi` | 1 | yes | no | How the MIDI view's rows are drawn | |
 | `fonts` | 1 | no | yes | The music, text and captions' fonts; whether an added music font is embedded | `fonts/<name>.font`, `fonts/<name>.json` |
 | `engraving` | 1 | no | yes | Engraving options over the app's, typography, the flags that change the engraving | |

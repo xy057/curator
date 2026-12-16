@@ -2813,7 +2813,7 @@ to be a path inside the score's folder, `LilyPondProject.isPath`), the engraving
 it (`lilypond/score.svg`, `lilypond/score.jsonl`), an optional binary cache (`lilypond/score.cclp`,
 `CCLP` v1) to skip re-parsing SVG/JSONL on reopen, and the versions of LilyPond and of the settings
 it was made with (`LilyPond.settingsVersion`), so it opens again without LilyPond. Its rendering
-supports whiteout masking (`VBFlag.paper`, cleared against transparent paper in previews), `<text>`/`<tspan>`
+supports whiteout masking (`VBFlag.paper`, cleared with `BlendMode.clear` in `ScoreRenderer` tiles, `FrozenZone`, and previews), `<text>`/`<tspan>`
 positioning and rotated text (`Cmd.textRotation`), per-staff `FrozenZone` line spacing, and native
 LilyPond vector outlines for clef/key/time signatures. Its staves are
 LilyPond's, so none are condensed and Verovio-only engraving settings are hidden. Fontconfig caches
