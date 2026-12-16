@@ -124,7 +124,11 @@ class ScoreSwap {
       m++;
     }
     if (m + 1 == before.length) {
-      if (barMap != null) return after.isEmpty ? null : after.last;
+      if (barMap != null) {
+        if (m == 0) return after.isEmpty ? null : after.first;
+        final prev = barMap[m - 1];
+        return prev != null && prev + 1 < after.length ? after[prev + 1] : null;
+      }
       return m < after.length ? after[m] : null; // the end
     }
     if (barMap != null) {

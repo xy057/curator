@@ -593,9 +593,14 @@ _Content _read(XmlElement measure, int divisions) {
   for (final child in measure.childElements) {
     switch (child.name.local) {
       case 'note':
-        // Cue notes do not belong to the editable main voices: preserve untouched at cursor.
+        // Cue notes do not belong to the editable main voices: preserve untouched at cursor,
+        // still advancing cursor by their duration (unless chord/grace) as MusicXML specifies.
         if (child.getElement('cue') != null) {
           c.others.add(_Other(cursor, child));
+          if (child.getElement('chord') == null && child.getElement('grace') == null) {
+            cursor = cursor + Frac(math.max(0, durationOf(child)), divisions);
+            c.length = Frac.max(c.length, cursor);
+          }
           continue;
         }
         final key = _voiceOf(child);
@@ -659,9 +664,11 @@ XmlElement _write(XmlElement original, _Content c, int divisions, {required bool
       ]);
 
   final voices = c.voices.keys.where((k) => c.voices[k]!.isNotEmpty).toList()..sort();
-  final start = <XmlElement>[], end = <XmlElement>[], timed = <_Other>[];
+  final start = <XmlElement>[], end = <XmlElement>[], timed = <_Other>[], cues = <_Other>[];
   for (final o in c.others) {
-    if (o.element.name.local == 'barline') {
+    if (o.element.name.local == 'note' && o.element.getElement('cue') != null) {
+      cues.add(o);
+    } else if (o.element.name.local == 'barline') {
       switch (o.element.getAttribute('location') ?? 'right') {
         case 'left':
           start.add(o.element);
@@ -737,6 +744,18 @@ XmlElement _write(XmlElement original, _Content c, int divisions, {required bool
   }
   for (final graces in c.trailing.values) {
     graces.forEach(add);
+  }
+  // Emit preserved cue notes in ascending time order with explicit cursor positioning and duration
+  // tracking so they never shift editable voices.
+  _stableSort(cues, (a, b) => a.time.compareTo(b.time));
+  for (final o in cues) {
+    if (o.time < cursor) add(span('backup', cursor - o.time));
+    if (o.time > cursor) add(span('forward', o.time - cursor));
+    cursor = o.time;
+    add(o.element);
+    if (o.element.getElement('chord') == null && o.element.getElement('grace') == null) {
+      cursor = cursor + Frac(math.max(0, durationOf(o.element)), divisions);
+    }
   }
   _stableSort(late, (a, b) => b.time.compareTo(a.time));
   for (final o in late) {
@@ -1562,15 +1581,19 @@ class EditableScore {
     final found = <String, int>{};
     for (var i = 0; i < lines.length; i++) {
       if (!lines[i].contains(' id="cxe') && !lines[i].contains(' cxe-orig="')) continue;
-      lines[i] = lines[i].replaceAllMapped(_editorId, (m) {
-        if (wanted.contains(m[1])) found.putIfAbsent(m[1]!, () => i);
-        return '';
-      }).replaceAll(' cxe-orig="', ' id="');
+      // Only strip internal attributes inside opening XML tags so literal text content survives.
+      lines[i] = lines[i].replaceAllMapped(_startTag, (tag) => tag[0]!
+          .replaceAllMapped(_editorId, (m) {
+            if (wanted.contains(m[1])) found.putIfAbsent(m[1]!, () => i);
+            return '';
+          })
+          .replaceAll(' cxe-orig="', ' id="'));
     }
     return (text: lines.join('\n'), lines: found);
   }
 
   static final _editorId = RegExp(r' id="(cxe\d+)"');
+  static final _startTag = RegExp(r'<[^!?/][^>]*>');
 
   /// Forgets what Redo would do: the score went on another way (its MusicXML edited as text, and
   /// read as a score of its own).
@@ -2180,7 +2203,7 @@ class EditableScore {
         final kept = _shortened(e, from - e.start);
         if (kept.isNotEmpty && kept.first.graces.isEmpty) kept.first.graces.addAll(e.graces);
         out.addAll(kept);
-      } else if (e.start == from && made.isNotEmpty && made.first.start == from) {
+      } else if (e.start == from && made.isNotEmpty && made.first.start == from && made.first.graces.isEmpty) {
         made.first.graces.addAll(e.graces);
       }
       if (e.end > to) out.addAll(_rests(voice, to, e.end, tuplet: e.tuplet, tupletStart: _tupletStartOf(events, e)));
@@ -2562,11 +2585,12 @@ class EditableScore {
       case 'slur':
         final number = found.getAttribute('number') ?? '1';
         final note = found.ancestors.whereType<XmlElement>().firstWhere((a) => a.name.local == 'note');
+        final staff = _voiceOf(note).staff;
         found.remove();
         _dropEmptyNotations(note);
         _commit(where.part, where.measure, content);
         _removeStop(where.part, where.measure, (e) => e.name.local == 'slur' && e.getAttribute('type') == 'stop' && (e.getAttribute('number') ?? '1') == number,
-            after: _timeOfNote(content, note));
+            after: _timeOfNote(content, note), staff: staff);
       default:
         // A direction, or what one says (a dynamic, a hairpin's start): it goes, and with it the
         // ends of the lines it starts (a hairpin's: its own, not that of one that ends here).
@@ -2591,23 +2615,25 @@ class EditableScore {
 
   /// Takes out the first element [matches] after [after] in bar [m] of [part] or the bars after
   /// (the end of a slur: on a later note than its start, so not one that ends on that note).
-  void _removeStop(int part, int m, bool Function(XmlElement) matches, {required Frac after}) {
+  void _removeStop(int part, int m, bool Function(XmlElement) matches, {required Frac after, int? staff}) {
     for (var i = m; i < measureCount && i < m + 64; i++) {
       final view = _view(part, i);
       final candidates = <(Frac, XmlElement)>[
         for (final o in view.others)
-          for (final d in o.element.descendantElements)
-            if (matches(d)) (o.time, d),
+          if (staff == null || o.staff == null || o.staff == staff)
+            for (final d in o.element.descendantElements)
+              if (matches(d)) (o.time, d),
         for (final e in view.events)
           for (final n in e.notes)
-            for (final d in n.descendantElements)
-              if (matches(d)) (e.start, d),
+            if (staff == null || _voiceOf(n).staff == staff)
+              for (final d in n.descendantElements)
+                if (matches(d)) (e.start, d),
       ]..sort((a, b) => a.$1.compareTo(b.$1));
       for (final (t, _) in candidates) {
         if (i == m && t <= after) continue;
         final content = _mutable(part, i);
         for (final o in [...content.others]) {
-          if (o.time != t) continue;
+          if (o.time != t || (staff != null && o.staff != null && o.staff != staff)) continue;
           final d = o.element.descendantElements.where(matches).firstOrNull;
           if (d == null) continue;
           d.remove();
@@ -2617,6 +2643,7 @@ class EditableScore {
         for (final e in content.events) {
           if (e.start != t) continue;
           for (final n in e.notes) {
+            if (staff != null && _voiceOf(n).staff != staff) continue;
             final d = n.descendantElements.where(matches).firstOrNull;
             if (d == null) continue;
             d.remove();
@@ -2682,6 +2709,22 @@ class EditableScore {
                 templates: e.isRest ? null : [for (final n in view.notes) n.copy()],
                 tiedFromMidis: tiedFrom.isEmpty ? null : tiedFrom,
                 graces: [for (final g in view.graces) g.copy()]));
+          }
+          // Clear the old run's span to rests first so mixed-duration runs whose total length
+          // shrinks never leave duplicate trailing notes/cxe IDs behind.
+          final part = run.first.position.part, voice = run.first.position.voice;
+          for (final e in run) {
+            if (!e.isRest) _untie(e, from: e == run.first, on: true);
+          }
+          final byBar = <int, List<EventInfo>>{};
+          for (final e in run) {
+            byBar.putIfAbsent(e.position.measure, () => []).add(e);
+          }
+          for (final MapEntry(key: m, value: barRun) in byBar.entries) {
+            final content = _mutable(part, m);
+            final from = barRun.first.position.time, to = barRun.last.position.time + barRun.last.length;
+            _overwrite(content, voice, from, to, _rests(voice, from, to));
+            _commit(part, m, content, voices: [voice]);
           }
           input(run.first.position, items);
         } else {
@@ -3716,7 +3759,7 @@ class EditableScore {
           }
         }
       }
-      final droppedSlurStarts = <(String, Frac)>[];
+      final openDroppedSlurs = <(int, String), List<Frac>>{};
       final droppedWedgeEnds = <({String id, String name, String number})>[];
       final content = _mutable(i, m);
       for (final voice in content.voices.keys.toList()) {
@@ -3732,8 +3775,15 @@ class EditableScore {
             kept.addAll(_shortened(e, length - e.start));
           } else {
             for (final n in e.notes) {
+              final staff = _voiceOf(n).staff;
               for (final s in n.findElements('notations').expand((x) => x.findElements('slur'))) {
-                if (s.getAttribute('type') == 'start') droppedSlurStarts.add((s.getAttribute('number') ?? '1', e.start));
+                final type = s.getAttribute('type'), num = s.getAttribute('number') ?? '1';
+                if (type == 'start') {
+                  openDroppedSlurs.putIfAbsent((staff, num), () => []).add(e.start);
+                } else if (type == 'stop') {
+                  final list = openDroppedSlurs[(staff, num)];
+                  if (list != null && list.isNotEmpty) list.removeLast();
+                }
               }
             }
           }
@@ -3773,8 +3823,11 @@ class EditableScore {
         ..clear()
         ..addAll(keptOthers);
       _commit(i, m, content, voices: content.voices.keys.toList());
-      for (final (num, after) in droppedSlurStarts) {
-        _removeStop(i, m, (e) => e.name.local == 'slur' && e.getAttribute('type') == 'stop' && (e.getAttribute('number') ?? '1') == num, after: after);
+      for (final MapEntry(key: (staff, num), value: starts) in openDroppedSlurs.entries) {
+        for (final after in starts) {
+          _removeStop(i, m, (e) => e.name.local == 'slur' && e.getAttribute('type') == 'stop' && (e.getAttribute('number') ?? '1') == num,
+              after: after, staff: staff);
+        }
       }
       for (final end in droppedWedgeEnds) {
         _lift(end.id, end: (end.name, end.number));
@@ -3900,7 +3953,7 @@ class EditableScore {
         // Clean up slurs and hairpins crossing into or out of the deleted bars.
         for (var i = 0; i < parts.length; i++) {
           final endsToDrop = <({String id, String name, String number})>[];
-          final slurStartsDropped = <(String, int, Frac)>[];
+          final openSlurs = <(int, String), int>{};
           for (var k = from; k < to; k++) {
             final v = _view(i, k);
             for (final o in v.others) {
@@ -3913,10 +3966,18 @@ class EditableScore {
                 if (end.measure >= to) endsToDrop.add((id: end.id, name: end.name, number: end.number));
               }
             }
-            for (final e in v.events) {
+            final ordered = [...v.events]..sort((a, b) => a.start.compareTo(b.start));
+            for (final e in ordered) {
               for (final n in e.notes) {
+                final staff = _voiceOf(n).staff;
                 for (final s in n.findElements('notations').expand((x) => x.findElements('slur'))) {
-                  if (s.getAttribute('type') == 'start') slurStartsDropped.add((s.getAttribute('number') ?? '1', k, e.start));
+                  final type = s.getAttribute('type'), num = s.getAttribute('number') ?? '1';
+                  if (type == 'start') {
+                    openSlurs[(staff, num)] = (openSlurs[(staff, num)] ?? 0) + 1;
+                  } else if (type == 'stop') {
+                    final open = openSlurs[(staff, num)] ?? 0;
+                    if (open > 0) openSlurs[(staff, num)] = open - 1;
+                  }
                 }
               }
             }
@@ -3924,9 +3985,12 @@ class EditableScore {
           for (final end in endsToDrop) {
             _lift(end.id, end: (end.name, end.number));
           }
-          for (final (num, _, _) in slurStartsDropped) {
-            if (to < bars) {
-              _removeStop(i, to, (e) => e.name.local == 'slur' && e.getAttribute('type') == 'stop' && (e.getAttribute('number') ?? '1') == num, after: Frac(-1));
+          if (to < bars) {
+            for (final MapEntry(key: (staff, num), value: count) in openSlurs.entries) {
+              for (var c = 0; c < count; c++) {
+                _removeStop(i, to, (e) => e.name.local == 'slur' && e.getAttribute('type') == 'stop' && (e.getAttribute('number') ?? '1') == num,
+                    after: Frac(-1), staff: staff);
+              }
             }
           }
         }
@@ -4508,13 +4572,16 @@ class EditableScore {
             }
           });
         }
-        // Flip selected slurs (placement above ↔ below).
+        // Flip selected directions (deduplicated when both direction and child marking are selected) and slurs.
+        final flippedDirs = <String>{};
         for (final id in chosen) {
           final where = _where[id];
           if (where == null) continue;
           if (_directionOf(id) case final dir?) {
+            final dirId = dir.other.element.getAttribute('id');
+            if (dirId == null || !flippedDirs.add(dirId)) continue;
             final content = _mutable(dir.part, dir.measure);
-            final el = content.others.where((o) => o.element.getAttribute('id') == dir.other.element.getAttribute('id')).firstOrNull?.element;
+            final el = content.others.where((o) => o.element.getAttribute('id') == dirId).firstOrNull?.element;
             if (el == null) continue;
             final below = _placeOf(dir).below;
             el.setAttribute('placement', below ? 'above' : 'below');
@@ -4548,8 +4615,18 @@ class EditableScore {
           byBar.putIfAbsent((e.position.part, e.position.measure), () => []).add(e);
         }
         for (final MapEntry(key: (part, m), value: list) in byBar.entries) {
+          // Untie moved events from source-voice neighbors and untie target-voice notes about to be overwritten.
+          for (final e in list) {
+            _untie(e, from: true, on: true);
+            for (final old in eventsIn(part, m, targetVoice)) {
+              if (!old.isRest && old.position.time < e.position.time + e.length && old.position.time + old.length > e.position.time) {
+                _untie(old, from: true, on: true);
+              }
+            }
+          }
           final content = _mutable(part, m);
           final touchedVoices = <VoiceKey>{targetVoice};
+          final multiStaff = parts[part].staves > 1;
           for (final e in list) {
             final src = e.position.voice;
             touchedVoices.add(src);
@@ -4558,6 +4635,9 @@ class EditableScore {
             final idx = srcEvents.indexWhere((x) => x.start == e.position.time);
             if (idx < 0) continue;
             final moved = srcEvents.removeAt(idx);
+            for (final g in moved.graces) {
+              _setVoice(g, targetVoice, multiStaff);
+            }
             _overwrite(content, targetVoice, moved.start, moved.end, [moved]);
           }
           _commit(part, m, content, voices: touchedVoices);
@@ -4590,6 +4670,8 @@ class EditableScore {
         final dot = met.getElement('beat-unit-dot') != null ? '.' : '';
         final bpm = _childText(met, 'per-minute')?.trim() ?? '';
         if (bpm.isNotEmpty) parts.add('$unit$dot=$bpm');
+      } else if (found.other.element.getElement('sound')?.getAttribute('tempo')?.trim() case final s? when s.isNotEmpty) {
+        parts.add('q=$s');
       }
       return (kind: 'tempo', text: parts.join(' '));
     }
@@ -4611,6 +4693,10 @@ class EditableScore {
     }
     return null;
   }
+
+  /// Whether bar [m] is marked `implicit="yes"` (pickup/anacrusis or mid-score unnumbered bar).
+  bool isImplicit(int m) =>
+      m >= 0 && m < measureCount && parts.isNotEmpty && parts.first._measures[m].getAttribute('implicit') == 'yes';
 
   /// Replaces the text content of a plain `<words>` or `<rehearsal>` direction [id] in place.
   bool updateMarkingText(String id, String text) {

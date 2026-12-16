@@ -823,6 +823,10 @@ void main() {
       expect(inserted.state.edits.lanes!['P1']!.single, const Region(12, 20));
       expect(inserted.state.edits.anchors.map((a) => a.quarter).toList(), [12.0, 16.0]);
       expect(inserted.state.edits.gaps.single.bar, 3);
+      // Appending bars at the end keeps old end-barline anchors/regions at the original end,
+      // and deleting bars at the end drops old end-barline positions instead of shifting them.
+      expect(ScoreSwap.quarterAt(12, const [0, 4, 8, 12], const [0, 4, 8, 12, 16, 20], barMap: const {0: 0, 1: 1, 2: 2}), 12.0);
+      expect(ScoreSwap.quarterAt(12, const [0, 4, 8, 12], const [0, 4, 8], barMap: const {0: 0, 1: 1}), isNull);
 
       for (final kind in [null, 'tablature']) { // older than kinds; a newer Curator's kind
         recura(path, {...fields..remove('kind'), 'kind': ?kind}, modules);
