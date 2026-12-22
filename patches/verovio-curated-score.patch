@@ -1010,7 +1010,7 @@ index 10803e9..26d3be2 100644
  
      // There are unbeamed notes of two different beams
 diff --git a/src/view_control.cpp b/src/view_control.cpp
-index 5a5a079..ae76397 100644
+index 5a5a079..6aca548 100644
 --- a/src/view_control.cpp
 +++ b/src/view_control.cpp
 @@ -667,15 +667,58 @@ void View::DrawHairpin(
@@ -1148,12 +1148,27 @@ index 5a5a079..ae76397 100644
      int y2 = y1;
      this->CalcOffsetSpanningStartY(dc, y1, spanningType);
      this->CalcOffsetSpanningEndY(dc, y2, spanningType);
-@@ -863,21 +940,22 @@ void View::DrawOctave(
+@@ -831,13 +908,14 @@ void View::DrawOctave(
+ 
+     int y2 = y1;
+     const int unit = m_doc->GetDrawingUnit(staff->m_drawingStaffSize);
++    const int symbolSize = CuratedSize(staff->m_drawingStaffSize, m_doc->GetOptions()->m_curatedOctaveScale); // [curated-score patch]
+ 
+     /********** adjust the start / end positions ***********/
+ 
+     if ((spanningType == SPANNING_END) || (spanningType == SPANNING_MIDDLE)) {
+         x1 += (m_doc->GetGlyphWidth(SMUFL_E0A2_noteheadWhole, staff->m_drawingStaffSize, false) / 2);
+         if (!m_doc->GetOptions()->m_octaveNoSpanningParentheses.GetValue()) {
+-            x1 += m_doc->GetGlyphWidth(SMUFL_E51A_octaveParensLeft, staff->m_drawingStaffSize, false);
++            x1 += m_doc->GetGlyphWidth(SMUFL_E51A_octaveParensLeft, symbolSize, false);
+         }
+     }
+ 
+@@ -863,21 +941,21 @@ void View::DrawOctave(
      std::u32string str;
      str.push_back(code);
  
 -    dc->SetFont(m_doc->GetDrawingSmuflFont(staff->m_drawingStaffSize, false));
-+    const int symbolSize = CuratedSize(staff->m_drawingStaffSize, m_doc->GetOptions()->m_curatedOctaveScale); // [curated-score patch]
 +    dc->SetFont(m_doc->GetDrawingSmuflFont(symbolSize, false));
      TextExtend extend;
      dc->GetSmuflTextExtent(str, &extend);
@@ -1178,21 +1193,60 @@ index 5a5a079..ae76397 100644
          x1 += rightWidth;
      }
      dc->ResetFont();
-@@ -1167,7 +1245,7 @@ void View::DrawPedalLine(
+@@ -1128,12 +1206,13 @@ void View::DrawPedalLine(
+         endRadius = pedal->GetEnd()->GetDrawingRadius(m_doc);
+     }
+ 
++    const int pedalSize = CuratedSize(staff->m_drawingStaffSize, m_doc->GetOptions()->m_curatedPedalScale); // [curated-score patch]
+     // Adjust the start if necessary
+     if (spanningType == SPANNING_START_END || spanningType == SPANNING_START) {
+         x1 -= startRadius;
+         // With pedline we need to take into account the initial symbol
+         if ((pedal->GetForm() == PEDALSTYLE_pedline) || (pedal->GetForm() == PEDALSTYLE_pedstar)) {
+-            x1 += m_doc->GetGlyphWidth(SMUFL_E650_keyboardPedalPed, staff->m_drawingStaffSize, false);
++            x1 += m_doc->GetGlyphWidth(SMUFL_E650_keyboardPedalPed, pedalSize, false);
+         }
+     }
+     // Adjust the end if necessary
+@@ -1167,10 +1246,9 @@ void View::DrawPedalLine(
          else {
              std::u32string str;
              str.push_back(SMUFL_E655_keyboardPedalUp);
 -            const int staffSize = staff->m_drawingStaffSize;
-+            const int staffSize = CuratedSize(staff->m_drawingStaffSize, m_doc->GetOptions()->m_curatedPedalScale); // [curated-score patch]
              data_HORIZONTALALIGNMENT alignment = HORIZONTALALIGNMENT_left;
-             dc->SetFont(m_doc->GetDrawingSmuflFont(staffSize, false));
-             this->DrawSmuflString(dc, x2, y, str, alignment, staffSize);
+-            dc->SetFont(m_doc->GetDrawingSmuflFont(staffSize, false));
+-            this->DrawSmuflString(dc, x2, y, str, alignment, staffSize);
++            dc->SetFont(m_doc->GetDrawingSmuflFont(pedalSize, false));
++            this->DrawSmuflString(dc, x2, y, str, alignment, pedalSize);
+             dc->ResetFont();
+         }
+     }
+@@ -1191,8 +1269,8 @@ void View::DrawTrillExtension(
+     assert(trill);
+     assert(staff);
+ 
+-    int y
+-        = trill->GetDrawingY() + m_doc->GetGlyphHeight(SMUFL_E566_ornamentTrill, staff->m_drawingStaffSize, false) / 3;
++    const int symbolSize = CuratedSize(staff->m_drawingStaffSize, m_doc->GetOptions()->m_curatedOrnamentScale); // [curated-score patch]
++    int y = trill->GetDrawingY() + m_doc->GetGlyphHeight(SMUFL_E566_ornamentTrill, symbolSize, false) / 3;
+     this->CalcOffsetY(dc, y);
+ 
+     // Adjust the x1 for the tr symbol
+@@ -1203,7 +1281,7 @@ void View::DrawTrillExtension(
+     else if ((spanningType == SPANNING_START) || (spanningType == SPANNING_START_END)) {
+         int offsetFactor = 2;
+         if (trill->GetStart()->Is(TIMESTAMP_ATTR)) offsetFactor = 1;
+-        x1 += m_doc->GetGlyphWidth(SMUFL_E566_ornamentTrill, staff->m_drawingStaffSize, false) / offsetFactor;
++        x1 += m_doc->GetGlyphWidth(SMUFL_E566_ornamentTrill, symbolSize, false) / offsetFactor;
+     }
+ 
+     // Adjust the x2 for endid
 @@ -1224,7 +1302,8 @@ void View::DrawTrillExtension(
          dc->StartGraphic(trill, "", trill->GetID(), SPANNING);
      }
  
 -    this->DrawSmuflLine(dc, orig, length, staff->m_drawingStaffSize, false, SMUFL_E59D_ornamentZigZagLineNoRightEnd, 0,
-+    this->DrawSmuflLine(dc, orig, length, CuratedSize(staff->m_drawingStaffSize, m_doc->GetOptions()->m_curatedOrnamentScale), false, // [curated-score patch]
++    this->DrawSmuflLine(dc, orig, length, symbolSize, false, // [curated-score patch]
 +        SMUFL_E59D_ornamentZigZagLineNoRightEnd, 0,
          SMUFL_E59E_ornamentZigZagLineWithRightEnd);
  
@@ -1539,13 +1593,16 @@ index 5a5a079..ae76397 100644
  
          dc->SetFont(&fingTxt);
  
-@@ -2254,7 +2470,8 @@ void View::DrawGliss(DeviceContext *dc, Gliss *gliss, int x1, int x2, Staff *sta
+@@ -2252,9 +2468,10 @@ void View::DrawGliss(DeviceContext *dc, Gliss *gliss, int x1, int x2, Staff *sta
+             dc->RotateGraphic(Point(this->ToDeviceContextX(x1), this->ToDeviceContextY(y1)), angle);
+ 
              const char32_t glissGlyph = SMUFL_EAAF_wiggleGlissando;
-             const int height = m_doc->GetGlyphHeight(glissGlyph, staff->m_drawingStaffSize, false);
+-            const int height = m_doc->GetGlyphHeight(glissGlyph, staff->m_drawingStaffSize, false);
++            const int glissSize = CuratedSize(staff->m_drawingStaffSize, m_doc->GetOptions()->m_curatedGlissScale); // [curated-score patch]
++            const int height = m_doc->GetGlyphHeight(glissGlyph, glissSize, false);
              const Point orig(x1, y1 - height / 2);
 -            this->DrawSmuflLine(dc, orig, length, staff->m_drawingStaffSize, false, glissGlyph);
-+            this->DrawSmuflLine(dc, orig, length, CuratedSize(staff->m_drawingStaffSize, m_doc->GetOptions()->m_curatedGlissScale), false, // [curated-score patch]
-+                glissGlyph);
++            this->DrawSmuflLine(dc, orig, length, glissSize, false, glissGlyph);
              break;
          }
          case LINEFORM_dashed:
@@ -1679,7 +1736,7 @@ index 5a5a079..ae76397 100644
              this->DrawNotFilledRectangle(dc, x1, y1, x2, y2, lineThickness, 0);
          }
 diff --git a/src/view_element.cpp b/src/view_element.cpp
-index a367a75..ef30f57 100644
+index a367a75..ecc6e64 100644
 --- a/src/view_element.cpp
 +++ b/src/view_element.cpp
 @@ -291,6 +291,7 @@ void View::DrawAccid(DeviceContext *dc, LayerElement *element, Layer *layer, Sta
@@ -1802,6 +1859,15 @@ index a367a75..ef30f57 100644
  
      // Possibly draw enclosing brackets
      this->DrawClefEnclosing(dc, clef, staff, sym, x, y);
+@@ -778,7 +782,7 @@ void View::DrawClefEnclosing(DeviceContext *dc, Clef *clef, Staff *staff, char32
+ {
+     if ((clef->GetEnclose() == ENCLOSURE_brack) || (clef->GetEnclose() == ENCLOSURE_box)) {
+         const int unit = m_doc->GetDrawingUnit(staff->m_drawingStaffSize);
+-        const int glyphSize = staff->GetDrawingStaffNotationSize();
++        const int glyphSize = CuratedSize(staff->GetDrawingStaffNotationSize(), m_doc->GetOptions()->m_curatedClefScale); // [curated-score patch]
+         x += m_doc->GetGlyphLeft(glyph, glyphSize, false);
+         y += m_doc->GetGlyphBottom(glyph, glyphSize, false);
+         const int height = m_doc->GetGlyphHeight(glyph, glyphSize, false);
 @@ -955,7 +959,8 @@ void View::DrawFlag(DeviceContext *dc, LayerElement *element, Layer *layer, Staf
      dc->StartGraphic(element, "", element->GetID());
  

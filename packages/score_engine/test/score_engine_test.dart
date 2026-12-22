@@ -832,6 +832,25 @@ void main() {
           expect(textXs[i] - boxRanges[i].$1, closeTo(boxed.staffSpace / 2, 2), reason: 'box $i follows offset text');
         }
         expect(await offCentre('<words>(</words><dynamics relative-x="10"><p/></dynamics><words>)</words>'), closeTo(1, 0.05));
+        // A scaled trill's wavy line keeps the same relative join to the "tr" glyph as at 1.0x.
+        Future<double> trillJoin(double size) async {
+          final e = (await LoadedScore.load(
+                '<?xml version="1.0" encoding="UTF-8"?><score-partwise version="4.0">'
+                '<part-list><score-part id="P1"><part-name>P1</part-name></score-part></part-list><part id="P1">'
+                '<measure number="1">$head<note><pitch><step>E</step><octave>5</octave></pitch><duration>8</duration><type>whole</type>'
+                '<notations><ornaments><trill-mark/><wavy-line type="start" number="1"/></ornaments></notations></note></measure>'
+                '<measure number="2"><note><pitch><step>E</step><octave>5</octave></pitch><duration>8</duration><type>whole</type>'
+                '<notations><ornaments><wavy-line type="stop" number="1"/></ornaments></notations></note></measure></part></score-partwise>',
+                request: EngraveRequest(typography: ScoreTypography.standard.withLook(TextKind.ornaments, TextLook(size: size))),
+              )).engraving;
+          final boxes = [
+            for (var i = 0; i < e.commandCount; i++)
+              if (e.classNames[e.commandInts[i * Cmd.words + Cmd.classIndex]] == 'trill')
+                (e.commandFloats[i * Cmd.words + Cmd.bounds], e.commandFloats[i * Cmd.words + Cmd.bounds] + e.commandFloats[i * Cmd.words + Cmd.bounds + 2]),
+          ];
+          return (boxes[1].$1 - boxes[0].$2) / (boxes[0].$2 - boxes[0].$1);
+        }
+        expect(await trillJoin(1.6), closeTo(await trillJoin(1.0), 0.02));
       }
     }
 
