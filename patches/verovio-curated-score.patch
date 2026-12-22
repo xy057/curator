@@ -521,7 +521,7 @@ index 5772420..a9ad7d2 100644
              return 2 * unit;
          }
 diff --git a/src/iomusxml.cpp b/src/iomusxml.cpp
-index b0c792f..0fd6ba9 100644
+index b0c792f..d141afa 100644
 --- a/src/iomusxml.cpp
 +++ b/src/iomusxml.cpp
 @@ -711,6 +711,21 @@ std::string MusicXmlInput::GetWordsOrDynamicsText(const pugi::xml_node node) con
@@ -807,6 +807,20 @@ index b0c792f..0fd6ba9 100644
  
                      Text *text = new Text();
                      text->SetText(UTF8to32(textStr));
+@@ -3772,6 +3888,13 @@ void MusicXmlInput::ReadMusicXmlNote(
+         defaultY = (defaultY * 10) + xmlDynam.attribute("relative-y").as_int();
+         defaultY = (defaultY < 0) ? std::abs(defaultY) : defaultY + 2000;
+         dynam->SetVgrp(defaultY);
++        // [curated-score patch] relative-x moves a note-attached dynamic too, as in directions.
++        const double relativeX = xmlDynam.attribute("relative-x").as_double();
++        if (relativeX != 0.0) {
++            data_MEASUREMENTSIGNED ho;
++            ho.SetVu(relativeX / 5.0);
++            dynam->SetHo(ho);
++        }
+         std::string dynamStr;
+         for (pugi::xml_node xmlDynamPart : xmlDynam.children()) {
+             if (std::string(xmlDynamPart.name()) == "other-dynamics") {
 diff --git a/src/options.cpp b/src/options.cpp
 index aa16fdb..0b4f1fb 100644
 --- a/src/options.cpp
@@ -991,10 +1005,145 @@ index 10803e9..26d3be2 100644
  
      // There are unbeamed notes of two different beams
 diff --git a/src/view_control.cpp b/src/view_control.cpp
-index 5a5a079..2787302 100644
+index 5a5a079..d765162 100644
 --- a/src/view_control.cpp
 +++ b/src/view_control.cpp
-@@ -863,21 +863,22 @@ void View::DrawOctave(
+@@ -667,15 +667,58 @@ void View::DrawHairpin(
+     const hairpinLog_FORM form = hairpin->GetForm();
+     const bool niente = (hairpin->HasNiente()) ? (hairpin->GetNiente() == BOOLEAN_true) : false;
+ 
++    // [curated-score patch] Match note-attached dynamics (<notations><dynamics>) sharing the hairpin's
++    // start or end alignment, include linked dynamics' @ho (MusicXML relative-x, skipped in BBox pass),
++    // and back off from unlinked dynamics (e.g. a downbeat dynamic nudged over a barline) on either end.
++    auto linkHo = [this, dc, staff](const FloatingObject *object) -> int {
++        if (!dc->ApplyOffset() || !object || !object->HasInterface(INTERFACE_OFFSET)) return 0;
++        const OffsetInterface *oi = object->GetOffsetInterface();
++        if (!oi || !oi->HasHo()) return 0;
++        const int ho = oi->GetHo().GetVu() * m_doc->GetOptions()->m_unit.GetValue();
++        return ho * staff->m_drawingStaffSize / 100;
++    };
++    auto linkVo = [this, dc, staff](const FloatingObject *object) -> int {
++        if (!dc->ApplyOffset() || !object || !object->HasInterface(INTERFACE_OFFSET)) return 0;
++        const OffsetInterface *oi = object->GetOffsetInterface();
++        if (!oi || !oi->HasVo()) return 0;
++        const int vo = oi->GetVo().GetVu() * m_doc->GetOptions()->m_unit.GetValue();
++        return vo * staff->m_drawingStaffSize / 100;
++    };
++
++    FloatingPositioner *hairpinPos = hairpin->GetCurrentFloatingPositioner();
++    StaffAlignment *staffAlignment = hairpinPos ? hairpinPos->GetAlignment() : NULL;
++    const data_STAFFREL hairpinPlace = hairpinPos ? hairpinPos->GetDrawingPlace() : STAFFREL_NONE;
++    if (staffAlignment && (!leftLink || !rightLink)) {
++        const Alignment *startAlign
++            = (hairpin->GetStart() && (spanningType == SPANNING_START_END || spanningType == SPANNING_START))
++            ? hairpin->GetStart()->GetAlignment()
++            : NULL;
++        const Alignment *endAlign
++            = (hairpin->GetEnd() && (spanningType == SPANNING_START_END || spanningType == SPANNING_END))
++            ? hairpin->GetEnd()->GetAlignment()
++            : NULL;
++        for (FloatingPositioner *pos : staffAlignment->GetFloatingPositioners()) {
++            if (!pos->GetObject()->Is(DYNAM) || !pos->HasContentBB() || pos->GetDrawingPlace() != hairpinPlace) {
++                continue;
++            }
++            const Dynam *dynam = vrv_cast<const Dynam *>(pos->GetObject());
++            const Alignment *dynAlign = dynam->GetStart() ? dynam->GetStart()->GetAlignment() : NULL;
++            if (!dynAlign) continue;
++            if (!leftLink && startAlign && (dynAlign == startAlign)) leftLink = pos;
++            if (!rightLink && endAlign && (dynAlign == endAlign)) rightLink = pos;
++        }
++    }
++
++    const int leftMargin = unit / 2 + ((niente && (form == hairpinLog_FORM_cres)) ? unit / 3 : 0);
++    const int rightMargin = unit / 2 + ((niente && (form == hairpinLog_FORM_dim)) ? unit / 3 : 0);
++
+     int adjustedX1 = x1;
+     if (leftLink) {
+-        adjustedX1 = leftLink->GetContentRight() + unit / 2;
+-        adjustedX1 += (niente && (form == hairpinLog_FORM_cres)) ? unit / 3 : 0;
++        adjustedX1 = leftLink->GetContentRight() + linkHo(leftLink->GetObject()) + leftMargin;
+     }
+     int adjustedX2 = x2;
+     if (rightLink) {
+-        adjustedX2 = rightLink->GetContentLeft() - unit / 2;
+-        adjustedX2 -= (niente && (form == hairpinLog_FORM_dim)) ? unit / 3 : 0;
++        adjustedX2 = rightLink->GetContentLeft() + linkHo(rightLink->GetObject()) - rightMargin;
+     }
+ 
+     // Beginning of a system, very short hairpin needs to be push left
+@@ -698,6 +741,52 @@ void View::DrawHairpin(
+     x1 += leftOverlap;
+     x2 -= rightOverlap;
+ 
++    int y1 = hairpin->GetDrawingY();
++
++    // Improve alignment with dynamics
++    if (hairpin->GetPlace() != STAFFREL_within) {
++        int shiftY = -(m_doc->GetDrawingStemWidth(staff->m_drawingStaffSize)) / 2;
++        if (hairpin->GetPlace() != STAFFREL_between) {
++            shiftY += unit;
++        }
++        y1 += shiftY;
++    }
++
++    this->CalcOffsetY(dc, y1);
++
++    // [curated-score patch] Keep unlinked dynamics (e.g. a downbeat dynamic shifted left across a
++    // barline) clear of either end of the hairpin when they share its vertical band.
++    if (dc->ApplyOffset() && staffAlignment && (!leftLink || !rightLink)) {
++        const int hpHalf = m_doc->GetDrawingHairpinSize(staff->m_drawingStaffSize, false) / 2;
++        const bool canTrimLeft = !leftLink && (spanningType == SPANNING_START_END || spanningType == SPANNING_START);
++        const bool canTrimRight = !rightLink && (spanningType == SPANNING_START_END || spanningType == SPANNING_END);
++        int trimmedX1 = x1;
++        int trimmedX2 = x2;
++        for (FloatingPositioner *pos : staffAlignment->GetFloatingPositioners()) {
++            if (!pos->GetObject()->Is(DYNAM) || !pos->HasContentBB() || pos->GetDrawingPlace() != hairpinPlace) {
++                continue;
++            }
++            if (pos == leftLink || pos == rightLink) continue;
++            const int vo = linkVo(pos->GetObject());
++            if ((pos->GetContentTop() + vo <= y1 - hpHalf) || (pos->GetContentBottom() + vo >= y1 + hpHalf)) {
++                continue;
++            }
++            const int ho = linkHo(pos->GetObject());
++            const int dLeft = pos->GetContentLeft() + ho;
++            const int dRight = pos->GetContentRight() + ho;
++            if (canTrimLeft && (pos->GetContentLeft() <= x1) && (dRight + leftMargin > trimmedX1)) {
++                trimmedX1 = dRight + leftMargin;
++            }
++            if (canTrimRight && (pos->GetContentRight() >= x2) && (dLeft - rightMargin < trimmedX2)) {
++                trimmedX2 = dLeft - rightMargin;
++            }
++        }
++        if ((trimmedX2 - trimmedX1) >= unit * 2) {
++            x1 = trimmedX1;
++            x2 = trimmedX2;
++        }
++    }
++
+     hairpin->SetDrawingLength(x2 - x1);
+ 
+     // For now we calculate everything based on cresc.
+@@ -726,18 +815,6 @@ void View::DrawHairpin(
+     // Now swap start/end for dim.
+     if (form == hairpinLog_FORM_dim) std::swap(startY, endY);
+ 
+-    int y1 = hairpin->GetDrawingY();
+-
+-    // Improve alignment with dynamics
+-    if (hairpin->GetPlace() != STAFFREL_within) {
+-        int shiftY = -(m_doc->GetDrawingStemWidth(staff->m_drawingStaffSize)) / 2;
+-        if (hairpin->GetPlace() != STAFFREL_between) {
+-            shiftY += unit;
+-        }
+-        y1 += shiftY;
+-    }
+-
+-    this->CalcOffsetY(dc, y1);
+     int y2 = y1;
+     this->CalcOffsetSpanningStartY(dc, y1, spanningType);
+     this->CalcOffsetSpanningEndY(dc, y2, spanningType);
+@@ -863,21 +940,22 @@ void View::DrawOctave(
      std::u32string str;
      str.push_back(code);
  
@@ -1024,7 +1173,7 @@ index 5a5a079..2787302 100644
          x1 += rightWidth;
      }
      dc->ResetFont();
-@@ -1167,7 +1168,7 @@ void View::DrawPedalLine(
+@@ -1167,7 +1245,7 @@ void View::DrawPedalLine(
          else {
              std::u32string str;
              str.push_back(SMUFL_E655_keyboardPedalUp);
@@ -1033,7 +1182,7 @@ index 5a5a079..2787302 100644
              data_HORIZONTALALIGNMENT alignment = HORIZONTALALIGNMENT_left;
              dc->SetFont(m_doc->GetDrawingSmuflFont(staffSize, false));
              this->DrawSmuflString(dc, x2, y, str, alignment, staffSize);
-@@ -1224,7 +1225,8 @@ void View::DrawTrillExtension(
+@@ -1224,7 +1302,8 @@ void View::DrawTrillExtension(
          dc->StartGraphic(trill, "", trill->GetID(), SPANNING);
      }
  
@@ -1043,7 +1192,37 @@ index 5a5a079..2787302 100644
          SMUFL_E59E_ornamentZigZagLineWithRightEnd);
  
      if (graphic) {
-@@ -1584,8 +1586,8 @@ void View::DrawArpeg(DeviceContext *dc, Arpeg *arpeg, Measure *measure, System *
+@@ -1246,10 +1325,19 @@ void View::DrawControlElementConnector(
+     assert(element->GetNextLink() || interface->GetEnd());
+     if (!element->GetNextLink() && !interface->GetEnd()) return;
+ 
++    // [curated-score patch] Include @ho when drawing extenders between offset dynamics/directives.
++    auto offsetXOf = [this, dc, staff](const FloatingObject *object) -> int {
++        if (!dc->ApplyOffset() || !object || !object->HasInterface(INTERFACE_OFFSET)) return 0;
++        const OffsetInterface *oi = object->GetOffsetInterface();
++        if (!oi || !oi->HasHo()) return 0;
++        const int ho = oi->GetHo().GetVu() * m_doc->GetOptions()->m_unit.GetValue();
++        return ho * staff->m_drawingStaffSize / 100;
++    };
++
+     // Adjust the x1
+     if ((spanningType == SPANNING_START) || (spanningType == SPANNING_START_END)) {
+         if (element->GetCurrentFloatingPositioner() && element->GetCurrentFloatingPositioner()->HasContentBB()) {
+-            x1 = element->GetCurrentFloatingPositioner()->GetContentRight();
++            x1 = element->GetCurrentFloatingPositioner()->GetContentRight() + offsetXOf(element);
+         }
+     }
+ 
+@@ -1259,7 +1347,7 @@ void View::DrawControlElementConnector(
+             FloatingPositioner *nextLink
+                 = element->GetCorrespFloatingPositioner(dynamic_cast<ControlElement *>(element->GetNextLink()));
+             if (nextLink && nextLink->HasContentBB()) {
+-                x2 = nextLink->GetContentLeft();
++                x2 = nextLink->GetContentLeft() + offsetXOf(nextLink->GetObject());
+             }
+         }
+     }
+@@ -1584,8 +1672,8 @@ void View::DrawArpeg(DeviceContext *dc, Arpeg *arpeg, Measure *measure, System *
          const int angle = -90;
          dc->RotateGraphic(Point(this->ToDeviceContextX(x), this->ToDeviceContextY(y)), angle);
  
@@ -1054,7 +1233,7 @@ index 5a5a079..2787302 100644
  
          dc->EndGraphic(arpeg, this);
  
-@@ -1674,6 +1676,7 @@ void View::DrawBreath(DeviceContext *dc, Breath *breath, Measure *measure, Syste
+@@ -1674,6 +1762,7 @@ void View::DrawBreath(DeviceContext *dc, Breath *breath, Measure *measure, Syste
              continue;
          }
          const int staffSize = staff->m_drawingStaffSize;
@@ -1062,7 +1241,7 @@ index 5a5a079..2787302 100644
          int x = drawingX;
          int y = breath->GetDrawingY();
  
-@@ -1681,11 +1684,11 @@ void View::DrawBreath(DeviceContext *dc, Breath *breath, Measure *measure, Syste
+@@ -1681,11 +1770,11 @@ void View::DrawBreath(DeviceContext *dc, Breath *breath, Measure *measure, Syste
          this->CalcOffset(dc, x, y);
  
          if (symbolDef) {
@@ -1077,7 +1256,7 @@ index 5a5a079..2787302 100644
              dc->ResetFont();
          }
      }
-@@ -1720,9 +1723,31 @@ void View::DrawCaesura(DeviceContext *dc, Caesura *caesura, Measure *measure, Sy
+@@ -1720,9 +1809,31 @@ void View::DrawCaesura(DeviceContext *dc, Caesura *caesura, Measure *measure, Sy
          }
  
          const int staffSize = staff->m_drawingStaffSize;
@@ -1111,7 +1290,7 @@ index 5a5a079..2787302 100644
          int y = (caesura->HasPlace() && (caesura->GetPlace() != STAFFREL_within))
              ? caesura->GetDrawingY()
              : staff->GetDrawingY() - glyphHeight / 2;
-@@ -1731,10 +1756,10 @@ void View::DrawCaesura(DeviceContext *dc, Caesura *caesura, Measure *measure, Sy
+@@ -1731,10 +1842,10 @@ void View::DrawCaesura(DeviceContext *dc, Caesura *caesura, Measure *measure, Sy
          this->CalcOffset(dc, x, y);
  
          if (symbolDef) {
@@ -1124,7 +1303,7 @@ index 5a5a079..2787302 100644
          }
      }
  
-@@ -1852,7 +1877,13 @@ void View::DrawDynam(DeviceContext *dc, Dynam *dynam, Measure *measure, System *
+@@ -1852,7 +1963,13 @@ void View::DrawDynam(DeviceContext *dc, Dynam *dynam, Measure *measure, System *
      // dynam are left aligned by default;
      if (alignment == 0) {
          // centre the dynam only with @startid
@@ -1139,7 +1318,7 @@ index 5a5a079..2787302 100644
      }
  
      std::vector<Staff *> staffList = dynam->GetTstampStaves(measure, dynam);
-@@ -1862,6 +1893,11 @@ void View::DrawDynam(DeviceContext *dc, Dynam *dynam, Measure *measure, System *
+@@ -1862,6 +1979,11 @@ void View::DrawDynam(DeviceContext *dc, Dynam *dynam, Measure *measure, System *
          }
          const int staffSize = staff->m_drawingStaffSize;
          int x = dynam->GetStart()->GetDrawingX() + dynam->GetStart()->GetDrawingRadius(m_doc);
@@ -1151,7 +1330,7 @@ index 5a5a079..2787302 100644
          int y = dynam->GetDrawingY();
  
          this->SetOffsetStaffSize(dynam, staffSize);
-@@ -1908,6 +1944,25 @@ void View::DrawDynam(DeviceContext *dc, Dynam *dynam, Measure *measure, System *
+@@ -1908,6 +2030,25 @@ void View::DrawDynam(DeviceContext *dc, Dynam *dynam, Measure *measure, System *
      dc->EndGraphic(dynam, this);
  }
  
@@ -1177,7 +1356,7 @@ index 5a5a079..2787302 100644
  void View::DrawDynamSymbolOnly(DeviceContext *dc, Staff *staff, Dynam *dynam, const std::u32string &dynamSymbol,
      data_HORIZONTALALIGNMENT alignment, TextDrawingParams &params)
  {
-@@ -1915,44 +1970,61 @@ void View::DrawDynamSymbolOnly(DeviceContext *dc, Staff *staff, Dynam *dynam, co
+@@ -1915,44 +2056,61 @@ void View::DrawDynamSymbolOnly(DeviceContext *dc, Staff *staff, Dynam *dynam, co
      assert(staff);
      assert(dynam);
  
@@ -1249,7 +1428,7 @@ index 5a5a079..2787302 100644
      }
  
      dc->ResetFont();
-@@ -2027,7 +2099,7 @@ void View::DrawFermata(DeviceContext *dc, Fermata *fermata, Measure *measure, Sy
+@@ -2027,7 +2185,7 @@ void View::DrawFermata(DeviceContext *dc, Fermata *fermata, Measure *measure, Sy
          if (!system->SetCurrentFloatingPositioner(staff->GetN(), fermata, fermata->GetStart(), staff)) {
              continue;
          }
@@ -1258,7 +1437,7 @@ index 5a5a079..2787302 100644
          int x = drawingX;
          int y = fermata->GetDrawingY();
  
-@@ -2090,6 +2162,17 @@ void View::DrawFermata(DeviceContext *dc, Fermata *fermata, Measure *measure, Sy
+@@ -2090,6 +2248,17 @@ void View::DrawFermata(DeviceContext *dc, Fermata *fermata, Measure *measure, Sy
      dc->EndGraphic(fermata, this);
  }
  
@@ -1276,7 +1455,7 @@ index 5a5a079..2787302 100644
  void View::DrawFing(DeviceContext *dc, Fing *fing, Measure *measure, System *system)
  {
      assert(dc);
-@@ -2126,9 +2209,12 @@ void View::DrawFing(DeviceContext *dc, Fing *fing, Measure *measure, System *sys
+@@ -2126,9 +2295,12 @@ void View::DrawFing(DeviceContext *dc, Fing *fing, Measure *measure, System *sys
          params.m_x = x;
          params.m_y = y;
          params.m_staffSize = staffSize;
@@ -1290,7 +1469,7 @@ index 5a5a079..2787302 100644
  
          dc->SetFont(&fingTxt);
  
-@@ -2254,7 +2340,8 @@ void View::DrawGliss(DeviceContext *dc, Gliss *gliss, int x1, int x2, Staff *sta
+@@ -2254,7 +2426,8 @@ void View::DrawGliss(DeviceContext *dc, Gliss *gliss, int x1, int x2, Staff *sta
              const char32_t glissGlyph = SMUFL_EAAF_wiggleGlissando;
              const int height = m_doc->GetGlyphHeight(glissGlyph, staff->m_drawingStaffSize, false);
              const Point orig(x1, y1 - height / 2);
@@ -1300,7 +1479,7 @@ index 5a5a079..2787302 100644
              break;
          }
          case LINEFORM_dashed:
-@@ -2332,9 +2419,12 @@ void View::DrawHarm(DeviceContext *dc, Harm *harm, Measure *measure, System *sys
+@@ -2332,9 +2505,12 @@ void View::DrawHarm(DeviceContext *dc, Harm *harm, Measure *measure, System *sys
              this->DrawFb(dc, staff, dynamic_cast<Fb *>(harm->GetFirst()), params);
          }
          else {
@@ -1314,7 +1493,7 @@ index 5a5a079..2787302 100644
  
              dc->SetFont(&harmTxt);
  
-@@ -2385,7 +2475,7 @@ void View::DrawMordent(DeviceContext *dc, Mordent *mordent, Measure *measure, Sy
+@@ -2385,7 +2561,7 @@ void View::DrawMordent(DeviceContext *dc, Mordent *mordent, Measure *measure, Sy
          if (!system->SetCurrentFloatingPositioner(staff->GetN(), mordent, mordent->GetStart(), staff)) {
              continue;
          }
@@ -1323,7 +1502,7 @@ index 5a5a079..2787302 100644
          int x = drawingX;
          int y = mordent->GetDrawingY();
  
-@@ -2554,8 +2644,8 @@ void View::DrawPedal(DeviceContext *dc, Pedal *pedal, Measure *measure, System *
+@@ -2554,8 +2730,8 @@ void View::DrawPedal(DeviceContext *dc, Pedal *pedal, Measure *measure, System *
          if (bounceStar && (pedal->GetDir() == pedalLog_DIR_bounce)) {
              str.push_back(code);
              // Get the staff size of the first staff
@@ -1334,7 +1513,7 @@ index 5a5a079..2787302 100644
              drawingX -= m_doc->GetGlyphWidth(SMUFL_E655_keyboardPedalUp, staffSize, false);
          }
          if (pedal->GetDir() != pedalLog_DIR_up) {
-@@ -2567,7 +2657,7 @@ void View::DrawPedal(DeviceContext *dc, Pedal *pedal, Measure *measure, System *
+@@ -2567,7 +2743,7 @@ void View::DrawPedal(DeviceContext *dc, Pedal *pedal, Measure *measure, System *
              if (!system->SetCurrentFloatingPositioner(staff->GetN(), pedal, pedal->GetStart(), staff)) {
                  continue;
              }
@@ -1343,7 +1522,7 @@ index 5a5a079..2787302 100644
              int x = drawingX;
              int y = pedal->GetDrawingY();
  
-@@ -2655,6 +2745,7 @@ void View::DrawReh(DeviceContext *dc, Reh *reh, Measure *measure, System *system
+@@ -2655,6 +2831,7 @@ void View::DrawReh(DeviceContext *dc, Reh *reh, Measure *measure, System *system
          params.m_y = y;
          params.m_staffSize = staffSize;
          params.m_pointSize = m_doc->GetDrawingLyricFont(staffSize)->GetPointSize();
@@ -1351,7 +1530,7 @@ index 5a5a079..2787302 100644
  
          rehTxt.SetPointSize(params.m_pointSize);
  
-@@ -2666,7 +2757,7 @@ void View::DrawReh(DeviceContext *dc, Reh *reh, Measure *measure, System *system
+@@ -2666,7 +2843,7 @@ void View::DrawReh(DeviceContext *dc, Reh *reh, Measure *measure, System *system
  
          dc->ResetFont();
  
@@ -1360,7 +1539,7 @@ index 5a5a079..2787302 100644
      }
  
      dc->EndGraphic(reh, this);
-@@ -2713,7 +2804,7 @@ void View::DrawRepeatMark(DeviceContext *dc, RepeatMark *repeatMark, Measure *me
+@@ -2713,7 +2890,7 @@ void View::DrawRepeatMark(DeviceContext *dc, RepeatMark *repeatMark, Measure *me
          if (!system->SetCurrentFloatingPositioner(staff->GetN(), repeatMark, repeatMark->GetStart(), staff)) {
              continue;
          }
@@ -1369,7 +1548,7 @@ index 5a5a079..2787302 100644
          int x = drawingX;
          int y = repeatMark->GetDrawingY();
  
-@@ -2843,7 +2934,7 @@ void View::DrawTrill(DeviceContext *dc, Trill *trill, Measure *measure, System *
+@@ -2843,7 +3020,7 @@ void View::DrawTrill(DeviceContext *dc, Trill *trill, Measure *measure, System *
          if (!system->SetCurrentFloatingPositioner(staff->GetN(), trill, trill->GetStart(), staff)) {
              continue;
          }
@@ -1378,7 +1557,7 @@ index 5a5a079..2787302 100644
          int x = drawingX;
          int y = trill->GetDrawingY();
  
-@@ -2951,7 +3042,7 @@ void View::DrawTurn(DeviceContext *dc, Turn *turn, Measure *measure, System *sys
+@@ -2951,7 +3128,7 @@ void View::DrawTurn(DeviceContext *dc, Turn *turn, Measure *measure, System *sys
          if (!system->SetCurrentFloatingPositioner(staff->GetN(), turn, turn->GetStart(), staff)) {
              continue;
          }
@@ -1387,7 +1566,7 @@ index 5a5a079..2787302 100644
          int x = drawingX;
          int y = turn->GetDrawingY();
  
-@@ -3270,10 +3361,11 @@ void View::DrawEnding(DeviceContext *dc, Ending *ending, System *system)
+@@ -3270,10 +3447,11 @@ void View::DrawEnding(DeviceContext *dc, Ending *ending, System *system)
      }
  }
  
@@ -1401,7 +1580,7 @@ index 5a5a079..2787302 100644
      const int margin = m_doc->GetDrawingUnit(staffSize);
  
      dc->SetPushBack();
-@@ -3283,6 +3375,19 @@ void View::DrawTextEnclosure(DeviceContext *dc, const TextDrawingParams &params,
+@@ -3283,6 +3461,19 @@ void View::DrawTextEnclosure(DeviceContext *dc, const TextDrawingParams &params,
          int x2 = rend->GetContentRight() + margin;
          int y1 = rend->GetContentBottom() - margin / 2;
          int y2 = rend->GetContentTop() + margin;

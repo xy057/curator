@@ -712,6 +712,65 @@ void main() {
       final classes = {for (var i = 0; i < e.commandCount; i++) e.classNames[e.commandInts[i * Cmd.words + Cmd.classIndex]]};
       expect((classes.contains('dynam'), classes.contains('flag')), (true, false));
     }
+    // Hairpin endpoints clear dynamics on both sides even when shifted by relative-x (@ho),
+    // attached via <notations><dynamics>, or nudged back across a barline from the next downbeat.
+    {
+      Future<List<double>> hairpinGaps(String bars) async {
+        final xml = '<?xml version="1.0" encoding="UTF-8"?><score-partwise version="4.0">'
+            '<part-list><score-part id="P1"><part-name>Horn</part-name></score-part></part-list>'
+            '<part id="P1">$bars</part></score-partwise>';
+        final e = (await LoadedScore.load(xml)).engraving;
+        final dyns = <(double, double)>[];
+        late (double, double) hp;
+        for (var i = 0; i < e.commandCount; i++) {
+          final cls = e.classNames[e.commandInts[i * Cmd.words + Cmd.classIndex]];
+          if (cls == 'dynam') {
+            final x = e.commandFloats[i * Cmd.words + Cmd.bounds];
+            dyns.add((x, x + e.commandFloats[i * Cmd.words + Cmd.bounds + 2]));
+          } else if (cls == 'hairpin') {
+            final start = e.commandInts[i * Cmd.words + Cmd.start], count = e.commandInts[i * Cmd.words + Cmd.count];
+            var x0 = double.infinity, x1 = -double.infinity;
+            for (var j = 0; j < count; j++) {
+              final op = e.pathInts[(start + j) * 7];
+              if (op == 0 || op == 1) {
+                final x = e.pathFloats[(start + j) * 7 + 1];
+                if (x < x0) x0 = x;
+                if (x > x1) x1 = x;
+              }
+            }
+            hp = (x0, x1);
+          }
+        }
+        return [
+          if (dyns.first.$2 < (hp.$1 + hp.$2) / 2) (hp.$1 - dyns.first.$2) / e.staffSpace,
+          if (dyns.last.$1 > (hp.$1 + hp.$2) / 2) (dyns.last.$1 - hp.$2) / e.staffSpace,
+        ];
+      }
+      const head = '<attributes><divisions>2</divisions><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>';
+      const whole = '<note><pitch><step>E</step><octave>5</octave></pitch><duration>8</duration><type>whole</type></note>';
+      final shifted = await hairpinGaps(
+        '<measure number="1">$head<direction placement="below"><direction-type><dynamics relative-x="-10"><mf/></dynamics></direction-type></direction>'
+        '<direction placement="below"><direction-type><wedge type="crescendo" number="1"/></direction-type></direction>$whole</measure>'
+        '<measure number="2"><note><pitch><step>E</step><octave>5</octave></pitch><duration>4</duration><type>half</type></note>'
+        '<direction placement="below"><direction-type><wedge type="stop" number="1"/></direction-type></direction>'
+        '<direction placement="below"><direction-type><dynamics relative-x="-37.5"><mf/></dynamics></direction-type></direction>'
+        '<note><rest/><duration>4</duration><type>half</type></note></measure>',
+      );
+      final noted = await hairpinGaps(
+        '<measure number="1">$head<direction placement="below"><direction-type><wedge type="crescendo" number="1"/></direction-type></direction>'
+        '<note><pitch><step>E</step><octave>5</octave></pitch><duration>8</duration><type>whole</type><notations><dynamics relative-x="10"><p/></dynamics></notations></note></measure>'
+        '<measure number="2"><direction placement="below"><direction-type><wedge type="stop" number="1"/></direction-type></direction>'
+        '<note><pitch><step>E</step><octave>5</octave></pitch><duration>8</duration><type>whole</type><notations><dynamics relative-x="-15"><mf/></dynamics></notations></note></measure>',
+      );
+      final overBar = await hairpinGaps(
+        '<measure number="1">$head<direction placement="below"><direction-type><wedge type="crescendo" number="1"/></direction-type></direction>$whole'
+        '<direction placement="below"><direction-type><wedge type="stop" number="1"/></direction-type></direction></measure>'
+        '<measure number="2"><direction placement="below"><direction-type><dynamics relative-x="-15"><mf/></dynamics></direction-type></direction>$whole</measure>',
+      );
+      for (final gap in [...shifted, ...noted, ...overBar]) {
+        expect(gap, closeTo(0.25, 0.03), reason: 'shifted=$shifted noted=$noted overBar=$overBar');
+      }
+    }
 
     // Auto-curate, worked out on another isolate while opening (from the file's bar lengths).
     final stages = <LoadStage>[];
