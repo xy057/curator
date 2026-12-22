@@ -770,6 +770,69 @@ void main() {
       for (final gap in [...shifted, ...noted, ...overBar]) {
         expect(gap, closeTo(0.25, 0.03), reason: 'shifted=$shifted noted=$noted overBar=$overBar');
       }
+      // cresc. --- dashes stop clear of a target dynamic even with relative-x, an enclosed dynamic's
+      // box follows relative-x, and "(p)" reads relative-x from <dynamics> when <words> comes first.
+      {
+        Future<EngravingData> engrave(String bars) async => (await LoadedScore.load(
+              '<?xml version="1.0" encoding="UTF-8"?><score-partwise version="4.0">'
+              '<part-list><score-part id="P1"><part-name>Horn</part-name></score-part></part-list>'
+              '<part id="P1">$bars</part></score-partwise>',
+            )).engraving;
+        final dash = await engrave(
+          '<measure number="1">$head<direction placement="below"><direction-type><words>cresc.</words></direction-type>'
+          '<direction-type><dashes type="start" number="1"/></direction-type></direction>$whole</measure>'
+          '<measure number="2"><note><pitch><step>E</step><octave>5</octave></pitch><duration>4</duration><type>half</type></note>'
+          '<direction placement="below"><direction-type><dashes type="stop" number="1"/></direction-type></direction>'
+          '<direction placement="below"><direction-type><dynamics relative-x="-37.5"><mf/></dynamics></direction-type></direction>'
+          '<note><rest/><duration>4</duration><type>half</type></note></measure>',
+        );
+        var mfLeft = double.infinity, dashRight = -double.infinity;
+        for (var i = 0; i < dash.commandCount; i++) {
+          if (dash.classNames[dash.commandInts[i * Cmd.words + Cmd.classIndex]] != 'dynam') continue;
+          final k = dash.commandInts[i * Cmd.words + Cmd.kind];
+          if (k == 1) {
+            mfLeft = math.min(mfLeft, dash.commandFloats[i * Cmd.words + Cmd.bounds]);
+          } else if (k == 0) {
+            final start = dash.commandInts[i * Cmd.words + Cmd.start], count = dash.commandInts[i * Cmd.words + Cmd.count];
+            for (var j = 0; j < count; j++) {
+              final op = dash.pathInts[(start + j) * 7];
+              if (op == 0 || op == 1) dashRight = math.max(dashRight, dash.pathFloats[(start + j) * 7 + 1]);
+            }
+          }
+        }
+        expect(dashRight, lessThan(mfLeft), reason: 'cresc. dashes must not cross offset mf');
+
+        final boxed = await engrave(
+          '<measure number="1">$head<direction placement="below"><direction-type>'
+          '<words enclosure="rectangle" relative-x="20">sub. </words>'
+          '<dynamics enclosure="rectangle" relative-x="20"><mf/></dynamics></direction-type></direction>$whole</measure>',
+        );
+        final textXs = <double>[], boxRanges = <(double, double)>[];
+        for (var i = 0; i < boxed.commandCount; i++) {
+          final cls = boxed.classNames[boxed.commandInts[i * Cmd.words + Cmd.classIndex]];
+          final st = boxed.commandInts[i * Cmd.words + Cmd.staff];
+          if (st != 1) continue;
+          if (cls == 'text') textXs.add(boxed.commandFloats[i * Cmd.words + Cmd.x]);
+          if (cls == 'dynam' && boxed.commandInts[i * Cmd.words + Cmd.kind] == 0) {
+            final start = boxed.commandInts[i * Cmd.words + Cmd.start], count = boxed.commandInts[i * Cmd.words + Cmd.count];
+            var x0 = double.infinity, x1 = -double.infinity;
+            for (var j = 0; j < count; j++) {
+              final op = boxed.pathInts[(start + j) * 7];
+              if (op == 0 || op == 1) {
+                final x = boxed.pathFloats[(start + j) * 7 + 1];
+                if (x < x0) x0 = x;
+                if (x > x1) x1 = x;
+              }
+            }
+            boxRanges.add((x0, x1));
+          }
+        }
+        expect(boxRanges.length, 2);
+        for (var i = 0; i < 2; i++) {
+          expect(textXs[i] - boxRanges[i].$1, closeTo(boxed.staffSpace / 2, 2), reason: 'box $i follows offset text');
+        }
+        expect(await offCentre('<words>(</words><dynamics relative-x="10"><p/></dynamics><words>)</words>'), closeTo(1, 0.05));
+      }
     }
 
     // Auto-curate, worked out on another isolate while opening (from the file's bar lengths).
