@@ -521,7 +521,7 @@ index 5772420..a9ad7d2 100644
              return 2 * unit;
          }
 diff --git a/src/iomusxml.cpp b/src/iomusxml.cpp
-index b0c792f..0fd6ba9 100644
+index b0c792f..c97fc8e 100644
 --- a/src/iomusxml.cpp
 +++ b/src/iomusxml.cpp
 @@ -711,6 +711,21 @@ std::string MusicXmlInput::GetWordsOrDynamicsText(const pugi::xml_node node) con
@@ -759,13 +759,18 @@ index b0c792f..0fd6ba9 100644
          dynam->SetPlace(dynam->AttPlacementRelStaff::StrToStaffrel(placeStr.c_str()));
          dynam->SetTstamp(timeStamp);
          if (staffNode) {
-@@ -2522,6 +2625,14 @@ void MusicXmlInput::ReadMusicXmlDirection(
+@@ -2522,6 +2625,19 @@ void MusicXmlInput::ReadMusicXmlDirection(
          // parse the default_y attribute and transform to vgrp value, to vertically align dynamics and directives
          defaultY = (defaultY < 0) ? std::abs(defaultY) : defaultY + 2000;
          dynam->SetVgrp(defaultY);
 +        // [curated-score patch] relative-x moves it on or back from where it is engraved (in tenths:
-+        // ten to a staff space, which is two vu)
-+        const double relativeX = dynamics.first().node().attribute("relative-x").as_double();
++        // ten to a staff space, which is two vu); check each node so "(p)" with relative-x on
++        // <dynamics> alone still moves.
++        double relativeX = 0.0;
++        for (const pugi::xpath_node &dynNode : dynamics) {
++            relativeX = dynNode.node().attribute("relative-x").as_double();
++            if (relativeX != 0.0) break;
++        }
 +        if (relativeX != 0.0) {
 +            data_MEASUREMENTSIGNED ho;
 +            ho.SetVu(relativeX / 5.0);
@@ -774,7 +779,7 @@ index b0c792f..0fd6ba9 100644
          m_controlElements.push_back({ m_measureCounts.at(measure), dynam });
          m_dynamStack.push_back(dynam);
  
-@@ -2765,6 +2876,7 @@ void MusicXmlInput::ReadMusicXmlDirection(
+@@ -2765,6 +2881,7 @@ void MusicXmlInput::ReadMusicXmlDirection(
      pugi::xml_node rehearsal = typeNode.child("rehearsal");
      if (rehearsal) {
          Reh *reh = new Reh();
@@ -782,7 +787,7 @@ index b0c792f..0fd6ba9 100644
          reh->SetPlace(reh->AttPlacementRelStaff::StrToStaffrel(placeStr.c_str()));
          const std::string halign = rehearsal.attribute("halign").as_string();
          const std::string lang = rehearsal.attribute("xml:lang") ? rehearsal.attribute("xml:lang").as_string() : "it";
-@@ -2776,6 +2888,8 @@ void MusicXmlInput::ReadMusicXmlDirection(
+@@ -2776,6 +2893,8 @@ void MusicXmlInput::ReadMusicXmlDirection(
          reh->SetLang(lang);
          Rend *rend = new Rend();
          rend->SetFontweight(rend->AttTypography::StrToFontweight(rehearsal.attribute("font-weight").as_string()));
@@ -791,7 +796,7 @@ index b0c792f..0fd6ba9 100644
          rend->SetHalign(rend->AttHorizontalAlign::StrToHorizontalalignment(halign));
          const std::string enclosure = rehearsal.attribute("enclosure").as_string();
          rend->SetRend(enclosure.empty() ? TEXTRENDITION_box : ConvertEnclosure(enclosure));
-@@ -2789,6 +2903,7 @@ void MusicXmlInput::ReadMusicXmlDirection(
+@@ -2789,6 +2908,7 @@ void MusicXmlInput::ReadMusicXmlDirection(
      // Tempo
      if (containsTempo) {
          Tempo *tempo = new Tempo();
@@ -799,7 +804,7 @@ index b0c792f..0fd6ba9 100644
          if (!words.empty()) {
              const std::string lang = words.first().node().attribute("xml:lang")
                  ? words.first().node().attribute("xml:lang").as_string()
-@@ -3530,6 +3645,7 @@ void MusicXmlInput::ReadMusicXmlNote(
+@@ -3530,6 +3650,7 @@ void MusicXmlInput::ReadMusicXmlNote(
                      if (!textStyle.empty()) syl->SetFontstyle(syl->AttTypography::StrToFontstyle(textStyle.c_str()));
                      if (!textWeight.empty())
                          syl->SetFontweight(syl->AttTypography::StrToFontweight(textWeight.c_str()));
@@ -807,6 +812,20 @@ index b0c792f..0fd6ba9 100644
  
                      Text *text = new Text();
                      text->SetText(UTF8to32(textStr));
+@@ -3772,6 +3893,13 @@ void MusicXmlInput::ReadMusicXmlNote(
+         defaultY = (defaultY * 10) + xmlDynam.attribute("relative-y").as_int();
+         defaultY = (defaultY < 0) ? std::abs(defaultY) : defaultY + 2000;
+         dynam->SetVgrp(defaultY);
++        // [curated-score patch] relative-x moves a note-attached dynamic too, as in directions.
++        const double relativeX = xmlDynam.attribute("relative-x").as_double();
++        if (relativeX != 0.0) {
++            data_MEASUREMENTSIGNED ho;
++            ho.SetVu(relativeX / 5.0);
++            dynam->SetHo(ho);
++        }
+         std::string dynamStr;
+         for (pugi::xml_node xmlDynamPart : xmlDynam.children()) {
+             if (std::string(xmlDynamPart.name()) == "other-dynamics") {
 diff --git a/src/options.cpp b/src/options.cpp
 index aa16fdb..0b4f1fb 100644
 --- a/src/options.cpp
@@ -991,15 +1010,165 @@ index 10803e9..26d3be2 100644
  
      // There are unbeamed notes of two different beams
 diff --git a/src/view_control.cpp b/src/view_control.cpp
-index 5a5a079..2787302 100644
+index 5a5a079..6aca548 100644
 --- a/src/view_control.cpp
 +++ b/src/view_control.cpp
-@@ -863,21 +863,22 @@ void View::DrawOctave(
+@@ -667,15 +667,58 @@ void View::DrawHairpin(
+     const hairpinLog_FORM form = hairpin->GetForm();
+     const bool niente = (hairpin->HasNiente()) ? (hairpin->GetNiente() == BOOLEAN_true) : false;
+ 
++    // [curated-score patch] Match note-attached dynamics (<notations><dynamics>) sharing the hairpin's
++    // start or end alignment, include linked dynamics' @ho (MusicXML relative-x, skipped in BBox pass),
++    // and back off from unlinked dynamics (e.g. a downbeat dynamic nudged over a barline) on either end.
++    auto linkHo = [this, dc, staff](const FloatingObject *object) -> int {
++        if (!dc->ApplyOffset() || !object || !object->HasInterface(INTERFACE_OFFSET)) return 0;
++        const OffsetInterface *oi = object->GetOffsetInterface();
++        if (!oi || !oi->HasHo()) return 0;
++        const int ho = oi->GetHo().GetVu() * m_doc->GetOptions()->m_unit.GetValue();
++        return ho * staff->m_drawingStaffSize / 100;
++    };
++    auto linkVo = [this, dc, staff](const FloatingObject *object) -> int {
++        if (!dc->ApplyOffset() || !object || !object->HasInterface(INTERFACE_OFFSET)) return 0;
++        const OffsetInterface *oi = object->GetOffsetInterface();
++        if (!oi || !oi->HasVo()) return 0;
++        const int vo = oi->GetVo().GetVu() * m_doc->GetOptions()->m_unit.GetValue();
++        return vo * staff->m_drawingStaffSize / 100;
++    };
++
++    FloatingPositioner *hairpinPos = hairpin->GetCurrentFloatingPositioner();
++    StaffAlignment *staffAlignment = hairpinPos ? hairpinPos->GetAlignment() : NULL;
++    const data_STAFFREL hairpinPlace = hairpinPos ? hairpinPos->GetDrawingPlace() : STAFFREL_NONE;
++    if (staffAlignment && (!leftLink || !rightLink)) {
++        const Alignment *startAlign
++            = (hairpin->GetStart() && (spanningType == SPANNING_START_END || spanningType == SPANNING_START))
++            ? hairpin->GetStart()->GetAlignment()
++            : NULL;
++        const Alignment *endAlign
++            = (hairpin->GetEnd() && (spanningType == SPANNING_START_END || spanningType == SPANNING_END))
++            ? hairpin->GetEnd()->GetAlignment()
++            : NULL;
++        for (FloatingPositioner *pos : staffAlignment->GetFloatingPositioners()) {
++            if (!pos->GetObject()->Is(DYNAM) || !pos->HasContentBB() || pos->GetDrawingPlace() != hairpinPlace) {
++                continue;
++            }
++            const Dynam *dynam = vrv_cast<const Dynam *>(pos->GetObject());
++            const Alignment *dynAlign = dynam->GetStart() ? dynam->GetStart()->GetAlignment() : NULL;
++            if (!dynAlign) continue;
++            if (!leftLink && startAlign && (dynAlign == startAlign)) leftLink = pos;
++            if (!rightLink && endAlign && (dynAlign == endAlign)) rightLink = pos;
++        }
++    }
++
++    const int leftMargin = unit / 2 + ((niente && (form == hairpinLog_FORM_cres)) ? unit / 3 : 0);
++    const int rightMargin = unit / 2 + ((niente && (form == hairpinLog_FORM_dim)) ? unit / 3 : 0);
++
+     int adjustedX1 = x1;
+     if (leftLink) {
+-        adjustedX1 = leftLink->GetContentRight() + unit / 2;
+-        adjustedX1 += (niente && (form == hairpinLog_FORM_cres)) ? unit / 3 : 0;
++        adjustedX1 = leftLink->GetContentRight() + linkHo(leftLink->GetObject()) + leftMargin;
+     }
+     int adjustedX2 = x2;
+     if (rightLink) {
+-        adjustedX2 = rightLink->GetContentLeft() - unit / 2;
+-        adjustedX2 -= (niente && (form == hairpinLog_FORM_dim)) ? unit / 3 : 0;
++        adjustedX2 = rightLink->GetContentLeft() + linkHo(rightLink->GetObject()) - rightMargin;
+     }
+ 
+     // Beginning of a system, very short hairpin needs to be push left
+@@ -698,6 +741,52 @@ void View::DrawHairpin(
+     x1 += leftOverlap;
+     x2 -= rightOverlap;
+ 
++    int y1 = hairpin->GetDrawingY();
++
++    // Improve alignment with dynamics
++    if (hairpin->GetPlace() != STAFFREL_within) {
++        int shiftY = -(m_doc->GetDrawingStemWidth(staff->m_drawingStaffSize)) / 2;
++        if (hairpin->GetPlace() != STAFFREL_between) {
++            shiftY += unit;
++        }
++        y1 += shiftY;
++    }
++
++    this->CalcOffsetY(dc, y1);
++
++    // [curated-score patch] Keep unlinked dynamics (e.g. a downbeat dynamic shifted left across a
++    // barline) clear of either end of the hairpin when they share its vertical band.
++    if (dc->ApplyOffset() && staffAlignment && (!leftLink || !rightLink)) {
++        const int hpHalf = m_doc->GetDrawingHairpinSize(staff->m_drawingStaffSize, false) / 2;
++        const bool canTrimLeft = !leftLink && (spanningType == SPANNING_START_END || spanningType == SPANNING_START);
++        const bool canTrimRight = !rightLink && (spanningType == SPANNING_START_END || spanningType == SPANNING_END);
++        int trimmedX1 = x1;
++        int trimmedX2 = x2;
++        for (FloatingPositioner *pos : staffAlignment->GetFloatingPositioners()) {
++            if (!pos->GetObject()->Is(DYNAM) || !pos->HasContentBB() || pos->GetDrawingPlace() != hairpinPlace) {
++                continue;
++            }
++            if (pos == leftLink || pos == rightLink) continue;
++            const int vo = linkVo(pos->GetObject());
++            if ((pos->GetContentTop() + vo <= y1 - hpHalf) || (pos->GetContentBottom() + vo >= y1 + hpHalf)) {
++                continue;
++            }
++            const int ho = linkHo(pos->GetObject());
++            const int dLeft = pos->GetContentLeft() + ho;
++            const int dRight = pos->GetContentRight() + ho;
++            if (canTrimLeft && (pos->GetContentLeft() <= x1) && (dRight + leftMargin > trimmedX1)) {
++                trimmedX1 = dRight + leftMargin;
++            }
++            if (canTrimRight && (pos->GetContentRight() >= x2) && (dLeft - rightMargin < trimmedX2)) {
++                trimmedX2 = dLeft - rightMargin;
++            }
++        }
++        if ((trimmedX2 - trimmedX1) >= unit * 2) {
++            x1 = trimmedX1;
++            x2 = trimmedX2;
++        }
++    }
++
+     hairpin->SetDrawingLength(x2 - x1);
+ 
+     // For now we calculate everything based on cresc.
+@@ -726,18 +815,6 @@ void View::DrawHairpin(
+     // Now swap start/end for dim.
+     if (form == hairpinLog_FORM_dim) std::swap(startY, endY);
+ 
+-    int y1 = hairpin->GetDrawingY();
+-
+-    // Improve alignment with dynamics
+-    if (hairpin->GetPlace() != STAFFREL_within) {
+-        int shiftY = -(m_doc->GetDrawingStemWidth(staff->m_drawingStaffSize)) / 2;
+-        if (hairpin->GetPlace() != STAFFREL_between) {
+-            shiftY += unit;
+-        }
+-        y1 += shiftY;
+-    }
+-
+-    this->CalcOffsetY(dc, y1);
+     int y2 = y1;
+     this->CalcOffsetSpanningStartY(dc, y1, spanningType);
+     this->CalcOffsetSpanningEndY(dc, y2, spanningType);
+@@ -831,13 +908,14 @@ void View::DrawOctave(
+ 
+     int y2 = y1;
+     const int unit = m_doc->GetDrawingUnit(staff->m_drawingStaffSize);
++    const int symbolSize = CuratedSize(staff->m_drawingStaffSize, m_doc->GetOptions()->m_curatedOctaveScale); // [curated-score patch]
+ 
+     /********** adjust the start / end positions ***********/
+ 
+     if ((spanningType == SPANNING_END) || (spanningType == SPANNING_MIDDLE)) {
+         x1 += (m_doc->GetGlyphWidth(SMUFL_E0A2_noteheadWhole, staff->m_drawingStaffSize, false) / 2);
+         if (!m_doc->GetOptions()->m_octaveNoSpanningParentheses.GetValue()) {
+-            x1 += m_doc->GetGlyphWidth(SMUFL_E51A_octaveParensLeft, staff->m_drawingStaffSize, false);
++            x1 += m_doc->GetGlyphWidth(SMUFL_E51A_octaveParensLeft, symbolSize, false);
+         }
+     }
+ 
+@@ -863,21 +941,21 @@ void View::DrawOctave(
      std::u32string str;
      str.push_back(code);
  
 -    dc->SetFont(m_doc->GetDrawingSmuflFont(staff->m_drawingStaffSize, false));
-+    const int symbolSize = CuratedSize(staff->m_drawingStaffSize, m_doc->GetOptions()->m_curatedOctaveScale); // [curated-score patch]
 +    dc->SetFont(m_doc->GetDrawingSmuflFont(symbolSize, false));
      TextExtend extend;
      dc->GetSmuflTextExtent(str, &extend);
@@ -1024,26 +1193,160 @@ index 5a5a079..2787302 100644
          x1 += rightWidth;
      }
      dc->ResetFont();
-@@ -1167,7 +1168,7 @@ void View::DrawPedalLine(
+@@ -1128,12 +1206,13 @@ void View::DrawPedalLine(
+         endRadius = pedal->GetEnd()->GetDrawingRadius(m_doc);
+     }
+ 
++    const int pedalSize = CuratedSize(staff->m_drawingStaffSize, m_doc->GetOptions()->m_curatedPedalScale); // [curated-score patch]
+     // Adjust the start if necessary
+     if (spanningType == SPANNING_START_END || spanningType == SPANNING_START) {
+         x1 -= startRadius;
+         // With pedline we need to take into account the initial symbol
+         if ((pedal->GetForm() == PEDALSTYLE_pedline) || (pedal->GetForm() == PEDALSTYLE_pedstar)) {
+-            x1 += m_doc->GetGlyphWidth(SMUFL_E650_keyboardPedalPed, staff->m_drawingStaffSize, false);
++            x1 += m_doc->GetGlyphWidth(SMUFL_E650_keyboardPedalPed, pedalSize, false);
+         }
+     }
+     // Adjust the end if necessary
+@@ -1167,10 +1246,9 @@ void View::DrawPedalLine(
          else {
              std::u32string str;
              str.push_back(SMUFL_E655_keyboardPedalUp);
 -            const int staffSize = staff->m_drawingStaffSize;
-+            const int staffSize = CuratedSize(staff->m_drawingStaffSize, m_doc->GetOptions()->m_curatedPedalScale); // [curated-score patch]
              data_HORIZONTALALIGNMENT alignment = HORIZONTALALIGNMENT_left;
-             dc->SetFont(m_doc->GetDrawingSmuflFont(staffSize, false));
-             this->DrawSmuflString(dc, x2, y, str, alignment, staffSize);
-@@ -1224,7 +1225,8 @@ void View::DrawTrillExtension(
+-            dc->SetFont(m_doc->GetDrawingSmuflFont(staffSize, false));
+-            this->DrawSmuflString(dc, x2, y, str, alignment, staffSize);
++            dc->SetFont(m_doc->GetDrawingSmuflFont(pedalSize, false));
++            this->DrawSmuflString(dc, x2, y, str, alignment, pedalSize);
+             dc->ResetFont();
+         }
+     }
+@@ -1191,8 +1269,8 @@ void View::DrawTrillExtension(
+     assert(trill);
+     assert(staff);
+ 
+-    int y
+-        = trill->GetDrawingY() + m_doc->GetGlyphHeight(SMUFL_E566_ornamentTrill, staff->m_drawingStaffSize, false) / 3;
++    const int symbolSize = CuratedSize(staff->m_drawingStaffSize, m_doc->GetOptions()->m_curatedOrnamentScale); // [curated-score patch]
++    int y = trill->GetDrawingY() + m_doc->GetGlyphHeight(SMUFL_E566_ornamentTrill, symbolSize, false) / 3;
+     this->CalcOffsetY(dc, y);
+ 
+     // Adjust the x1 for the tr symbol
+@@ -1203,7 +1281,7 @@ void View::DrawTrillExtension(
+     else if ((spanningType == SPANNING_START) || (spanningType == SPANNING_START_END)) {
+         int offsetFactor = 2;
+         if (trill->GetStart()->Is(TIMESTAMP_ATTR)) offsetFactor = 1;
+-        x1 += m_doc->GetGlyphWidth(SMUFL_E566_ornamentTrill, staff->m_drawingStaffSize, false) / offsetFactor;
++        x1 += m_doc->GetGlyphWidth(SMUFL_E566_ornamentTrill, symbolSize, false) / offsetFactor;
+     }
+ 
+     // Adjust the x2 for endid
+@@ -1224,7 +1302,8 @@ void View::DrawTrillExtension(
          dc->StartGraphic(trill, "", trill->GetID(), SPANNING);
      }
  
 -    this->DrawSmuflLine(dc, orig, length, staff->m_drawingStaffSize, false, SMUFL_E59D_ornamentZigZagLineNoRightEnd, 0,
-+    this->DrawSmuflLine(dc, orig, length, CuratedSize(staff->m_drawingStaffSize, m_doc->GetOptions()->m_curatedOrnamentScale), false, // [curated-score patch]
++    this->DrawSmuflLine(dc, orig, length, symbolSize, false, // [curated-score patch]
 +        SMUFL_E59D_ornamentZigZagLineNoRightEnd, 0,
          SMUFL_E59E_ornamentZigZagLineWithRightEnd);
  
      if (graphic) {
-@@ -1584,8 +1586,8 @@ void View::DrawArpeg(DeviceContext *dc, Arpeg *arpeg, Measure *measure, System *
+@@ -1246,29 +1325,82 @@ void View::DrawControlElementConnector(
+     assert(element->GetNextLink() || interface->GetEnd());
+     if (!element->GetNextLink() && !interface->GetEnd()) return;
+ 
++    // [curated-score patch] Include @ho when drawing extenders between offset dynamics/directives,
++    // and stop a MusicXML <dashes> extender clear of a target dynamic at or intruding on x2.
++    auto offsetXOf = [this, dc, staff](const FloatingObject *object) -> int {
++        if (!dc->ApplyOffset() || !object || !object->HasInterface(INTERFACE_OFFSET)) return 0;
++        const OffsetInterface *oi = object->GetOffsetInterface();
++        if (!oi || !oi->HasHo()) return 0;
++        const int ho = oi->GetHo().GetVu() * m_doc->GetOptions()->m_unit.GetValue();
++        return ho * staff->m_drawingStaffSize / 100;
++    };
++    auto offsetYOf = [this, dc, staff](const FloatingObject *object) -> int {
++        if (!dc->ApplyOffset() || !object || !object->HasInterface(INTERFACE_OFFSET)) return 0;
++        const OffsetInterface *oi = object->GetOffsetInterface();
++        if (!oi || !oi->HasVo()) return 0;
++        const int vo = oi->GetVo().GetVu() * m_doc->GetOptions()->m_unit.GetValue();
++        return vo * staff->m_drawingStaffSize / 100;
++    };
++
++    const int width = m_options->m_lyricLineThickness.GetValue() * m_doc->GetDrawingUnit(staff->m_drawingStaffSize);
++    int y = element->GetDrawingY() + width / 2;
++    this->CalcOffsetY(dc, y);
++
++    const int unit = m_doc->GetDrawingUnit(staff->m_drawingStaffSize);
++
+     // Adjust the x1
++    FloatingPositioner *elemPos = element->GetCurrentFloatingPositioner();
+     if ((spanningType == SPANNING_START) || (spanningType == SPANNING_START_END)) {
+-        if (element->GetCurrentFloatingPositioner() && element->GetCurrentFloatingPositioner()->HasContentBB()) {
+-            x1 = element->GetCurrentFloatingPositioner()->GetContentRight();
++        if (elemPos && elemPos->HasContentBB()) {
++            x1 = elemPos->GetContentRight() + offsetXOf(element);
+         }
+     }
+ 
+     // Adjust the x2 for extensions with @endid
+     if ((spanningType == SPANNING_END) || (spanningType == SPANNING_START_END)) {
+-        if (element->GetNextLink()) {
+-            FloatingPositioner *nextLink
+-                = element->GetCorrespFloatingPositioner(dynamic_cast<ControlElement *>(element->GetNextLink()));
+-            if (nextLink && nextLink->HasContentBB()) {
+-                x2 = nextLink->GetContentLeft();
++        FloatingPositioner *nextLink = element->GetNextLink()
++            ? element->GetCorrespFloatingPositioner(dynamic_cast<ControlElement *>(element->GetNextLink()))
++            : NULL;
++        StaffAlignment *staffAlignment = elemPos ? elemPos->GetAlignment() : NULL;
++        const data_STAFFREL elemPlace = elemPos ? elemPos->GetDrawingPlace() : STAFFREL_NONE;
++        if (!nextLink && staffAlignment && element->Is(DYNAM) && interface->GetEnd()
++            && interface->GetEnd()->GetAlignment()) {
++            const Alignment *endAlign = interface->GetEnd()->GetAlignment();
++            for (FloatingPositioner *pos : staffAlignment->GetFloatingPositioners()) {
++                if ((pos == elemPos) || !pos->GetObject()->Is(DYNAM) || !pos->HasContentBB()
++                    || (pos->GetDrawingPlace() != elemPlace)) {
++                    continue;
++                }
++                const Dynam *dynam = vrv_cast<const Dynam *>(pos->GetObject());
++                if (dynam->GetStart() && (dynam->GetStart()->GetAlignment() == endAlign)) {
++                    nextLink = pos;
++                    break;
++                }
++            }
++        }
++        if (nextLink && nextLink->HasContentBB()) {
++            x2 = nextLink->GetContentLeft() + offsetXOf(nextLink->GetObject());
++        }
++        else if (dc->ApplyOffset() && staffAlignment && element->Is(DYNAM)) {
++            int trimmedX2 = x2;
++            for (FloatingPositioner *pos : staffAlignment->GetFloatingPositioners()) {
++                if ((pos == elemPos) || !pos->GetObject()->Is(DYNAM) || !pos->HasContentBB()
++                    || (pos->GetDrawingPlace() != elemPlace)) {
++                    continue;
++                }
++                const int vo = offsetYOf(pos->GetObject());
++                if ((pos->GetContentTop() + vo <= y - unit) || (pos->GetContentBottom() + vo >= y + width + unit)) {
++                    continue;
++                }
++                const int dLeft = pos->GetContentLeft() + offsetXOf(pos->GetObject());
++                if ((pos->GetContentRight() >= x2) && (dLeft < trimmedX2)) {
++                    trimmedX2 = dLeft;
++                }
+             }
++            if (trimmedX2 > x1) x2 = trimmedX2;
+         }
+     }
+ 
+-    const int width = m_options->m_lyricLineThickness.GetValue() * m_doc->GetDrawingUnit(staff->m_drawingStaffSize);
+-    int y = element->GetDrawingY() + width / 2;
+-    this->CalcOffsetY(dc, y);
+-
+-    const int unit = m_doc->GetDrawingUnit(staff->m_drawingStaffSize);
+     // the length of the dash and the space between them - can be made a parameter
+     const int dashSpace = m_doc->GetDrawingStaffSize(staff->m_drawingStaffSize) * 5 / 3;
+     const int minDashSpace = m_doc->GetOptions()->m_extenderLineMinSpace.GetValue() * unit;
+@@ -1584,8 +1716,8 @@ void View::DrawArpeg(DeviceContext *dc, Arpeg *arpeg, Measure *measure, System *
          const int angle = -90;
          dc->RotateGraphic(Point(this->ToDeviceContextX(x), this->ToDeviceContextY(y)), angle);
  
@@ -1054,7 +1357,7 @@ index 5a5a079..2787302 100644
  
          dc->EndGraphic(arpeg, this);
  
-@@ -1674,6 +1676,7 @@ void View::DrawBreath(DeviceContext *dc, Breath *breath, Measure *measure, Syste
+@@ -1674,6 +1806,7 @@ void View::DrawBreath(DeviceContext *dc, Breath *breath, Measure *measure, Syste
              continue;
          }
          const int staffSize = staff->m_drawingStaffSize;
@@ -1062,7 +1365,7 @@ index 5a5a079..2787302 100644
          int x = drawingX;
          int y = breath->GetDrawingY();
  
-@@ -1681,11 +1684,11 @@ void View::DrawBreath(DeviceContext *dc, Breath *breath, Measure *measure, Syste
+@@ -1681,11 +1814,11 @@ void View::DrawBreath(DeviceContext *dc, Breath *breath, Measure *measure, Syste
          this->CalcOffset(dc, x, y);
  
          if (symbolDef) {
@@ -1077,7 +1380,7 @@ index 5a5a079..2787302 100644
              dc->ResetFont();
          }
      }
-@@ -1720,9 +1723,31 @@ void View::DrawCaesura(DeviceContext *dc, Caesura *caesura, Measure *measure, Sy
+@@ -1720,9 +1853,31 @@ void View::DrawCaesura(DeviceContext *dc, Caesura *caesura, Measure *measure, Sy
          }
  
          const int staffSize = staff->m_drawingStaffSize;
@@ -1111,7 +1414,7 @@ index 5a5a079..2787302 100644
          int y = (caesura->HasPlace() && (caesura->GetPlace() != STAFFREL_within))
              ? caesura->GetDrawingY()
              : staff->GetDrawingY() - glyphHeight / 2;
-@@ -1731,10 +1756,10 @@ void View::DrawCaesura(DeviceContext *dc, Caesura *caesura, Measure *measure, Sy
+@@ -1731,10 +1886,10 @@ void View::DrawCaesura(DeviceContext *dc, Caesura *caesura, Measure *measure, Sy
          this->CalcOffset(dc, x, y);
  
          if (symbolDef) {
@@ -1124,7 +1427,7 @@ index 5a5a079..2787302 100644
          }
      }
  
-@@ -1852,7 +1877,13 @@ void View::DrawDynam(DeviceContext *dc, Dynam *dynam, Measure *measure, System *
+@@ -1852,7 +2007,13 @@ void View::DrawDynam(DeviceContext *dc, Dynam *dynam, Measure *measure, System *
      // dynam are left aligned by default;
      if (alignment == 0) {
          // centre the dynam only with @startid
@@ -1139,7 +1442,7 @@ index 5a5a079..2787302 100644
      }
  
      std::vector<Staff *> staffList = dynam->GetTstampStaves(measure, dynam);
-@@ -1862,6 +1893,11 @@ void View::DrawDynam(DeviceContext *dc, Dynam *dynam, Measure *measure, System *
+@@ -1862,6 +2023,11 @@ void View::DrawDynam(DeviceContext *dc, Dynam *dynam, Measure *measure, System *
          }
          const int staffSize = staff->m_drawingStaffSize;
          int x = dynam->GetStart()->GetDrawingX() + dynam->GetStart()->GetDrawingRadius(m_doc);
@@ -1151,7 +1454,7 @@ index 5a5a079..2787302 100644
          int y = dynam->GetDrawingY();
  
          this->SetOffsetStaffSize(dynam, staffSize);
-@@ -1908,6 +1944,25 @@ void View::DrawDynam(DeviceContext *dc, Dynam *dynam, Measure *measure, System *
+@@ -1908,6 +2074,25 @@ void View::DrawDynam(DeviceContext *dc, Dynam *dynam, Measure *measure, System *
      dc->EndGraphic(dynam, this);
  }
  
@@ -1177,7 +1480,7 @@ index 5a5a079..2787302 100644
  void View::DrawDynamSymbolOnly(DeviceContext *dc, Staff *staff, Dynam *dynam, const std::u32string &dynamSymbol,
      data_HORIZONTALALIGNMENT alignment, TextDrawingParams &params)
  {
-@@ -1915,44 +1970,61 @@ void View::DrawDynamSymbolOnly(DeviceContext *dc, Staff *staff, Dynam *dynam, co
+@@ -1915,44 +2100,61 @@ void View::DrawDynamSymbolOnly(DeviceContext *dc, Staff *staff, Dynam *dynam, co
      assert(staff);
      assert(dynam);
  
@@ -1249,7 +1552,7 @@ index 5a5a079..2787302 100644
      }
  
      dc->ResetFont();
-@@ -2027,7 +2099,7 @@ void View::DrawFermata(DeviceContext *dc, Fermata *fermata, Measure *measure, Sy
+@@ -2027,7 +2229,7 @@ void View::DrawFermata(DeviceContext *dc, Fermata *fermata, Measure *measure, Sy
          if (!system->SetCurrentFloatingPositioner(staff->GetN(), fermata, fermata->GetStart(), staff)) {
              continue;
          }
@@ -1258,7 +1561,7 @@ index 5a5a079..2787302 100644
          int x = drawingX;
          int y = fermata->GetDrawingY();
  
-@@ -2090,6 +2162,17 @@ void View::DrawFermata(DeviceContext *dc, Fermata *fermata, Measure *measure, Sy
+@@ -2090,6 +2292,17 @@ void View::DrawFermata(DeviceContext *dc, Fermata *fermata, Measure *measure, Sy
      dc->EndGraphic(fermata, this);
  }
  
@@ -1276,7 +1579,7 @@ index 5a5a079..2787302 100644
  void View::DrawFing(DeviceContext *dc, Fing *fing, Measure *measure, System *system)
  {
      assert(dc);
-@@ -2126,9 +2209,12 @@ void View::DrawFing(DeviceContext *dc, Fing *fing, Measure *measure, System *sys
+@@ -2126,9 +2339,12 @@ void View::DrawFing(DeviceContext *dc, Fing *fing, Measure *measure, System *sys
          params.m_x = x;
          params.m_y = y;
          params.m_staffSize = staffSize;
@@ -1290,17 +1593,20 @@ index 5a5a079..2787302 100644
  
          dc->SetFont(&fingTxt);
  
-@@ -2254,7 +2340,8 @@ void View::DrawGliss(DeviceContext *dc, Gliss *gliss, int x1, int x2, Staff *sta
+@@ -2252,9 +2468,10 @@ void View::DrawGliss(DeviceContext *dc, Gliss *gliss, int x1, int x2, Staff *sta
+             dc->RotateGraphic(Point(this->ToDeviceContextX(x1), this->ToDeviceContextY(y1)), angle);
+ 
              const char32_t glissGlyph = SMUFL_EAAF_wiggleGlissando;
-             const int height = m_doc->GetGlyphHeight(glissGlyph, staff->m_drawingStaffSize, false);
+-            const int height = m_doc->GetGlyphHeight(glissGlyph, staff->m_drawingStaffSize, false);
++            const int glissSize = CuratedSize(staff->m_drawingStaffSize, m_doc->GetOptions()->m_curatedGlissScale); // [curated-score patch]
++            const int height = m_doc->GetGlyphHeight(glissGlyph, glissSize, false);
              const Point orig(x1, y1 - height / 2);
 -            this->DrawSmuflLine(dc, orig, length, staff->m_drawingStaffSize, false, glissGlyph);
-+            this->DrawSmuflLine(dc, orig, length, CuratedSize(staff->m_drawingStaffSize, m_doc->GetOptions()->m_curatedGlissScale), false, // [curated-score patch]
-+                glissGlyph);
++            this->DrawSmuflLine(dc, orig, length, glissSize, false, glissGlyph);
              break;
          }
          case LINEFORM_dashed:
-@@ -2332,9 +2419,12 @@ void View::DrawHarm(DeviceContext *dc, Harm *harm, Measure *measure, System *sys
+@@ -2332,9 +2549,12 @@ void View::DrawHarm(DeviceContext *dc, Harm *harm, Measure *measure, System *sys
              this->DrawFb(dc, staff, dynamic_cast<Fb *>(harm->GetFirst()), params);
          }
          else {
@@ -1314,7 +1620,7 @@ index 5a5a079..2787302 100644
  
              dc->SetFont(&harmTxt);
  
-@@ -2385,7 +2475,7 @@ void View::DrawMordent(DeviceContext *dc, Mordent *mordent, Measure *measure, Sy
+@@ -2385,7 +2605,7 @@ void View::DrawMordent(DeviceContext *dc, Mordent *mordent, Measure *measure, Sy
          if (!system->SetCurrentFloatingPositioner(staff->GetN(), mordent, mordent->GetStart(), staff)) {
              continue;
          }
@@ -1323,7 +1629,7 @@ index 5a5a079..2787302 100644
          int x = drawingX;
          int y = mordent->GetDrawingY();
  
-@@ -2554,8 +2644,8 @@ void View::DrawPedal(DeviceContext *dc, Pedal *pedal, Measure *measure, System *
+@@ -2554,8 +2774,8 @@ void View::DrawPedal(DeviceContext *dc, Pedal *pedal, Measure *measure, System *
          if (bounceStar && (pedal->GetDir() == pedalLog_DIR_bounce)) {
              str.push_back(code);
              // Get the staff size of the first staff
@@ -1334,7 +1640,7 @@ index 5a5a079..2787302 100644
              drawingX -= m_doc->GetGlyphWidth(SMUFL_E655_keyboardPedalUp, staffSize, false);
          }
          if (pedal->GetDir() != pedalLog_DIR_up) {
-@@ -2567,7 +2657,7 @@ void View::DrawPedal(DeviceContext *dc, Pedal *pedal, Measure *measure, System *
+@@ -2567,7 +2787,7 @@ void View::DrawPedal(DeviceContext *dc, Pedal *pedal, Measure *measure, System *
              if (!system->SetCurrentFloatingPositioner(staff->GetN(), pedal, pedal->GetStart(), staff)) {
                  continue;
              }
@@ -1343,7 +1649,7 @@ index 5a5a079..2787302 100644
              int x = drawingX;
              int y = pedal->GetDrawingY();
  
-@@ -2655,6 +2745,7 @@ void View::DrawReh(DeviceContext *dc, Reh *reh, Measure *measure, System *system
+@@ -2655,6 +2875,7 @@ void View::DrawReh(DeviceContext *dc, Reh *reh, Measure *measure, System *system
          params.m_y = y;
          params.m_staffSize = staffSize;
          params.m_pointSize = m_doc->GetDrawingLyricFont(staffSize)->GetPointSize();
@@ -1351,7 +1657,7 @@ index 5a5a079..2787302 100644
  
          rehTxt.SetPointSize(params.m_pointSize);
  
-@@ -2666,7 +2757,7 @@ void View::DrawReh(DeviceContext *dc, Reh *reh, Measure *measure, System *system
+@@ -2666,7 +2887,7 @@ void View::DrawReh(DeviceContext *dc, Reh *reh, Measure *measure, System *system
  
          dc->ResetFont();
  
@@ -1360,7 +1666,7 @@ index 5a5a079..2787302 100644
      }
  
      dc->EndGraphic(reh, this);
-@@ -2713,7 +2804,7 @@ void View::DrawRepeatMark(DeviceContext *dc, RepeatMark *repeatMark, Measure *me
+@@ -2713,7 +2934,7 @@ void View::DrawRepeatMark(DeviceContext *dc, RepeatMark *repeatMark, Measure *me
          if (!system->SetCurrentFloatingPositioner(staff->GetN(), repeatMark, repeatMark->GetStart(), staff)) {
              continue;
          }
@@ -1369,7 +1675,7 @@ index 5a5a079..2787302 100644
          int x = drawingX;
          int y = repeatMark->GetDrawingY();
  
-@@ -2843,7 +2934,7 @@ void View::DrawTrill(DeviceContext *dc, Trill *trill, Measure *measure, System *
+@@ -2843,7 +3064,7 @@ void View::DrawTrill(DeviceContext *dc, Trill *trill, Measure *measure, System *
          if (!system->SetCurrentFloatingPositioner(staff->GetN(), trill, trill->GetStart(), staff)) {
              continue;
          }
@@ -1378,7 +1684,7 @@ index 5a5a079..2787302 100644
          int x = drawingX;
          int y = trill->GetDrawingY();
  
-@@ -2951,7 +3042,7 @@ void View::DrawTurn(DeviceContext *dc, Turn *turn, Measure *measure, System *sys
+@@ -2951,7 +3172,7 @@ void View::DrawTurn(DeviceContext *dc, Turn *turn, Measure *measure, System *sys
          if (!system->SetCurrentFloatingPositioner(staff->GetN(), turn, turn->GetStart(), staff)) {
              continue;
          }
@@ -1387,7 +1693,7 @@ index 5a5a079..2787302 100644
          int x = drawingX;
          int y = turn->GetDrawingY();
  
-@@ -3270,10 +3361,11 @@ void View::DrawEnding(DeviceContext *dc, Ending *ending, System *system)
+@@ -3270,10 +3491,11 @@ void View::DrawEnding(DeviceContext *dc, Ending *ending, System *system)
      }
  }
  
@@ -1401,7 +1707,7 @@ index 5a5a079..2787302 100644
      const int margin = m_doc->GetDrawingUnit(staffSize);
  
      dc->SetPushBack();
-@@ -3283,6 +3375,19 @@ void View::DrawTextEnclosure(DeviceContext *dc, const TextDrawingParams &params,
+@@ -3283,9 +3505,27 @@ void View::DrawTextEnclosure(DeviceContext *dc, const TextDrawingParams &params,
          int x2 = rend->GetContentRight() + margin;
          int y1 = rend->GetContentBottom() - margin / 2;
          int y2 = rend->GetContentTop() + margin;
@@ -1421,8 +1727,16 @@ index 5a5a079..2787302 100644
          const int width = std::abs(x2 - x1);
          const int height = std::abs(y2 - y1);
  
++        // [curated-score patch] rend's bounding box was measured without @ho/@vo (BBoxDeviceContext
++        // skips offsets), so apply the active control element's offset to the enclosure too.
++        this->CalcOffset(dc, x1, y1);
++        this->CalcOffset(dc, x2, y2);
++
+         if (params.m_enclose == TEXTRENDITION_box) {
+             this->DrawNotFilledRectangle(dc, x1, y1, x2, y2, lineThickness, 0);
+         }
 diff --git a/src/view_element.cpp b/src/view_element.cpp
-index a367a75..ef30f57 100644
+index a367a75..ecc6e64 100644
 --- a/src/view_element.cpp
 +++ b/src/view_element.cpp
 @@ -291,6 +291,7 @@ void View::DrawAccid(DeviceContext *dc, LayerElement *element, Layer *layer, Sta
@@ -1545,6 +1859,15 @@ index a367a75..ef30f57 100644
  
      // Possibly draw enclosing brackets
      this->DrawClefEnclosing(dc, clef, staff, sym, x, y);
+@@ -778,7 +782,7 @@ void View::DrawClefEnclosing(DeviceContext *dc, Clef *clef, Staff *staff, char32
+ {
+     if ((clef->GetEnclose() == ENCLOSURE_brack) || (clef->GetEnclose() == ENCLOSURE_box)) {
+         const int unit = m_doc->GetDrawingUnit(staff->m_drawingStaffSize);
+-        const int glyphSize = staff->GetDrawingStaffNotationSize();
++        const int glyphSize = CuratedSize(staff->GetDrawingStaffNotationSize(), m_doc->GetOptions()->m_curatedClefScale); // [curated-score patch]
+         x += m_doc->GetGlyphLeft(glyph, glyphSize, false);
+         y += m_doc->GetGlyphBottom(glyph, glyphSize, false);
+         const int height = m_doc->GetGlyphHeight(glyph, glyphSize, false);
 @@ -955,7 +959,8 @@ void View::DrawFlag(DeviceContext *dc, LayerElement *element, Layer *layer, Staf
      dc->StartGraphic(element, "", element->GetID());
  
@@ -1880,6 +2203,26 @@ index 233a284..199f0f7 100644
  
      const int drawingDur = (tabGrp->GetDurGes() != DURATION_NONE) ? tabGrp->GetActualDurGes() : tabGrp->GetActualDur();
  
+diff --git a/src/view_text.cpp b/src/view_text.cpp
+index c6252c1..7b351cd 100644
+--- a/src/view_text.cpp
++++ b/src/view_text.cpp
+@@ -436,6 +436,7 @@ void View::DrawRend(DeviceContext *dc, Rend *rend, TextDrawingParams &params)
+ 
+     if ((rend->GetRend() == TEXTRENDITION_box) && (params.m_actualWidth != 0)) {
+         params.m_x = params.m_actualWidth + m_doc->GetDrawingUnit(100);
++        this->CalcOffsetX(dc, params.m_x); // [curated-score patch] m_actualWidth is un-offset BBox X
+         params.m_explicitPosition = true;
+     }
+ 
+@@ -452,6 +453,7 @@ void View::DrawRend(DeviceContext *dc, Rend *rend, TextDrawingParams &params)
+     if (rend->HasEnclosure()) {
+         params.m_enclosedRend.push_back(rend);
+         params.m_x = rend->GetContentRight() + m_doc->GetDrawingUnit(100);
++        this->CalcOffsetX(dc, params.m_x); // [curated-score patch] rend's BBox is un-offset
+         params.m_explicitPosition = true;
+         params.m_enclose = rend->GetRend();
+     }
 diff --git a/src/view_tuplet.cpp b/src/view_tuplet.cpp
 index 6118792..b1ee9d3 100644
 --- a/src/view_tuplet.cpp
