@@ -154,6 +154,8 @@ class _LilyPondEditorState extends State<LilyPondEditor> with DiscardGuard<LilyP
   /// Optional debounced live auto-engrave (only while LilyPond is installed and not updating syntax).
   bool _autoEngrave = false;
   Timer? _autoTimer;
+  bool _curaEditing = false;
+  bool _userEditedSinceEngrave = false;
 
   /// Whether Cura is allowed to run Engrave to verify edits (only allowed when [curaLilyPondIsSafe]).
   bool _curaCanEngrave = false;
@@ -256,7 +258,10 @@ class _LilyPondEditorState extends State<LilyPondEditor> with DiscardGuard<LilyP
     final nowTexts = _texts();
     if (!mapEquals(nowTexts, _lastAutoTexts)) {
       _lastAutoTexts = nowTexts;
-      _scheduleAutoEngrave();
+      if (!_curaEditing) {
+        _userEditedSinceEngrave = true;
+        _scheduleAutoEngrave();
+      }
     }
     if (SchedulerBinding.instance.schedulerPhase != SchedulerPhase.persistentCallbacks) return _showChange();
     if (_changePending) return;
@@ -280,10 +285,11 @@ class _LilyPondEditorState extends State<LilyPondEditor> with DiscardGuard<LilyP
   /// at work (⌘R): it engraves what it gives. The score chosen of a file's several (meanwhile too)
   /// stays chosen where the scores moved ([followLilyPondScore]), an engraving that failed between
   /// passed over; [_lost] where which it is can't be told.
-  Future<void> _engrave() async {
+  Future<void> _engrave({bool safeOnly = false}) async {
     _autoTimer?.cancel();
     if (_engraving != null || _updating) return;
     final source = _current(), texts = _texts();
+    _userEditedSinceEngrave = false;
     LilyPondRun run;
     if (!LilyPond.installed) {
       final got = await engraveWithLilyPond(context, source, textFont: widget.textFont, downloadHub: widget.downloadHub)
@@ -302,7 +308,9 @@ class _LilyPondEditorState extends State<LilyPondEditor> with DiscardGuard<LilyP
       // The project's kept score alone, as the editor opened on it, its name not telling which of
       // several it is: the file's scores as it opened tell it, as each engraving's tell the next's
       // (the text as it opened: these; else engraved as it was, a score added before it, say).
-      final opened = mapEquals(texts, _opened) ? run : (LilyPond.installed ? await _engraveHere(_source) : null);
+      final opened = mapEquals(texts, _opened)
+          ? run
+          : (LilyPond.installed && (!safeOnly || curaLilyPondIsSafe(_opened)) ? await _engraveHere(_source) : null);
       if (!mounted) return;
       if (opened != null && opened.book.scores.isNotEmpty) (before, whole) = (opened.book.scores, true);
     }
@@ -320,8 +328,8 @@ class _LilyPondEditorState extends State<LilyPondEditor> with DiscardGuard<LilyP
       }
     });
     if (run.engraved) await _read(run);
-    // If edits arrived while this engraving was running, schedule a follow-up auto-engrave.
-    if (mounted && _autoEngrave && _stale && _engraving == null && !_updating) _scheduleAutoEngrave();
+    // If user edits arrived while this engraving was running, schedule a follow-up auto-engrave.
+    if (mounted && _autoEngrave && _userEditedSinceEngrave && _stale && _engraving == null && !_updating) _scheduleAutoEngrave();
   }
 
   /// [source] engraved by LilyPond here, Cancel stopping it ([_engraving]): what LilyPond said where
@@ -566,9 +574,14 @@ class _LilyPondEditorState extends State<LilyPondEditor> with DiscardGuard<LilyP
       _curaChanged[path] = 0;
       return null;
     }
-    final others = {for (final p in _paths) if (p != path) p: _code[p]!.text};
-    if (curaLilyPondGuard(existing.text, text, path: path, files: {..._paths}, others: others) case final refused?) return refused;
-    _curaChanged[path] = putText(existing, text) ?? _curaChanged[path] ?? 0;
+    final others = {for (final p in _paths) if (p != path) p: codeText(_code[p]!)};
+    if (curaLilyPondGuard(codeText(existing), text, path: path, files: {..._paths}, others: others) case final refused?) return refused;
+    _curaEditing = true;
+    try {
+      _curaChanged[path] = putText(existing, text) ?? _curaChanged[path] ?? 0;
+    } finally {
+      _curaEditing = false;
+    }
     return null;
   }
 
@@ -583,7 +596,7 @@ class _LilyPondEditorState extends State<LilyPondEditor> with DiscardGuard<LilyP
       if (mounted) setState(() => _curaCanEngrave = false);
       return 'the score now contains custom Scheme or external file commands outside the safe subset, so engraving is the user’s';
     }
-    await _engrave();
+    await _engrave(safeOnly: true);
     if (_stale) return 'engraving was cancelled or did not finish for the current text';
     return null;
   }
@@ -713,7 +726,8 @@ class _LilyPondEditorState extends State<LilyPondEditor> with DiscardGuard<LilyP
     final errors = _problems.where((p) => p.error).length;
     final engraved = _run == null ? 'not engraved yet' : _stale ? 'changed since it was engraved' : 'as last engraved';
     return 'LilyPond score "${_source.name}" · showing $_shown · $engraved'
-        '${errors == 0 ? '' : ' · $errors error${errors == 1 ? '' : 's'} from LilyPond'}';
+        '${errors == 0 ? '' : ' · $errors error${errors == 1 ? '' : 's'} from LilyPond'}'
+        '${_curaCanEngrave ? ' · Cura Verify on' : ' · Cura Verify off'}';
   }
 
   CuraProblem _curaProblem(LilyProblem p) => (path: p.file, line: p.line, column: p.column, message: p.message, warning: !p.error);
@@ -1277,13 +1291,20 @@ class _LilyPondSite extends CodeSite {
   void focusCode() => s._editorFocus.requestFocus();
   @override
   void showCura() => s._showCura();
+  @override
+  void stop() => s._engraving?.cancel();
 
   @override
   List<CuraFile> get files => [for (final p in s._paths) (path: p, writes: true)];
   @override
   String? get newFiles => 'included .ily or .ly files (relative paths)';
   @override
-  bool isNewFile(String path) => !s._code.containsKey(path);
+  bool isNewFile(String path) =>
+      !s._code.containsKey(path) &&
+      LilyPondProject.isPath(path) &&
+      (path.endsWith('.ily') || path.endsWith('.ly')) &&
+      !s._pathReserved(path) &&
+      s._pathCollision(path) == null;
   @override
   String? text(String path) => switch (s._code[path]) { final c? => codeText(c), null => null };
   @override

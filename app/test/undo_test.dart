@@ -1694,6 +1694,9 @@ void main() {
           ('\\markup \\verbatim-file #"notes.txt"\n', '\\markup \\verbatim-file #"/etc/hosts"\n'),
           ('\\bookOutputName "score"\n', '\\bookOutputName "/tmp/x"\n'),
           ('\\paper { output-filename = "a" }\n', '\\paper { output-filename = %{ x %} "../a" }\n'),
+          ('\\paper { "output-filename" = "a" }\n', '\\paper { "output-filename" = "../a" }\n'),
+          ('\\paper { "output-suffix" = "a" }\n', '\\paper { "output-suffix" = "../a" }\n'),
+          ('\\paper { "output-filename" = "a" }\n', '\\paper { "output-filename" = "a" }\n{ c4 }\n'),
           ('\\markup \\verbatim-file #"notes.txt"\n{ c4 }\n', '{ c4 }\n\\markup \\verbatim-file "notes.txt"\n'),
           ('\\markup \\epsfile #X #10 #"a.eps"\n', '\\markup \\epsfile #X #20 #"a.eps"\n'),
           ('notes = "a.txt"\n\\markup \\verbatim-file \\notes\n', 'notes = "/etc/hosts"\n\\markup \\verbatim-file \\notes\n'),
@@ -1702,14 +1705,20 @@ void main() {
         ])
           curaLilyPondGuard(before, after, path: 'main.ly', files: {'main.ly'}),
       ], [
-        for (final shown in ['\\verbatim-file', '\\bookOutputName', 'output-filename'])
+        for (final shown in ['\\verbatim-file', '\\bookOutputName', 'output-filename', 'output-filename', 'output-suffix'])
           'main.ly: $shown reaches outside the score (one in a comment counts too), so it is the user’s to add or point elsewhere',
+        isNull,
         isNull,
         isNull,
         for (final shown in ['\\verbatim-file', 'output-filename'])
           'main.ly: the score names the file $shown reaches by a variable, by Scheme or by another file (main.ly line 2; one in a comment counts too), which any '
               'change could point elsewhere, so changing it is the user’s',
       ]);
+      // Quoted "output-filename" / "output-suffix" commented out stays commented out too.
+      expect(
+        curaLilyPondGuard('% "output-filename" = "a"\n{ c4 }\n', '"output-filename" = "a"\n{ c4 }\n', path: 'main.ly', files: {'main.ly'}),
+        'main.ly: the score has output-filename only where LilyPond runs none of it (in a comment, a string or other Scheme), so bringing it out (main.ly line 1) is the user’s',
+      );
       // What of the user's LilyPond runs none of (in a comment, a string or other Scheme) not brought out of there: kept
       // there, moved, commented out, or out of one as often as it was; nothing surely as it was past text LilyPond reads one
       // way in notes and another in lyrics or markup (a % before Scheme on its line, \#, a character \version takes)
