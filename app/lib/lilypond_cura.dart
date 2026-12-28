@@ -71,8 +71,14 @@ Iterable<({(String, String) key, String shown, bool named, int at})> _reached(_G
     final w = found;
     final (:shown, :before, :assigned) = _reaching[w]!;
     final start = at;
-    at += w.length - 1;
-    var i = start + w.length, named = false;
+    var i = start + w.length, named = false, where = start;
+    // As LilyPond reads a quoted identifier ("output-filename" = "…"): start at its opening ",
+    // which _Run records in _strings, and skip its closing " so = and its value are read.
+    if (assigned && start > 0 && s.codeUnitAt(start - 1) == 0x22 && i < s.length && s.codeUnitAt(i) == 0x22) {
+      where = start - 1;
+      i++;
+    }
+    at = i - 1;
     for (var k = 0; k < before && !named; k++) {
       final arg = token(i);
       named = arg.kind == _Kind.other || arg.kind == _Kind.elsewhere;
@@ -82,12 +88,12 @@ Iterable<({(String, String) key, String shown, bool named, int at})> _reached(_G
     if (assigned) {
       if (file.kind != _Kind.equals) {
         // not given here: in Scheme, or in words; or by an = of another file's
-        yield (key: (w, file.text), shown: shown, named: file.kind == _Kind.elsewhere, at: start);
+        yield (key: (w, file.text), shown: shown, named: file.kind == _Kind.elsewhere, at: where);
         continue;
       }
       file = token(file.end);
     }
-    yield (key: (w, file.text), shown: shown, named: named || file.kind != _Kind.string && file.kind != _Kind.word, at: start);
+    yield (key: (w, file.text), shown: shown, named: named || file.kind != _Kind.string && file.kind != _Kind.word, at: where);
   }
 }
 

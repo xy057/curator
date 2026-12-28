@@ -17,12 +17,17 @@ import 'wire.dart';
 /// the app throws.
 typedef CuraPost = Future<Object?> Function(Map<String, Object?> body);
 
+/// Like [CuraPost], streaming visible text deltas through [onText] as they arrive and returning
+/// the assembled response JSON once complete.
+typedef CuraStreamPost = Future<Object?> Function(Map<String, Object?> body, void Function(String delta) onText);
+
 /// How a prompt ended: the model's last words, and why the run ended.
 typedef CuraReply = ({String text, CuraEnd end});
 
 /// What a run says as it goes: the model's words, a call made (in a line), its plan, a question
-/// to the user, a helper's report; the conversation summed up to make room ([CuraSession.compactAsk]).
-enum CuraEventKind { said, called, plan, asked, report, compacted }
+/// to the user, a helper's report; the conversation summed up to make room ([CuraSession.compactAsk]);
+/// or incremental [streaming] text as the model writes.
+enum CuraEventKind { said, called, plan, asked, report, compacted, streaming }
 
 /// Something a run says as it goes: its [kind], [text], and [depth] (0 for Cura, 1 for a
 /// helper).
@@ -44,6 +49,7 @@ class CuraSession {
       {required this.wire,
       required this.model,
       required this.post,
+      this.postStream,
       this.budget = 24000,
       this.useHelpers = true,
       this.helpersWrite = true,
@@ -63,6 +69,7 @@ class CuraSession {
   final CuraWire wire;
   final String model;
   final CuraPost post;
+  final CuraStreamPost? postStream;
 
   /// The tokens the history may take before a prompt sums it up or makes room (the app sets it
   /// from the model's context: three quarters of what an answer leaves); a run sums it up past an
@@ -171,11 +178,24 @@ class CuraSession {
       // Past the budget: the conversation summed up by the model, or else its oldest runs cut short.
       if (_main.estimate > budget && !await _main.compact()) _main.makeRoom();
       // The project as it is (all of it the first time, what changed since after), then the status and the prompt.
-      final brief = await _main.brief();
+      final brief = await _main.brief(), start = _main.turns.length;
       _main.turns.add(CuraTurn.user('${brief == null ? '' : '$brief\n\n'}[now] ${_cut(host.status, statusChars)}\n\n$prompt', prompt: prompt));
       host.begin();
       try {
-        return await _main.run(requests);
+        final reply = await _main.run(requests);
+        // Stopped before any model reply: drop the unanswered prompt so the next prompt doesn't re-send it.
+        if (reply.end == CuraEnd.stopped && _main.turns.length == start + 1) {
+          _main.turns.removeLast();
+          if (brief != null) _main.briefed = false;
+        }
+        return reply;
+      } catch (_) {
+        // Request failed on step 1 before any reply: don't leave the prompt merged into the next one.
+        if (_main.turns.length == start + 1) {
+          _main.turns.removeLast();
+          if (brief != null) _main.briefed = false;
+        }
+        rethrow;
       } finally {
         host.end();
       }
@@ -212,6 +232,33 @@ class CuraSession {
   /// [text] in [most] UTF-16 units at most, an ellipsis for the rest; a character of two units
   /// kept whole or not at all.
   static String _cut(String text, int most) => text.length <= most ? text : '${CuraTools.clip(text, most - 1)}…';
+
+  /// [text] in [most] weighed units at most ([CuraTurn.weigh]: 1 for ASCII, 4 past ASCII), keeping
+  /// surrogate pairs whole, with an ellipsis when cut.
+  static String _cutWeighed(String text, int most) {
+    if (CuraTurn.weigh(text) <= most) return text;
+    var used = 4, end = 0; // reserve 4 for the trailing '…' (non-ASCII)
+    while (end < text.length) {
+      final u = text.codeUnitAt(end);
+      final pair = u >= 0xD800 && u <= 0xDBFF && end + 1 < text.length && (text.codeUnitAt(end + 1) & 0xFC00) == 0xDC00;
+      final step = pair ? 8 : (u > 0x7f ? 4 : 1);
+      if (used + step > most) break;
+      used += step;
+      end += pair ? 2 : 1;
+    }
+    return '${text.substring(0, end)}…';
+  }
+
+  /// Whether [answer] explicitly declines a proposed change ([askFirst]).
+  static bool _declined(String answer) {
+    final clean = answer.trim().toLowerCase().replaceAll(RegExp(r'[.!?。！？]+$'), '').trim();
+    return _refusals.contains(clean);
+  }
+
+  static const _refusals = {
+    'not now', 'no', 'cancel', 'stop', "don't", 'do not', 'skip', 'never mind', 'nevermind',
+    '不', '不要', '不用', '取消', '算了', 'いいえ', 'やめて', 'キャンセル',
+  };
 
   /// The characters of the tools offered.
   late final int _fixed = offered.fold<int>(0, (n, t) => n + t.name.length + t.description.length + jsonEncode(t.parameters).length);
@@ -306,7 +353,19 @@ class _Agent {
         if (s._halted) return (text: words, end: CuraEnd.stopped);
       }
       if (step > 1 && estimate > s.budget * 5 ~/ 4) return (text: words, end: CuraEnd.room);
-      final json = await s._unlessHalted(s.post(s.wire.body(s.model, s.system, s.offered, _sent, cache: s._cache(helper: helper))));
+      final body = s.wire.body(s.model, s.system, s.offered, _sent, cache: s._cache(helper: helper));
+      final Future<Object?> pending;
+      if (!helper && s.postStream != null) {
+        final partial = StringBuffer();
+        pending = s.postStream!(body, (delta) {
+          if (s._halted || delta.isEmpty) return;
+          partial.write(delta);
+          s._emit(CuraEventKind.streaming, partial.toString(), depth);
+        });
+      } else {
+        pending = s.post(body);
+      }
+      final json = await s._unlessHalted(pending);
       if (s._halted) return (text: words, end: CuraEnd.stopped);
       final (:turn, :usage, :end) = s.wire.reply(json);
       s._used = (input: s._used.input + usage.input, cached: s._used.cached + usage.cached, output: s._used.output + usage.output);
@@ -390,17 +449,26 @@ class _Agent {
           return _result(c, await s.tools.find(need<String>('text', 'text'), where: may<String>('in', 'code or docs') ?? 'code', path: may<String>('path', 'text')), false);
         case 'write':
           mayChange();
-          final at = need<String>('at', 'text'), done = await s.tools.write(at, need<String>('data', 'text'));
-          if (helper && done == 'ok') changed.add(at.split('/').first.trim());
+          final at = need<String>('at', 'text'), area = at.split('/').first.trim();
+          final before = !helper && briefed ? s.tools.sourceText(area) : null;
+          final done = await s.tools.write(at, need<String>('data', 'text'));
+          if (helper && done == 'ok') changed.add(area);
+          if (!helper && briefed && done == 'ok' && before != null && shown['$area.cura'] == before) {
+            if (s.tools.sourceText(area) case final after?) shown['$area.cura'] = after;
+          }
           return _result(c, done, false);
         case 'run':
           final lang = need<String>('lang', 'text'), check = may<bool>('check', 'true or false') ?? false;
           if (lang != 'lua' && !check) mayChange();
+          final lanesBefore = !helper && briefed && lang == 'lanes' && !check ? s.host.read('lanes') : null;
           final done = await s.tools.run(lang, lang == 'code' ? may<String>('code', 'text') ?? '' : need<String>('code', 'text'), check: check, owner: this);
           if (helper && !check && done.startsWith('ok')) {
             if (lang == 'cmd') changed.addAll(done.split('\n').map((l) => l.substring(4)));
             if (lang == 'code') changed.add('ran the code');
             if (const {'lanes', 'macro'}.contains(lang) && done == 'ok') changed.add('lanes');
+          }
+          if (!helper && briefed && lang == 'lanes' && !check && done == 'ok' && lanesBefore is String && shown['lanes'] == lanesBefore) {
+            if (s.host.read('lanes') case final String after) shown['lanes'] = after;
           }
           return _result(c, done, false);
         case 'plan':
@@ -430,7 +498,7 @@ class _Agent {
           s._emit(CuraEventKind.asked, question, depth);
           final answer = await s._unlessHalted(s.host.ask(question, choices));
           if (answer == null || answer.trim().isEmpty) return _result(c, 'no answer', false);
-          s._answered = true;
+          s._answered = !CuraSession._declined(answer);
           return _result(c, 'answer: $answer', false);
       }
       throw FormatException('there is no tool ${c.name}');
@@ -488,7 +556,7 @@ class _Agent {
       final (:turn, :usage, :end) = s.wire.reply(json);
       s._used = (input: s._used.input + usage.input, cached: s._used.cached + usage.cached, output: s._used.output + usage.output);
       if (end != null || turn.calls.isNotEmpty || turn.text.trim().isEmpty) return false;
-      earlier = '[the conversation so far, summed up]\n${CuraSession._cut(turn.text.trim(), s.budget)}';
+      earlier = '[the conversation so far, summed up]\n${CuraSession._cutWeighed(turn.text.trim(), s.budget)}';
       summed = earlier.length;
       turns.clear();
       measured = null;
@@ -538,12 +606,27 @@ class _Agent {
             r.content.length > 200 ? (id: r.id, name: r.name, content: '[spent: ${r.name}, ${r.content.length} characters: call again if needed]', error: r.error) : r,
         ], text: t.text);
       } else if (t.role == CuraRole.model && t.native != null) {
-        // Thinking dropped; but DeepSeek, offered tools, wants every turn's reasoning back.
-        final n = t.native, reasoning = {
-          if (s.wire == CuraWire.openai && n is Map)
+        // Thinking dropped; keep provider-required fields on retained turns: DeepSeek's reasoning,
+        // and Gemini's thoughtSignature / extra_content on functionCall turns.
+        Object? keptNative;
+        final n = t.native;
+        if (s.wire == CuraWire.openai && n is Map) {
+          final extraCalls = [
+            for (final c in n['tool_calls'] is List ? n['tool_calls'] as List : const [])
+              if (c case {'id': final String id, 'extra_content': final Object e}) {'id': id, 'extra_content': e},
+          ];
+          final kept = <String, Object?>{
             for (final k in const ['reasoning_content', 'reasoning_details']) if (n[k] != null) k: n[k],
-        };
-        turns[i] = CuraTurn.model(t.text, calls: t.calls, native: reasoning.isEmpty ? null : reasoning);
+            if (t.calls.isNotEmpty && extraCalls.isNotEmpty) 'tool_calls': extraCalls,
+          };
+          keptNative = kept.isEmpty ? null : kept;
+        } else if (s.wire == CuraWire.gemini && t.calls.isNotEmpty && n is Map && n['parts'] is List) {
+          final parts = [for (final p in n['parts'] as List) if (p is Map && p['thought'] != true) p];
+          if (parts.any((p) => p.containsKey('thoughtSignature') || p.containsKey('thought_signature'))) {
+            keptNative = {'role': n['role'] ?? 'model', 'parts': parts};
+          }
+        }
+        turns[i] = CuraTurn.model(t.text, calls: t.calls, native: keptNative);
       }
     }
     measured = null;
@@ -563,7 +646,7 @@ class _Agent {
     // characters already), every one may go, but never the summary, told by where it ends
     // ([summed]), not by its text, which may quote such lines.
     const line = '\n[earlier: ';
-    while (earlier.length > s.budget) {
+    while (CuraTurn.weigh(earlier) > s.budget) {
       final at = earlier.indexOf(line, summed);
       if (at < 0) break;
       if (summed == 0) {

@@ -674,6 +674,28 @@ class AiClient {
   Future<Object?> post(String model, Map<String, Object?> body) =>
       _send(model, 'POST', _at(_chatPath.replaceAll('{model}', Uri.encodeComponent(model))), _bodyFor(model, body));
 
+  /// Like [post], requesting an SSE stream and invoking [onText] with each visible text delta as
+  /// it arrives, then returning the assembled JSON response. Falls back cleanly if the server
+  /// answers with plain JSON instead of SSE (or for custom Gemini paths without `:generateContent`).
+  Future<Object?> postStream(String model, Map<String, Object?> body, {void Function(String delta)? onText}) {
+    final encoded = Uri.encodeComponent(model), path = _chatPath.replaceAll('{model}', encoded);
+    switch (provider.format) {
+      case AiFormat.openai:
+        final streamBody = <String, Object?>{
+          ...body,
+          'stream': true,
+          if (_ownAddress && const {'openai', 'openrouter', 'deepseek'}.contains(provider.id)) 'stream_options': const {'include_usage': true},
+        };
+        return _send(model, 'POST', _at(path), _bodyFor(model, streamBody), true, onText);
+      case AiFormat.anthropic:
+        return _send(model, 'POST', _at(path), _bodyFor(model, {...body, 'stream': true}), true, onText);
+      case AiFormat.gemini:
+        if (!path.endsWith(':generateContent')) return post(model, body);
+        final streamPath = '${path.substring(0, path.length - ':generateContent'.length)}:streamGenerateContent';
+        return _send(model, 'POST', _at(streamPath, const {'alt': 'sse'}), _bodyFor(model, body), true, onText);
+    }
+  }
+
   /// Asks [model] [prompt] about [images] (PNG pictures, put before the words), through the
   /// provider's API path; the text it answers. Throws an [AiError] when it doesn't answer.
   Future<String> ask(String model, String prompt, {List<Uint8List> images = const []}) async {
@@ -768,6 +790,7 @@ class AiClient {
   }
 
   final _open = <HttpClient>{};
+  final _waits = <Completer<void>>{};
   var _closed = false;
 
   /// Ends every request under way, and any asked after: each throws.
@@ -775,6 +798,42 @@ class AiClient {
     _closed = true;
     for (final c in [..._open]) {
       c.close(force: true);
+    }
+    for (final w in [..._waits]) {
+      if (!w.isCompleted) w.complete();
+    }
+    _waits.clear();
+  }
+
+  /// Transient HTTP statuses retried with short backoff before failing (rate limit / gateway blips).
+  static bool _transient(int status) => const {429, 502, 503, 504, 529}.contains(status);
+
+  static Duration _retryDelay(HttpHeaders headers, int attempt) {
+    final header = headers.value(HttpHeaders.retryAfterHeader)?.trim();
+    if (header != null) {
+      if (int.tryParse(header) case final secs?) return Duration(seconds: secs.clamp(0, 15));
+      try {
+        final at = HttpDate.parse(header).difference(DateTime.now().toUtc());
+        if (!at.isNegative) return Duration(milliseconds: at.inMilliseconds.clamp(0, 15000));
+      } on FormatException {
+        // fall through to exponential backoff
+      }
+    }
+    return Duration(seconds: 1 << attempt); // 1s, 2s
+  }
+
+  Future<void> _pause(Duration delay) async {
+    if (delay <= Duration.zero || _closed) return;
+    final wait = Completer<void>();
+    _waits.add(wait);
+    final timer = Timer(delay, () {
+      if (!wait.isCompleted) wait.complete();
+    });
+    try {
+      await wait.future;
+    } finally {
+      timer.cancel();
+      _waits.remove(wait);
     }
   }
 
@@ -791,79 +850,144 @@ class AiClient {
   }
 
   /// The JSON a request (asking [model], when it does) answers with; an [AiError] with the
-  /// server's message when it refuses.
-  Future<Object?> _send(String? model, String method, Uri uri, [Object? body]) async {
+  /// server's message when it refuses. Retries transient 429/5xx statuses up to twice; when
+  /// [stream] is true and the server answers `text/event-stream`, reassembles SSE events live.
+  Future<Object?> _send(String? model, String method, Uri uri, [Object? body, bool stream = false, void Function(String delta)? onText]) async {
     if (_closed) throw StateError('closed');
     // Nothing leaves while AI is hidden, whatever asked: before a key is read or a socket opened.
     if (RemoteAi.hidden) throw AiError('AI features are hidden'.tr);
     final headers = _headersFor(model); // before anything is opened: a key that can't be sent
-    var connected = false;
-    final client = HttpClient()
-      ..connectionTimeout = timeout < _connecting ? timeout : _connecting
-      ..userAgent = 'Curator/$appVersion';
-    _open.add(client);
-    try {
-      final request = await client.openUrl(method, uri).timeout(timeout);
-      connected = true;
-      if (_closed) {
-        // Closed while its connection was being made, which closing the HttpClient doesn't end:
-        // ended now it is made, before anything is sent.
-        request.abort();
-        throw StateError('closed');
-      }
-      request.followRedirects = false; // the key stays with this server
-      request.headers.set(HttpHeaders.acceptHeader, 'application/json');
-      if (body != null) request.headers.contentType = ContentType.json;
-      headers.forEach(request.headers.set); // after those: a custom Accept or Content-Type in their place
-      if (body != null) request.add(utf8.encode(jsonEncode(body)));
-      final response = await request.close().timeout(timeout);
-      final bytes = BytesBuilder(copy: false);
-      await response.forEach((chunk) {
-        bytes.add(chunk);
-        if (bytes.length > mostBytes) throw AiError('The server’s answer is too long.'.tr);
-      }).timeout(timeout);
-      // (Bytes that are no UTF-8 are no JSON either: said below, not as a decoder's error.)
-      final text = const Utf8Decoder(allowMalformed: true).convert(bytes.takeBytes());
-      Object? json;
+    const maxAttempts = 3;
+    for (var attempt = 0; ; attempt++) {
+      if (_closed) throw StateError('closed');
+      if (RemoteAi.hidden) throw AiError('AI features are hidden'.tr);
+      var connected = false;
+      final client = HttpClient()
+        ..connectionTimeout = timeout < _connecting ? timeout : _connecting
+        ..userAgent = 'Curator/$appVersion';
+      _open.add(client);
+      late Duration retryAfter;
       try {
-        json = text.isEmpty ? null : jsonDecode(text);
-      } on FormatException {
-        json = null;
+        final request = await client.openUrl(method, uri).timeout(timeout);
+        connected = true;
+        if (_closed) {
+          // Closed while its connection was being made, which closing the HttpClient doesn't end:
+          // ended now it is made, before anything is sent.
+          request.abort();
+          throw StateError('closed');
+        }
+        request.followRedirects = false; // the key stays with this server
+        request.headers.set(HttpHeaders.acceptHeader, stream ? 'text/event-stream, application/json' : 'application/json');
+        if (body != null) request.headers.contentType = ContentType.json;
+        headers.forEach(request.headers.set); // after those: a custom Accept or Content-Type in their place
+        if (body != null) request.add(utf8.encode(jsonEncode(body)));
+        final response = await request.close().timeout(timeout);
+        if (response.statusCode >= 200 && response.statusCode < 300 && stream && response.headers.contentType?.mimeType == 'text/event-stream') {
+          final json = await _readStream(response, onText);
+          if (method == 'POST' && model != null) _used(model, json);
+          return json;
+        }
+        final bytes = BytesBuilder(copy: false);
+        await response.forEach((chunk) {
+          bytes.add(chunk);
+          if (bytes.length > mostBytes) throw AiError('The server’s answer is too long.'.tr);
+        }).timeout(timeout);
+        // (Bytes that are no UTF-8 are no JSON either: said below, not as a decoder's error.)
+        final text = const Utf8Decoder(allowMalformed: true).convert(bytes.takeBytes());
+        Object? json;
+        try {
+          json = text.isEmpty ? null : jsonDecode(text);
+        } on FormatException {
+          json = null;
+        }
+        if (response.statusCode < 200 || response.statusCode >= 300) {
+          if (_transient(response.statusCode) && attempt + 1 < maxAttempts && !_closed) {
+            retryAfter = _retryDelay(response.headers, attempt);
+          } else {
+            throw AiError(_message(json) ?? (response.reasonPhrase.isEmpty ? 'No answer.'.tr : response.reasonPhrase),
+                status: response.statusCode,
+                setting: switch (response.statusCode) {
+                  401 || 403 => _credentialOf(model),
+                  // Gemini's answer to a key it doesn't know.
+                  400 when _reasonOf(json) == 'API_KEY_INVALID' => _credentialOf(model),
+                  // At a provider's own address, a 404 asking a model is about the model ("No endpoints
+                  // found that support image input", "This is not a chat model"); elsewhere, where the
+                  // answer names it.
+                  404 when model != null && (_ownAddress || (_message(json)?.contains(model) ?? false)) => AiSetting.model,
+                  404 when model != null => AiSetting.path,
+                  >= 300 && < 400 || 404 => AiSetting.baseUrl,
+                  _ => null,
+                });
+          }
+        } else {
+          if (json == null && text.isNotEmpty) throw AiError('The server’s answer isn’t JSON.'.tr);
+          if (method == 'POST' && model != null) _used(model, json);
+          return json;
+        }
+      } on AiError {
+        rethrow;
+      } on TimeoutException {
+        throw AiError('The server didn’t answer in time.'.tr);
+      } on SocketException catch (e) {
+        throw AiError(e.osError?.message.isNotEmpty == true ? e.osError!.message : e.message, setting: _addressOf(connected));
+      } on TlsException catch (e) {
+        // A handshake refused, or a certificate that isn't the server's.
+        throw AiError(e.message.isNotEmpty ? e.message : '$e', setting: _addressOf(connected));
+      } on HttpException catch (e) {
+        throw AiError(e.message);
+      } finally {
+        _open.remove(client);
+        client.close(force: true);
       }
-      if (response.statusCode < 200 || response.statusCode >= 300) {
-        throw AiError(_message(json) ?? (response.reasonPhrase.isEmpty ? 'No answer.'.tr : response.reasonPhrase),
-            status: response.statusCode,
-            setting: switch (response.statusCode) {
-              401 || 403 => _credentialOf(model),
-              // Gemini's answer to a key it doesn't know.
-              400 when _reasonOf(json) == 'API_KEY_INVALID' => _credentialOf(model),
-              // At a provider's own address, a 404 asking a model is about the model ("No endpoints
-              // found that support image input", "This is not a chat model"); elsewhere, where the
-              // answer names it.
-              404 when model != null && (_ownAddress || (_message(json)?.contains(model) ?? false)) => AiSetting.model,
-              404 when model != null => AiSetting.path,
-              >= 300 && < 400 || 404 => AiSetting.baseUrl,
-              _ => null,
-            });
-      }
-      if (json == null && text.isNotEmpty) throw AiError('The server’s answer isn’t JSON.'.tr);
-      if (method == 'POST' && model != null) _used(model, json);
-      return json;
-    } on AiError {
-      rethrow;
-    } on TimeoutException {
-      throw AiError('The server didn’t answer in time.'.tr);
-    } on SocketException catch (e) {
-      throw AiError(e.osError?.message.isNotEmpty == true ? e.osError!.message : e.message, setting: _addressOf(connected));
-    } on TlsException catch (e) {
-      // A handshake refused, or a certificate that isn't the server's.
-      throw AiError(e.message.isNotEmpty ? e.message : '$e', setting: _addressOf(connected));
-    } on HttpException catch (e) {
-      throw AiError(e.message);
-    } finally {
-      _open.remove(client);
-      client.close(force: true);
+      await _pause(retryAfter);
     }
+  }
+
+  /// Reads an SSE [response] incrementally into a [CuraStream], forwarding visible text deltas to
+  /// [onText] and enforcing [mostBytes] total and [timeout] between chunks.
+  Future<Map<String, Object?>> _readStream(HttpClientResponse response, void Function(String delta)? onText) async {
+    final acc = CuraWire.values.byName(provider.format.name).stream();
+    final data = StringBuffer();
+    var total = 0;
+    void dispatch() {
+      final raw = data.toString().trim();
+      data.clear();
+      if (raw.isEmpty || raw == '[DONE]') return;
+      final Object? event;
+      try {
+        event = jsonDecode(raw);
+      } on FormatException {
+        return;
+      }
+      if (event is Map && event['type'] == 'error') {
+        throw AiError(_message(event) ?? 'No answer.'.tr);
+      }
+      if (acc.add(event) case final delta? when delta.isNotEmpty) onText?.call(delta);
+    }
+
+    final lines = response.transform(StreamTransformer<List<int>, List<int>>.fromHandlers(
+      handleData: (chunk, sink) {
+        total += chunk.length;
+        if (total > mostBytes) return sink.addError(AiError('The server’s answer is too long.'.tr));
+        sink.add(chunk);
+      },
+    )).transform(const Utf8Decoder(allowMalformed: true)).transform(const LineSplitter());
+    final it = StreamIterator(lines);
+    try {
+      while (await it.moveNext().timeout(timeout)) {
+        final line = it.current;
+        if (line.isEmpty) {
+          dispatch();
+        } else if (line.startsWith('data:')) {
+          if (data.isNotEmpty) data.write('\n');
+          data.write(line.length > 5 && line.codeUnitAt(5) == 0x20 ? line.substring(6) : line.substring(5));
+        }
+      }
+    } finally {
+      await it.cancel().catchError((Object _) {});
+    }
+    dispatch();
+    return acc.finish();
   }
 
   /// What a server that can't be reached (connecting: not [connected]) is said to be about: the

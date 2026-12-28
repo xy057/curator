@@ -51,16 +51,21 @@ class CuraMcpServer {
   /// Where the server stands now, for Settings ▸ Cura.
   static final state = ValueNotifier<CuraMcpState>((port: null, taken: null, error: null, agents: const []));
 
-  /// Its address as an agent is given it: the token in it.
+  /// Its address as an agent is given it: the token in it (for clients without header config).
   static String address(int port, String token) => 'http://127.0.0.1:$port/mcp/$token';
 
-  /// Claude Code's command adding Curator, for every folder, at [address]: an earlier address's
-  /// entry taken out first, as `claude mcp add` refuses a name it has and can't replace one. One
-  /// command a line: pasted, every shell runs the two one after the other (Command Prompt,
-  /// PowerShell, bash, zsh), and the add even when the remove finds none (the first time), where
-  /// `;` fails in Command Prompt, `&` in PowerShell (and runs the remove beside the add in
-  /// PowerShell 7) and `&&` skips the add after the remove fails.
-  static String claudeCode(String address) => 'claude mcp remove -s user curator\nclaude mcp add -s user --transport http curator $address';
+  /// Its endpoint without the token in the URL, for clients sending `Authorization: Bearer <token>`.
+  static String endpoint(int port) => 'http://127.0.0.1:$port/mcp';
+
+  /// Claude Code's command adding Curator, for every folder, using `Authorization: Bearer` rather
+  /// than putting the token in the URL path: an earlier address's entry taken out first, as
+  /// `claude mcp add` refuses a name it has and can't replace one. One command a line: pasted,
+  /// every shell runs the two one after the other (Command Prompt, PowerShell, bash, zsh), and
+  /// the add even when the remove finds none (the first time), where `;` fails in Command Prompt,
+  /// `&` in PowerShell (and runs the remove beside the add in PowerShell 7) and `&&` skips the add
+  /// after the remove fails.
+  static String claudeCode(int port, String token) =>
+      'claude mcp remove -s user curator\nclaude mcp add -s user --transport http --header "Authorization: Bearer $token" curator ${endpoint(port)}';
 
   HttpServer? _server;
   ({int port, String token})? _serving;
@@ -251,7 +256,12 @@ class CuraMcpServer {
     if (r.headers.contentType?.mimeType != 'application/json') {
       return _refuse(out, HttpStatus.unsupportedMediaType, 'Content-Type must be application/json');
     }
-    final bytes = await _body(r);
+    final Uint8List? bytes;
+    try {
+      bytes = await _body(r).timeout(_bodyTimeout);
+    } on TimeoutException {
+      return _refuse(out, HttpStatus.requestTimeout, 'request timed out');
+    }
     if (bytes == null) return _refuse(out, HttpStatus.requestEntityTooLarge, 'too large');
     final Object? body;
     try {
@@ -348,6 +358,9 @@ class CuraMcpServer {
 
   /// Whether [r]'s client takes a stream (SSE) as an answer, as an MCP client says it does.
   static bool _streams(HttpRequest r) => r.headers[HttpHeaders.acceptHeader]?.any((v) => v.contains('text/event-stream')) ?? false;
+
+  /// How long a client may take to send a request body before timing out.
+  static const _bodyTimeout = Duration(seconds: 30);
 
   /// [r]'s body, [mostBytes] at most; null past them, the rest read all the same and kept no more:
   /// a request left unread there has its connection closed by dart:io, before the answer saying it

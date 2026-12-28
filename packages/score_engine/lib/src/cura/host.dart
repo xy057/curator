@@ -107,6 +107,8 @@ abstract class CuraCode {
   Future<String?> run() async => "it doesn't run here";
 
   /// The docs' topics ("reference/libraries/score", "examples/chapters/src/main.lua"), and each.
+  /// [prepare] waits for bundled docs to finish loading on cold start before [topics] is read.
+  Future<void> prepare() async {}
   List<String> get topics => const [];
   Future<String?> doc(String topic) async => null;
 }

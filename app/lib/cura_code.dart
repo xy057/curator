@@ -234,6 +234,9 @@ abstract class CodeSite extends CuraCode {
 
   /// Shows Cura's panel, the keyboard left where it is: a question asked.
   void showCura();
+
+  /// Stops a long run under way (LilyPond engraving, say) when Cura is stopped.
+  void stop() {}
 }
 
 /// What each code Cura works on is, as its system text says it.
@@ -366,6 +369,8 @@ class AttachedCode extends CuraCode {
   @override
   Future<String?> run() async => _closed ?? await site!.run();
   @override
+  Future<void> prepare() => site?.prepare() ?? Future.value();
+  @override
   List<String> get topics => site?.topics ?? const [];
   @override
   Future<String?> doc(String topic) async => await site?.doc(topic);
@@ -386,6 +391,9 @@ class CuraCodeRun extends CuraChat {
   final field = FocusNode(debugLabel: 'Cura code prompt');
 
   CodeSite? get site => host.site;
+
+  @override
+  void stopHost() => site?.stop();
 
   /// [site] open on the code: the one Cura reaches; its panel shown while a question waits.
   void attach(CodeSite site) {

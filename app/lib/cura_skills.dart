@@ -449,7 +449,7 @@ Scheme you add (after # or $, anywhere, even in a string or a comment) may hold 
 \override Stem.thickness = #1.5
 \override DynamicText.direction = #UP
 ```
-Each edit gives back the file's problems as written (braces, strings, comments, Scheme never closed); LilyPond's own come once the user chooses Engrave (yours isn't to run): say what to look at.''',
+Each edit gives back the file's problems as written (braces, strings, comments, Scheme never closed). When the status line says Cura Verify is on, call run code to engrave and verify your edits, then read problems; otherwise ask the user to Engrave and say what to look at.''',
   );
 
   static const CuraSkill _lilyPondError = (
@@ -461,6 +461,6 @@ Read problems: check, the shape of each file now (a { or << never closed, a } th
 - "syntax error, unexpected …": a note, duration or brace out of place.
 - "barcheck failed": the bar's durations don't add up to its time signature.
 - "not a note name": a pitch named in another language than the file's \language.
-Scheme you add that isn't allowed comes back from edit with why: write it with what docs/scheme lists. Engraving is the user's: say what you changed and ask them to Engrave, then read problems again.''',
+Scheme you add that isn't allowed comes back from edit with why: write it with what docs/scheme lists. When the status line says Cura Verify is on, call run code to engrave and check problems again; otherwise say what you changed and ask the user to Engrave.''',
   );
 }

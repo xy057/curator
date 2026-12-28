@@ -833,8 +833,8 @@ void main() {
       expect(CuraTools(host).useOf((id: 'x', name: 'shell', args: const {})), isNull);
       // Half an emoji (Lua's string.sub, a cut) goes out as U+FFFD, never as \ud83d, which a provider refuses as JSON.
       final emoji = '😀', half = emoji.substring(0, 1);
-      expect([CuraWire.whole({'a': ['x$emoji', 'y$half', '${emoji.substring(1)}z', '$half$emoji']}), CuraTools.clip('ab$emoji', 3)],
-          [{'a': ['x$emoji', 'y\uFFFD', '\uFFFDz', '\uFFFD$emoji']}, 'ab']);
+      expect([CuraWire.whole({'a$half': ['x$emoji', 'y$half', '${emoji.substring(1)}z', '$half$emoji']}), CuraTools.clip('ab$emoji', 3)],
+          [{'a\uFFFD': ['x$emoji', 'y\uFFFD', '\uFFFDz', '\uFFFD$emoji']}, 'ab']);
       expect([CuraTools(host).useOf((id: 'x', name: 'read', args: {'at': '/display/firstBar'})), CuraTools(host).useOf((id: 'x', name: 'write', args: {'at': '?'}))],
           [(tool: 'read', area: 'display'), (tool: 'write', area: null)]);
       expect([session.used.input > 3000, session.used.cached, session.busy], [isTrue, 8, isFalse]);
@@ -1016,6 +1016,151 @@ void main() {
       expect([for (final r in [...results(plain[3]), ...results(plain[4])]) '${r['content']}'.split('.').first],
           ["not done: the user's setting is to be asked first", 'answer: Strings', "not done: the user's setting is to be asked first", 'ok']);
       expect((host.store['display'] as Map)['firstBar'], 7);
+      // Explicit refusal ("Not now", "不要") keeps askFirst locked until the user agrees.
+      {
+        final declinedHost = CuraTestHost(), answers = ['Not now', '不要', 'Go ahead'];
+        var ans = 0;
+        declinedHost.answer = (_) => answers[ans++];
+        final declinedBodies = <Map<String, dynamic>>[];
+        final guarded = CuraSession(declinedHost, wire: CuraWire.anthropic, model: 'claude-test',
+            prefs: (language: null, detailed: false, askFirst: true), post: scripted([
+          using([('ask', {'question': 'Change?', 'choices': ['Go ahead', 'Not now']})]),
+          using([('write', {'at': 'display', 'data': 'firstBar 9'}), ('ask', {'question': 'Sure?', 'choices': ['Go ahead', 'Not now']})]),
+          using([('write', {'at': 'display', 'data': 'firstBar 9'}), ('ask', {'question': 'Now?', 'choices': ['Go ahead', 'Not now']})]),
+          using([('write', {'at': 'display', 'data': 'firstBar 9'})]),
+          said('Done.'),
+        ], declinedBodies));
+        expect(await guarded.send('Change'), (text: 'Done.', end: CuraEnd.done));
+        expect([
+          '${results(declinedBodies[2]).first['content']}'.split('.').first,
+          '${results(declinedBodies[3]).first['content']}'.split('.').first,
+          results(declinedBodies[4]).single['content'],
+          (declinedHost.store['display'] as Map)['firstBar'],
+        ], ["not done: the user's setting is to be asked first", "not done: the user's setting is to be asked first", 'ok', 9]);
+      }
+      // Step-1 stopped or errored prompt is dropped so the next prompt doesn't re-send it.
+      {
+        final retryHost = CuraTestHost(), retryBodies = <Map<String, dynamic>>[];
+        late final CuraSession retry;
+        var tries = 0;
+        retry = CuraSession(retryHost, wire: CuraWire.anthropic, model: 'claude-test', post: (body) async {
+          retryBodies.add(jsonDecode(jsonEncode(body)) as Map<String, dynamic>);
+          if (++tries == 1) {
+            retry.stop();
+            return said('never');
+          }
+          if (tries == 2) throw StateError('network blip');
+          return said('Safe.');
+        });
+        expect((await retry.send('Delete everything')).end, CuraEnd.stopped);
+        await expectLater(retry.send('Also bad'), throwsStateError);
+        expect(await retry.send('Count bars'), (text: 'Safe.', end: CuraEnd.done));
+        expect(jsonEncode(retryBodies.last), allOf(contains('Count bars'), isNot(contains('Delete everything')), isNot(contains('Also bad'))));
+      }
+      // makeRoom preserves Gemini thoughtSignature (native) and extra_content (OpenAI-compat) on kept tool-call turns,
+      // and CJK summaries are clipped by CuraTurn.weigh rather than raw UTF-16 length.
+      {
+        final gHost = CuraTestHost(), gBodies = <Map<String, dynamic>>[];
+        final gemini = CuraSession(gHost, wire: CuraWire.gemini, model: 'gemini-test', budget: 1500, post: scripted([
+          {
+            'candidates': [{
+              'content': {
+                'role': 'model',
+                'parts': [
+                  {'thought': true, 'text': 'secret thinking'},
+                  {'functionCall': {'name': 'read', 'args': {'at': 'lanes'}}, 'thoughtSignature': 'sig-gem-1'},
+                ],
+              },
+              'finishReason': 'STOP',
+            }],
+            'usageMetadata': {'promptTokenCount': 1600, 'candidatesTokenCount': 10},
+          },
+          {'candidates': [{'content': {'role': 'model', 'parts': [{'text': 'Read.'}]}, 'finishReason': 'STOP'}], 'usageMetadata': {'promptTokenCount': 1600, 'candidatesTokenCount': 5}},
+          {'candidates': [{'content': {'role': 'model', 'parts': [{'text': ''}]}, 'finishReason': 'MAX_TOKENS'}]}, // compact fails -> makeRoom
+          {'candidates': [{'content': {'role': 'model', 'parts': [{'text': 'Next.'}]}, 'finishReason': 'STOP'}]},
+        ], gBodies));
+        await gemini.send('First');
+        await gemini.send('Second');
+        final gAfter = jsonEncode(gBodies.last);
+        expect(gAfter, allOf(contains('sig-gem-1'), isNot(contains('secret thinking'))));
+
+        final cjkBodies = <Map<String, dynamic>>[];
+        final cjk = CuraSession(CuraTestHost(), wire: CuraWire.anthropic, model: 'claude-test', budget: 400, post: scripted([
+          said('一', input: 500),
+          said('楽' * 300),
+          said('二'),
+        ], cjkBodies));
+        await cjk.send('一');
+        await cjk.send('二');
+        final summaryText = (cjkBodies.last['messages'] as List).first['content'][0]['text'] as String;
+        expect(CuraTurn.weigh(summaryText), lessThanOrEqualTo(460));
+      }
+      // write and run lanes sync shown so the next prompt doesn't resend the areas Cura just changed.
+      {
+        final sHost = CuraSourceHost(), sBodies = <Map<String, dynamic>>[];
+        final sSession = CuraSession(sHost, wire: CuraWire.anthropic, model: 'claude-test', post: scripted([
+          using([
+            ('write', {'at': 'display', 'data': 'firstBar 2'}),
+            ('run', {'lang': 'lanes', 'code': 'show "Flute 1"'}),
+          ]),
+          said('Updated.'),
+          said('Checked.'),
+        ], sBodies));
+        await sSession.send('Update');
+        await sSession.send('Follow up');
+        expect((sBodies.last['messages'] as List).last['content'].last['text'], startsWith('[now] '),
+            reason: 'Cura already knows what its own write and run lanes changed');
+      }
+      // SSE stream reassembly for OpenAI, Anthropic, and Gemini, and live streaming events in CuraSession.
+      {
+        final oai = CuraWire.openai.stream();
+        expect([
+          oai.add({'choices': [{'delta': {'content': 'Hel', 'reasoning_content': 'think'}}]}),
+          oai.add({'choices': [{'delta': {'content': 'lo', 'tool_calls': [{'index': 0, 'id': 'c1', 'function': {'name': 'read', 'arguments': '{"at":'}}]}}]}),
+          oai.add({'choices': [{'delta': {'tool_calls': [{'index': 0, 'function': {'arguments': '"lanes"}'}, 'extra_content': {'sig': 'e1'}}]}, 'finish_reason': 'tool_calls'}],
+              'usage': {'prompt_tokens': 10, 'completion_tokens': 4}}),
+        ], ['Hel', 'lo', null]);
+        final oaiReply = CuraWire.openai.reply(oai.finish());
+        expect([oaiReply.turn.text, oaiReply.turn.calls.single.args, oaiReply.usage], ['Hello', {'at': 'lanes'}, (input: 10, cached: 0, output: 4)]);
+
+        final ant = CuraWire.anthropic.stream();
+        expect([
+          ant.add({'type': 'message_start', 'message': {'usage': {'input_tokens': 5, 'cache_read_input_tokens': 20}}}),
+          ant.add({'type': 'content_block_start', 'index': 0, 'content_block': {'type': 'thinking', 'thinking': ''}}),
+          ant.add({'type': 'content_block_delta', 'index': 0, 'delta': {'type': 'thinking_delta', 'thinking': 'hmm'}}),
+          ant.add({'type': 'content_block_delta', 'index': 0, 'delta': {'type': 'signature_delta', 'signature': 'sig1'}}),
+          ant.add({'type': 'content_block_start', 'index': 1, 'content_block': {'type': 'text', 'text': ''}}),
+          ant.add({'type': 'content_block_delta', 'index': 1, 'delta': {'type': 'text_delta', 'text': 'Hi!'}}),
+          ant.add({'type': 'content_block_start', 'index': 2, 'content_block': {'type': 'tool_use', 'id': 't1', 'name': 'read', 'input': {}}}),
+          ant.add({'type': 'content_block_delta', 'index': 2, 'delta': {'type': 'input_json_delta', 'partial_json': '{"at":"lanes"}'}}),
+          ant.add({'type': 'content_block_stop', 'index': 2}),
+          ant.add({'type': 'message_delta', 'delta': {'stop_reason': 'tool_use'}, 'usage': {'output_tokens': 7}}),
+        ], [null, null, null, null, null, 'Hi!', null, null, null, null]);
+        final antReply = CuraWire.anthropic.reply(ant.finish());
+        expect([antReply.turn.text, antReply.turn.calls.single.args, antReply.usage], ['Hi!', {'at': 'lanes'}, (input: 25, cached: 20, output: 7)]);
+
+        final gem = CuraWire.gemini.stream();
+        expect([
+          gem.add({'candidates': [{'content': {'role': 'model', 'parts': [{'thought': true, 'text': 't'}, {'text': 'Go'}]}}]}),
+          gem.add({'candidates': [{'content': {'role': 'model', 'parts': [{'text': 'od'}, {'functionCall': {'name': 'read', 'args': {'at': 'lanes'}}, 'thoughtSignature': 'gs1'}]}, 'finishReason': 'STOP'}],
+              'usageMetadata': {'promptTokenCount': 12, 'candidatesTokenCount': 3}}),
+        ], ['Go', 'od']);
+        final gemReply = CuraWire.gemini.reply(gem.finish());
+        expect([gemReply.turn.text, gemReply.turn.calls.single.args, jsonEncode(gemReply.turn.native), gemReply.usage],
+            ['Good', {'at': 'lanes'}, contains('gs1'), (input: 12, cached: 0, output: 3)]);
+
+        final streamed = <(CuraEventKind, String)>[];
+        final s = CuraSession(CuraTestHost(), wire: CuraWire.anthropic, model: 'claude-test',
+            onEvent: (e) => streamed.add((e.kind, e.text)),
+            post: (_) async => fail('unused'),
+            postStream: (_, onText) async {
+              onText('Part ');
+              onText('two.');
+              return said('Part two.');
+            });
+        expect(await s.send('Stream it'), (text: 'Part two.', end: CuraEnd.done));
+        expect(streamed, [(CuraEventKind.streaming, 'Part '), (CuraEventKind.streaming, 'Part two.'), (CuraEventKind.said, 'Part two.')]);
+      }
       // Instructions past the most cut there, a character of two UTF-16 units kept whole or not at all.
       expect(CuraSession(host, wire: CuraWire.anthropic, model: 'm', post: (_) async => null, instructions: '${'a' * 1998}😀x').system, endsWith('\n${'a' * 1998}…'));
       // The user's memory: its notes first in the brief, and read; the tool keeps, changes and takes one out (a line each, 300
@@ -1138,6 +1283,13 @@ void main() {
       expect(await edits.read('./src/main.lua'), '1\tfunction opened()\n2\t  print("hi")\n3\tend');
       expect(await edits.read('docs'), allOf(startsWith('writing-a-plugin\nreference\n'), contains('\nreference/libraries/score\n')));
       expect(await edits.read('docs/reference/libraries/score'), allOf(startsWith('### `score`'), contains('score.bars()')));
+      // Cold-start docs loading: read/find/brief await CuraCode.prepare() before reading topics.
+      {
+        final lazy = _LazyDocsCode();
+        final lazyTools = CuraTools(CuraCodeHost(lazy));
+        expect(await lazyTools.read('docs'), 'intro');
+        expect(await lazyTools.find('hello', where: 'docs'), 'docs/intro:1: hello world');
+      }
       await expectLater(edits.read('display'), throwsA(isA<FormatException>().having((e) => e.message, 'message', 'there is no display: read ?')));
       // Edit: old found once, exactly, a problem it made said; CRLF and pasted line numbers taken as meant.
       expect(await edits.edit('src/main.lua', old: '  print("hi")', text: '  print("hello")\n  oops'),
@@ -1755,6 +1907,37 @@ void main() {
       expect(((await ask('resources/list'))!['error'] as Map)['code'], -32601);
       expect((await ask('ping'))!['result'], isEmpty);
       expect([await mcp.handle(s, {'jsonrpc': '2.0', 'method': 'notifications/initialized'}), await mcp.handle(s, {'jsonrpc': '2.0', 'id': 9, 'result': {}})], [null, null]);
+      // With no project open, read now / ? / help / skill still answer cleanly.
+      {
+        final empty = CuraMcp(projects: () => const [], areas: a.areas, sources: a.sources, skills: a.skills, version: '1.0'), es = empty.session('empty');
+        Future<(String, bool)> askEmpty(String at) async {
+          final r = (await empty.handle(es, {'jsonrpc': '2.0', 'id': ++ids, 'method': 'tools/call', 'params': {'name': 'read', 'arguments': {'at': at}}}))!['result'] as Map;
+          return (((r['content'] as List).single as Map)['text'] as String, r['isError'] as bool);
+        }
+        expect([await askEmpty('now'), await askEmpty('skill tidy'), (await askEmpty('help commands')).$2, (await askEmpty('display')).$2], [
+          ('No project is open in Curator.\nopen: none', false),
+          ('transition 0.3\nbarNumbers true', false),
+          false,
+          true,
+        ]);
+      }
+      // Concurrent calls sharing a JSON-RPC id never clobber each other's waiting state when one finishes.
+      {
+        final dup = mcp.session('dup');
+        a.gate = Completer();
+        final first = mcp.handleAll(dup, [
+          {'jsonrpc': '2.0', 'id': 42, 'method': 'tools/call', 'params': {'name': 'write', 'arguments': {'at': 'display', 'data': 'firstBar 2', 'project': 'A'}}},
+        ]);
+        final second = mcp.handleAll(dup, [
+          {'jsonrpc': '2.0', 'id': 42, 'method': 'tools/call', 'params': {'name': 'read', 'arguments': {'at': 'display', 'project': 'A'}}},
+        ]);
+        await pumpEventQueue();
+        expect(dup.busy, isTrue);
+        a.gate!.complete();
+        await first;
+        await second;
+        expect(dup.busy, isFalse);
+      }
       expect((await mcp.handle(s, 'hi'))!['error'], {'code': -32600, 'message': 'not a JSON-RPC message'});
       expect(CuraMcp.initializes({'id': 1, 'method': 'initialize'}), isTrue);
     }
@@ -1763,6 +1946,20 @@ void main() {
 
 /// A project [mcp]'s [session] reaches once, as an agent's call naming none does, then closed: a
 /// weak reference to its host, which nothing else holds.
+class _LazyDocsCode extends CuraTestCode {
+  var _ready = false;
+  @override
+  Future<void> prepare() async {
+    await Future<void>.delayed(Duration.zero);
+    _ready = true;
+  }
+
+  @override
+  List<String> get topics => _ready ? const ['intro'] : const [];
+  @override
+  Future<String?> doc(String topic) async => _ready && topic == 'intro' ? 'hello world' : null;
+}
+
 Future<WeakReference<CuraHost>> _reachedThenClosed(CuraMcp mcp, CuraMcpSession session, List<CuraMcpProject> open) async {
   final host = CuraTestHost();
   open.add((name: 'Closed', host: host, showing: true, selected: () => null, stop: null));

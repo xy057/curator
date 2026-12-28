@@ -183,9 +183,29 @@ void main() {
     expect({for (final f in AiFormat.values) f.name}, {for (final w in CuraWire.values) w.name});
 
     // Every request asking a model is counted where it leaves, whatever asked; a model list and a refusal aren't.
+    var streamTries = 0;
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     server.listen((request) async {
       await request.drain<void>();
+      if (request.uri.path.contains('stream')) {
+        if (++streamTries == 1) {
+          request.response
+            ..statusCode = 429
+            ..headers.set(HttpHeaders.retryAfterHeader, '0')
+            ..headers.contentType = ContentType.json
+            ..write('{"error":{"message":"slow down"}}');
+          await request.response.close();
+          return;
+        }
+        request.response
+          ..statusCode = 200
+          ..headers.contentType = ContentType('text', 'event-stream', charset: 'utf-8')
+          ..write('data: {"choices":[{"delta":{"content":"Hel"}}]}\n\n'
+              'data: {"choices":[{"delta":{"content":"lo"},"finish_reason":"stop"}],"usage":{"prompt_tokens":4,"completion_tokens":2}}\n\n'
+              'data: [DONE]\n\n');
+        await request.response.close();
+        return;
+      }
       final asked = request.method == 'POST' && !request.uri.path.contains('wrong');
       request.response
         ..statusCode = request.method == 'GET' || asked ? 200 : 500
@@ -203,6 +223,11 @@ void main() {
       await AiClient(local, AiFeature.test).models();
       await expectLater(AiClient(local.copyWith(path: '/wrong'), AiFeature.pdfRead).test('m'), throwsA(isA<AiError>()));
       expect([for (final u in uses) (u.feature, u.provider.id, u.model, u.tokens)], [(AiFeature.test, local.id, 'm', (input: 3, cached: 0, output: 1))]);
+      // postStream retries transient 429 (honouring Retry-After) and streams deltas live while counting usage.
+      final deltas = <String>[];
+      final streamed = await AiClient(local.copyWith(path: '/stream'), AiFeature.cura).postStream('m', {'model': 'm', 'messages': const []}, onText: deltas.add);
+      expect([streamTries, deltas, CuraWire.openai.reply(streamed).turn.text, uses.last.tokens], [2, ['Hel', 'lo'], 'Hello', (input: 4, cached: 0, output: 2)]);
+      uses.removeLast();
       // And kept as Statistics shows it: by what asked, by model with its provider's name as it was, Cura's most used; read back as written.
       final count = AiUsage.memory()
         ..add(uses.single)
@@ -385,9 +410,11 @@ void main() {
       await settle((s) => s.port != null);
       final listening = CuraMcpServer.state.value;
       expect([listening.port, listening.taken, listening.error, listening.agents], [port, null, null, isEmpty]);
-      // Claude Code's command a command a line, as every shell runs two pasted (`;` fails in Command Prompt).
-      expect(CuraMcpServer.claudeCode('http://a').split('\n'),
-          ['claude mcp remove -s user curator', 'claude mcp add -s user --transport http curator http://a']);
+      // Claude Code's command a command a line, passing the token in Authorization rather than the URL path.
+      expect(CuraMcpServer.claudeCode(7731, 'tok').split('\n'), [
+        'claude mcp remove -s user curator',
+        'claude mcp add -s user --transport http --header "Authorization: Bearer tok" curator http://127.0.0.1:7731/mcp',
+      ]);
       final path = Uri.parse(CuraMcpServer.address(port, withAgent.curaMcpToken)).path, init = rpc('initialize', 1, {
         'protocolVersion': '2025-06-18',
         'clientInfo': {'name': 'claude-code'},
@@ -419,9 +446,9 @@ void main() {
       expect([called.status, called.headers.contentType?.mimeType], [200, 'text/event-stream']);
       expect((called.body as Map)['result'], {
         'content': [
-          {'type': 'text', 'text': 'no project is open in Curator: ask the user to open one'},
+          {'type': 'text', 'text': 'No project is open in Curator.\nopen: none'},
         ],
-        'isError': true,
+        'isError': false,
       });
       expect(CuraMcpServer.state.value.agents, ['claude-code']);
       // Those first bytes sent before the call is done, not kept with the answer: a project whose change waits. Its agent

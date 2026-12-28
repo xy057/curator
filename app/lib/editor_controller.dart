@@ -2793,7 +2793,8 @@ class EditorController extends ChangeNotifier {
   }
 
   /// [json] in place of what [module] holds, as [ProjectModules.toJson] gives it ([applyModules]).
-  Future<String?> applyModule(ProjectModule module, Object? json) => applyModules({module: json});
+  Future<String?> applyModule(ProjectModule module, Object? json, {bool Function()? cancelled}) =>
+      applyModules({module: json}, cancelled: cancelled);
 
   /// Each module's JSON in place of what it holds, as [ProjectModules.toJson] gives it (null: as a
   /// project without the module has it): put in place once no gesture lasts, all or nothing, one
@@ -2802,10 +2803,11 @@ class EditorController extends ChangeNotifier {
   /// packages), nor the PDF's layout, the view or the script. Each module's JSON is made from it
   /// as it is when this is called: what the user's gesture changes as it waits stays theirs,
   /// field by field; a field both changed is refused ("not now").
-  Future<String?> applyModules(Map<ProjectModule, Object?> modules) async {
+  Future<String?> applyModules(Map<ProjectModule, Object?> modules, {bool Function()? cancelled}) async {
     Map<String, Object?> held() => ProjectModules.toJson(projectState, [...modules.keys]);
     final seen = _gestures > 0 && _score != null ? held() : null;
     await _betweenGestures();
+    if (cancelled?.call() ?? false) return 'cancelled';
     final score = _score;
     if (score == null || _disposed) return 'No score is open.';
     final put = {...modules};
