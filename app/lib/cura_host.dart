@@ -360,7 +360,7 @@ abstract class ScriptSite {
 /// selection).
 class ScriptCode extends CuraCode with ChangeNotifier {
   ScriptCode(this.host) {
-    _load();
+    unawaited(_load());
   }
   final AppCuraHost host;
 
@@ -455,15 +455,16 @@ class ScriptCode extends CuraCode with ChangeNotifier {
   }
 
   static List<({String topic, String text})> _docs = const [];
-  static var _loading = false;
+  static Future<void>? _loading;
 
-  static void _load() {
-    if (_loading) return;
-    _loading = true;
-    unawaited(rootBundle.loadString(laneScriptGuideAsset).then((guide) => _docs = CuraTools.sections(LaneScriptApi.docs(guide)),
-        onError: (Object _) => _loading = false));
-  }
+  static Future<void> _load() => _loading ??= rootBundle.loadString(laneScriptGuideAsset).then<void>((guide) {
+        _docs = CuraTools.sections(LaneScriptApi.docs(guide));
+      }, onError: (Object _) {
+        _loading = null;
+      });
 
+  @override
+  Future<void> prepare() => _load();
   @override
   List<String> get topics => [for (final d in _docs) d.topic];
   @override

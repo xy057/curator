@@ -484,7 +484,7 @@ abstract class ScriptEditorState<W extends ScriptEditor<P>, P extends PackageMan
     if (readOnly || onRun == null) return "it doesn't run here: it is Curator's own, to read";
     _run();
     await Future<void>.delayed(const Duration(milliseconds: 500));
-    return mounted ? afterRun() : null;
+    return mounted ? afterRun() : 'the editor is closed';
   }
 
   /// ⌘\: Cura's panel shown and its prompt given the keyboard; from the prompt, the code.

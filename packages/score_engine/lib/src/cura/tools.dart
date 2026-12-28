@@ -531,10 +531,12 @@ ${memory ? _remembers : ''}${prefs.askFirst ? _askFirst(kind.runs ? 'the code or
         final text = code.log.join('\n');
         return text.trim().isEmpty ? '(nothing printed)' : _page(text, from ?? _tail(text));
       case 'docs':
+        await code.prepare();
         final topics = code.topics;
         return topics.isEmpty ? '(no docs)' : _page(topics.join('\n'), from ?? 1);
     }
     if (at.startsWith('docs/')) {
+      await code.prepare();
       final topic = at.substring(5).trim(), text = code.topics.contains(topic) ? await code.doc(topic) : null;
       return text == null ? throw FormatException('there is no docs/$topic: read docs') : _page(text, from ?? 1);
     }
@@ -1059,6 +1061,7 @@ ${memory ? _remembers : ''}${prefs.askFirst ? _askFirst(kind.runs ? 'the code or
           look(f.path, _lf(_textOf(f.path) ?? ''));
         }
       case 'docs':
+        await code?.prepare();
         for (final t in code?.topics ?? const <String>[]) {
           look('docs/$t', _lf(await code!.doc(t) ?? ''));
         }

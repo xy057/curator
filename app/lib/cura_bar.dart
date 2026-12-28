@@ -94,6 +94,9 @@ class CuraBar extends StatefulWidget {
   /// while [focus]; nothing while Cura's own harness is off ([RemoteAi.harness]).
   static void show(CuraRun run, {bool focus = true}) {
     if (!RemoteAi.harness) return;
+    // Hide any other tab's bar first without restoring its focus, so two portals never mount
+    // sharing the static FocusNodes or race post-frame focus restoration.
+    if (shown.value != null && shown.value != run) close(restoreFocus: false);
     shown.value = run;
     if (!focus) return;
     WidgetsBinding.instance

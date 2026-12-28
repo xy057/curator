@@ -173,7 +173,7 @@ class _LilyPondEditorState extends State<LilyPondEditor> with DiscardGuard<LilyP
       cura
         ..attach(_site)
         ..addListener(_curaFollowed);
-      _LilyPondSite.load();
+      unawaited(_LilyPondSite.load());
     }
     if (widget.run case final run?) {
       _run = run;
@@ -1274,11 +1274,15 @@ class _LilyPondSite extends CodeSite {
 
   /// The docs ([curaLilyPondDocs]), made once.
   static List<({String topic, String text})>? _docs;
+  static Future<void>? _loading;
 
-  static void load() {
-    if (_docs != null) return;
-    _docs = const [];
-    unawaited(rootBundle.loadString(LilyPond.settingsAsset).then((settings) => _docs = curaLilyPondDocs(settings), onError: (Object _) => _docs = null));
+  static Future<void> load() {
+    if (_docs != null) return Future.value();
+    return _loading ??= rootBundle.loadString(LilyPond.settingsAsset).then<void>((settings) {
+      _docs = curaLilyPondDocs(settings);
+    }, onError: (Object _) {
+      _loading = null;
+    });
   }
 
   @override
@@ -1325,6 +1329,8 @@ class _LilyPondSite extends CodeSite {
   int get logged => 0;
   @override
   Future<String?> run() => s._engraveFromCura();
+  @override
+  Future<void> prepare() => load();
   @override
   List<String> get topics => [for (final d in _docs ?? const <({String topic, String text})>[]) d.topic];
   @override

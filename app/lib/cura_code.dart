@@ -369,6 +369,8 @@ class AttachedCode extends CuraCode {
   @override
   Future<String?> run() async => _closed ?? await site!.run();
   @override
+  Future<void> prepare() => site?.prepare() ?? Future.value();
+  @override
   List<String> get topics => site?.topics ?? const [];
   @override
   Future<String?> doc(String topic) async => await site?.doc(topic);

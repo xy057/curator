@@ -1233,6 +1233,13 @@ void main() {
       expect(await edits.read('./src/main.lua'), '1\tfunction opened()\n2\t  print("hi")\n3\tend');
       expect(await edits.read('docs'), allOf(startsWith('writing-a-plugin\nreference\n'), contains('\nreference/libraries/score\n')));
       expect(await edits.read('docs/reference/libraries/score'), allOf(startsWith('### `score`'), contains('score.bars()')));
+      // Cold-start docs loading: read/find/brief await CuraCode.prepare() before reading topics.
+      {
+        final lazy = _LazyDocsCode();
+        final lazyTools = CuraTools(CuraCodeHost(lazy));
+        expect(await lazyTools.read('docs'), 'intro');
+        expect(await lazyTools.find('hello', where: 'docs'), 'docs/intro:1: hello world');
+      }
       await expectLater(edits.read('display'), throwsA(isA<FormatException>().having((e) => e.message, 'message', 'there is no display: read ?')));
       // Edit: old found once, exactly, a problem it made said; CRLF and pasted line numbers taken as meant.
       expect(await edits.edit('src/main.lua', old: '  print("hi")', text: '  print("hello")\n  oops'),
@@ -1889,6 +1896,20 @@ void main() {
 
 /// A project [mcp]'s [session] reaches once, as an agent's call naming none does, then closed: a
 /// weak reference to its host, which nothing else holds.
+class _LazyDocsCode extends CuraTestCode {
+  var _ready = false;
+  @override
+  Future<void> prepare() async {
+    await Future<void>.delayed(Duration.zero);
+    _ready = true;
+  }
+
+  @override
+  List<String> get topics => _ready ? const ['intro'] : const [];
+  @override
+  Future<String?> doc(String topic) async => _ready && topic == 'intro' ? 'hello world' : null;
+}
+
 Future<WeakReference<CuraHost>> _reachedThenClosed(CuraMcp mcp, CuraMcpSession session, List<CuraMcpProject> open) async {
   final host = CuraTestHost();
   open.add((name: 'Closed', host: host, showing: true, selected: () => null, stop: null));

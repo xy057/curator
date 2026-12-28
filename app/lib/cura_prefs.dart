@@ -45,7 +45,7 @@ abstract final class CuraNotes {
 
   /// [text] as [line] holds it before cutting it short: what is measured against
   /// [CuraMemory.chars] where it is refused rather than cut.
-  static String flat(String text) => text.replaceAll(RegExp('[\r\n  ]+'), ' ').trim();
+  static String flat(String text) => text.replaceAll(RegExp('[\r\n\u2028\u2029]+'), ' ').trim();
 
   /// The notes [json] keeps ([write]); none where it is damaged.
   static List<CuraNote> read(String? json) => tidy([

@@ -132,7 +132,7 @@ abstract class CuraChat extends ChangeNotifier {
     switch (command.name) {
       case 'clear':
         clear();
-        if (command.rest.isNotEmpty) unawaited(send(command.rest));
+        if (command.rest.isNotEmpty) return submit(command.rest);
         return true;
       case 'remember':
         final note = CuraNotes.flat(command.rest);
@@ -171,7 +171,7 @@ abstract class CuraChat extends ChangeNotifier {
   static const mostLines = 400;
 
   CuraSession? _session;
-  ({String key, int budget, bool helpers, bool helpersWrite, String instructions, String about, CuraPrefs prefs, bool memory, CuraCaching cache})? _made;
+  ({String key, AiFormat format, int budget, bool helpers, bool helpersWrite, String instructions, String about, CuraPrefs prefs, bool memory, CuraCaching cache})? _made;
   AiClient? _client;
   final _lines = <CuraLine>[];
   var _busy = false, _disposed = false;
@@ -225,6 +225,7 @@ abstract class CuraChat extends ChangeNotifier {
     if (_busy || ai == null || settings.curaOwnAgent) return;
     final made = (
       key: AiModels.keyOf(ai),
+      format: ai.provider.format,
       budget: settings.curaBudget(ai),
       helpers: settings.curaHelpers,
       helpersWrite: settings.curaHelpersWrite,
@@ -288,7 +289,13 @@ abstract class CuraChat extends ChangeNotifier {
   /// provider as it is now (its key changed since, say), the model the session's.
   Future<Object?> _post(Map<String, Object?> body) {
     final ai = settings.curaAi;
-    if (ai == null || AiModels.keyOf(ai) != _made?.key) throw AiError('Cura’s model changed: send the prompt again.'.tr);
+    if (ai == null || AiModels.keyOf(ai) != _made?.key || ai.provider.format != _made?.format) {
+      throw AiError('Cura’s model changed: send the prompt again.'.tr);
+    }
+    if (_client case final old? when old.provider != ai.provider) {
+      old.close();
+      _client = null;
+    }
     return (_client ??= AiClient(ai.provider, AiFeature.cura, timeout: const Duration(minutes: 8))).post(ai.model, body);
   }
 
@@ -318,7 +325,7 @@ abstract class CuraChat extends ChangeNotifier {
     // One asked before and not answered is let go (one answered stays so until the run ends).
     if (_answer case final before? when !before.isCompleted) before.complete(null);
     final answer = _answer = Completer<String?>();
-    _question = (question: question, choices: choices);
+    _question = (question: question, choices: [for (final c in choices) if (c.trim().isNotEmpty) c]);
     notifyListeners();
     onAsked?.call();
     return answer.future;
