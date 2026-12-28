@@ -174,7 +174,7 @@ abstract class CuraChat extends ChangeNotifier {
   ({String key, AiFormat format, int budget, bool helpers, bool helpersWrite, String instructions, String about, CuraPrefs prefs, bool memory, CuraCaching cache})? _made;
   AiClient? _client;
   final _lines = <CuraLine>[];
-  var _busy = false, _disposed = false;
+  var _busy = false, _disposed = false, _streaming = false;
   ({String question, List<String> choices})? _question;
   Completer<String?>? _answer;
 
@@ -242,6 +242,7 @@ abstract class CuraChat extends ChangeNotifier {
           wire: CuraWire.values.byName(ai.provider.format.name),
           model: ai.model,
           post: _post,
+          postStream: _postStream,
           budget: made.budget,
           useHelpers: made.helpers,
           helpersWrite: made.helpersWrite,
@@ -275,6 +276,7 @@ abstract class CuraChat extends ChangeNotifier {
       _add(CuraLineKind.failed, describeError(e));
     } finally {
       _busy = false;
+      _streaming = false;
       _client?.close();
       _client = null;
       QuitGuards.remove(_mayQuit);
@@ -285,9 +287,7 @@ abstract class CuraChat extends ChangeNotifier {
     }
   }
 
-  /// The model asked through a client of this prompt's, made at the first request; the
-  /// provider as it is now (its key changed since, say), the model the session's.
-  Future<Object?> _post(Map<String, Object?> body) {
+  AiClient _clientFor() {
     final ai = settings.curaAi;
     if (ai == null || AiModels.keyOf(ai) != _made?.key || ai.provider.format != _made?.format) {
       throw AiError('Cura’s model changed: send the prompt again.'.tr);
@@ -296,10 +296,34 @@ abstract class CuraChat extends ChangeNotifier {
       old.close();
       _client = null;
     }
-    return (_client ??= AiClient(ai.provider, AiFeature.cura, timeout: const Duration(minutes: 8))).post(ai.model, body);
+    return _client ??= AiClient(ai.provider, AiFeature.cura, timeout: const Duration(minutes: 8));
   }
 
+  /// The model asked through a client of this prompt's, made at the first request; the
+  /// provider as it is now (its key changed since, say), the model the session's.
+  Future<Object?> _post(Map<String, Object?> body) => _clientFor().post(settings.curaAi!.model, body);
+
+  Future<Object?> _postStream(Map<String, Object?> body, void Function(String delta) onText) =>
+      _clientFor().postStream(settings.curaAi!.model, body, onText: onText);
+
   void _event(CuraEvent e) {
+    if (e.kind == CuraEventKind.streaming) {
+      if (_streaming && _lines.isNotEmpty && _lines.last.kind == CuraLineKind.said && _lines.last.depth == e.depth) {
+        _lines.last = (kind: CuraLineKind.said, text: e.text, depth: e.depth);
+        if (!_disposed) notifyListeners();
+      } else {
+        _streaming = true;
+        _add(CuraLineKind.said, e.text, e.depth);
+      }
+      return;
+    }
+    if (e.kind == CuraEventKind.said && _streaming && _lines.isNotEmpty && _lines.last.kind == CuraLineKind.said && _lines.last.depth == e.depth) {
+      _streaming = false;
+      _lines.last = (kind: CuraLineKind.said, text: e.text, depth: e.depth);
+      if (!_disposed) notifyListeners();
+      return;
+    }
+    _streaming = false;
     if (e.use case final use? when e.kind == CuraEventKind.called) AiUsage.shared.called(use);
     if (e.kind == CuraEventKind.report) {
       // A helper's report: what it said, and that it didn't finish (stopped by the user, the run's
@@ -310,7 +334,7 @@ abstract class CuraChat extends ChangeNotifier {
     }
     final summed = e.kind == CuraEventKind.compacted;
     _add(switch (e.kind) {
-      CuraEventKind.said => CuraLineKind.said,
+      CuraEventKind.said || CuraEventKind.streaming => CuraLineKind.said,
       CuraEventKind.called => CuraLineKind.called,
       CuraEventKind.plan => CuraLineKind.plan,
       CuraEventKind.asked => CuraLineKind.asked,

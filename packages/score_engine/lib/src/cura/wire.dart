@@ -416,6 +416,10 @@ enum CuraWire {
     throw notOne;
   }
 
+  /// An incremental SSE stream assembler for this API format ([CuraStream.add] each parsed JSON
+  /// event, then [CuraStream.finish] for the assembled JSON response [reply] and [usageOf] read).
+  CuraStream stream() => CuraStream._(this);
+
   /// A call's arguments: a JSON object, or text that is one (OpenAI's); null for anything else.
   static Map<String, Object?>? _args(Object? args) {
     if (args is String) {
@@ -426,5 +430,218 @@ enum CuraWire {
       }
     }
     return args is Map<String, Object?> ? args : null;
+  }
+}
+
+/// Reassembles server-sent JSON events of a [CuraWire] into the same JSON response object that
+/// [CuraWire.reply] and [CuraWire.usageOf] parse, returning each visible text delta as it arrives.
+class CuraStream {
+  CuraStream._(this.wire);
+  final CuraWire wire;
+
+  // OpenAI state
+  final _text = StringBuffer();
+  final _reasoning = StringBuffer();
+  final _reasoningDetails = <Object?>[];
+  final _openCalls = <int, ({String? id, String? name, StringBuffer args, Object? extra})>{};
+  String? _finishReason;
+  Map<String, Object?>? _usage;
+
+  // Anthropic state
+  final _blocks = <int, Map<String, Object?>>{};
+  final _partialJson = <int, StringBuffer>{};
+  final _anthropicUsage = <String, Object?>{};
+  String? _stopReason;
+
+  // Gemini state
+  final _parts = <Map<String, Object?>>[];
+  bool _hasCandidate = false;
+  String? _geminiFinish;
+  Object? _geminiMessage;
+  Object? _promptFeedback;
+
+  /// Feeds one parsed SSE JSON event; returns any newly arrived visible text delta, or null.
+  String? add(Object? event) {
+    if (event is! Map) return null;
+    switch (wire) {
+      case CuraWire.openai:
+        if (event['usage'] case final Map u) _usage = {for (final MapEntry(:key, :value) in u.entries) '$key': value};
+        if (event case {'choices': [final Map choice, ...]}) {
+          if (choice['finish_reason'] case final String r) _finishReason = r;
+          if (choice['delta'] case final Map d) {
+            if (d['reasoning_content'] case final String r) _reasoning.write(r);
+            if (d['reasoning_details'] case final List list) _reasoningDetails.addAll(list);
+            if (d['tool_calls'] case final List calls) {
+              for (final c in calls) {
+                if (c is! Map) continue;
+                final idx = switch (c['index']) { final int i => i, final num n => n.toInt(), _ => _openCalls.length };
+                final cur = _openCalls[idx] ?? (id: null, name: null, args: StringBuffer(), extra: null);
+                final fn = c['function'] is Map ? c['function'] as Map : const {};
+                if (fn['arguments'] case final String chunk) cur.args.write(chunk);
+                _openCalls[idx] = (
+                  id: c['id'] is String ? c['id'] as String : cur.id,
+                  name: fn['name'] is String ? '${cur.name ?? ''}${fn['name']}' : cur.name,
+                  args: cur.args,
+                  extra: c['extra_content'] ?? cur.extra,
+                );
+              }
+            }
+            if (d['content'] case final String s when s.isNotEmpty) {
+              _text.write(s);
+              return s;
+            }
+          }
+        }
+        return null;
+
+      case CuraWire.anthropic:
+        switch (event['type']) {
+          case 'message_start':
+            if (event case {'message': {'usage': final Map u}}) {
+              for (final MapEntry(:key, :value) in u.entries) {
+                _anthropicUsage['$key'] = value;
+              }
+            }
+          case 'content_block_start':
+            final idx = switch (event['index']) { final int i => i, final num n => n.toInt(), _ => _blocks.length };
+            if (event['content_block'] case final Map b) {
+              final copy = <String, Object?>{for (final MapEntry(:key, :value) in b.entries) '$key': value};
+              _blocks[idx] = copy;
+              if (copy['type'] == 'tool_use') _partialJson[idx] = StringBuffer();
+            }
+          case 'content_block_delta':
+            final idx = switch (event['index']) { final int i => i, final num n => n.toInt(), _ => -1 };
+            final block = _blocks[idx], d = event['delta'];
+            if (block == null || d is! Map) return null;
+            switch (d['type']) {
+              case 'text_delta':
+                if (d['text'] case final String s when s.isNotEmpty) {
+                  block['text'] = '${block['text'] ?? ''}$s';
+                  return s;
+                }
+              case 'thinking_delta':
+                if (d['thinking'] case final String s) block['thinking'] = '${block['thinking'] ?? ''}$s';
+              case 'signature_delta':
+                if (d['signature'] case final String s) block['signature'] = '${block['signature'] ?? ''}$s';
+              case 'input_json_delta':
+                if (d['partial_json'] case final String s) (_partialJson[idx] ??= StringBuffer()).write(s);
+            }
+          case 'content_block_stop':
+            final idx = switch (event['index']) { final int i => i, final num n => n.toInt(), _ => -1 };
+            if (_partialJson.remove(idx) case final buf?) {
+              final raw = buf.toString();
+              if (raw.isNotEmpty && _blocks[idx] != null) {
+                try {
+                  _blocks[idx]!['input'] = jsonDecode(raw);
+                } on FormatException {
+                  _blocks[idx]!['input'] = raw;
+                }
+              }
+            }
+          case 'message_delta':
+            if (event case {'delta': {'stop_reason': final String r}}) _stopReason = r;
+            if (event['usage'] case final Map u) {
+              for (final MapEntry(:key, :value) in u.entries) {
+                _anthropicUsage['$key'] = value;
+              }
+            }
+        }
+        return null;
+
+      case CuraWire.gemini:
+        if (event['usageMetadata'] case final Map u) _usage = {for (final MapEntry(:key, :value) in u.entries) '$key': value};
+        if (event['promptFeedback'] case final Object fb) _promptFeedback = fb;
+        if (event case {'candidates': [final Map candidate, ...]}) {
+          _hasCandidate = true;
+          if (candidate['finishReason'] case final String r) _geminiFinish = r;
+          if (candidate['finishMessage'] case final Object m) _geminiMessage = m;
+          if (candidate case {'content': {'parts': final List parts}}) {
+            final delta = StringBuffer();
+            for (final raw in parts) {
+              if (raw is! Map) continue;
+              final p = <String, Object?>{for (final MapEntry(:key, :value) in raw.entries) '$key': value};
+              final isPlainText = p['text'] is String && !p.containsKey('functionCall') && !p.containsKey('thoughtSignature') && !p.containsKey('thought_signature');
+              if (p['text'] case final String s when p['thought'] != true && s.isNotEmpty) delta.write(s);
+              if (isPlainText &&
+                  _parts.isNotEmpty &&
+                  _parts.last['text'] is String &&
+                  !_parts.last.containsKey('functionCall') &&
+                  !_parts.last.containsKey('thoughtSignature') &&
+                  !_parts.last.containsKey('thought_signature') &&
+                  (_parts.last['thought'] == true) == (p['thought'] == true)) {
+                _parts.last['text'] = '${_parts.last['text']}${p['text']}';
+              } else {
+                _parts.add(p);
+              }
+            }
+            return delta.isEmpty ? null : delta.toString();
+          }
+        }
+        return null;
+    }
+  }
+
+  /// The assembled chat response JSON, matching the shape [CuraWire.reply] and [CuraWire.usageOf]
+  /// accept for non-streaming responses.
+  Map<String, Object?> finish() {
+    switch (wire) {
+      case CuraWire.openai:
+        final indices = _openCalls.keys.toList()..sort();
+        final message = <String, Object?>{
+          'role': 'assistant',
+          'content': _text.toString(),
+          if (_reasoning.isNotEmpty) 'reasoning_content': _reasoning.toString(),
+          if (_reasoningDetails.isNotEmpty) 'reasoning_details': _reasoningDetails,
+          if (indices.isNotEmpty)
+            'tool_calls': [
+              for (final i in indices)
+                {
+                  'id': _openCalls[i]!.id ?? '#$i',
+                  'type': 'function',
+                  'function': {'name': _openCalls[i]!.name ?? '', 'arguments': _openCalls[i]!.args.toString()},
+                  if (_openCalls[i]!.extra case final Object e) 'extra_content': e,
+                },
+            ],
+        };
+        return {
+          'choices': [
+            {'message': message, 'finish_reason': ?_finishReason},
+          ],
+          'usage': ?_usage,
+        };
+
+      case CuraWire.anthropic:
+        // Flush any unstopped tool_use block (e.g. cut off at max_tokens).
+        for (final MapEntry(:key, :value) in _partialJson.entries) {
+          final raw = value.toString();
+          if (raw.isNotEmpty && _blocks[key] != null) {
+            try {
+              _blocks[key]!['input'] = jsonDecode(raw);
+            } on FormatException {
+              _blocks[key]!['input'] = raw;
+            }
+          }
+        }
+        final indices = _blocks.keys.toList()..sort();
+        return {
+          'content': [for (final i in indices) _blocks[i]!],
+          'stop_reason': ?_stopReason,
+          if (_anthropicUsage.isNotEmpty) 'usage': _anthropicUsage,
+        };
+
+      case CuraWire.gemini:
+        return {
+          if (_hasCandidate)
+            'candidates': [
+              {
+                'content': {'role': 'model', 'parts': _parts},
+                'finishReason': ?_geminiFinish,
+                'finishMessage': ?_geminiMessage,
+              },
+            ],
+          'usageMetadata': ?_usage,
+          'promptFeedback': ?_promptFeedback,
+        };
+    }
   }
 }

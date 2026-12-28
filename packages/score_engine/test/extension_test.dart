@@ -1111,6 +1111,56 @@ void main() {
         expect((sBodies.last['messages'] as List).last['content'].last['text'], startsWith('[now] '),
             reason: 'Cura already knows what its own write and run lanes changed');
       }
+      // SSE stream reassembly for OpenAI, Anthropic, and Gemini, and live streaming events in CuraSession.
+      {
+        final oai = CuraWire.openai.stream();
+        expect([
+          oai.add({'choices': [{'delta': {'content': 'Hel', 'reasoning_content': 'think'}}]}),
+          oai.add({'choices': [{'delta': {'content': 'lo', 'tool_calls': [{'index': 0, 'id': 'c1', 'function': {'name': 'read', 'arguments': '{"at":'}}]}}]}),
+          oai.add({'choices': [{'delta': {'tool_calls': [{'index': 0, 'function': {'arguments': '"lanes"}'}, 'extra_content': {'sig': 'e1'}}]}, 'finish_reason': 'tool_calls'}],
+              'usage': {'prompt_tokens': 10, 'completion_tokens': 4}}),
+        ], ['Hel', 'lo', null]);
+        final oaiReply = CuraWire.openai.reply(oai.finish());
+        expect([oaiReply.turn.text, oaiReply.turn.calls.single.args, oaiReply.usage], ['Hello', {'at': 'lanes'}, (input: 10, cached: 0, output: 4)]);
+
+        final ant = CuraWire.anthropic.stream();
+        expect([
+          ant.add({'type': 'message_start', 'message': {'usage': {'input_tokens': 5, 'cache_read_input_tokens': 20}}}),
+          ant.add({'type': 'content_block_start', 'index': 0, 'content_block': {'type': 'thinking', 'thinking': ''}}),
+          ant.add({'type': 'content_block_delta', 'index': 0, 'delta': {'type': 'thinking_delta', 'thinking': 'hmm'}}),
+          ant.add({'type': 'content_block_delta', 'index': 0, 'delta': {'type': 'signature_delta', 'signature': 'sig1'}}),
+          ant.add({'type': 'content_block_start', 'index': 1, 'content_block': {'type': 'text', 'text': ''}}),
+          ant.add({'type': 'content_block_delta', 'index': 1, 'delta': {'type': 'text_delta', 'text': 'Hi!'}}),
+          ant.add({'type': 'content_block_start', 'index': 2, 'content_block': {'type': 'tool_use', 'id': 't1', 'name': 'read', 'input': {}}}),
+          ant.add({'type': 'content_block_delta', 'index': 2, 'delta': {'type': 'input_json_delta', 'partial_json': '{"at":"lanes"}'}}),
+          ant.add({'type': 'content_block_stop', 'index': 2}),
+          ant.add({'type': 'message_delta', 'delta': {'stop_reason': 'tool_use'}, 'usage': {'output_tokens': 7}}),
+        ], [null, null, null, null, null, 'Hi!', null, null, null, null]);
+        final antReply = CuraWire.anthropic.reply(ant.finish());
+        expect([antReply.turn.text, antReply.turn.calls.single.args, antReply.usage], ['Hi!', {'at': 'lanes'}, (input: 25, cached: 20, output: 7)]);
+
+        final gem = CuraWire.gemini.stream();
+        expect([
+          gem.add({'candidates': [{'content': {'role': 'model', 'parts': [{'thought': true, 'text': 't'}, {'text': 'Go'}]}}]}),
+          gem.add({'candidates': [{'content': {'role': 'model', 'parts': [{'text': 'od'}, {'functionCall': {'name': 'read', 'args': {'at': 'lanes'}}, 'thoughtSignature': 'gs1'}]}, 'finishReason': 'STOP'}],
+              'usageMetadata': {'promptTokenCount': 12, 'candidatesTokenCount': 3}}),
+        ], ['Go', 'od']);
+        final gemReply = CuraWire.gemini.reply(gem.finish());
+        expect([gemReply.turn.text, gemReply.turn.calls.single.args, jsonEncode(gemReply.turn.native), gemReply.usage],
+            ['Good', {'at': 'lanes'}, contains('gs1'), (input: 12, cached: 0, output: 3)]);
+
+        final streamed = <(CuraEventKind, String)>[];
+        final s = CuraSession(CuraTestHost(), wire: CuraWire.anthropic, model: 'claude-test',
+            onEvent: (e) => streamed.add((e.kind, e.text)),
+            post: (_) async => fail('unused'),
+            postStream: (_, onText) async {
+              onText('Part ');
+              onText('two.');
+              return said('Part two.');
+            });
+        expect(await s.send('Stream it'), (text: 'Part two.', end: CuraEnd.done));
+        expect(streamed, [(CuraEventKind.streaming, 'Part '), (CuraEventKind.streaming, 'Part two.'), (CuraEventKind.said, 'Part two.')]);
+      }
       // Instructions past the most cut there, a character of two UTF-16 units kept whole or not at all.
       expect(CuraSession(host, wire: CuraWire.anthropic, model: 'm', post: (_) async => null, instructions: '${'a' * 1998}😀x').system, endsWith('\n${'a' * 1998}…'));
       // The user's memory: its notes first in the brief, and read; the tool keeps, changes and takes one out (a line each, 300

@@ -17,12 +17,17 @@ import 'wire.dart';
 /// the app throws.
 typedef CuraPost = Future<Object?> Function(Map<String, Object?> body);
 
+/// Like [CuraPost], streaming visible text deltas through [onText] as they arrive and returning
+/// the assembled response JSON once complete.
+typedef CuraStreamPost = Future<Object?> Function(Map<String, Object?> body, void Function(String delta) onText);
+
 /// How a prompt ended: the model's last words, and why the run ended.
 typedef CuraReply = ({String text, CuraEnd end});
 
 /// What a run says as it goes: the model's words, a call made (in a line), its plan, a question
-/// to the user, a helper's report; the conversation summed up to make room ([CuraSession.compactAsk]).
-enum CuraEventKind { said, called, plan, asked, report, compacted }
+/// to the user, a helper's report; the conversation summed up to make room ([CuraSession.compactAsk]);
+/// or incremental [streaming] text as the model writes.
+enum CuraEventKind { said, called, plan, asked, report, compacted, streaming }
 
 /// Something a run says as it goes: its [kind], [text], and [depth] (0 for Cura, 1 for a
 /// helper).
@@ -44,6 +49,7 @@ class CuraSession {
       {required this.wire,
       required this.model,
       required this.post,
+      this.postStream,
       this.budget = 24000,
       this.useHelpers = true,
       this.helpersWrite = true,
@@ -63,6 +69,7 @@ class CuraSession {
   final CuraWire wire;
   final String model;
   final CuraPost post;
+  final CuraStreamPost? postStream;
 
   /// The tokens the history may take before a prompt sums it up or makes room (the app sets it
   /// from the model's context: three quarters of what an answer leaves); a run sums it up past an
@@ -346,7 +353,19 @@ class _Agent {
         if (s._halted) return (text: words, end: CuraEnd.stopped);
       }
       if (step > 1 && estimate > s.budget * 5 ~/ 4) return (text: words, end: CuraEnd.room);
-      final json = await s._unlessHalted(s.post(s.wire.body(s.model, s.system, s.offered, _sent, cache: s._cache(helper: helper))));
+      final body = s.wire.body(s.model, s.system, s.offered, _sent, cache: s._cache(helper: helper));
+      final Future<Object?> pending;
+      if (!helper && s.postStream != null) {
+        final partial = StringBuffer();
+        pending = s.postStream!(body, (delta) {
+          if (s._halted || delta.isEmpty) return;
+          partial.write(delta);
+          s._emit(CuraEventKind.streaming, partial.toString(), depth);
+        });
+      } else {
+        pending = s.post(body);
+      }
+      final json = await s._unlessHalted(pending);
       if (s._halted) return (text: words, end: CuraEnd.stopped);
       final (:turn, :usage, :end) = s.wire.reply(json);
       s._used = (input: s._used.input + usage.input, cached: s._used.cached + usage.cached, output: s._used.output + usage.output);
