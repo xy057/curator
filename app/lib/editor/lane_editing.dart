@@ -537,9 +537,10 @@ class LaneEditing {
   /// is under way it says so at the line that waits, and nothing where the project was changed
   /// for another meanwhile; nor once [cancelled] says so (Cura stopped while it waited).
   Future<({List<LaneScriptProblem> problems, bool changed})> runScriptReady(String source, {bool Function()? cancelled}) async {
+    const nothing = (problems: <LaneScriptProblem>[], changed: false);
+    if (cancelled?.call() ?? false) return nothing;
     final script = LaneScript.parse(source), host = _ScriptHost(_editor);
     if (!script.waits) return runScript(source);
-    const nothing = (problems: <LaneScriptProblem>[], changed: false);
     if (_curation == null) return nothing;
     final problems = script.check(host);
     if (problems.isNotEmpty) return (problems: problems, changed: false);
@@ -620,7 +621,7 @@ class LaneEditing {
   /// or the project is another by then, or once [cancelled] says so (Cura stopped meanwhile).
   Future<({List<MacroProblem> problems, bool changed})> runMacroReady(LaneMacro macro, {String? asked, bool Function()? cancelled}) async {
     const nothing = (problems: <MacroProblem>[], changed: false);
-    if (_curation == null || _editor._sync == null) return nothing;
+    if (_curation == null || _editor._sync == null || (cancelled?.call() ?? false)) return nothing;
     final lanes = selectedPartIds;
     final (script: source, :problems, :order) = _macroScript(macro, asked);
     if (problems.isNotEmpty) return (problems: problems, changed: false);

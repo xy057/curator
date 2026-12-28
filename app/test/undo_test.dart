@@ -402,6 +402,20 @@ void main() {
             ..endCall()
             ..end();
         }
+        // Cancelled calls waiting on a user gesture (write, non-waiting lanes, command) change nothing once the gesture ends.
+        {
+          var ran = 0;
+          final host = AppCuraHost(c, settings: AppSettings.memory(), title: () => 'Demo', commandOf: (_) => () => ran++, onAsk: (_, _) async => null);
+          final before = c.curation!.transition, lanesBefore = c.lanes.asScript;
+          c.beginEdit();
+          final writing = host.write('display', {'transition': before + 2});
+          final scripting = host.lanes('clear');
+          final commanding = host.command('playPause');
+          host.stop();
+          c.endEdit();
+          expect([await writing, (await scripting).changed, await commanding, c.curation!.transition, c.lanes.asScript, ran],
+              ['cancelled', false, 'cancelled', before, lanesBefore, 0]);
+        }
         // Anchors snapped from afar never meet on one note: the nearer goes onto it, the other stays.
         c.sync!.load(const [SyncAnchor(0, 1), SyncAnchor(1, 1.5)], leadIn: c.sync!.leadIn);
         expect([c.lanes.runScript('snap anchors within 1').problems, [for (final a in c.sync!.anchors) a.seconds]], [isEmpty, [closeTo(1.02, 0.03), 1.5]]);

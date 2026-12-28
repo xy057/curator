@@ -193,12 +193,13 @@ class AppCuraHost extends CuraHost {
 
   @override
   Future<String?> write(String area, Map<String, Object?> data) async {
+    final stopped = _stoppedSince();
     if (area == 'settings') return Plugins.setSettings(settings, data);
     final module = _modules[area];
     if (module == null || _readOnly.contains(area)) return "$area can't be written";
     if (!_open) return 'No score is open.';
     if (!free()) return _covered;
-    return _counted(() => c.applyModule(module, data));
+    return _counted(() => c.applyModule(module, data, cancelled: stopped));
   }
 
   @override
@@ -209,6 +210,7 @@ class AppCuraHost extends CuraHost {
     // Not inside the user's drag, whose next move would put the lanes back.
     return _counted(() async {
       await c.betweenGestures();
+      if (stopped()) return (problems: const <LaneScriptProblem>[], changed: false);
       if (!_open) throw const FormatException('No score is open.');
       if (!free()) throw const FormatException(_covered);
       return c.lanes.runScriptReady(script, cancelled: stopped);
@@ -223,6 +225,7 @@ class AppCuraHost extends CuraHost {
     if (!_open) throw ArgumentError('no score is open');
     if (check) return (problems: c.lanes.checkMacro(macro, asked: asked), changed: false);
     await c.betweenGestures(); // not inside the user's drag
+    if (stopped()) return (problems: const <MacroProblem>[], changed: false);
     if (!_open) throw ArgumentError('no score is open');
     if (!free()) throw ArgumentError(_covered);
     if (macro.onRecording && (c.anchors.aligning != null || c.isLoadingAudio)) throw ArgumentError('not now: an Align is under way, or a recording loads');
@@ -231,7 +234,9 @@ class AppCuraHost extends CuraHost {
 
   @override
   Future<String?> command(String id) async {
+    final stopped = _stoppedSince();
     await c.betweenGestures(); // not inside the user's drag
+    if (stopped()) return 'cancelled';
     final action = _open ? commandOf(id) : null;
     if (action == null) return "not now: it can't be done as things are, a dialog is open, or the project's tab isn't showing";
     _counted(() => action());
@@ -434,10 +439,11 @@ class ScriptCode extends CuraCode with ChangeNotifier {
 
   @override
   Future<String?> run() async {
-    final s = site;
+    final s = site, stopped = host._stoppedSince();
     if (s == null) return _closed;
     if (!host._open) return 'No score is open.';
     await host.c.betweenGestures(); // not inside the user's drag
+    if (stopped()) return 'cancelled';
     if (site != s) return _closed;
     if (!host.free()) return AppCuraHost._covered;
     final (:refused, :said) = await host._counted(s.run);
