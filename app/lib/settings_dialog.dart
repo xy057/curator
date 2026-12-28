@@ -2527,7 +2527,7 @@ class _AgentAddress extends StatelessWidget {
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
       line(dots, address),
       const SizedBox(height: 6),
-      line(CuraMcpServer.claudeCode(dots), () => CuraMcpServer.claudeCode(address())),
+      line(CuraMcpServer.claudeCode(settings.curaMcpPort, '••••••••'), () => CuraMcpServer.claudeCode(settings.curaMcpPort, settings.curaMcpToken)),
       const SizedBox(height: 4),
       Row(children: [
         Expanded(

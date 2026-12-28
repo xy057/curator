@@ -1850,6 +1850,37 @@ void main() {
       expect(((await ask('resources/list'))!['error'] as Map)['code'], -32601);
       expect((await ask('ping'))!['result'], isEmpty);
       expect([await mcp.handle(s, {'jsonrpc': '2.0', 'method': 'notifications/initialized'}), await mcp.handle(s, {'jsonrpc': '2.0', 'id': 9, 'result': {}})], [null, null]);
+      // With no project open, read now / ? / help / skill still answer cleanly.
+      {
+        final empty = CuraMcp(projects: () => const [], areas: a.areas, sources: a.sources, skills: a.skills, version: '1.0'), es = empty.session('empty');
+        Future<(String, bool)> askEmpty(String at) async {
+          final r = (await empty.handle(es, {'jsonrpc': '2.0', 'id': ++ids, 'method': 'tools/call', 'params': {'name': 'read', 'arguments': {'at': at}}}))!['result'] as Map;
+          return (((r['content'] as List).single as Map)['text'] as String, r['isError'] as bool);
+        }
+        expect([await askEmpty('now'), await askEmpty('skill tidy'), (await askEmpty('help commands')).$2, (await askEmpty('display')).$2], [
+          ('No project is open in Curator.\nopen: none', false),
+          ('transition 0.3\nbarNumbers true', false),
+          false,
+          true,
+        ]);
+      }
+      // Concurrent calls sharing a JSON-RPC id never clobber each other's waiting state when one finishes.
+      {
+        final dup = mcp.session('dup');
+        a.gate = Completer();
+        final first = mcp.handleAll(dup, [
+          {'jsonrpc': '2.0', 'id': 42, 'method': 'tools/call', 'params': {'name': 'write', 'arguments': {'at': 'display', 'data': 'firstBar 2', 'project': 'A'}}},
+        ]);
+        final second = mcp.handleAll(dup, [
+          {'jsonrpc': '2.0', 'id': 42, 'method': 'tools/call', 'params': {'name': 'read', 'arguments': {'at': 'display', 'project': 'A'}}},
+        ]);
+        await pumpEventQueue();
+        expect(dup.busy, isTrue);
+        a.gate!.complete();
+        await first;
+        await second;
+        expect(dup.busy, isFalse);
+      }
       expect((await mcp.handle(s, 'hi'))!['error'], {'code': -32600, 'message': 'not a JSON-RPC message'});
       expect(CuraMcp.initializes({'id': 1, 'method': 'initialize'}), isTrue);
     }

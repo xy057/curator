@@ -385,9 +385,11 @@ void main() {
       await settle((s) => s.port != null);
       final listening = CuraMcpServer.state.value;
       expect([listening.port, listening.taken, listening.error, listening.agents], [port, null, null, isEmpty]);
-      // Claude Code's command a command a line, as every shell runs two pasted (`;` fails in Command Prompt).
-      expect(CuraMcpServer.claudeCode('http://a').split('\n'),
-          ['claude mcp remove -s user curator', 'claude mcp add -s user --transport http curator http://a']);
+      // Claude Code's command a command a line, passing the token in Authorization rather than the URL path.
+      expect(CuraMcpServer.claudeCode(7731, 'tok').split('\n'), [
+        'claude mcp remove -s user curator',
+        'claude mcp add -s user --transport http --header "Authorization: Bearer tok" curator http://127.0.0.1:7731/mcp',
+      ]);
       final path = Uri.parse(CuraMcpServer.address(port, withAgent.curaMcpToken)).path, init = rpc('initialize', 1, {
         'protocolVersion': '2025-06-18',
         'clientInfo': {'name': 'claude-code'},
@@ -419,9 +421,9 @@ void main() {
       expect([called.status, called.headers.contentType?.mimeType], [200, 'text/event-stream']);
       expect((called.body as Map)['result'], {
         'content': [
-          {'type': 'text', 'text': 'no project is open in Curator: ask the user to open one'},
+          {'type': 'text', 'text': 'No project is open in Curator.\nopen: none'},
         ],
-        'isError': true,
+        'isError': false,
       });
       expect(CuraMcpServer.state.value.agents, ['claude-code']);
       // Those first bytes sent before the call is done, not kept with the answer: a project whose change waits. Its agent
