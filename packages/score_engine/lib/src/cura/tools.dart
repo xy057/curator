@@ -848,6 +848,9 @@ ${memory ? _remembers : ''}${prefs.askFirst ? _askFirst(kind.runs ? 'the code or
     ].join('\n');
   }
 
+  /// [area]'s source file text as read gives it; null when [area] isn't a source area holding fields.
+  String? sourceText(String area) => _hasSource && host.sources.contains(area) ? _textOf('$area.cura') : null;
+
   /// The file the latest [edit] left reading exactly as it made it, whole (null: taken out), and
   /// the text it was made on ([over], by old and new; null: written whole), so that a model that
   /// knew that knows it as it is; null: none (it read otherwise, or failed).

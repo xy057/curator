@@ -186,7 +186,7 @@ enum CuraWire {
   /// request, the turn holding it being kept. Text that is whole stays as it was.
   static Object? whole(Object? value) => switch (value) {
         final String s => _wholeText(s),
-        final Map<String, Object?> m => <String, Object?>{for (final MapEntry(:key, value: v) in m.entries) key: whole(v)},
+        final Map<String, Object?> m => <String, Object?>{for (final MapEntry(:key, value: v) in m.entries) _wholeText(key): whole(v)},
         final List<Object?> l => [for (final v in l) whole(v)],
         _ => value,
       };
