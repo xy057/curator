@@ -174,25 +174,61 @@ class SeatPlan {
   /// Where the name [name] of [count] players of dots [size] across goes on a stage [aspect]
   /// wide: by the middle of the front row (the back's when [behind]), clear of its dots.
   ({double x, double y}) label(int count, {required String name, required double size, required double aspect}) {
-    final rows = count < 1 ? 1 : places(count).last.row + 1, row = behind ? rows - 1 : 0;
+    final all = places(count), rows = count < 1 ? 1 : all.last.row + 1, row = behind ? rows - 1 : 0;
     // The name's half width and height, a dot's radius and a gap, in units.
     final hw = labelHalfWidth(name, aspect) / unitX, hh = labelHalfHeight / unitY;
-    final clear = (size / 2 + 0.006) / unitY;
+    final rx = (size / 2 + 0.006) / aspect / unitX, ry = (size / 2 + 0.006) / unitY;
     final ({double x, double y}) at;
     if (kind == SeatPlanKind.sector) {
-      // Towards the place (in front) or away from it (behind), as far as the name's box reaches that way.
       final r = radius + row * ringGap, t = (from + to) / 2, c = math.cos(t), s = math.sin(t), out = behind ? -1.0 : 1.0;
-      final d = clear + c.abs() * hw + s.abs() * hh;
-      at = (x: -r * c + out * c * d, y: -r * s + out * s * d);
+      if (behind && c.abs() > 0.72) {
+        // Side sectors (basses, harp, keyboards): centred above the sector rather than pushed far out sideways.
+        final midX = all.isEmpty ? 0.0 : all.fold(0.0, (x, p) => x + p.x) / all.length;
+        var edge = double.infinity, top = double.infinity;
+        for (final p in all) {
+          top = math.min(top, p.y);
+          if ((p.x - midX).abs() < hw + rx) edge = math.min(edge, p.y);
+        }
+        if (!edge.isFinite) edge = top.isFinite ? top : 0.0;
+        at = (x: midX, y: edge - ry - hh);
+      } else {
+        // Towards the place (in front) or away from it (behind), advancing along the ray past every blocking seat.
+        final ax0 = -r * c, ay0 = -r * s, ux = out * c, uy = out * s;
+        final blocks = <({double lo, double hi})>[];
+        for (final p in all) {
+          final (double xlo, double xhi) = ux.abs() < 1e-9
+              ? ((ax0 - p.x).abs() < hw + rx ? (double.negativeInfinity, double.infinity) : (1.0, -1.0))
+              : () {
+                  final a = (p.x - ax0 - (hw + rx)) / ux, b = (p.x - ax0 + (hw + rx)) / ux;
+                  return (math.min(a, b), math.max(a, b));
+                }();
+          final (double ylo, double yhi) = uy.abs() < 1e-9
+              ? ((ay0 - p.y).abs() < hh + ry ? (double.negativeInfinity, double.infinity) : (1.0, -1.0))
+              : () {
+                  final a = (p.y - ay0 - (hh + ry)) / uy, b = (p.y - ay0 + (hh + ry)) / uy;
+                  return (math.min(a, b), math.max(a, b));
+                }();
+          final lo = math.max(xlo, ylo), hi = math.min(xhi, yhi);
+          if (lo < hi && hi > 0) blocks.add((lo: lo, hi: hi));
+        }
+        blocks.sort((a, b) => a.lo.compareTo(b.lo));
+        var d = 0.0;
+        for (final b in blocks) {
+          if (b.lo <= d + 1e-9 && b.hi > d) d = b.hi;
+        }
+        // Never cross past the conductor (0, 0) to the opposite side.
+        if (!behind) d = math.min(d, math.max(0.0, r - 0.3));
+        at = (x: ax0 + ux * d, y: ay0 + uy * d);
+      }
     } else {
       // Under the row's middle (over it, behind), clear of its seats under (over) the name.
-      final all = places(count), these = [for (final p in all) if (p.row == row) p];
-      final mx = (these.first.x + these.last.x) / 2, rx = clear * unitY / unitX;
+      final these = [for (final p in all) if (p.row == row) p];
+      final mx = (these.first.x + these.last.x) / 2;
       var edge = behind ? double.infinity : double.negativeInfinity;
       for (final p in all) {
         if ((p.x - mx).abs() < hw + rx) edge = behind ? math.min(edge, p.y) : math.max(edge, p.y);
       }
-      at = (x: mx, y: behind ? edge - clear - hh : edge + clear + hh);
+      at = (x: mx, y: behind ? edge - ry - hh : edge + ry + hh);
     }
     return (x: x + at.x * unitX, y: y + at.y * unitY);
   }
@@ -1128,20 +1164,38 @@ class _Seating {
     return (count: found.length, first: found.first.$1);
   }
 
+  /// Whether [p] looks like a vocal/choir part rather than an instrument with a voice-range word
+  /// ("Alto Flute", "Tenor Trombone", "Alto Saxophone", French "Alto" viola).
+  bool _isVoice(ScorePart p) {
+    final sound = (p.sound ?? '').toLowerCase();
+    if (sound.startsWith('voice.')) return true;
+    if (sound.startsWith('wind.') || sound.startsWith('brass.') || sound.startsWith('strings.')) return false;
+    final n = nameOf(p).toLowerCase();
+    return RegExp(r'soprano|\balto\b|tenor|choir|chorus|mezzo|baritone|\bsatb\b').hasMatch(n) &&
+        !RegExp(r'flute|sax|clarinet|trombone|horn|recorder|tuba|oboe|viola').hasMatch(n);
+  }
+
   /// What [p] is: by its name (and its abbreviation), an instrument's own name before a word
   /// several share ("Contrabass Clarinet" a clarinet, "Bass Trombone" a trombone, "Tubular Bells"
   /// no tuba), else by its sound (a name in a language these patterns don't know), else its family.
   _Role _role(ScorePart p, bool choir) {
-    final name = '${nameOf(p)} ${p.name} ${p.abbreviation}'.toLowerCase(), sound = (p.sound ?? '').toLowerCase();
+    final primary = nameOf(p).toLowerCase();
+    final name = '$primary ${p.name} ${p.abbreviation}'.toLowerCase(), sound = (p.sound ?? '').toLowerCase();
     bool has(String pattern) => RegExp(pattern).hasMatch(name);
     bool sounds(String ids) => RegExp('^(?:$ids)').hasMatch(sound);
     if (has(r'\bsolo\b|soloist')) return _Role.solo;
-    if (sound.startsWith('strings.cello') || has(r'cello|\bvc\b|\bvlc\b')) return _Role.cello;
-    if (sound.startsWith('strings.viola') || has(r'viola|\bvla\b|\bva\b|bratsche')) return _Role.viola;
-    if (sound.startsWith('strings.contrabass')) return _Role.bass;
-    if (sound.startsWith('strings.violin') || has(r'violin|\bvln?\b|violine|\bvl\b')) {
-      final second = has(r'(violin|vln?|violine|vl)\.?\s*(2|ii)\b') || has(r'\bsecond\b|\b2nd\b');
-      final first = has(r'(violin|vln?|violine|vl)\.?\s*(1|i)\b') || has(r'\bfirst\b|\b1st\b');
+    if (sound.startsWith('strings.cello') || has(r'cello|violoncel|\bvc\b|\bvlc\b|大提琴|チェロ')) return _Role.cello;
+    if (sound.startsWith('strings.viola') ||
+        has(r'viola|\bvla\b|\bva\b|bratsche|中提琴|ヴィオラ') ||
+        (sound.startsWith('strings.') && has(r'\balto\b'))) {
+      return _Role.viola;
+    }
+    if (sound.startsWith('strings.contrabass') || sound.startsWith('strings.double-bass') || sound == 'strings.bass') return _Role.bass;
+    if (sound.startsWith('strings.violin') || has(r'violin|violon(?!cell)|\bvlns?\b|\bvl\b|geige|小提琴|ヴァイオリン')) {
+      final secondPat = RegExp(r'(?:^|[\s.,(/\-])(2|ii|2nd|second)(?:$|[\s.,)/\-])|第二|第\s*2|(?:小提琴|ヴァイオリン)\s*(2|ii)\b');
+      final firstPat = RegExp(r'(?:^|[\s.,(/\-])(1|i|1st|first)(?:$|[\s.,)/\-])|第一|第\s*1|(?:小提琴|ヴァイオリン)\s*(1|i)\b');
+      final pSecond = secondPat.hasMatch(primary), pFirst = firstPat.hasMatch(primary);
+      final (second, first) = (pSecond || pFirst) ? (pSecond, pFirst) : (secondPat.hasMatch(name), firstPat.hasMatch(name));
       return second && !first ? _Role.violin2 : _Role.violin1;
     }
     if (has(r'harp(?!sichord)|\bhp\b|\bhrp\b|\barpa\b|harfe')) return _Role.harp;
@@ -1158,7 +1212,9 @@ class _Seating {
     if (has(r'trombone|\btbn?\b|posaune|euphonium')) return _Role.trombone;
     if (has(r'\btub(a|as|en)\b|\btba\b|cimbasso|sousaphone')) return _Role.tuba;
     // After the winds and brass: theirs of that name are no string basses ("Piccolo in D♭" neither).
-    if (has(r'contrabass|double bass|kontrabass|\bcb\b|(?<!\bin\s)\bd\.?b\.?\b|basses')) return _Role.bass;
+    if (has(r'contrab?bass|contrebass|double bass|string bass|kontrabass|\bcb\b|(?<!\bin\s)\bd\.?b\.?\b|basses|低音提琴|倍大提琴|低音大提琴|コントラバス')) {
+      return _Role.bass;
+    }
     if (has(r'timpani|\btimp|pauken')) return _Role.timpani;
     if (p.isUnpitchedPercussion ||
         has(r'percussion|drum|cymbal|triangle|glock|xylo|vibra|marimba|bells|tam-?tam|gong|snare|tambourine|perc\b|chimes|wood ?block')) {
@@ -1207,7 +1263,7 @@ class _Seating {
 
   /// The sections, each with its role, name, the parts it is made of and its seats' links.
   List<_Group> _groups() {
-    final choir = parts.any((p) => RegExp(r'soprano|\balto\b|tenor', caseSensitive: false).hasMatch(nameOf(p)));
+    final choir = parts.any(_isVoice);
     final roles = [for (final p in parts) _role(p, choir)];
     // Violins unnumbered: the first is the firsts, the next the seconds.
     if (!roles.contains(_Role.violin2)) {
@@ -1313,18 +1369,20 @@ class _Seating {
     front.sort((a, b) => order.indexOf(a.role).compareTo(order.indexOf(b.role)));
     final total = front.fold(0, (n, g) => n + g.seats.length);
     const spread = math.pi - 2 * edge;
-    final r0 = math.max(3.6, total * SeatPlan.ringPitch / (2.6 * spread) - 0.8);
+    final aisle = front.length > 1 ? 0.055 * math.pi : 0.0;
+    final usable = math.max(0.3 * math.pi, spread - aisle * math.max(0, front.length - 1));
+    final r0 = math.max(4.0, total * SeatPlan.ringPitch / (2.6 * usable) - 0.6);
     var angle = edge, back = front.isEmpty ? 1.5 : r0;
     for (final g in front) {
-      final width = spread * g.seats.length / total, plan = _plan(SeatPlanKind.sector, radius: r0, from: angle, to: angle + width);
+      final width = usable * g.seats.length / total, plan = _plan(SeatPlanKind.sector, radius: r0, from: angle, to: angle + width);
       add(g, plan);
       back = math.max(back, _reach(plan, g.seats.length));
-      angle += width;
+      angle += width + aisle;
     }
 
     // At the sides, just outside the fan: the basses behind the cellos (the right; the left in a
     // European seating), the harp and keyboards on the other side; their names beyond them.
-    final sideR = back + 1.1;
+    final sideR = back + 1.9;
     var sides = 0.0;
     for (final (k, list) in [of({_Role.bass}), of({_Role.harp, _Role.keyboard})].indexed) {
       final right = (k == 0) != european;
@@ -1333,7 +1391,7 @@ class _Seating {
         final width = math.max(1.6, (g.seats.length / 2 + 0.5) * SeatPlan.ringPitch) / sideR;
         final (from, to) = right ? (math.pi - a - width, math.pi - a) : (a, a + width);
         add(g, _plan(SeatPlanKind.sector, radius: sideR, from: from, to: to, behind: true));
-        a += width + 0.25 / sideR;
+        a += width + 0.35 / sideR;
       }
       sides = math.max(sides, a - edge);
     }
@@ -1341,9 +1399,9 @@ class _Seating {
     // Rows behind, gently curved (about a point in front of the conductor), each a few sections
     // side by side, centred, pushed back where their ends would meet what is at the sides; each
     // name in front of its section.
-    var r = back + 1.8;
+    var r = back + 2.0;
     final flat = back * 0.9, sideAngle = edge + sides + 0.04 * math.pi;
-    final sideX = sides == 0 ? double.infinity : sideR * math.cos(sideAngle) - 0.6, sideTop = -(sideR + 2.4) * math.sin(sideAngle);
+    final sideX = sides == 0 ? double.infinity : sideR * math.cos(sideAngle) - 0.6, sideTop = -(sideR + 2.8) * math.sin(sideAngle);
     void row(List<_Group> sections, {int Function(int count)? across, bool behind = false}) {
       if (sections.isEmpty) return;
       final widths = [
@@ -1426,7 +1484,7 @@ class _Seating {
   /// planned, up to [stretch] times, where the stage is (the dots stay round), its dots never
   /// bigger than a few players' worth; then names that would overlap moved apart.
   PlayerMap _fitted(List<(_Draft, SeatPlan)> placed) {
-    const aspect = PlayerMap.defaultAspect, margin = 0.06, stretch = 1.6, biggest = 0.07;
+    const aspect = PlayerMap.defaultAspect, margin = 0.06, stretch = 1.2, biggest = 0.07;
     var x0 = double.infinity, x1 = double.negativeInfinity, y0 = double.infinity, y1 = double.negativeInfinity;
     for (final (d, plan) in placed) {
       for (final p in plan.places(d.seats.length)) {

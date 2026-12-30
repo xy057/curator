@@ -122,6 +122,14 @@ void main() {
           for (final seat in [...s.seats.map((x) => (x.x, x.y)), (s.labelX, s.labelY)]) {
             expect(seat.$1 >= 0 && seat.$1 <= 1 && seat.$2 >= 0 && seat.$2 <= 1, isTrue, reason: '$why: ${s.name} on the stage');
           }
+          if (s.name.isNotEmpty) {
+            final hw = SeatPlan.labelHalfWidth(s.name, map.aspect), hh = SeatPlan.labelHalfHeight;
+            final rx = s.size / 2 / map.aspect, ry = s.size / 2;
+            for (final seat in s.seats) {
+              final overlaps = (seat.x - s.labelX).abs() < hw + rx && (seat.y - s.labelY).abs() < hh + ry;
+              expect(overlaps, isFalse, reason: '$why: ${s.name} label clear of its seats');
+            }
+          }
           for (final o in map.sections.skip(i + 1)) {
             for (final (p, q) in [for (final p in s.seats) for (final q in o.seats) (p, q)]) {
               final d = math.sqrt(math.pow((p.x - q.x) * map.aspect, 2) + math.pow(p.y - q.y, 2));
@@ -134,6 +142,16 @@ void main() {
       final seated = PlayerMap.smart(parts);
       final names = [for (final s in seated.sections) s.name];
       expect(names.take(5), ['Violin I', 'Violin II', 'Viola', 'Violoncello', 'Double Bass']);
+      // Adjacent string sections have clear separation rather than fusing into one band.
+      final stringSections = [for (final n in names.take(5)) seated.sections.firstWhere((s) => s.name == n)];
+      for (var i = 0; i < stringSections.length - 1; i++) {
+        final a = stringSections[i], b = stringSections[i + 1];
+        final closest = [
+          for (final p in a.seats)
+            for (final q in b.seats) math.sqrt(math.pow((p.x - q.x) * seated.aspect, 2) + math.pow(p.y - q.y, 2)),
+        ].reduce(math.min);
+        expect(closest, greaterThan(a.size * 1.3), reason: '${a.name} separated from ${b.name}');
+      }
       expect(names, containsAll(['Piccolo', 'Flute', 'Clarinet in B♭', 'Horn in F', 'Timpani']));
       final flutes = seated.sections.firstWhere((s) => s.name == 'Flute');
       expect(flutes.link, isNull);
@@ -200,6 +218,33 @@ void main() {
       expect(seats['Trumpets I–III'], ['b', 'b', 'b']);
       expect(seats['Contrabassoon'], ['c']);
       expect(PlayerMap.smart([part('h', 'Horns 1.2', 2)]).sections.single.seats.map((s) => s.link?.key), ['h#1', 'h#2']);
+      // String roles across plural, prefix, and multilingual names; wind "Alto" never turns "Bass" into choir.
+      final intlStrings = PlayerMap.smart([
+        part('v1', 'Violins I'),
+        part('v2', 'Violins II'),
+        part('v2b', 'Violins 2'),
+        part('v2c', '2. Violine'),
+        part('v2d', '第二小提琴'),
+        part('vc', 'Violoncelle'),
+        part('cb1', 'Contrabbasso'),
+        part('cb2', 'Contrebasse'),
+        part('asx', 'Alto Saxophone'),
+        part('bs', 'Bass'),
+      ]);
+      expect(
+        {for (final s in intlStrings.sections) s.name: (s.color, s.seats.length)},
+        allOf([
+          containsPair('Violins I', (MapColors.strings, 12)),
+          containsPair('Violins II', (MapColors.strings, 10)),
+          containsPair('Violins 2', (MapColors.strings, 10)),
+          containsPair('2. Violine', (MapColors.strings, 10)),
+          containsPair('第二小提琴', (MapColors.strings, 10)),
+          containsPair('Violoncelle', (MapColors.strings, 8)),
+          containsPair('Contrabbasso', (MapColors.strings, 6)),
+          containsPair('Contrebasse', (MapColors.strings, 6)),
+          containsPair('Bass', (MapColors.strings, 6)),
+        ]),
+      );
       // A name is as wide as its characters are drawn: a Chinese one about twice a Latin one's.
       expect([SeatPlan.labelEms('第一小提琴'), SeatPlan.labelEms('Viola')], [5, closeTo(2.9, 1e-9)]);
 
