@@ -1507,8 +1507,10 @@ its file written, on macOS an extended attribute and the permissions kept).
 Show Score, ⇧⌘M; `AppSettings.playerMap`, not an edit). In the score's place (the score kept offstage,
 so it comes back as it was, and shown while the music plays what the Video tab's View lane has), the stage the players sit on, as Beethoven 9's orchestra view has it:
 `PlayerMap`, the project's (`EditState.playerMap`, an edit; the optional `playermap` module, so an
-older Curator opens the project without it and keeps it), sections of dots on a stage of 16:9 (places
-0–1 across and down, so a map fits any view), each section a name, a colour, a size and its seats,
+older Curator opens the project without it and keeps it), sections of dots on a stage of its `aspect`
+(16:9 by default; places 0–1 across and down, dot sizes and label heights normalized by the stage's
+shorter side, and refitted to the video or view aspect ratio when drawn via `PlayerMap.fittedFor` /
+`fittedTo` so every frame ratio and split/inset pane fills cleanly without letterboxing), each section a name, a colour, a size and its seats,
 linked to an instrument and maybe one of its staves (`PlayerLink`); a seat may link its own (Flutes 1
 and 2 one section, a seat each). A frame of it is a function of time as the score's is:
 `PlayerNotes` holds what the score says (`soundingNotes` with unpitched percussion, and
@@ -1525,22 +1527,27 @@ moment then piano; dynamics are a part's, whatever staff they are written on) an
 about its length (`PlayerPulses.envelope`: 25 ms up, then 0.15–3 s down, quickly at first), a held
 note leaving them a little lit. The swell is gentle (`_swell` 0.35 of a dot's size, a faint glow, a
 little lighter); a PDF's score has no notes, so its map never swells.
-Smart Seating (`PlayerMap.smart`) seats the score's instruments, found by name and sound
+Smart Seating (`PlayerMap.smart`) seats the score's instruments for the stage's `aspect` (portrait stages split wide wind/brass/percussion rows into two), found by name and sound
 (`_Seating._role`: by name, an instrument's own name before a word several share, so the string
 basses are looked for after the winds and brass ("Contrabassoon" and "Contrabass Clarinet" are no
-basses, "Tubular Bells" no tuba, a choir makes "Bass" a voice); a name that says nothing, one in
+basses, "Tubular Bells" no tuba, a choir makes "Bass" a voice — wind/brass/string range words like
+"Alto Flute" or "Alto Saxophone" don't count as choir); plural, prefix, and multilingual string names
+and sound ids are recognized; a name that says nothing, one in
 another language, by its MusicXML sound id; its family last, a plucked string no violin), counting players from the
 name ("Horn 1.2" 2, "Trumpets I–III" 3, "2 Flutes" 2), a staff each where they are as many: American
 (violins I and II at the left, violas and cellos at the right, basses behind the cellos), European
 (violins either side, basses at the left) or an ensemble's bows in score order, as many bows as hold
-them, each about as wide; the strings a fan of sectors as wide as their players, two or three rows
-deep, their names inside it; basses and keyboards and harp on either side just outside it; winds,
+them, each about as wide; the strings a fan of sectors as wide as their players with clear angular
+aisles between them, two or three rows
+deep, their names inside it (ray-marched past blocking seats, never crossing the conductor); basses
+and keyboards and harp on either side outside the fan with clear radial separation, their names
+centred above them; winds,
 brass, percussion and voices (on risers, names over them) in gently curved rows behind, pushed back
 where their ends would meet the sides; soloists in front. Each section keeps its `SeatPlan` (rows, a
 ring's sector, bows: how it is seated, in the section's JSON as `plan`) and Smart Seating's (`auto`:
 `true` while it is the plan, moved and scaled with the section), and its name goes by the plan,
-clear of its dots. Fitted to the stage names and all (up to 1.6 times wider than planned, the
-dots round and never bigger than 0.07 of the stage's height, so a few players aren't blown up), then
+clear of its dots. Fitted to the stage names and all (up to 1.2 times wider than planned, the
+dots round and never bigger than 0.07 of the stage's shorter side, so a few players aren't blown up), then
 seated again with names as wide as that scale makes them; names moved apart where they would
 overlap. A name's width is guessed from its characters (`SeatPlan.labelEms`: a Chinese, Japanese or
 Korean one an em, any other a little over half), for the seating, for making room and for the

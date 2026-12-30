@@ -178,7 +178,7 @@ lanes
     text: r'''
 The player map is the stage seen from above, each section of players a group of coloured dots (seats), shown with View ▸ Show Player Map and in the video's map, split and inset views. The playermap area is map, or nothing while there is none:
 - aspect: the stage's width over its height (0.25–4; 16/9 when not given).
-- sections, each: name; color "#rrggbb"; label [x, y], where its name sits; size, a dot's width as a share of the stage's height (0.015–0.2; 0.055); link, what its seats play: part (an id), staff (a number; not given: every staff), name (the part's name); seats, 1 to 400, each [x, y], or [x, y, link] for one that plays something else.
+- sections, each: name; color "#rrggbb"; label [x, y], where its name sits; size, a dot's width as a share of the stage's shorter side (0.015–0.2; 0.055); link, what its seats play: part (an id), staff (a number; not given: every staff), name (the part's name); seats, 1 to 400, each [x, y], or [x, y, link] for one that plays something else.
 - plan and auto: how Smart Seating (the app's, the user's to run) seated a section. Leave them as they are; leave them out for seats placed by hand.
 x and y run from 0 to 1, left to right and from the back of the stage to its front. Give sections whole (a list): those there already too.
 ```write playermap

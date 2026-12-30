@@ -118,13 +118,14 @@ void main() {
     // a long one fading slower.
     {
       void tidy(PlayerMap map, String why) {
+        final sx = math.max(1.0, map.aspect), sy = 1.0 / math.min(1.0, map.aspect);
         for (final (i, s) in map.sections.indexed) {
           for (final seat in [...s.seats.map((x) => (x.x, x.y)), (s.labelX, s.labelY)]) {
             expect(seat.$1 >= 0 && seat.$1 <= 1 && seat.$2 >= 0 && seat.$2 <= 1, isTrue, reason: '$why: ${s.name} on the stage');
           }
           if (s.name.isNotEmpty) {
-            final hw = SeatPlan.labelHalfWidth(s.name, map.aspect), hh = SeatPlan.labelHalfHeight;
-            final rx = s.size / 2 / map.aspect, ry = s.size / 2;
+            final hw = SeatPlan.labelHalfWidth(s.name, map.aspect), hh = SeatPlan.labelHalfHeightOf(map.aspect);
+            final rx = PlayerMap.dotRadiusX(s.size, map.aspect), ry = PlayerMap.dotRadiusY(s.size, map.aspect);
             for (final seat in s.seats) {
               final overlaps = (seat.x - s.labelX).abs() < hw + rx && (seat.y - s.labelY).abs() < hh + ry;
               expect(overlaps, isFalse, reason: '$why: ${s.name} label clear of its seats');
@@ -132,7 +133,7 @@ void main() {
           }
           for (final o in map.sections.skip(i + 1)) {
             for (final (p, q) in [for (final p in s.seats) for (final q in o.seats) (p, q)]) {
-              final d = math.sqrt(math.pow((p.x - q.x) * map.aspect, 2) + math.pow(p.y - q.y, 2));
+              final d = math.sqrt(math.pow((p.x - q.x) * sx, 2) + math.pow((p.y - q.y) * sy, 2));
               expect(d, greaterThanOrEqualTo((s.size + o.size) / 2), reason: '$why: ${s.name} clear of ${o.name}');
             }
           }
@@ -158,6 +159,26 @@ void main() {
       expect([for (final s in flutes.seats) s.link?.part], ['P2', 'P3']);
       for (final preset in SeatingPreset.values) {
         tidy(PlayerMap.smart(parts, preset: preset), preset.name);
+        for (final asp in const [16 / 9, 21 / 9, 4 / 3, 1.0, 9 / 16]) {
+          final m = PlayerMap.smart(parts, preset: preset, aspect: asp);
+          expect(m.aspect, closeTo(asp, 1e-9));
+          tidy(m, '${preset.name}@${asp.toStringAsFixed(2)}');
+        }
+      }
+      // Refitting onto another video/view ratio keeps every seat & label on stage and plans in sync.
+      for (final asp in const [21 / 9, 4 / 3, 1.0, 9 / 16]) {
+        final refit = seated.fittedTo(asp);
+        expect(refit.aspect, closeTo(asp, 1e-9));
+        for (final s in refit.sections) {
+          for (final seat in [...s.seats.map((x) => (x.x, x.y)), (s.labelX, s.labelY)]) {
+            expect(seat.$1 >= 0 && seat.$1 <= 1 && seat.$2 >= 0 && seat.$2 <= 1, isTrue, reason: 'fittedTo@$asp: ${s.name} on stage');
+          }
+          final planned = s.plan!.seats(s.seats.length);
+          for (var i = 0; i < s.seats.length; i++) {
+            expect(planned[i].x, closeTo(s.seats[i].x, 1e-6), reason: 'fittedTo@$asp: ${s.name}[$i].x matches plan');
+            expect(planned[i].y, closeTo(s.seats[i].y, 1e-6), reason: 'fittedTo@$asp: ${s.name}[$i].y matches plan');
+          }
+        }
       }
       expect(seated.sections.first.plan?.kind, SeatPlanKind.sector, reason: 'the first violins a fan');
       var grown = seated;

@@ -271,7 +271,7 @@ class _PagePlayerState extends State<PagePlayer> with SingleTickerProviderStateM
           child: RepaintBoundary(
             child: CustomPaint(
               size: Size.infinite,
-              painter: PlayerMapPainter(map: _c.map!, pulses: _c.mapPulses, time: _c.time, textDirection: Directionality.of(context)),
+              painter: PlayerMapPainter(map: _c.map!, pulses: _c.mapPulses, time: _c.time, aspect: _page.ratio, textDirection: Directionality.of(context)),
             ),
           ),
         );

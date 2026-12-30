@@ -21,11 +21,11 @@ class MapStage {
   Offset toView(double x, double y) => Offset(rect.left + x * rect.width, rect.top + y * rect.height);
   ({double x, double y}) toMap(Offset p) => (x: (p.dx - rect.left) / rect.width, y: (p.dy - rect.top) / rect.height);
 
-  /// A dot's radius at rest, for a section of dots [size] across.
-  double radius(double size) => size * rect.height / 2;
+  /// A dot's radius at rest, for a section of dots [size] across (of the stage's shorter side).
+  double radius(double size) => size * rect.shortestSide / 2;
 
   /// A section's name's height in points.
-  double get labelSize => PlayerMap.labelSize * rect.height;
+  double get labelSize => PlayerMap.labelSize * rect.shortestSide;
 }
 
 /// The stage's colours: a dark floor whatever the theme, as a concert's lights leave it.
@@ -73,6 +73,20 @@ TextPainter _label(String name, int color, double size, TextDirection direction)
   )..layout();
 }
 
+final _fittedCache = Expando<List<({double aspect, PlayerMap map, double scale})>>();
+
+({PlayerMap map, double scale}) _fittedFor(PlayerMap map, double target) {
+  if ((target - map.aspect).abs() < 1e-3) return (map: map, scale: 1.0);
+  final list = _fittedCache[map] ??= [];
+  for (final entry in list) {
+    if ((entry.aspect - target).abs() < 1e-3) return (map: entry.map, scale: entry.scale);
+  }
+  final fitted = map.fittedFor(target);
+  if (list.length >= 4) list.removeAt(0);
+  list.add((aspect: target, map: fitted.map, scale: fitted.scale));
+  return fitted;
+}
+
 /// A [PlayerMap] at a time: each player a dot in its section's colour, dim at rest; each note its
 /// instrument plays makes it swell and light up, fading as [PlayerPulses] says (a short note
 /// quickly, a long one slowly). Repaints as [time] moves (and as fonts arrive), every frame of a performance: what
@@ -82,6 +96,7 @@ class PlayerMapPainter extends CustomPainter {
     required this.map,
     required this.pulses,
     required this.time,
+    this.aspect,
     this.selected,
     this.selectedSeat,
     this.hollow = false,
@@ -92,6 +107,9 @@ class PlayerMapPainter extends CustomPainter {
   final PlayerMap map;
   final PlayerPulses pulses;
   final ValueListenable<double> time;
+
+  /// The stage aspect ratio to adapt to; null adapts to the painted size.
+  final double? aspect;
 
   /// The section selected (its index), and one of its seats, outlined (the editor's).
   final int? selected, selectedSeat;
@@ -107,7 +125,10 @@ class PlayerMapPainter extends CustomPainter {
   /// The map at [t] seconds of the performance, whatever [time] says (a video's frame, a view
   /// the View lane mixes in).
   void paintAt(Canvas canvas, Size size, double t) {
-    final stage = MapStage(size, map.aspect);
+    if (size.isEmpty) return;
+    final target = (aspect ?? (size.width / size.height)).clamp(0.25, 4.0);
+    final (map: shown, :scale) = _fittedFor(map, target);
+    final stage = MapStage(size, shown.aspect);
     final floor = RRect.fromRectAndRadius(stage.rect, const Radius.circular(6));
     canvas.drawRRect(floor, Paint()..color = _floor);
     canvas.drawRRect(floor, Paint()
@@ -115,7 +136,7 @@ class PlayerMapPainter extends CustomPainter {
       ..style = PaintingStyle.stroke);
     canvas.save();
     canvas.clipRRect(floor);
-    final labelSize = stage.labelSize;
+    final labelSize = stage.labelSize * scale.clamp(0.55, 1.0);
     final glow = Paint()..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4);
     final dot = Paint();
     final ring = Paint()
@@ -125,7 +146,7 @@ class PlayerMapPainter extends CustomPainter {
     final outline = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1.5;
-    for (final (k, section) in map.sections.indexed) {
+    for (final (k, section) in shown.sections.indexed) {
       final base = Color(section.color), rest = stage.radius(section.size);
       final dim = base.withValues(alpha: 0.55), lit = _bright(base);
       // A link's level and colour once for the players in a row who share it: mostly all of them.
@@ -168,6 +189,7 @@ class PlayerMapPainter extends CustomPainter {
       !identical(old.map, map) ||
       !identical(old.pulses, pulses) ||
       old.time != time ||
+      old.aspect != aspect ||
       old.selected != selected ||
       old.selectedSeat != selectedSeat ||
       old.hollow != hollow ||

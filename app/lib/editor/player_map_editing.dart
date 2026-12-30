@@ -35,7 +35,7 @@ class PlayerMapEditing {
   PlayerLink linkTo(ScorePart part, {int? staff}) => PlayerLink(part.id, staff: staff, name: nameOf(part));
 
   /// The score's instruments seated as [preset] places them.
-  PlayerMap smart(SeatingPreset preset) => PlayerMap.smart(parts, preset: preset, nameOf: nameOf);
+  PlayerMap smart(SeatingPreset preset) => PlayerMap.smart(parts, preset: preset, aspect: _editor.videoAspect, nameOf: nameOf);
 
   /// Seats the score's instruments as [preset] places them, in place of the project's map: one
   /// Undo step.

@@ -3074,7 +3074,7 @@ class _ProjectPageState extends State<ProjectPage> with SingleTickerProviderStat
         select: () => settings.playerMap && !controller.automation.playsViews,
         builder: (context, map) => Stack(fit: StackFit.expand, children: [
           Offstage(offstage: map, child: view),
-          if (map) PlayerMapPanel(controller: controller),
+          if (map) PlayerMapPanel(controller: controller, aspectRatio: settings.videoFormat.aspectRatio),
         ]),
       ),
     );

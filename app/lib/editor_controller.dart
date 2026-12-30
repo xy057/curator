@@ -2050,6 +2050,7 @@ class EditorController extends ChangeNotifier {
   /// [overflowing] checks the staves against, whatever the preview shows.
   Size get videoLayout => _videoLayout;
   Size _videoLayout = const Size(960, 540);
+  double get videoAspect => _videoLayout.height > 0 ? _videoLayout.width / _videoLayout.height : PlayerMap.defaultAspect;
   set videoLayout(Size value) {
     if (value == _videoLayout) return;
     _videoLayout = value;
