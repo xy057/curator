@@ -174,25 +174,62 @@ class SeatPlan {
   /// Where the name [name] of [count] players of dots [size] across goes on a stage [aspect]
   /// wide: by the middle of the front row (the back's when [behind]), clear of its dots.
   ({double x, double y}) label(int count, {required String name, required double size, required double aspect}) {
-    final rows = count < 1 ? 1 : places(count).last.row + 1, row = behind ? rows - 1 : 0;
+    final all = places(count), rows = count < 1 ? 1 : all.last.row + 1, row = behind ? rows - 1 : 0;
     // The name's half width and height, a dot's radius and a gap, in units.
-    final hw = labelHalfWidth(name, aspect) / unitX, hh = labelHalfHeight / unitY;
-    final clear = (size / 2 + 0.006) / unitY;
+    final hw = labelHalfWidth(name, aspect) / unitX, hh = labelHalfHeightOf(aspect) / unitY;
+    final sx = PlayerMap._sx(aspect), sy = PlayerMap._sy(aspect);
+    final rx = (size / 2 + 0.006) / sx / unitX, ry = (size / 2 + 0.006) / sy / unitY;
     final ({double x, double y}) at;
     if (kind == SeatPlanKind.sector) {
-      // Towards the place (in front) or away from it (behind), as far as the name's box reaches that way.
       final r = radius + row * ringGap, t = (from + to) / 2, c = math.cos(t), s = math.sin(t), out = behind ? -1.0 : 1.0;
-      final d = clear + c.abs() * hw + s.abs() * hh;
-      at = (x: -r * c + out * c * d, y: -r * s + out * s * d);
+      if (behind && c.abs() > 0.72) {
+        // Side sectors (basses, harp, keyboards): centred above the sector rather than pushed far out sideways.
+        final midX = all.isEmpty ? 0.0 : all.fold(0.0, (x, p) => x + p.x) / all.length;
+        var edge = double.infinity, top = double.infinity;
+        for (final p in all) {
+          top = math.min(top, p.y);
+          if ((p.x - midX).abs() < hw + rx) edge = math.min(edge, p.y);
+        }
+        if (!edge.isFinite) edge = top.isFinite ? top : 0.0;
+        at = (x: midX, y: edge - ry - hh);
+      } else {
+        // Towards the place (in front) or away from it (behind), advancing along the ray past every blocking seat.
+        final ax0 = -r * c, ay0 = -r * s, ux = out * c, uy = out * s;
+        final blocks = <({double lo, double hi})>[];
+        for (final p in all) {
+          final (double xlo, double xhi) = ux.abs() < 1e-9
+              ? ((ax0 - p.x).abs() < hw + rx ? (double.negativeInfinity, double.infinity) : (1.0, -1.0))
+              : () {
+                  final a = (p.x - ax0 - (hw + rx)) / ux, b = (p.x - ax0 + (hw + rx)) / ux;
+                  return (math.min(a, b), math.max(a, b));
+                }();
+          final (double ylo, double yhi) = uy.abs() < 1e-9
+              ? ((ay0 - p.y).abs() < hh + ry ? (double.negativeInfinity, double.infinity) : (1.0, -1.0))
+              : () {
+                  final a = (p.y - ay0 - (hh + ry)) / uy, b = (p.y - ay0 + (hh + ry)) / uy;
+                  return (math.min(a, b), math.max(a, b));
+                }();
+          final lo = math.max(xlo, ylo), hi = math.min(xhi, yhi);
+          if (lo < hi && hi > 0) blocks.add((lo: lo, hi: hi));
+        }
+        blocks.sort((a, b) => a.lo.compareTo(b.lo));
+        var d = 0.0;
+        for (final b in blocks) {
+          if (b.lo <= d + 1e-9 && b.hi > d) d = b.hi;
+        }
+        // Never cross past the conductor (0, 0) to the opposite side.
+        if (!behind) d = math.min(d, math.max(0.0, r - 0.3));
+        at = (x: ax0 + ux * d, y: ay0 + uy * d);
+      }
     } else {
       // Under the row's middle (over it, behind), clear of its seats under (over) the name.
-      final all = places(count), these = [for (final p in all) if (p.row == row) p];
-      final mx = (these.first.x + these.last.x) / 2, rx = clear * unitY / unitX;
+      final these = [for (final p in all) if (p.row == row) p];
+      final mx = (these.first.x + these.last.x) / 2;
       var edge = behind ? double.infinity : double.negativeInfinity;
       for (final p in all) {
         if ((p.x - mx).abs() < hw + rx) edge = behind ? math.min(edge, p.y) : math.max(edge, p.y);
       }
-      at = (x: mx, y: behind ? edge - clear - hh : edge + clear + hh);
+      at = (x: mx, y: behind ? edge - ry - hh : edge + ry + hh);
     }
     return (x: x + at.x * unitX, y: y + at.y * unitY);
   }
@@ -217,9 +254,11 @@ class SeatPlan {
     return ems;
   }
 
-  /// Half a section's name's width (of the stage's) and height (of its height).
-  static double labelHalfWidth(String name, double aspect) => labelEms(name) * PlayerMap.labelSize * 0.5 / aspect + 0.008;
+  /// Half a section's name's width (of the stage's) and height (of its height), normalized by the
+  /// stage's shorter side so portrait stages keep labels proportional.
+  static double labelHalfWidth(String name, double aspect) => labelEms(name) * PlayerMap.labelSize * 0.5 / math.max(1.0, aspect) + 0.008;
   static const labelHalfHeight = PlayerMap.labelSize * 0.62;
+  static double labelHalfHeightOf([double aspect = PlayerMap.defaultAspect]) => labelHalfHeight * math.min(1.0, aspect);
 
   Map<String, Object?> toJson() => {
         'kind': kind.name,
@@ -368,13 +407,13 @@ class MapSection {
 
   /// What its name covers of a stage [aspect] wide (its place alone, with no name).
   StageBox labelBounds([double aspect = PlayerMap.defaultAspect]) {
-    final w = name.isEmpty ? 0.0 : SeatPlan.labelHalfWidth(name, aspect), h = name.isEmpty ? 0.0 : SeatPlan.labelHalfHeight;
+    final w = name.isEmpty ? 0.0 : SeatPlan.labelHalfWidth(name, aspect), h = name.isEmpty ? 0.0 : SeatPlan.labelHalfHeightOf(aspect);
     return (left: labelX - w, top: labelY - h, right: labelX + w, bottom: labelY + h);
   }
 
   /// What its dots and name cover of a stage [aspect] wide.
   StageBox bounds([double aspect = PlayerMap.defaultAspect]) {
-    final rx = size / 2 / aspect, ry = size / 2;
+    final rx = PlayerMap.dotRadiusX(size, aspect), ry = PlayerMap.dotRadiusY(size, aspect);
     var box = name.isEmpty && seats.isNotEmpty
         ? (left: double.infinity, top: double.infinity, right: double.negativeInfinity, bottom: double.negativeInfinity)
         : labelBounds(aspect);
@@ -393,10 +432,11 @@ class MapSection {
   /// player [seat] alone), but never off the stage: only as far as keeps what moves on it. What
   /// is off it already goes no further off.
   MapSection dragged(double dx, double dy, {int? seat, bool label = false, double aspect = PlayerMap.defaultAspect}) {
+    final rx = PlayerMap.dotRadiusX(size, aspect), ry = PlayerMap.dotRadiusY(size, aspect);
     final box = label
         ? labelBounds(aspect)
         : switch (seat) {
-            final i? => (left: seats[i].x - size / 2 / aspect, top: seats[i].y - size / 2, right: seats[i].x + size / 2 / aspect, bottom: seats[i].y + size / 2),
+            final i? => (left: seats[i].x - rx, top: seats[i].y - ry, right: seats[i].x + rx, bottom: seats[i].y + ry),
             null => bounds(aspect),
           };
     double kept(double d, double lo, double hi) {
@@ -429,20 +469,21 @@ class MapSection {
   /// height, each keeping its own link in order (new ones with none); its name by them.
   MapSection arranged(SeatShape shape, int count, {double aspect = PlayerMap.defaultAspect}) {
     count = count.clamp(1, PlayerMap.maxSeats);
-    final c = center, unit = size * 1.45 / SeatPlan.pitch; // a seat's pitch, in stage heights
+    final c = center, unit = size * 1.45 / SeatPlan.pitch; // a seat's pitch, in stage short sides
+    final sx = PlayerMap._sx(aspect), sy = PlayerMap._sy(aspect);
     final SeatPlan plan;
     switch (shape) {
       case SeatShape.auto:
         plan = auto ?? _seen(aspect);
       case SeatShape.line:
-        plan = SeatPlan(SeatPlanKind.rows, x: c.x, y: c.y, unitX: unit / aspect, unitY: unit);
+        plan = SeatPlan(SeatPlanKind.rows, x: c.x, y: c.y, unitX: unit / sx, unitY: unit / sy);
       case SeatShape.rows:
         final across = math.max(1, (math.sqrt(count * 2)).ceil()), rows = (count / across).ceil();
-        plan = SeatPlan(SeatPlanKind.rows, x: c.x, y: c.y + (rows - 1) / 2 * SeatPlan.pitch * unit, unitX: unit / aspect, unitY: unit, across: across);
+        plan = SeatPlan(SeatPlanKind.rows, x: c.x, y: c.y + (rows - 1) / 2 * SeatPlan.pitch * unit / sy, unitX: unit / sx, unitY: unit / sy, across: across);
       case SeatShape.arc:
         // Facing the front: a bow whose middle is furthest back, the bow's middle where they were.
         final radius = math.max(count * SeatPlan.pitch / (0.7 * math.pi), 1.6);
-        plan = SeatPlan(SeatPlanKind.bow, x: c.x, y: c.y + radius * 0.75 * unit, unitX: unit / aspect, unitY: unit, radius: radius);
+        plan = SeatPlan(SeatPlanKind.bow, x: c.x, y: c.y + radius * 0.75 * unit / sy, unitX: unit / sx, unitY: unit / sy, radius: radius);
     }
     return planned(plan, count, aspect: aspect);
   }
@@ -478,12 +519,12 @@ class MapSection {
 
   /// Its seats seen as rows: as many a row as its widest, its front row's middle the place.
   SeatPlan _seen([double aspect = PlayerMap.defaultAspect]) {
-    final unit = size * 1.45 / SeatPlan.pitch;
-    if (seats.isEmpty) return SeatPlan(SeatPlanKind.rows, x: labelX, y: labelY, unitX: unit / aspect, unitY: unit);
+    final unit = size * 1.45 / SeatPlan.pitch, sx = PlayerMap._sx(aspect), sy = PlayerMap._sy(aspect);
+    if (seats.isEmpty) return SeatPlan(SeatPlanKind.rows, x: labelX, y: labelY, unitX: unit / sx, unitY: unit / sy);
     final byY = [...seats]..sort((a, b) => b.y.compareTo(a.y));
     final rows = <List<MapSeat>>[[byY.first]];
     for (final s in byY.skip(1)) {
-      if (rows.last.last.y - s.y < unit * SeatPlan.pitch * 0.5) {
+      if (rows.last.last.y - s.y < unit / sy * SeatPlan.pitch * 0.5) {
         rows.last.add(s);
       } else {
         rows.add([s]);
@@ -494,8 +535,8 @@ class MapSection {
       SeatPlanKind.rows,
       x: center.x,
       y: front.fold(0.0, (y, s) => y + s.y) / front.length,
-      unitX: unit / aspect,
-      unitY: unit,
+      unitX: unit / sx,
+      unitY: unit / sy,
       across: rows.length == 1 ? null : across,
     );
   }
@@ -595,6 +636,15 @@ class PlayerMap {
   const PlayerMap({this.sections = const [], this.aspect = defaultAspect});
 
   static const defaultAspect = 16 / 9, maxSections = 200, maxSeats = 400;
+
+  /// Short-side metric factors: width and height in stage short sides (identical to `(aspect, 1)`
+  /// when landscape, `(1, 1/aspect)` when portrait).
+  static double _sx(double aspect) => math.max(1.0, aspect);
+  static double _sy(double aspect) => 1.0 / math.min(1.0, aspect);
+
+  /// A dot's half-width and half-height as fractions of a stage [aspect] wide to its height.
+  static double dotRadiusX(double size, double aspect) => size / 2 / _sx(aspect);
+  static double dotRadiusY(double size, double aspect) => size / 2 / _sy(aspect);
 
   /// The height of a section's name, as a part of the stage's.
   static const labelSize = 0.034;
@@ -737,9 +787,10 @@ class PlayerMap {
   /// leading away from [from], when given; only to where all of it is on the stage, for
   /// [onStage]); null when no way a good part of the stage long does.
   MapSection? _cleared(MapSection section, List<MapSection> others, {({double x, double y})? from, bool onStage = false}) {
+    final sx = _sx(aspect), sy = _sy(aspect);
     var ax = 0.0, ay = -1.0;
     if (from != null) {
-      final to = section.center, x = (to.x - from.x) * aspect, y = to.y - from.y, d = math.sqrt(x * x + y * y);
+      final to = section.center, x = (to.x - from.x) * sx, y = (to.y - from.y) * sy, d = math.sqrt(x * x + y * y);
       if (d >= 1e-6) (ax, ay) = (x / d, y / d);
     }
     MapSection? best;
@@ -748,7 +799,7 @@ class PlayerMap {
       final dx = math.cos(w * math.pi / 12), dy = math.sin(w * math.pi / 12);
       if (from != null && dx * ax + dy * ay < 0.2) continue;
       for (var step = 1; step < bestStep; step++) {
-        final moved = section.moved(dx * 0.006 * step / aspect, dy * 0.006 * step);
+        final moved = section.moved(dx * 0.006 * step / sx, dy * 0.006 * step / sy);
         if (onStage) {
           // Further this way only leaves it further.
           final box = moved.bounds(aspect);
@@ -764,13 +815,19 @@ class PlayerMap {
 
   /// Whether [a]'s dots or name and [b]'s meet (a dot's width apart at the least).
   bool _covers(MapSection a, MapSection b) {
+    final sx = _sx(aspect), sy = _sy(aspect);
     final gap = math.max(a.size, b.size) * 0.15;
-    final boxes = [for (final s in [a, b]) s.name.isEmpty ? null : (x: s.labelX * aspect, y: s.labelY, w: SeatPlan.labelHalfWidth(s.name, aspect) * aspect, h: SeatPlan.labelHalfHeight)];
+    final boxes = [
+      for (final s in [a, b])
+        s.name.isEmpty
+            ? null
+            : (x: s.labelX * sx, y: s.labelY * sy, w: SeatPlan.labelHalfWidth(s.name, aspect) * sx, h: SeatPlan.labelHalfHeightOf(aspect) * sy),
+    ];
     bool dotInBox(MapSeat p, double r, ({double x, double y, double w, double h})? box) =>
-        box != null && (p.x * aspect - box.x).abs() < box.w + r + gap && (p.y - box.y).abs() < box.h + r + gap;
+        box != null && (p.x * sx - box.x).abs() < box.w + r + gap && (p.y * sy - box.y).abs() < box.h + r + gap;
     for (final p in a.seats) {
       for (final q in b.seats) {
-        final dx = (p.x - q.x) * aspect, dy = p.y - q.y, r = (a.size + b.size) / 2 + gap;
+        final dx = (p.x - q.x) * sx, dy = (p.y - q.y) * sy, r = (a.size + b.size) / 2 + gap;
         if (dx * dx + dy * dy < r * r) return true;
       }
       if (dotInBox(p, a.size / 2, boxes[1])) return true;
@@ -804,12 +861,82 @@ class PlayerMap {
     return map;
   }
 
+  /// This map refitted onto a stage [targetAspect] wide to its height, keeping dots round and
+  /// plans consistent with their seats, plus the uniform scale factor applied (for label sizing).
+  ({PlayerMap map, double scale}) fittedFor(double targetAspect) {
+    final target = targetAspect.clamp(0.25, 4.0);
+    if ((target - aspect).abs() < 1e-3) return (map: this, scale: 1.0);
+    if (sections.isEmpty) return (map: PlayerMap(sections: sections, aspect: target), scale: 1.0);
+    final sxA = _sx(aspect), syA = _sy(aspect), sxB = _sx(target), syB = _sy(target);
+    var x0 = double.infinity, x1 = double.negativeInfinity, y0 = double.infinity, y1 = double.negativeInfinity;
+    for (final s in sections) {
+      final r = s.size / 2;
+      for (final p in s.seats) {
+        final x = p.x * sxA, y = p.y * syA;
+        x0 = math.min(x0, x - r);
+        x1 = math.max(x1, x + r);
+        y0 = math.min(y0, y - r);
+        y1 = math.max(y1, y + r);
+      }
+      if (s.name.isNotEmpty) {
+        final lx = s.labelX * sxA, ly = s.labelY * syA;
+        final lw = SeatPlan.labelHalfWidth(s.name, aspect) * sxA, lh = SeatPlan.labelHalfHeightOf(aspect) * syA;
+        x0 = math.min(x0, lx - lw);
+        x1 = math.max(x1, lx + lw);
+        y0 = math.min(y0, ly - lh);
+        y1 = math.max(y1, ly + lh);
+      }
+    }
+    const margin = 0.05, stretch = 1.25, biggest = 0.07;
+    final cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+    final tw = (1 - 2 * margin) * sxB, th = (1 - 2 * margin) * syB;
+    var kx = tw / math.max(1e-6, x1 - x0), ky = th / math.max(1e-6, y1 - y0);
+    kx = math.min(kx, ky * stretch);
+    ky = math.min(ky, kx * stretch);
+    final maxDot = sections.fold(0.0, (m, s) => math.max(m, s.size));
+    var kMin = math.min(kx, ky);
+    if (maxDot * kMin > biggest) {
+      final cap = biggest / maxDot / kMin;
+      kx *= cap;
+      ky *= cap;
+      kMin = math.min(kx, ky);
+    }
+    double mapX(double px) => 0.5 + (px * sxA - cx) * kx / sxB;
+    double mapY(double py) => 0.5 + (py * syA - cy) * ky / syB;
+    SeatPlan? mapPlan(SeatPlan? p) => p?._with(
+          x: mapX(p.x),
+          y: mapY(p.y),
+          unitX: (p.unitX * sxA * kx / sxB).clamp(1e-4, 1.0),
+          unitY: (p.unitY * syA * ky / syB).clamp(1e-4, 1.0),
+        );
+    final mapped = [
+      for (final s in sections)
+        s.copyWith(
+          size: (s.size * kMin).clamp(MapSection.minSize, MapSection.maxSize),
+          labelX: mapX(s.labelX),
+          labelY: mapY(s.labelY),
+          seats: [for (final p in s.seats) p.at(mapX(p.x), mapY(p.y))],
+          plan: mapPlan(s.plan),
+          auto: mapPlan(s.auto),
+        ),
+    ];
+    return (map: PlayerMap(sections: List.unmodifiable(mapped), aspect: target), scale: kMin);
+  }
+
+  /// This map refitted onto a stage [targetAspect] wide to its height.
+  PlayerMap fittedTo(double targetAspect) => fittedFor(targetAspect).map;
+
   /// A seating of [parts] (in the score's order, named by [nameOf]) as [preset] places them:
   /// each instrument found by its name and sound, its players counted from its name ("Horn
   /// 1.2", "Trumpets I–III") and staves, an instrument of several numbered parts (Flute 1, Flute
   /// 2) one section of a seat each; the whole fitted to the stage.
-  static PlayerMap smart(List<ScorePart> parts, {SeatingPreset preset = SeatingPreset.american, String Function(ScorePart)? nameOf}) =>
-      _Seating(parts, preset, nameOf ?? (p) => p.name).map();
+  static PlayerMap smart(
+    List<ScorePart> parts, {
+    SeatingPreset preset = SeatingPreset.american,
+    double aspect = defaultAspect,
+    String Function(ScorePart)? nameOf,
+  }) =>
+      _Seating(parts, preset, aspect.clamp(0.25, 4.0), nameOf ?? (p) => p.name).map();
 
   @override
   bool operator ==(Object other) =>
@@ -1073,9 +1200,10 @@ abstract final class MapColors {
 typedef _Group = ({_Role role, String name, List<PlayerLink?> seats, PlayerLink? link});
 
 class _Seating {
-  _Seating(this.parts, this.preset, this.nameOf);
+  _Seating(this.parts, this.preset, this.aspect, this.nameOf);
   final List<ScorePart> parts;
   final SeatingPreset preset;
+  final double aspect;
   final String Function(ScorePart) nameOf;
 
   /// A dot's width, and the gap between sections side by side, in seats.
@@ -1089,7 +1217,7 @@ class _Seating {
 
   PlayerMap map() {
     final groups = _groups();
-    if (groups.isEmpty) return const PlayerMap();
+    if (groups.isEmpty) return PlayerMap(aspect: aspect);
     List<(_Draft, SeatPlan)> placed() => preset == SeatingPreset.ensemble ? _bow(groups) : _orchestra(groups);
     // Seated again with names as wide as the scale it was fitted at makes them.
     final first = _fitted(placed());
@@ -1128,20 +1256,38 @@ class _Seating {
     return (count: found.length, first: found.first.$1);
   }
 
+  /// Whether [p] looks like a vocal/choir part rather than an instrument with a voice-range word
+  /// ("Alto Flute", "Tenor Trombone", "Alto Saxophone", French "Alto" viola).
+  bool _isVoice(ScorePart p) {
+    final sound = (p.sound ?? '').toLowerCase();
+    if (sound.startsWith('voice.')) return true;
+    if (sound.startsWith('wind.') || sound.startsWith('brass.') || sound.startsWith('strings.')) return false;
+    final n = nameOf(p).toLowerCase();
+    return RegExp(r'soprano|\balto\b|tenor|choir|chorus|mezzo|baritone|\bsatb\b').hasMatch(n) &&
+        !RegExp(r'flute|sax|clarinet|trombone|horn|recorder|tuba|oboe|viola').hasMatch(n);
+  }
+
   /// What [p] is: by its name (and its abbreviation), an instrument's own name before a word
   /// several share ("Contrabass Clarinet" a clarinet, "Bass Trombone" a trombone, "Tubular Bells"
   /// no tuba), else by its sound (a name in a language these patterns don't know), else its family.
   _Role _role(ScorePart p, bool choir) {
-    final name = '${nameOf(p)} ${p.name} ${p.abbreviation}'.toLowerCase(), sound = (p.sound ?? '').toLowerCase();
+    final primary = nameOf(p).toLowerCase();
+    final name = '$primary ${p.name} ${p.abbreviation}'.toLowerCase(), sound = (p.sound ?? '').toLowerCase();
     bool has(String pattern) => RegExp(pattern).hasMatch(name);
     bool sounds(String ids) => RegExp('^(?:$ids)').hasMatch(sound);
     if (has(r'\bsolo\b|soloist')) return _Role.solo;
-    if (sound.startsWith('strings.cello') || has(r'cello|\bvc\b|\bvlc\b')) return _Role.cello;
-    if (sound.startsWith('strings.viola') || has(r'viola|\bvla\b|\bva\b|bratsche')) return _Role.viola;
-    if (sound.startsWith('strings.contrabass')) return _Role.bass;
-    if (sound.startsWith('strings.violin') || has(r'violin|\bvln?\b|violine|\bvl\b')) {
-      final second = has(r'(violin|vln?|violine|vl)\.?\s*(2|ii)\b') || has(r'\bsecond\b|\b2nd\b');
-      final first = has(r'(violin|vln?|violine|vl)\.?\s*(1|i)\b') || has(r'\bfirst\b|\b1st\b');
+    if (sound.startsWith('strings.cello') || has(r'cello|violoncel|\bvc\b|\bvlc\b|大提琴|チェロ')) return _Role.cello;
+    if (sound.startsWith('strings.viola') ||
+        has(r'viola|\bvla\b|\bva\b|bratsche|中提琴|ヴィオラ') ||
+        (sound.startsWith('strings.') && has(r'\balto\b'))) {
+      return _Role.viola;
+    }
+    if (sound.startsWith('strings.contrabass') || sound.startsWith('strings.double-bass') || sound == 'strings.bass') return _Role.bass;
+    if (sound.startsWith('strings.violin') || has(r'violin|violon(?!cell)|\bvlns?\b|\bvl\b|geige|小提琴|ヴァイオリン')) {
+      final secondPat = RegExp(r'(?:^|[\s.,(/\-])(2|ii|2nd|second)(?:$|[\s.,)/\-])|第二|第\s*2|(?:小提琴|ヴァイオリン)\s*(2|ii)\b');
+      final firstPat = RegExp(r'(?:^|[\s.,(/\-])(1|i|1st|first)(?:$|[\s.,)/\-])|第一|第\s*1|(?:小提琴|ヴァイオリン)\s*(1|i)\b');
+      final pSecond = secondPat.hasMatch(primary), pFirst = firstPat.hasMatch(primary);
+      final (second, first) = (pSecond || pFirst) ? (pSecond, pFirst) : (secondPat.hasMatch(name), firstPat.hasMatch(name));
       return second && !first ? _Role.violin2 : _Role.violin1;
     }
     if (has(r'harp(?!sichord)|\bhp\b|\bhrp\b|\barpa\b|harfe')) return _Role.harp;
@@ -1158,7 +1304,9 @@ class _Seating {
     if (has(r'trombone|\btbn?\b|posaune|euphonium')) return _Role.trombone;
     if (has(r'\btub(a|as|en)\b|\btba\b|cimbasso|sousaphone')) return _Role.tuba;
     // After the winds and brass: theirs of that name are no string basses ("Piccolo in D♭" neither).
-    if (has(r'contrabass|double bass|kontrabass|\bcb\b|(?<!\bin\s)\bd\.?b\.?\b|basses')) return _Role.bass;
+    if (has(r'contrab?bass|contrebass|double bass|string bass|kontrabass|\bcb\b|(?<!\bin\s)\bd\.?b\.?\b|basses|低音提琴|倍大提琴|低音大提琴|コントラバス')) {
+      return _Role.bass;
+    }
     if (has(r'timpani|\btimp|pauken')) return _Role.timpani;
     if (p.isUnpitchedPercussion ||
         has(r'percussion|drum|cymbal|triangle|glock|xylo|vibra|marimba|bells|tam-?tam|gong|snare|tambourine|perc\b|chimes|wood ?block')) {
@@ -1207,7 +1355,7 @@ class _Seating {
 
   /// The sections, each with its role, name, the parts it is made of and its seats' links.
   List<_Group> _groups() {
-    final choir = parts.any((p) => RegExp(r'soprano|\balto\b|tenor', caseSensitive: false).hasMatch(nameOf(p)));
+    final choir = parts.any(_isVoice);
     final roles = [for (final p in parts) _role(p, choir)];
     // Violins unnumbered: the first is the firsts, the next the seconds.
     if (!roles.contains(_Role.violin2)) {
@@ -1313,18 +1461,20 @@ class _Seating {
     front.sort((a, b) => order.indexOf(a.role).compareTo(order.indexOf(b.role)));
     final total = front.fold(0, (n, g) => n + g.seats.length);
     const spread = math.pi - 2 * edge;
-    final r0 = math.max(3.6, total * SeatPlan.ringPitch / (2.6 * spread) - 0.8);
+    final aisle = front.length > 1 ? 0.055 * math.pi : 0.0;
+    final usable = math.max(0.3 * math.pi, spread - aisle * math.max(0, front.length - 1));
+    final r0 = math.max(4.0, total * SeatPlan.ringPitch / (2.6 * usable) - 0.6);
     var angle = edge, back = front.isEmpty ? 1.5 : r0;
     for (final g in front) {
-      final width = spread * g.seats.length / total, plan = _plan(SeatPlanKind.sector, radius: r0, from: angle, to: angle + width);
+      final width = usable * g.seats.length / total, plan = _plan(SeatPlanKind.sector, radius: r0, from: angle, to: angle + width);
       add(g, plan);
       back = math.max(back, _reach(plan, g.seats.length));
-      angle += width;
+      angle += width + aisle;
     }
 
     // At the sides, just outside the fan: the basses behind the cellos (the right; the left in a
     // European seating), the harp and keyboards on the other side; their names beyond them.
-    final sideR = back + 1.1;
+    final sideR = back + 1.9;
     var sides = 0.0;
     for (final (k, list) in [of({_Role.bass}), of({_Role.harp, _Role.keyboard})].indexed) {
       final right = (k == 0) != european;
@@ -1333,7 +1483,7 @@ class _Seating {
         final width = math.max(1.6, (g.seats.length / 2 + 0.5) * SeatPlan.ringPitch) / sideR;
         final (from, to) = right ? (math.pi - a - width, math.pi - a) : (a, a + width);
         add(g, _plan(SeatPlanKind.sector, radius: sideR, from: from, to: to, behind: true));
-        a += width + 0.25 / sideR;
+        a += width + 0.35 / sideR;
       }
       sides = math.max(sides, a - edge);
     }
@@ -1341,11 +1491,18 @@ class _Seating {
     // Rows behind, gently curved (about a point in front of the conductor), each a few sections
     // side by side, centred, pushed back where their ends would meet what is at the sides; each
     // name in front of its section.
-    var r = back + 1.8;
+    var r = back + 2.0;
     final flat = back * 0.9, sideAngle = edge + sides + 0.04 * math.pi;
-    final sideX = sides == 0 ? double.infinity : sideR * math.cos(sideAngle) - 0.6, sideTop = -(sideR + 2.4) * math.sin(sideAngle);
+    final sideX = sides == 0 ? double.infinity : sideR * math.cos(sideAngle) - 0.6, sideTop = -(sideR + 2.8) * math.sin(sideAngle);
     void row(List<_Group> sections, {int Function(int count)? across, bool behind = false}) {
       if (sections.isEmpty) return;
+      // On portrait stages, split wide rows into two balanced rows so sections stay legible.
+      if (aspect < 0.85 && sections.length > 2) {
+        final mid = (sections.length + 1) ~/ 2;
+        row(sections.sublist(0, mid), across: across, behind: behind);
+        row(sections.sublist(mid), across: across, behind: behind);
+        return;
+      }
       final widths = [
         for (final g in sections) math.max((across?.call(g.seats.length) ?? g.seats.length) * SeatPlan.pitch, _nameWidth(g.name)),
       ];
@@ -1395,8 +1552,9 @@ class _Seating {
     const between = 2.4, spread = 0.84 * math.pi;
     final widths = [for (final g in groups) math.max(g.seats.length * SeatPlan.pitch, _nameWidth(g.name))];
     final total = widths.fold(0.0, (a, b) => a + b) + _gap * (groups.length - 1);
-    // As many bows as hold them, each from a quarter of the stage's height back.
-    final bows = (total / 17).ceil().clamp(1, 6);
+    // As many bows as hold them, scaled for the stage's aspect ratio.
+    final perBow = 17 * (aspect / PlayerMap.defaultAspect).clamp(0.55, 1.25);
+    final bows = (total / perBow).ceil().clamp(1, 6);
     final r0 = math.max(2.6, (total / spread - between * bows * (bows - 1) / 2) / bows);
     final out = <(_Draft, SeatPlan)>[];
     var next = 0;
@@ -1426,7 +1584,8 @@ class _Seating {
   /// planned, up to [stretch] times, where the stage is (the dots stay round), its dots never
   /// bigger than a few players' worth; then names that would overlap moved apart.
   PlayerMap _fitted(List<(_Draft, SeatPlan)> placed) {
-    const aspect = PlayerMap.defaultAspect, margin = 0.06, stretch = 1.6, biggest = 0.07;
+    const margin = 0.06, stretch = 1.2, biggest = 0.07;
+    final sx = PlayerMap._sx(aspect), sy = PlayerMap._sy(aspect);
     var x0 = double.infinity, x1 = double.negativeInfinity, y0 = double.infinity, y1 = double.negativeInfinity;
     for (final (d, plan) in placed) {
       for (final p in plan.places(d.seats.length)) {
@@ -1437,7 +1596,7 @@ class _Seating {
       }
     }
     final cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
-    var kx = (1 - 2 * margin) * aspect / math.max(1e-6, x1 - x0), ky = (1 - 2 * margin) / math.max(1e-6, y1 - y0);
+    var kx = (1 - 2 * margin) * sx / math.max(1e-6, x1 - x0), ky = (1 - 2 * margin) * sy / math.max(1e-6, y1 - y0);
     kx = math.min(kx, ky * stretch);
     ky = math.min(ky, kx * stretch);
     List<MapSection> at(double kx, double ky) {
@@ -1446,10 +1605,10 @@ class _Seating {
         for (final (d, plan) in placed)
           () {
             final stage = SeatPlan(plan.kind,
-                x: 0.5 + (plan.x - cx) * kx / aspect,
-                y: 0.5 + (plan.y - cy) * ky,
-                unitX: kx / aspect,
-                unitY: ky,
+                x: 0.5 + (plan.x - cx) * kx / sx,
+                y: 0.5 + (plan.y - cy) * ky / sy,
+                unitX: kx / sx,
+                unitY: ky / sy,
                 radius: plan.radius,
                 from: plan.from,
                 to: plan.to,
@@ -1468,8 +1627,9 @@ class _Seating {
     for (var round = 0; round < 6; round++) {
       var a0 = double.infinity, a1 = double.negativeInfinity, b0 = double.infinity, b1 = double.negativeInfinity;
       for (final s in sections) {
-        final w = SeatPlan.labelHalfWidth(s.name, aspect), h = SeatPlan.labelHalfHeight;
-        for (final (x, y, hw, hh) in [for (final p in s.seats) (p.x, p.y, s.size / 2 / aspect, s.size / 2), (s.labelX, s.labelY, w, h)]) {
+        final w = SeatPlan.labelHalfWidth(s.name, aspect), h = SeatPlan.labelHalfHeightOf(aspect);
+        final rx = PlayerMap.dotRadiusX(s.size, aspect), ry = PlayerMap.dotRadiusY(s.size, aspect);
+        for (final (x, y, hw, hh) in [for (final p in s.seats) (p.x, p.y, rx, ry), (s.labelX, s.labelY, w, h)]) {
           a0 = math.min(a0, x - hw);
           a1 = math.max(a1, x + hw);
           b0 = math.min(b0, y - hh);
@@ -1494,7 +1654,7 @@ class _Seating {
 
     // Names that would overlap moved apart sideways, the shorter way.
     final labels = [for (final s in sections) (x: s.labelX, y: s.labelY)];
-    final halves = [for (final s in sections) (w: SeatPlan.labelHalfWidth(s.name, aspect), h: SeatPlan.labelHalfHeight)];
+    final halves = [for (final s in sections) (w: SeatPlan.labelHalfWidth(s.name, aspect), h: SeatPlan.labelHalfHeightOf(aspect))];
     for (var round = 0; round < 60; round++) {
       var moved = false;
       for (var a = 0; a < labels.length; a++) {
@@ -1510,7 +1670,13 @@ class _Seating {
       }
       if (!moved) break;
     }
-    return PlayerMap(sections: List.unmodifiable([for (final (i, s) in sections.indexed) s.copyWith(labelX: labels[i].x, labelY: labels[i].y)]));
+    double kept(double x, double w) => 1 - 2 * margin > 2 * w ? x.clamp(margin + w, 1 - margin - w) : x.clamp(0.0, 1.0);
+    return PlayerMap(
+      aspect: aspect,
+      sections: List.unmodifiable([
+        for (final (i, s) in sections.indexed) s.copyWith(labelX: kept(labels[i].x, halves[i].w), labelY: labels[i].y.clamp(0.0, 1.0)),
+      ]),
+    );
   }
 }
 

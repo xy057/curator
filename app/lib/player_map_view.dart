@@ -30,8 +30,9 @@ export 'player_map_paint.dart';
 /// menu makes one by a smart seating, imports one (`.cpm`), exports it, or removes it, each an
 /// Undo step.
 class PlayerMapPanel extends StatelessWidget {
-  const PlayerMapPanel({super.key, required this.controller});
+  const PlayerMapPanel({super.key, required this.controller, this.aspectRatio});
   final EditorController controller;
+  final double? aspectRatio;
 
   @override
   Widget build(BuildContext context) => Material(
@@ -66,7 +67,7 @@ class PlayerMapPanel extends StatelessWidget {
             builder: (context, pulses) => RepaintBoundary(
               child: CustomPaint(
                 size: Size.infinite,
-                painter: PlayerMapPainter(map: map, pulses: pulses, time: controller.playback.time, textDirection: Directionality.of(context)),
+                painter: PlayerMapPainter(map: map, pulses: pulses, time: controller.playback.time, aspect: aspectRatio, textDirection: Directionality.of(context)),
               ),
             ),
           ),
@@ -217,7 +218,8 @@ class PlayerMapEditor extends StatefulWidget {
 }
 
 class _PlayerMapEditorState extends State<PlayerMapEditor> with DiscardGuard<PlayerMapEditor> {
-  late PlayerMap _map = widget.map;
+  late final PlayerMap _initial = widget.map.fittedTo(c.videoAspect);
+  late PlayerMap _map = _initial;
   final _undo = <PlayerMap>[], _redo = <PlayerMap>[];
   int? _section, _seat;
   _Mode _mode = _Mode.sections;
@@ -349,7 +351,7 @@ class _PlayerMapEditorState extends State<PlayerMapEditor> with DiscardGuard<Pla
   }
 
   @override
-  bool get losesWork => _map != widget.map;
+  bool get losesWork => _map != _initial;
 
   Future<void> _cancel() async {
     if (left) return;
@@ -357,7 +359,7 @@ class _PlayerMapEditorState extends State<PlayerMapEditor> with DiscardGuard<Pla
     if (await askToDiscard() && mounted) discard();
   }
 
-  void _done() => leave(_map == widget.map ? null : _map);
+  void _done() => leave(_map == _initial ? null : _map);
 
   // MARK: Pointer
 
@@ -621,6 +623,7 @@ class _PlayerMapEditorState extends State<PlayerMapEditor> with DiscardGuard<Pla
                     map: _map,
                     pulses: pulses,
                     time: c.playback.time,
+                    aspect: _map.aspect,
                     selected: _section,
                     selectedSeat: _mode == _Mode.players ? _seat : null,
                     hollow: true,
