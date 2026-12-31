@@ -282,6 +282,12 @@ void main() {
         expect(doc.modules, isEmpty);
       }
 
+      // Curation._normalize canonicalizes unsorted/duplicate hiddenStaves before merging.
+      {
+        final norm = Curation(const ['A'])..setLane('A', const [Region(0, 4, hiddenStaves: [2, 1, 1]), Region(4, 8, hiddenStaves: [1, 2])]);
+        expect(norm.lane('A'), [const Region(0, 8, hiddenStaves: [1, 2])]);
+      }
+
       // Edge-case invariants: SeatPlan.label(0) and narrow even-count rows/bows stay finite;
       // 2-piano ensemble, long-named american seating, and lone full-semicircle Violins II stay
       // finite, JSON round-trippable, and label-clear.
