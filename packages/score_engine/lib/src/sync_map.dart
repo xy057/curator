@@ -73,8 +73,7 @@ class SyncMap extends ChangeNotifier implements ScoreTimeline {
   SyncMap({required List<double> measureStarts, required this.defaultTempo, double leadIn = 0, BeatGrid? beats})
       : measureStarts = List.unmodifiable(measureStarts),
         beats = beats ?? BeatGrid(measureStarts),
-        // ignore: prefer_initializing_formals
-        _leadIn = leadIn {
+        _leadIn = leadIn.isFinite ? math.max(0.0, leadIn) : 0.0 {
     _derive();
   }
 
@@ -313,6 +312,7 @@ class SyncMap extends ChangeNotifier implements ScoreTimeline {
 
   /// Adds an anchor (or a warp) at its time, replacing any that would cross it.
   void addAnchor(SyncAnchor anchor) {
+    if (!_valid(anchor)) return;
     final anchors = [
       for (final a in _anchors)
         if ((a.seconds - anchor.seconds).abs() > 1e-9) a,
@@ -395,7 +395,9 @@ class SyncMap extends ChangeNotifier implements ScoreTimeline {
   /// that one went on from; one that doesn't is dropped.
   List<SyncAnchor> _fitted(List<SyncAnchor> anchors, {int? keep}) {
     final out = <SyncAnchor>[];
-    final k = keep ?? anchors.indexWhere(_valid);
+    final k = keep != null && keep >= 0 && keep < anchors.length && _valid(anchors[keep])
+        ? keep
+        : anchors.indexWhere(_valid);
     if (k < 0) return const [];
     var next = anchors[k];
     for (var j = k - 1; j >= 0; j--) {
@@ -419,9 +421,13 @@ class SyncMap extends ChangeNotifier implements ScoreTimeline {
 
   bool _inScore(double q) => q >= -1e-9 && q <= totalQuarters + 1e-9;
 
-  /// Inside the score, and a warp jumps somewhere else.
+  /// Inside the score, finite non-negative time, and a warp jumps somewhere else.
   bool _valid(SyncAnchor a) =>
-      _inScore(a.quarter) && (a.jumpTo == null || (_inScore(a.jumpTo!) && (a.jumpTo! - a.quarter).abs() >= 1e-6));
+      a.seconds.isFinite &&
+      a.seconds >= -1e-9 &&
+      a.quarter.isFinite &&
+      _inScore(a.quarter) &&
+      (a.jumpTo == null || (a.jumpTo!.isFinite && _inScore(a.jumpTo!) && (a.jumpTo! - a.quarter).abs() >= 1e-6));
 
   /// [a] comes after [before] in time, and further on in the score than [before] went on from.
   static bool _follows(SyncAnchor a, SyncAnchor before) =>
@@ -517,7 +523,7 @@ class SyncMap extends ChangeNotifier implements ScoreTimeline {
   /// Replaces every anchor and the lead-in (opening a project, or Undo). Anchors out of
   /// order are dropped (see [_fitted]).
   void load(List<SyncAnchor> anchors, {double leadIn = 0}) {
-    _leadIn = leadIn;
+    _leadIn = leadIn.isFinite ? math.max(0.0, leadIn) : 0.0;
     _anchors = _fitted([...anchors]..sort((a, b) => a.seconds.compareTo(b.seconds)));
     _changed();
   }

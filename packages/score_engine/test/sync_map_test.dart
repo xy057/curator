@@ -172,6 +172,27 @@ void main() {
       ],
     });
     expect(split.spanOf('s'), (start: 1.0, end: 8.0));
+
+    // Invalid anchors and non-finite/negative leadIn are rejected or sanitized.
+    {
+      final guarded = map()..load(const [SyncAnchor(0, 0), SyncAnchor(64, 32)]);
+      final initial = guarded.anchors;
+      for (final bad in const [
+        SyncAnchor(4, -5),
+        SyncAnchor(4, double.nan),
+        SyncAnchor(4, double.infinity),
+        SyncAnchor(999, 5),
+        SyncAnchor(8, 5, jumpTo: 8),
+        SyncAnchor(8, 5, jumpTo: 999),
+      ]) {
+        guarded.addAnchor(bad);
+      }
+      expect(guarded.anchors, initial);
+      guarded.load(const [], leadIn: double.nan);
+      expect((guarded.leadIn, guarded.startSeconds), (0.0, 0.0));
+      guarded.load(const [], leadIn: -3);
+      expect((guarded.leadIn, guarded.startSeconds), (0.0, 0.0));
+    }
   });
 }
 
