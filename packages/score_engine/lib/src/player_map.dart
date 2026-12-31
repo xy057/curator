@@ -218,18 +218,39 @@ class SeatPlan {
           if (b.lo <= d + 1e-9 && b.hi > d) d = b.hi;
         }
         // Never cross past the conductor (0, 0) to the opposite side.
-        if (!behind) d = math.min(d, math.max(0.0, r - 0.3));
-        at = (x: ax0 + ux * d, y: ay0 + uy * d);
+        final limit = math.max(0.0, r - 0.3);
+        if (!behind && d > limit) {
+          final lx = ax0 + ux * limit, ly = ay0 + uy * limit;
+          final hits = all.any((p) => (p.x - lx).abs() < hw + rx && (p.y - ly).abs() < hh + ry);
+          if (hits) {
+            final low = all.fold(double.negativeInfinity, (y, p) => math.max(y, p.y));
+            at = (x: 0.0, y: (low.isFinite ? low : 0.0) + ry + hh);
+          } else {
+            at = (x: lx, y: ly);
+          }
+        } else {
+          if (!behind) d = math.min(d, limit);
+          at = (x: ax0 + ux * d, y: ay0 + uy * d);
+        }
       }
     } else {
       // Under the row's middle (over it, behind), clear of its seats under (over) the name.
       final these = [for (final p in all) if (p.row == row) p];
-      final mx = (these.first.x + these.last.x) / 2;
-      var edge = behind ? double.infinity : double.negativeInfinity;
-      for (final p in all) {
-        if ((p.x - mx).abs() < hw + rx) edge = behind ? math.min(edge, p.y) : math.max(edge, p.y);
+      if (these.isEmpty) {
+        at = (x: 0.0, y: behind ? -ry - hh : ry + hh);
+      } else {
+        final mx = (these.first.x + these.last.x) / 2;
+        var edge = behind ? double.infinity : double.negativeInfinity;
+        var fallback = behind ? double.infinity : double.negativeInfinity;
+        for (final p in these) {
+          fallback = behind ? math.min(fallback, p.y) : math.max(fallback, p.y);
+        }
+        for (final p in all) {
+          if ((p.x - mx).abs() < hw + rx) edge = behind ? math.min(edge, p.y) : math.max(edge, p.y);
+        }
+        if (!edge.isFinite) edge = fallback;
+        at = (x: mx, y: behind ? edge - ry - hh : edge + ry + hh);
       }
-      at = (x: mx, y: behind ? edge - ry - hh : edge + ry + hh);
     }
     return (x: x + at.x * unitX, y: y + at.y * unitY);
   }
@@ -1507,12 +1528,18 @@ class _Seating {
         for (final g in sections) math.max((across?.call(g.seats.length) ?? g.seats.length) * SeatPlan.pitch, _nameWidth(g.name)),
       ];
       final width = widths.fold(0.0, (a, b) => a + b) + _gap * (sections.length - 1);
+      if (sections.length > 1 && width / (r + flat) > 0.92 * math.pi) {
+        final mid = (sections.length + 1) ~/ 2;
+        row(sections.sublist(0, mid), across: across, behind: behind);
+        row(sections.sublist(mid), across: across, behind: behind);
+        return;
+      }
       for (var k = 0; k < 60; k++) {
         final radius = r + flat, half = math.min(0.48 * math.pi, width / radius / 2);
         if (radius * math.sin(half) <= sideX || flat - radius * math.cos(half) < sideTop) break;
         r += 0.5;
       }
-      final radius = r + flat;
+      final radius = math.max(r + flat, width / (0.92 * math.pi));
       var t = math.pi / 2 - width / radius / 2, deepest = 0;
       for (final (k, g) in sections.indexed) {
         final n = across?.call(g.seats.length);
@@ -1570,11 +1597,12 @@ class _Seating {
         used += widths[next++];
       }
       // Centred about the middle of the back, as many radians as its sections take.
-      var t = math.pi / 2 - used / r / 2;
+      final bowR = math.max(r, used / (0.92 * math.pi));
+      var t = math.pi / 2 - used / bowR / 2;
       for (final k in these) {
         final g = groups[k];
-        out.add((_Draft(g.name, _colorOf(g.role), g.link, g.seats), _plan(SeatPlanKind.bow, radius: r, mid: t + widths[k] / r / 2)));
-        t += (widths[k] + _gap) / r;
+        out.add((_Draft(g.name, _colorOf(g.role), g.link, g.seats), _plan(SeatPlanKind.bow, radius: bowR, mid: t + widths[k] / bowR / 2)));
+        t += (widths[k] + _gap) / bowR;
       }
     }
     return out;
@@ -1636,10 +1664,11 @@ class _Seating {
           b1 = math.max(b1, y + hh);
         }
       }
-      final f = math.min((1 - 2 * margin) / (a1 - a0), (1 - 2 * margin) / (b1 - b0));
+      final f = math.min((1 - 2 * margin) / math.max(1e-6, a1 - a0), (1 - 2 * margin) / math.max(1e-6, b1 - b0));
       // A few players aren't blown up to fill the stage.
       final most = biggest / _dot / math.min(kx, ky);
       final g = math.min(f, most);
+      if (!g.isFinite || g <= 1e-4) break;
       if ((g - 1).abs() < 0.01) {
         sections = [for (final s in sections) s.moved(0.5 - (a0 + a1) / 2, 0.5 - (b0 + b1) / 2)];
         break;

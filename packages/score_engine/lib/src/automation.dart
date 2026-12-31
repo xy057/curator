@@ -78,13 +78,15 @@ class StepLane<T> {
   static List<AutoStretch<T>> _tidy<T>(Iterable<AutoStretch<T>> list) {
     var kept = <AutoStretch<T>>[];
     for (final s in list) {
-      if (!s.start.isFinite || !s.end.isFinite || s.end - s.start < minLength) continue;
+      if (!s.start.isFinite || !s.end.isFinite || s.start < 0 || s.end - s.start < minLength) continue;
+      final fade = s.fade.isFinite ? s.fade.clamp(0.0, AutoStretch.maxFade) : AutoStretch.defaultFade;
+      final clean = fade == s.fade ? s : s.withFade(fade);
       kept = [
         for (final k in kept) ...[
-          if (k.start < s.start - minLength) k.withBounds(k.start, math.min(k.end, s.start)),
-          if (k.end > s.end + minLength) k.withBounds(math.max(k.start, s.end), k.end),
+          if (k.start < clean.start - minLength) k.withBounds(k.start, math.min(k.end, clean.start)),
+          if (k.end > clean.end + minLength) k.withBounds(math.max(k.start, clean.end), k.end),
         ],
-        s,
+        clean,
       ];
     }
     return kept..sort((a, b) => a.start.compareTo(b.start));
@@ -148,7 +150,7 @@ class StepLane<T> {
           if (from is! num || to is! num || !from.isFinite || !to.isFinite || from < 0 || to <= from) {
             throw FormatException('$at is not a stretch of the score.');
           }
-          if (fade is! num || fade < 0 || fade > AutoStretch.maxFade) throw FormatException('$at.fade is out of range.');
+          if (fade is! num || !fade.isFinite || fade < 0 || fade > AutoStretch.maxFade) throw FormatException('$at.fade is out of range.');
           return AutoStretch(from.toDouble(), to.toDouble(), target.decode(item['value'], '$at.value'), fade: fade.toDouble());
         }(),
     ]);
@@ -335,7 +337,9 @@ class CurveLane {
       for (final (i, item) in list.indexed)
         () {
           final at = '$where.points[$i]';
-          if (item is! Map || item['at'] is! num || item['value'] is! num) throw FormatException('$at is not a point.');
+          if (item is! Map || item['at'] is! num || item['value'] is! num || !(item['at'] as num).isFinite || !(item['value'] as num).isFinite) {
+            throw FormatException('$at is not a point.');
+          }
           final shape = switch (item['shape']) {
             null => CurveShape.linear,
             final String name => CurveShape.values.asNameMap()[name] ?? (throw FormatException('$at.shape "$name" is unknown.')),

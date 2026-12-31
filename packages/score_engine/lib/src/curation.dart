@@ -417,7 +417,11 @@ class Curation extends ChangeNotifier {
   /// [regions] sorted, and those that overlap or meet made one; but of two that leave out
   /// different staves, the later one only goes on past the earlier one's end, meeting it.
   static List<Region> _normalize(List<Region> regions) {
-    final sorted = regions.where((r) => r.length > 1e-6).toList()..sort((a, b) => a.start.compareTo(b.start));
+    final sorted = [
+      for (final r in regions)
+        if (r.length > 1e-6)
+          r.hiddenStaves.length > 1 && !_sortedUnique(r.hiddenStaves) ? r.withHiddenStaves(r.hiddenStaves) : r,
+    ]..sort((a, b) => a.start.compareTo(b.start));
     final merged = <Region>[];
     for (final r in sorted) {
       final last = merged.lastOrNull;
@@ -430,6 +434,13 @@ class Curation extends ChangeNotifier {
       }
     }
     return List.unmodifiable(merged);
+  }
+
+  static bool _sortedUnique(List<int> list) {
+    for (var i = 1; i < list.length; i++) {
+      if (list[i] <= list[i - 1]) return false;
+    }
+    return true;
   }
 
   // MARK: Joined lanes
