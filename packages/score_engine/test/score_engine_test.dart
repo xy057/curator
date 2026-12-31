@@ -269,6 +269,43 @@ void main() {
       // A name is as wide as its characters are drawn: a Chinese one about twice a Latin one's.
       expect([SeatPlan.labelEms('第一小提琴'), SeatPlan.labelEms('Viola')], [5, closeTo(2.9, 1e-9)]);
 
+      // Edge-case invariants: SeatPlan.label(0) and narrow even-count rows/bows stay finite;
+      // 2-piano ensemble, long-named american seating, and lone full-semicircle Violins II stay
+      // finite, JSON round-trippable, and label-clear.
+      {
+        for (final kind in SeatPlanKind.values) {
+          final p = SeatPlan(kind, x: 0.5, y: 0.5, unitX: 0.05, unitY: 0.05, radius: 3, from: 0.1, to: 1.0, across: 2);
+          final l0 = p.label(0, name: 'Test', size: 0.05, aspect: 16 / 9);
+          expect(l0.x.isFinite && l0.y.isFinite, isTrue, reason: '$kind count=0');
+        }
+        for (final kind in [SeatPlanKind.rows, SeatPlanKind.bow]) {
+          final p = SeatPlan(kind, x: 0.5, y: 0.5, unitX: 0.2, unitY: 0.2, radius: 2, across: 2);
+          final l = p.label(2, name: '', size: 0.015, aspect: 16 / 9);
+          expect(l.x.isFinite && l.y.isFinite, isTrue, reason: '$kind empty label between two seats');
+        }
+        for (final asp in [16 / 9, 4.0]) {
+          final duo = PlayerMap.smart([part('P0', 'Piano', 2), part('P1', 'Piano')], preset: SeatingPreset.ensemble, aspect: asp);
+          expect(PlayerMap.fromJson(duo.toJson(), 'map').sections, hasLength(duo.sections.length));
+        }
+        final longNames = PlayerMap.smart([for (var i = 0; i < 6; i++) part('P$i', '${'A' * 60} $i')], preset: SeatingPreset.american, aspect: 0.85);
+        for (final s in longNames.sections) {
+          expect(s.plan!.mid, inInclusiveRange(-7.0, 7.0));
+        }
+        expect(PlayerMap.fromJson(longNames.toJson(), 'map').sections, hasLength(longNames.sections.length));
+        final soloStrings = PlayerMap.smart([
+          part('P0', 'Flute 2', 2), part('P1', 'Horn in F 1-4'), part('P2', 'Piano'), part('P3', 'Contrabassoon'),
+          part('P4', 'Trombone 1-3'), part('P5', 'Horn in F 1-4'), part('P6', 'Soprano'), part('P7', 'Tenor Trombone'),
+          part('P8', 'Violins II'), part('P9', 'Tuba'), part('P10', 'Percussion'), part('P11', 'Horn in F 1-4'),
+          part('P12', 'Horn in F 1-4', 2), part('P13', 'Piccolo'),
+        ], preset: SeatingPreset.european, aspect: 0.856);
+        final vln2 = soloStrings.sections.firstWhere((s) => s.name == 'Violins II');
+        final hw = SeatPlan.labelHalfWidth(vln2.name, soloStrings.aspect), hh = SeatPlan.labelHalfHeightOf(soloStrings.aspect);
+        final rx = PlayerMap.dotRadiusX(vln2.size, soloStrings.aspect), ry = PlayerMap.dotRadiusY(vln2.size, soloStrings.aspect);
+        for (final seat in vln2.seats) {
+          expect((seat.x - vln2.labelX).abs() < hw + rx && (seat.y - vln2.labelY).abs() < hh + ry, isFalse, reason: 'Violins II label clear of its seats');
+        }
+      }
+
       final text = seated.encode();
       expect(PlayerMap.decode(text).encode(), text);
       expect(() => PlayerMap.decode('{"format": "something else"}'), throwsFormatException);
