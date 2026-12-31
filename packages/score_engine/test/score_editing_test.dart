@@ -617,6 +617,16 @@ void main() {
         }
         slurred.deleteBars(0, 1);
         expect('<slur '.allMatches(slurred.toMusicXML()).length, 2);
+
+        // addBars -> undo -> redo preserves inter-measure whitespace byte-for-byte.
+        final spaced = EditableScore.parse(flutePianoScore);
+        final beforeAdd = spaced.toMusicXML();
+        spaced.addBars(1, 1);
+        final afterAdd = spaced.toMusicXML();
+        spaced.undo();
+        expect(spaced.toMusicXML(), beforeAdd);
+        spaced.redo();
+        expect(spaced.toMusicXML(), afterAdd);
       }
 
       for (final c in longChunks) {

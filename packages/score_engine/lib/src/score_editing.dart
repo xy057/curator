@@ -1402,6 +1402,7 @@ class EditableScore {
     if (_editing) return change();
     _editing = true;
     final bars = [for (final p in parts) List.of(p._measures)], divisions = [for (final p in parts) p.divisions];
+    final children = [for (final p in parts) List<XmlNode>.of(p.element.children)];
     final originBefore = List.of(_origin);
     final changedBefore = {..._changed}, changedFromBefore = _changedFrom;
     _editTouched = <int>{};
@@ -1410,7 +1411,7 @@ class EditableScore {
       return change();
     } catch (_) {
       failed = true;
-      final rollback = _stepBackTo(bars, divisions, touched: null, origin: originBefore);
+      final rollback = _stepBackTo(bars, divisions, children: children, touched: null, origin: originBefore);
       if (rollback != null) _take(rollback);
       _changed
         ..clear()
@@ -1424,7 +1425,7 @@ class EditableScore {
       if (!failed) {
         final originChanged = _origin.length != originBefore.length ||
             [for (var i = 0; i < _origin.length; i++) _origin[i] != originBefore[i]].any((x) => x);
-        final step = _stepBackTo(bars, divisions, touched: touched, origin: originChanged ? originBefore : null);
+        final step = _stepBackTo(bars, divisions, children: children, touched: touched, origin: originChanged ? originBefore : null);
         if (step != null) {
           _undo.add(step);
           _redo.clear();
@@ -1436,13 +1437,14 @@ class EditableScore {
 
   /// What takes the score back to [bars] (each part's, as they were): the bars that differ, or
   /// all of a part's when it has more or fewer now. Null: nothing differs.
-  _Step? _stepBackTo(List<List<XmlElement>> bars, List<int> divisions, {Set<int>? touched, List<int?>? origin}) {
-    final whole = <List<XmlElement>?>[], some = <Map<int, XmlElement>>[];
+  _Step? _stepBackTo(List<List<XmlElement>> bars, List<int> divisions, {List<List<XmlNode>>? children, Set<int>? touched, List<int?>? origin}) {
+    final whole = <List<XmlElement>?>[], wholeChildren = <List<XmlNode>?>[], some = <Map<int, XmlElement>>[];
     var any = false;
     for (final (i, p) in parts.indexed) {
       final now = p._measures, was = bars[i];
       if (now.length != was.length) {
         whole.add(was);
+        wholeChildren.add(children?[i]);
         some.add(const {});
         any = true;
         continue;
@@ -1452,10 +1454,11 @@ class EditableScore {
           if (!identical(now[m], was[m])) m: was[m],
       };
       whole.add(null);
+      wholeChildren.add(null);
       some.add(differ);
       any = any || differ.isNotEmpty;
     }
-    return any ? _Step(whole, some, divisions, touched: touched, origin: origin) : null;
+    return any ? _Step(whole, wholeChildren, some, divisions, touched: touched, origin: origin) : null;
   }
 
   void undo() {
@@ -1488,6 +1491,8 @@ class EditableScore {
       }
       if (all != null) {
         back.whole[i] = List.of(now);
+        final prevChildren = List<XmlNode>.of(p.element.children);
+        back.children[i] = prevChildren;
         // Bars that differ are written again in the engraving.
         for (var m = 0; m < math.max(now.length, all.length); m++) {
           if (m >= now.length || m >= all.length) {
@@ -1496,8 +1501,22 @@ class EditableScore {
             _barReplaced(m, now[m], all[m]);
           }
         }
-        p.element.children.clear();
-        p.element.children.addAll(all);
+        final savedChildren = step.children[i];
+        if (savedChildren != null) {
+          p.element.children
+            ..clear()
+            ..addAll(savedChildren);
+        } else {
+          var next = 0;
+          final rebuilt = [
+            for (final node in prevChildren)
+              if (node is XmlElement && node.name.local == 'measure' && next < all.length) all[next++] else node,
+            for (; next < all.length; next++) all[next],
+          ];
+          p.element.children
+            ..clear()
+            ..addAll(rebuilt);
+        }
         now
           ..clear()
           ..addAll(all);
@@ -1529,7 +1548,7 @@ class EditableScore {
   }
 
   _Step _stepBackToNow({Set<int>? touched, List<int?>? origin}) =>
-      _Step([for (final _ in parts) null], [for (final _ in parts) const {}], [for (final p in parts) p.divisions], touched: touched, origin: origin);
+      _Step([for (final _ in parts) null], [for (final _ in parts) null], [for (final _ in parts) const {}], [for (final p in parts) p.divisions], touched: touched, origin: origin);
 
   void _markFrom(int m) => _changedFrom = _changedFrom == null ? m : math.min(_changedFrom!, m);
 
@@ -4735,8 +4754,9 @@ typedef _Span = ({String key, bool starts, int time, int index, int staff});
 /// ([touched], so rescaled-only bars are not re-engraved on Undo/Redo), and the bar-origin list
 /// before the edit when bar count changed ([origin]).
 class _Step {
-  _Step(this.whole, this.bars, this.divisions, {this.touched, this.origin});
+  _Step(this.whole, this.children, this.bars, this.divisions, {this.touched, this.origin});
   final List<List<XmlElement>?> whole;
+  final List<List<XmlNode>?> children;
   final List<Map<int, XmlElement>> bars;
   final List<int> divisions;
   final Set<int>? touched;
