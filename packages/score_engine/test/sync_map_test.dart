@@ -193,6 +193,24 @@ void main() {
       guarded.load(const [], leadIn: -3);
       expect((guarded.leadIn, guarded.startSeconds), (0.0, 0.0));
     }
+
+    // StepLane drops negative-start stretches and sanitizes fade; fromJson rejects non-finite fade/at.
+    {
+      const target = _Level();
+      final lane = StepLane(target, const [AutoStretch(-1, 2, 1.0, fade: double.nan), AutoStretch(0, 4, 2.0, fade: 99)]);
+      expect(lane.stretches, [const AutoStretch(0, 4, 2.0, fade: AutoStretch.maxFade)]);
+      expect(StepLane.fromJson(target, lane.toJson(), 'lane'), lane);
+      for (final bad in [double.nan, double.infinity]) {
+        expect(
+          () => StepLane.fromJson(target, {'kind': 'steps', 'stretches': [{'from': 0, 'to': 4, 'value': 1.0, 'fade': bad}]}, 'lane'),
+          throwsFormatException,
+        );
+      }
+      expect(
+        () => CurveLane.fromJson(target, {'kind': 'curve', 'points': [{'at': double.nan, 'value': 1.0}]}, 'lane'),
+        throwsFormatException,
+      );
+    }
   });
 }
 
