@@ -90,7 +90,9 @@ abstract final class CuraData {
     }
     final out = StringBuffer();
     for (final line in heading) {
-      out.writeln('# $line'.trimRight());
+      for (final part in line.split(RegExp(r'\r\n|\r|\n'))) {
+        out.writeln('# $part'.trimRight());
+      }
     }
     _fields(out, fields, 0);
     for (final m in modules) {

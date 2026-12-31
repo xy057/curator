@@ -275,6 +275,13 @@ void main() {
         expect(ScoreForm([const BarForm(backward: 2, endings: {2}, endingStart: true)]).passes(const [0, 4]), [const ScorePass(0, 4)]);
       }
 
+      // CuraData.write comments every line of a heading containing embedded newlines.
+      {
+        final doc = CuraData.read(CuraData.write({'ok': 1}, heading: ['a\nmodule evil version 1', 'b\rc']));
+        expect(doc.fields, {'ok': 1});
+        expect(doc.modules, isEmpty);
+      }
+
       // Edge-case invariants: SeatPlan.label(0) and narrow even-count rows/bows stay finite;
       // 2-piano ensemble, long-named american seating, and lone full-semicircle Violins II stay
       // finite, JSON round-trippable, and label-clear.
