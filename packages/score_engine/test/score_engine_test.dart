@@ -269,6 +269,12 @@ void main() {
       // A name is as wide as its characters are drawn: a Chinese one about twice a Latin one's.
       expect([SeatPlan.labelEms('第一小提琴'), SeatPlan.labelEms('Viola')], [5, closeTo(2.9, 1e-9)]);
 
+      // ScoreForm ignores empty ending sets and never returns empty passes.
+      {
+        expect(() => ScoreForm([const BarForm(endings: {}, endingStart: true, backward: 2)]).playedOrder(), returnsNormally);
+        expect(ScoreForm([const BarForm(backward: 2, endings: {2}, endingStart: true)]).passes(const [0, 4]), [const ScorePass(0, 4)]);
+      }
+
       // Edge-case invariants: SeatPlan.label(0) and narrow even-count rows/bows stay finite;
       // 2-piano ensemble, long-named american seating, and lone full-semicircle Violins II stay
       // finite, JSON round-trippable, and label-clear.

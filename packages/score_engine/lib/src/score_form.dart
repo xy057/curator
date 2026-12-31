@@ -311,7 +311,10 @@ class ScoreForm {
     final levels = <_Endings>[];
     for (var l = 0; l <= 8; l++) {
       final ends = [
-        for (final b in bars) l == 0 ? (b.endings == null ? null : (numbers: b.endings!, start: b.endingStart)) : b.innerEndings?.elementAtOrNull(l - 1),
+        for (final b in bars)
+          l == 0
+              ? (b.endings == null || b.endings!.isEmpty ? null : (numbers: b.endings!, start: b.endingStart))
+              : switch (b.innerEndings?.elementAtOrNull(l - 1)) { final e? when e.numbers.isNotEmpty => e, _ => null },
       ];
       if (ends.every((e) => e == null)) break;
       levels.add(_Endings(bars, [for (final e in ends) e?.numbers], [for (final e in ends) e?.start ?? false],
@@ -561,6 +564,7 @@ class ScoreForm {
   /// (the end of the last bar included): one wherever the bars played run on in the score. The
   /// whole score once when straight through or the bars don't match [measureStarts].
   List<ScorePass> passes(List<double> measureStarts) {
+    if (measureStarts.isEmpty) return const [ScorePass(0, 0)];
     if (measureStarts.length != bars.length + 1 || !hasJumps) return [ScorePass(0, measureStarts.last)];
     final out = <ScorePass>[];
     int? from, to;
@@ -573,7 +577,7 @@ class ScoreForm {
       from = to = b;
     }
     if (from != null) out.add(ScorePass(measureStarts[from], measureStarts[to! + 1]));
-    return out;
+    return out.isEmpty ? [ScorePass(0, measureStarts.last)] : out;
   }
 
   /// How long the form plays, in quarters (the score's length when straight through).
